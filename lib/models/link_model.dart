@@ -1,0 +1,216 @@
+
+class LinkModel {
+  final String id;
+  final String userId;
+  final String userName;
+  final String userAvatar;
+  final String title;
+  final String description;
+  final String originalUrl;
+  final String? extractedMp4Url;
+  final String thumbnailUrl;
+  final String category;
+  final bool isPublic;
+  final int views;
+  final int likes;
+  final List<String> savedByUsers;
+  final bool isPortrait;
+  final DateTime createdAt;
+
+  final bool isImage;
+  final String? albumId;
+  final String? albumName;
+  final bool hasCustomThumbnail;
+  final bool hasCustomTitle;
+  final DateTime? extractedAt;
+  final bool isProcessing;
+  final String? processingStatus;
+  final String? duration;
+  final String? videoUploadDate;
+
+  LinkModel({
+    required this.id,
+    required this.userId,
+    this.userName = 'User',
+    this.userAvatar = '',
+    required this.title,
+    this.description = '',
+    required this.originalUrl,
+    this.extractedMp4Url,
+    this.thumbnailUrl = '',
+    this.category = 'Other',
+    this.isPublic = true,
+    this.views = 0,
+    this.likes = 0,
+    this.savedByUsers = const [],
+    this.isPortrait = false,
+    required this.createdAt,
+    this.isImage = false,
+    this.albumId,
+    this.albumName,
+    this.hasCustomThumbnail = false,
+    this.hasCustomTitle = false,
+    this.extractedAt,
+    this.isProcessing = false,
+    this.processingStatus,
+    this.duration,
+    this.videoUploadDate,
+  });
+
+  bool get isExtracted => extractedMp4Url != null && extractedMp4Url!.isNotEmpty;
+  bool get isBulkUpload => (albumId != null && albumId!.isNotEmpty) || (albumName != null && albumName!.isNotEmpty);
+
+  // Get active playable or display URL
+  String get playableUrl {
+    if (isExtracted) {
+      return extractedMp4Url!;
+    }
+    return originalUrl;
+  }
+
+  bool isSavedBy(String uid) => savedByUsers.contains(uid);
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'userId': userId,
+      'userName': userName,
+      'userAvatar': userAvatar,
+      'title': title,
+      'description': description,
+      'originalUrl': originalUrl,
+      'extractedMp4Url': extractedMp4Url,
+      'thumbnailUrl': thumbnailUrl,
+      'category': category,
+      'isPublic': isPublic,
+      'views': views,
+      'likes': likes,
+      'savedByUsers': savedByUsers,
+      'isPortrait': isPortrait,
+      'createdAt': createdAt.toIso8601String(),
+      'isImage': isImage,
+      'albumId': albumId,
+      'albumName': albumName,
+      'hasCustomThumbnail': hasCustomThumbnail,
+      'hasCustomTitle': hasCustomTitle,
+      'extractedAt': extractedAt?.toIso8601String(),
+      'isProcessing': isProcessing,
+      'processingStatus': processingStatus,
+      'duration': duration,
+      'videoUploadDate': videoUploadDate,
+    };
+  }
+
+  factory LinkModel.fromMap(Map<String, dynamic> map, String docId) {
+    DateTime parsedDate;
+    if (map['createdAt'] is String) {
+      parsedDate = DateTime.tryParse(map['createdAt']) ?? DateTime.now();
+    } else {
+      parsedDate = DateTime.now();
+    }
+
+    DateTime? parsedExtractedAt;
+    if (map['extractedAt'] is String) {
+      parsedExtractedAt = DateTime.tryParse(map['extractedAt']);
+    }
+
+    final rawSaved = map['savedByUsers'];
+    List<String> savedList = [];
+    if (rawSaved is List) {
+      savedList = rawSaved.map((e) => e.toString()).toList();
+    }
+
+    return LinkModel(
+      id: docId,
+      userId: map['userId'] ?? '',
+      userName: map['userName'] ?? 'Anonymous',
+      userAvatar: map['userAvatar'] ?? '',
+      title: map['title'] ?? 'Untitled Link',
+      description: map['description'] ?? '',
+      originalUrl: map['originalUrl'] ?? '',
+      extractedMp4Url: map['extractedMp4Url'],
+      thumbnailUrl: map['thumbnailUrl'] ?? '',
+      category: map['category'] ?? 'Other',
+      isPublic: map['isPublic'] ?? true,
+      views: (map['views'] as num?)?.toInt() ?? 0,
+      likes: (map['likes'] as num?)?.toInt() ?? 0,
+      savedByUsers: savedList,
+      isPortrait: map['isPortrait'] ?? false,
+      createdAt: parsedDate,
+      isImage: map['isImage'] ?? false,
+      albumId: map['albumId'],
+      albumName: map['albumName'],
+      hasCustomThumbnail: map['hasCustomThumbnail'] ?? false,
+      hasCustomTitle: map['hasCustomTitle'] ?? false,
+      extractedAt: parsedExtractedAt,
+      isProcessing: map['isProcessing'] ?? false,
+      processingStatus: map['processingStatus'],
+      duration: map['duration'],
+      videoUploadDate: map['videoUploadDate'],
+    );
+  }
+
+  LinkModel copyWith({
+    String? id,
+    String? userId,
+    String? userName,
+    String? userAvatar,
+    String? title,
+    String? description,
+    String? originalUrl,
+    String? extractedMp4Url,
+    String? thumbnailUrl,
+    String? category,
+    bool? isPublic,
+    int? views,
+    int? likes,
+    List<String>? savedByUsers,
+    bool? isPortrait,
+    DateTime? createdAt,
+    bool? isImage,
+    String? albumId,
+    String? albumName,
+    bool? hasCustomThumbnail,
+    bool? hasCustomTitle,
+    DateTime? extractedAt,
+    bool? isProcessing,
+    String? processingStatus,
+    String? duration,
+    String? videoUploadDate,
+  }) {
+    return LinkModel(
+      id: id ?? this.id,
+      userId: userId ?? this.userId,
+      userName: userName ?? this.userName,
+      userAvatar: userAvatar ?? this.userAvatar,
+      title: title ?? this.title,
+      description: description ?? this.description,
+      originalUrl: originalUrl ?? this.originalUrl,
+      extractedMp4Url: extractedMp4Url ?? this.extractedMp4Url,
+      thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
+      category: category ?? this.category,
+      isPublic: isPublic ?? this.isPublic,
+      views: views ?? this.views,
+      likes: likes ?? this.likes,
+      savedByUsers: savedByUsers ?? this.savedByUsers,
+      isPortrait: isPortrait ?? this.isPortrait,
+      createdAt: createdAt ?? this.createdAt,
+      isImage: isImage ?? this.isImage,
+      albumId: albumId ?? this.albumId,
+      albumName: albumName ?? this.albumName,
+      hasCustomThumbnail: hasCustomThumbnail ?? this.hasCustomThumbnail,
+      hasCustomTitle: hasCustomTitle ?? this.hasCustomTitle,
+      extractedAt: extractedAt ?? this.extractedAt,
+      isProcessing: isProcessing ?? this.isProcessing,
+      processingStatus: processingStatus ?? this.processingStatus,
+      duration: duration ?? this.duration,
+      videoUploadDate: videoUploadDate ?? this.videoUploadDate,
+    );
+  }
+
+  /// Convenience getter for originalUrl
+  String get url => originalUrl;
+
+  /// Convenience getter for display thumbnail
+  String get effectiveThumbnailUrl => thumbnailUrl.isNotEmpty ? thumbnailUrl : originalUrl;
+}

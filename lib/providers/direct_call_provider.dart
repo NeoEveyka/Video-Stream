@@ -1,0 +1,329 @@
+import 'dart:async';
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../models/call_session_model.dart';
+import '../models/user_model.dart';
+import '../services/direct_call_service.dart';
+import '../services/direct_chat_service.dart';
+import '../services/app_notification_service.dart';
+
+class DirectCallProvider extends ChangeNotifier {
+  final DirectCallService callService = DirectCallService();
+  final Set<String> _recordedCallLogIds = {};
+
+  UserModel? _currentUser;
+  UserModel? get currentUser => _currentUser;
+  CallSessionModel? _currentCall;
+  CallSessionModel? get currentCall => _currentCall;
+
+  CallSessionModel? _incomingCall;
+  CallSessionModel? get incomingCall => _incomingCall;
+
+  bool _isInCall = false;
+  bool get isInCall => _isInCall;
+
+  bool _isPipActive = false;
+  bool get isPipActive => _isPipActive;
+  void setPipActive(bool active) {
+    _isPipActive = active;
+    notifyListeners();
+  }
+
+  int _callDurationSeconds = 0;
+  int get callDurationSeconds => _callDurationSeconds;
+
+  Timer? _durationTimer;
+  StreamSubscription? _incomingCallSubscription;
+  StreamSubscription? _callSessionSubscription;
+  Timer? _incomingVibrationTimer;
+
+  void _startIncomingVibration() {
+    _incomingVibrationTimer?.cancel();
+    final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+    if (!isMobile) return;
+
+    try {
+      HapticFeedback.vibrate();
+    } catch (_) {}
+
+    _incomingVibrationTimer = Timer.periodic(const Duration(milliseconds: 1400), (timer) {
+      if (_incomingCall == null) {
+        timer.cancel();
+      } else {
+        try {
+          HapticFeedback.vibrate();
+        } catch (_) {}
+      }
+    });
+  }
+
+  void _stopIncomingVibration() {
+    _incomingVibrationTimer?.cancel();
+    _incomingVibrationTimer = null;
+  }
+
+  void reset() {
+    _stopIncomingVibration();
+    _incomingCallSubscription?.cancel();
+    _callSessionSubscription?.cancel();
+    _durationTimer?.cancel();
+    _currentCall = null;
+    _incomingCall = null;
+    _isInCall = false;
+    _isPipActive = false;
+    _callDurationSeconds = 0;
+    notifyListeners();
+  }
+
+  bool get isAudioMuted => callService.isAudioMuted;
+  bool get isVideoOff => callService.isVideoOff;
+  bool get isSpeakerOn => callService.isSpeakerOn;
+  bool get isConnected => callService.isConnected;
+  bool get isRemoteAudioMuted => callService.isRemoteAudioMuted;
+  bool get isRemoteVideoOff => callService.isRemoteVideoOff;
+  bool get isFrontCamera => callService.isFrontCamera;
+  String? get callEndReason => callService.callEndReason;
+
+  /// Initialize Call Listener for Current User
+  Future<void> init(UserModel user) async {
+    _currentUser = user;
+    await callService.initRenderers();
+    _listenToIncomingCalls();
+  }
+
+  void _listenToIncomingCalls() {
+    if (_currentUser == null) return;
+    _incomingCallSubscription?.cancel();
+    _incomingCallSubscription = callService.streamIncomingCall(_currentUser!.uid).listen((call) {
+      if (call != null && !_isInCall) {
+        _incomingCall = call;
+        AppNotificationService.showIncomingCallNotification(
+          callId: call.callId,
+          callerName: call.callerName,
+          isVideo: call.callType == DirectCallType.video,
+        );
+        _startIncomingVibration();
+        notifyListeners();
+      } else if (call == null && _incomingCall != null) {
+        _stopIncomingVibration();
+        _incomingCall = null;
+        AppNotificationService.dismissIncomingCallNotification();
+        notifyListeners();
+      }
+    });
+  }
+
+  /// Start an Outgoing Audio or Video Call
+  Future<CallSessionModel?> makeCall({
+    required String receiverId,
+    required String receiverName,
+    String receiverPhoto = '',
+    required DirectCallType callType,
+  }) async {
+    if (_currentUser == null) return null;
+
+    try {
+      _currentCall = await callService.startCall(
+        caller: _currentUser!,
+        receiverId: receiverId,
+        receiverName: receiverName,
+        receiverPhoto: receiverPhoto,
+        callType: callType,
+        onConnectionChange: (connected) {
+          notifyListeners();
+        },
+      );
+      _isInCall = true;
+      _isPipActive = false;
+      _callDurationSeconds = 0;
+      notifyListeners();
+
+      _listenToCallSession(_currentCall!.callId);
+      return _currentCall;
+    } catch (e) {
+      debugPrint("makeCall error: $e");
+      _isInCall = false;
+      _isPipActive = false;
+      _currentCall = null;
+      notifyListeners();
+      return null;
+    }
+  }
+
+  /// Answer Incoming Call
+  Future<void> answerCall(CallSessionModel call) async {
+    _stopIncomingVibration();
+    _currentCall = call.copyWith(status: DirectCallStatus.connected);
+    _incomingCall = null;
+    _isInCall = true;
+    _isPipActive = false;
+    _callDurationSeconds = 0;
+    AppNotificationService.dismissIncomingCallNotification();
+    _listenToCallSession(call.callId);
+    _startDurationTimer();
+    notifyListeners();
+
+    try {
+      await callService.answerCall(
+        callId: call.callId,
+        callType: call.callType,
+        callerId: call.callerId,
+        onConnectionChange: (connected) {
+          notifyListeners();
+        },
+      );
+    } catch (e) {
+      debugPrint("answerCall error: $e");
+    }
+  }
+
+  void _recordCallLog(CallSessionModel session) {
+    if (_recordedCallLogIds.contains(session.callId)) return;
+    _recordedCallLogIds.add(session.callId);
+
+    final isVideo = session.callType == DirectCallType.video;
+    final dur = _callDurationSeconds;
+
+    String statusStr = 'ended';
+    if (session.status == DirectCallStatus.missed) {
+      statusStr = 'missed';
+    } else if (session.status == DirectCallStatus.declined) {
+      statusStr = 'declined';
+    } else if (dur == 0) {
+      statusStr = 'unanswered';
+    }
+
+    DirectChatService.instance.recordCallLog(
+      callerId: session.callerId,
+      callerName: session.callerName,
+      callerPhoto: session.callerPhoto,
+      receiverId: session.receiverId,
+      receiverName: session.receiverName,
+      receiverPhoto: session.receiverPhoto,
+      isVideo: isVideo,
+      callStatus: statusStr,
+      durationSeconds: dur,
+    );
+  }
+
+  /// Decline Incoming Call
+  Future<void> declineIncomingCall() async {
+    if (_incomingCall == null) return;
+    _stopIncomingVibration();
+    final call = _incomingCall!;
+    final callId = call.callId;
+    _incomingCall = null;
+    AppNotificationService.dismissIncomingCallNotification();
+    _recordCallLog(call.copyWith(status: DirectCallStatus.declined));
+    notifyListeners();
+    await callService.declineCall(callId);
+  }
+
+  /// End Active Call
+  Future<void> endCall([String? reason]) async {
+    if (_currentCall != null) {
+      _recordCallLog(_currentCall!);
+    }
+    _durationTimer?.cancel();
+    _durationTimer = null;
+    _callSessionSubscription?.cancel();
+    _callSessionSubscription = null;
+    AppNotificationService.dismissIncomingCallNotification();
+
+    final callId = _currentCall?.callId;
+    _currentCall = null;
+    _isInCall = false;
+    _isPipActive = false;
+    _callDurationSeconds = 0;
+    notifyListeners();
+
+    if (callId != null && callId.isNotEmpty) {
+      await callService.endCall(callId, reason);
+    } else {
+      await callService.disposeCall();
+    }
+  }
+
+  void _listenToCallSession(String callId) {
+    _callSessionSubscription?.cancel();
+    _callSessionSubscription = callService.streamCallSession(callId).listen((session) {
+      if (session == null) return;
+      _currentCall = session;
+
+      if (session.status == DirectCallStatus.connected && _durationTimer == null) {
+        _startDurationTimer();
+      }
+
+      if (session.status == DirectCallStatus.ended ||
+          session.status == DirectCallStatus.declined ||
+          session.status == DirectCallStatus.missed) {
+        _durationTimer?.cancel();
+        _durationTimer = null;
+        _recordCallLog(session);
+        notifyListeners();
+        // Give 2.5s for user to see the end/offline/declined status before closing
+        Future.delayed(const Duration(milliseconds: 2500), () {
+          if (_currentCall?.callId == callId &&
+              (_currentCall?.status == DirectCallStatus.ended ||
+                  _currentCall?.status == DirectCallStatus.declined ||
+                  _currentCall?.status == DirectCallStatus.missed)) {
+            endCall();
+          }
+        });
+        return;
+      }
+      notifyListeners();
+    });
+  }
+
+  void _startDurationTimer() {
+    _durationTimer?.cancel();
+    _callDurationSeconds = 0;
+    _durationTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      _callDurationSeconds++;
+      notifyListeners();
+    });
+  }
+
+  void toggleMute() {
+    callService.toggleMute();
+    notifyListeners();
+  }
+
+  void toggleCamera() {
+    callService.toggleCamera();
+    notifyListeners();
+  }
+
+  Future<void> switchCamera() async {
+    try {
+      await callService.switchCamera();
+    } catch (e) {
+      debugPrint("DirectCallProvider switchCamera error: $e");
+    }
+    notifyListeners();
+  }
+
+  void toggleSpeaker() {
+    callService.toggleSpeaker();
+    notifyListeners();
+  }
+
+  String formatDuration() {
+    final minutes = (_callDurationSeconds ~/ 60).toString().padLeft(2, '0');
+    final seconds = (_callDurationSeconds % 60).toString().padLeft(2, '0');
+    return "$minutes:$seconds";
+  }
+
+  @override
+  void dispose() {
+    _stopIncomingVibration();
+    _durationTimer?.cancel();
+    _incomingCallSubscription?.cancel();
+    _callSessionSubscription?.cancel();
+    callService.disposeCall();
+    super.dispose();
+  }
+}

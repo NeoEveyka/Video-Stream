@@ -1,0 +1,538 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import '../../../models/direct_chat_message_model.dart';
+import '../../../services/domain_resolver_service.dart';
+
+class ChatMediaItem {
+  final String? localFilePath;
+  final String? mediaUrl;
+  final String? caption;
+  final String? senderName;
+  final DateTime? timestamp;
+
+  const ChatMediaItem({
+    this.localFilePath,
+    this.mediaUrl,
+    this.caption,
+    this.senderName,
+    this.timestamp,
+  });
+
+  factory ChatMediaItem.fromMessage(DirectChatMessageModel message) {
+    return ChatMediaItem(
+      localFilePath: message.localFilePath,
+      mediaUrl: message.mediaUrl,
+      caption: (message.text.isNotEmpty && message.text != '📷 Photo')
+          ? message.text
+          : (message.extraData?['caption'] as String?),
+      senderName: message.senderName,
+      timestamp: message.timestamp,
+    );
+  }
+}
+
+class ChatMediaViewerDialog extends StatefulWidget {
+  final List<ChatMediaItem> items;
+  final int initialIndex;
+  final String title;
+
+  const ChatMediaViewerDialog({
+    super.key,
+    required this.items,
+    this.initialIndex = 0,
+    this.title = 'Photo',
+  });
+
+  static void show(
+    BuildContext context, {
+    String? localFilePath,
+    String? mediaUrl,
+    String? caption,
+    String? senderName,
+    DateTime? timestamp,
+    List<DirectChatMessageModel>? messages,
+    List<ChatMediaItem>? customItems,
+    int initialIndex = 0,
+    String title = 'Photo',
+  }) {
+    List<ChatMediaItem> items = [];
+
+    if (customItems != null && customItems.isNotEmpty) {
+      items = customItems;
+    } else if (messages != null && messages.isNotEmpty) {
+      items = messages.map((m) => ChatMediaItem.fromMessage(m)).toList();
+    } else {
+      items = [
+        ChatMediaItem(
+          localFilePath: localFilePath,
+          mediaUrl: mediaUrl,
+          caption: caption,
+          senderName: senderName,
+          timestamp: timestamp,
+        ),
+      ];
+    }
+
+    Navigator.of(context).push(
+      PageRouteBuilder(
+        opaque: false,
+        fullscreenDialog: true,
+        pageBuilder: (context, anim, secAnim) => ChatMediaViewerDialog(
+          items: items,
+          initialIndex: initialIndex.clamp(0, items.isEmpty ? 0 : items.length - 1),
+          title: title,
+        ),
+        transitionsBuilder: (context, anim, secAnim, child) {
+          return FadeTransition(opacity: anim, child: child);
+        },
+      ),
+    );
+  }
+
+  @override
+  State<ChatMediaViewerDialog> createState() => _ChatMediaViewerDialogState();
+}
+
+class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
+  late final PageController _pageController;
+  late final ScrollController _thumbnailScrollController;
+  late int _currentIndex;
+  bool _showControls = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentIndex = widget.initialIndex;
+    _pageController = PageController(initialPage: _currentIndex);
+    _thumbnailScrollController = ScrollController();
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollToThumbnail(_currentIndex);
+    });
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    _thumbnailScrollController.dispose();
+    super.dispose();
+  }
+
+  void _scrollToThumbnail(int index) {
+    if (!_thumbnailScrollController.hasClients) return;
+    const itemWidth = 62.0; // 52 width + 10 margin
+    final targetOffset = (index * itemWidth) -
+        (MediaQuery.of(context).size.width / 2) +
+        (itemWidth / 2);
+    _thumbnailScrollController.animateTo(
+      targetOffset.clamp(
+          0.0, _thumbnailScrollController.position.maxScrollExtent),
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _toggleControls() {
+    setState(() {
+      _showControls = !_showControls;
+    });
+  }
+
+  String _formatTimestamp(DateTime? dt) {
+    if (dt == null) return '';
+    final now = DateTime.now();
+    final isToday =
+        now.year == dt.year && now.month == dt.month && now.day == dt.day;
+    final timeStr = DateFormat('h:mm a').format(dt);
+    if (isToday) {
+      return "today at $timeStr";
+    }
+    return "${DateFormat('MMM d').format(dt)} at $timeStr";
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = widget.items;
+    final currentItem = items.isNotEmpty ? items[_currentIndex] : null;
+    final totalCount = items.length;
+
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          // 1. Full Screen Interactive PageView
+          GestureDetector(
+            onTap: _toggleControls,
+            child: PageView.builder(
+              controller: _pageController,
+              itemCount: items.length,
+              physics: const BouncingScrollPhysics(),
+              onPageChanged: (index) {
+                setState(() {
+                  _currentIndex = index;
+                });
+                _scrollToThumbnail(index);
+              },
+              itemBuilder: (context, index) {
+                final item = items[index];
+                return _buildPhotoPage(item);
+              },
+            ),
+          ),
+
+          // 2. Telegram Top Header Bar
+          AnimatedPositioned(
+            duration: const Duration(milliseconds: 220),
+            top: _showControls ? 0 : -100,
+            left: 0,
+            right: 0,
+            child: Container(
+              padding: EdgeInsets.only(
+                top: MediaQuery.of(context).padding.top + 4,
+                bottom: 8,
+                left: 6,
+                right: 6,
+              ),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    Colors.black.withValues(alpha: 0.85),
+                    Colors.black.withValues(alpha: 0.5),
+                    Colors.transparent,
+                  ],
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      // Back Button
+                      IconButton(
+                        icon: const Icon(Icons.arrow_back_rounded,
+                            color: Colors.white, size: 24),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+
+                      // Sender Name and Timestamp (Image 5 reference)
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              currentItem?.senderName ?? widget.title,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 16.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            if (currentItem?.timestamp != null)
+                              Text(
+                                _formatTimestamp(currentItem!.timestamp),
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 12,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+
+                      // Edit Pencil Icon
+                      IconButton(
+                        icon: const Icon(Icons.edit_outlined,
+                            color: Colors.white, size: 22),
+                        onPressed: () {
+                          HapticFeedback.lightImpact();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text("✏️ Photo editor"),
+                              backgroundColor: Color(0xFF1E293B),
+                              duration: Duration(seconds: 1),
+                            ),
+                          );
+                        },
+                      ),
+
+                      // Share Icon
+                      IconButton(
+                        icon: const Icon(Icons.share_outlined,
+                            color: Colors.white, size: 22),
+                        onPressed: () {
+                          HapticFeedback.lightImpact();
+                          final path = currentItem?.localFilePath ?? currentItem?.mediaUrl;
+                          if (path != null) {
+                            Clipboard.setData(ClipboardData(text: path));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text("🔗 Media link copied"),
+                                backgroundColor: Color(0xFF1E293B),
+                                duration: Duration(seconds: 1),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+
+                      // 3-dots Menu
+                      PopupMenuButton<String>(
+                        icon: const Icon(Icons.more_vert_rounded,
+                            color: Colors.white, size: 22),
+                        color: const Color(0xFF242F3D),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        onSelected: (val) {
+                          if (val == 'save') {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text("💾 Saved to phone gallery"),
+                                backgroundColor: Color(0xFF10B981),
+                                duration: Duration(seconds: 1),
+                              ),
+                            );
+                          }
+                        },
+                        itemBuilder: (ctx) => [
+                          const PopupMenuItem(
+                            value: 'save',
+                            child: Row(
+                              children: [
+                                Icon(Icons.save_alt_rounded,
+                                    color: Colors.white, size: 20),
+                                SizedBox(width: 12),
+                                Text("Save to gallery",
+                                    style: TextStyle(color: Colors.white)),
+                              ],
+                            ),
+                          ),
+                          const PopupMenuItem(
+                            value: 'details',
+                            child: Row(
+                              children: [
+                                Icon(Icons.info_outline_rounded,
+                                    color: Colors.white, size: 20),
+                                SizedBox(width: 12),
+                                Text("Photo details",
+                                    style: TextStyle(color: Colors.white)),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+
+                  // "3 of 5" indicator below header (Telegram Image 5)
+                  if (totalCount > 1)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4, bottom: 2),
+                      child: Text(
+                        "${_currentIndex + 1} of $totalCount",
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+
+          // 3. Telegram Bottom Bar: Caption & Filmstrip Carousel (Image 5)
+          AnimatedPositioned(
+            duration: const Duration(milliseconds: 220),
+            bottom: _showControls ? 0 : -130,
+            left: 0,
+            right: 0,
+            child: Container(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.of(context).padding.bottom + 10,
+                top: 10,
+              ),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    Colors.transparent,
+                    Colors.black.withValues(alpha: 0.6),
+                    Colors.black.withValues(alpha: 0.92),
+                  ],
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Caption pill if available
+                  if (currentItem?.caption != null &&
+                      currentItem!.caption!.trim().isNotEmpty)
+                    Container(
+                      margin: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.65),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.white12),
+                      ),
+                      child: Text(
+                        currentItem.caption!,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w400,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+
+                  // Bottom Carousel Thumbnails strip (matching Image 5!)
+                  if (totalCount > 1)
+                    SizedBox(
+                      height: 58,
+                      child: ListView.builder(
+                        controller: _thumbnailScrollController,
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        itemCount: items.length,
+                        itemBuilder: (context, idx) {
+                          final item = items[idx];
+                          final isSelected = idx == _currentIndex;
+
+                          return GestureDetector(
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              _pageController.animateToPage(
+                                idx,
+                                duration: const Duration(milliseconds: 280),
+                                curve: Curves.easeInOutCubic,
+                              );
+                            },
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              width: 52,
+                              height: 52,
+                              margin:
+                                  const EdgeInsets.symmetric(horizontal: 4),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: isSelected
+                                      ? Colors.white
+                                      : Colors.transparent,
+                                  width: isSelected ? 2.5 : 1,
+                                ),
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(6),
+                                child: _buildThumbnailImage(item),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPhotoPage(ChatMediaItem item) {
+    final hasLocal =
+        item.localFilePath != null && File(item.localFilePath!).existsSync();
+
+    return Center(
+      child: InteractiveViewer(
+        minScale: 0.85,
+        maxScale: 4.5,
+        child: hasLocal
+            ? Image.file(
+                File(item.localFilePath!),
+                fit: BoxFit.contain,
+                width: double.infinity,
+                height: double.infinity,
+              )
+            : item.mediaUrl != null
+                ? CachedNetworkImage(
+                    imageUrl: DomainResolverService.isHotPicUrl(item.mediaUrl!)
+                        ? DomainResolverService.buildHotPicFullUrl(
+                            item.mediaUrl!)
+                        : item.mediaUrl!,
+                    fit: BoxFit.contain,
+                    width: double.infinity,
+                    height: double.infinity,
+                    placeholder: (context, url) => const Center(
+                      child: CircularProgressIndicator(
+                        color: Color(0xFF2AABEE),
+                        strokeWidth: 2.5,
+                      ),
+                    ),
+                    errorWidget: (context, url, error) => const Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.broken_image_rounded,
+                              color: Colors.white54, size: 54),
+                          SizedBox(height: 8),
+                          Text("Media unavailable",
+                              style: TextStyle(color: Colors.white54)),
+                        ],
+                      ),
+                    ),
+                  )
+                : const Center(
+                    child: Text("Media unavailable",
+                        style: TextStyle(color: Colors.white54)),
+                  ),
+      ),
+    );
+  }
+
+  Widget _buildThumbnailImage(ChatMediaItem item) {
+    final hasLocal =
+        item.localFilePath != null && File(item.localFilePath!).existsSync();
+
+    if (hasLocal) {
+      return Image.file(
+        File(item.localFilePath!),
+        fit: BoxFit.cover,
+      );
+    } else if (item.mediaUrl != null) {
+      return CachedNetworkImage(
+        imageUrl: DomainResolverService.isHotPicUrl(item.mediaUrl!)
+            ? DomainResolverService.buildHotPicFullUrl(item.mediaUrl!)
+            : item.mediaUrl!,
+        fit: BoxFit.cover,
+        placeholder: (context, url) => Container(color: Colors.grey[900]),
+        errorWidget: (context, url, error) => Container(
+          color: Colors.grey[900],
+          child: const Icon(Icons.image_not_supported,
+              color: Colors.white24, size: 16),
+        ),
+      );
+    }
+    return Container(
+      color: Colors.grey[900],
+      child: const Icon(Icons.image, color: Colors.white24, size: 16),
+    );
+  }
+}

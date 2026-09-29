@@ -1,0 +1,405 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import '../models/direct_chat_message_model.dart';
+import '../models/user_model.dart';
+import '../utils/constants.dart';
+
+/// Central Realtime Engine communicating directly with the Go High-Speed Server
+/// Handles:
+/// 1. Encrypted 1-to-1 Chat transfer (Zero permanent server database storage)
+/// 2. Store-and-Forward offline queue delivery
+/// 3. WebRTC Audio & Video call signaling
+/// 4. Watch Party Room synchronization & mesh WebRTC signaling
+/// 5. 6-digit peer connect codes
+class GoRelayService {
+  static final GoRelayService instance = GoRelayService._internal();
+  GoRelayService._internal();
+
+  WebSocket? _socket;
+  UserModel? _currentUser;
+  bool _isConnecting = false;
+  bool _isDisposed = false;
+  Timer? _reconnectTimer;
+  Timer? _heartbeatTimer;
+
+  final ValueNotifier<bool> isConnectedNotifier = ValueNotifier<bool>(false);
+  bool get isConnected => isConnectedNotifier.value;
+  UserModel? get currentUser => _currentUser;
+
+  // Event Streams
+  final _chatMessageController = StreamController<DirectChatMessageModel>.broadcast();
+  final _offlineDeliveredController = StreamController<List<DirectChatMessageModel>>.broadcast();
+  final _messageStatusController = StreamController<Map<String, dynamic>>.broadcast();
+  final _presenceController = StreamController<Map<String, dynamic>>.broadcast();
+  final _callSignalController = StreamController<Map<String, dynamic>>.broadcast();
+  final _partyEventController = StreamController<Map<String, dynamic>>.broadcast();
+
+  Stream<DirectChatMessageModel> get chatMessageStream => _chatMessageController.stream;
+  Stream<List<DirectChatMessageModel>> get offlineMessagesDeliveredStream => _offlineDeliveredController.stream;
+  Stream<Map<String, dynamic>> get messageStatusStream => _messageStatusController.stream;
+  Stream<Map<String, dynamic>> get presenceStream => _presenceController.stream;
+  Stream<Map<String, dynamic>> get callSignalStream => _callSignalController.stream;
+  Stream<Map<String, dynamic>> get partyEventStream => _partyEventController.stream;
+
+  /// Connect or re-authenticate current user to Go Realtime Server
+  Future<void> connect(UserModel user) async {
+    _currentUser = user;
+    _isDisposed = false;
+    await _establishSocketConnection();
+  }
+
+  /// Disconnect socket
+  void disconnect() {
+    _isDisposed = true;
+    _reconnectTimer?.cancel();
+    _heartbeatTimer?.cancel();
+    _socket?.close();
+    _socket = null;
+    isConnectedNotifier.value = false;
+  }
+
+  Future<void> _establishSocketConnection() async {
+    if (_currentUser == null || _isConnecting || _isDisposed) return;
+    _isConnecting = true;
+
+    try {
+      _socket?.close();
+      _socket = null;
+
+      // Prioritize production cloud backend first for zero-latency connection on real devices
+      final candidateBases = <String>{
+        AppConstants.goBackendUrl,
+        if (kDebugMode) ...[
+          "http://10.0.2.2:8080",
+          "http://192.168.1.100:8080",
+        ],
+      }.toList();
+
+      for (final rawBase in candidateBases) {
+        try {
+          String base = rawBase.trim();
+          if (base.startsWith("http://")) {
+            base = base.replaceFirst("http://", "ws://");
+          } else if (base.startsWith("https://")) {
+            base = base.replaceFirst("https://", "wss://");
+          } else if (!base.startsWith("ws://") && !base.startsWith("wss://")) {
+            base = "ws://$base";
+          }
+
+          final uri = Uri.parse("$base/ws?userId=${_currentUser!.uid}&userName=${Uri.encodeComponent(_currentUser!.displayName)}");
+          debugPrint("🚀 Connecting to Go Realtime Server at: $uri");
+
+          final isCloud = base.contains('onrender.com') || base.startsWith('wss://');
+          _socket = await WebSocket.connect(
+            uri.toString(),
+          ).timeout(Duration(seconds: isCloud ? 10 : 3));
+
+          isConnectedNotifier.value = true;
+          _isConnecting = false;
+          debugPrint("✅ Connected to Go Realtime Server successfully at $base!");
+          _flushOutbox();
+          break;
+        } catch (err) {
+          debugPrint("Go WebSocket candidate $rawBase note: $err");
+        }
+      }
+
+      if (_socket == null) {
+        throw Exception("All Go Realtime Server candidate endpoints failed");
+      }
+
+      _startHeartbeat();
+
+      _socket!.listen(
+        _onMessageReceived,
+        onDone: _onSocketClosed,
+        onError: (err) {
+          debugPrint("Go WebSocket error: $err");
+          _onSocketClosed();
+        },
+        cancelOnError: true,
+      );
+    } catch (e) {
+      _isConnecting = false;
+      isConnectedNotifier.value = false;
+      debugPrint("Go WebSocket connection attempt note: $e");
+      _scheduleReconnect();
+    }
+  }
+
+  void _startHeartbeat() {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = Timer.periodic(const Duration(seconds: 25), (_) {
+      if (isConnected && _socket != null) {
+        try {
+          _socket?.add(jsonEncode({
+            'event': 'ping',
+            'senderId': _currentUser?.uid,
+            'timestamp': DateTime.now().millisecondsSinceEpoch,
+          }));
+        } catch (_) {}
+      }
+    });
+  }
+
+  void _onSocketClosed() {
+    isConnectedNotifier.value = false;
+    _heartbeatTimer?.cancel();
+    if (!_isDisposed) {
+      _scheduleReconnect();
+    }
+  }
+
+  void _scheduleReconnect() {
+    _reconnectTimer?.cancel();
+    if (_isDisposed) return;
+    _reconnectTimer = Timer(const Duration(seconds: 4), () {
+      _establishSocketConnection();
+    });
+  }
+
+  void _onMessageReceived(dynamic data) {
+    try {
+      final rawStr = data is String ? data : utf8.decode(data as List<int>);
+      // May contain multiple newline-delimited frames
+      final lines = rawStr.split('\n');
+      for (final line in lines) {
+        if (line.trim().isEmpty) continue;
+        final map = jsonDecode(line) as Map<String, dynamic>;
+        final event = map['event'] as String? ?? '';
+        final payload = map['payload'];
+
+        switch (event) {
+          case 'chat_message':
+            if (payload is Map) {
+              final chatMsg = DirectChatMessageModel.fromMap(
+                Map<String, dynamic>.from(payload),
+                payload['id']?.toString() ?? '',
+              );
+              _chatMessageController.add(chatMsg);
+            }
+            break;
+
+          case 'offline_messages_delivered':
+            if (payload is List) {
+              final list = payload.map((item) {
+                final m = Map<String, dynamic>.from(item as Map);
+                return DirectChatMessageModel.fromMap(m, m['id']?.toString() ?? '');
+              }).toList();
+              _offlineDeliveredController.add(list);
+            }
+            break;
+
+          case 'message_sent':
+          case 'message_delivered':
+          case 'message_read':
+          case 'user_typing':
+            if (payload is Map) {
+              final statusData = Map<String, dynamic>.from(payload);
+              statusData['event'] = event;
+              if (map['senderId'] != null) statusData['senderId'] = map['senderId'];
+              _messageStatusController.add(statusData);
+            }
+            break;
+
+          case 'user_presence':
+            if (payload is Map) {
+              final presenceData = Map<String, dynamic>.from(payload);
+              if (map['senderId'] != null) presenceData['senderId'] = map['senderId'];
+              _presenceController.add(presenceData);
+            }
+            break;
+
+          case 'call_offer':
+          case 'call_answer':
+          case 'call_candidate':
+          case 'call_ringing':
+          case 'call_reject':
+          case 'call_end':
+          case 'call_busy':
+            _callSignalController.add(map);
+            break;
+
+          case 'party_join':
+          case 'party_leave':
+          case 'party_sync_action':
+          case 'party_chat_message':
+          case 'party_mesh_signal':
+          case 'party_participants_update':
+          case 'party_user_left':
+            _partyEventController.add(map);
+            break;
+
+          case 'pong':
+            // Heartbeat response
+            break;
+
+          default:
+            debugPrint("Unhandled Go Realtime event: $event");
+        }
+      }
+    } catch (e) {
+      debugPrint("Error parsing Go Realtime packet: $e");
+    }
+  }
+
+  // ── Outbox Buffer for Instant Reliability ─────────────────────────────────
+  final List<DirectChatMessageModel> _outboxQueue = [];
+
+  void _flushOutbox() {
+    if (_socket == null || _outboxQueue.isEmpty) return;
+    debugPrint("🚀 Flushing ${_outboxQueue.length} pending messages from outbox over WebSocket...");
+    final pending = List<DirectChatMessageModel>.from(_outboxQueue);
+    _outboxQueue.clear();
+    for (final msg in pending) {
+      sendChatMessage(msg);
+    }
+  }
+
+  // ── Send Operations ─────────────────────────────────────────────────────────
+
+  /// Send an encrypted chat message over Go WebSocket at lightning speed
+  void sendChatMessage(DirectChatMessageModel msg) {
+    if (_socket == null || !isConnected) {
+      debugPrint("Go WebSocket offline, buffering message in outbox: ${msg.id}");
+      if (!_outboxQueue.any((m) => m.id == msg.id)) {
+        _outboxQueue.add(msg);
+      }
+      if (!_isConnecting && !_isDisposed && _currentUser != null) {
+        _establishSocketConnection();
+      }
+      return;
+    }
+    final envelope = {
+      'event': 'chat_message',
+      'senderId': msg.senderId,
+      'targetId': msg.recipientId,
+      'timestamp': msg.createdAt.millisecondsSinceEpoch,
+      'payload': msg.toMap(),
+    };
+    _sendEnvelope(envelope);
+  }
+
+  /// Send message status update (delivered, read, user_typing) over Go WebSocket
+  void sendMessageStatus(String event, Map<String, dynamic> payload, {required String targetId}) {
+    final envelope = {
+      'event': event,
+      'senderId': _currentUser?.uid,
+      'targetId': targetId,
+      'timestamp': DateTime.now().millisecondsSinceEpoch,
+      'payload': payload,
+    };
+    _sendEnvelope(envelope);
+  }
+
+  /// Send presence status (online/offline) to a target user or broadcast
+  void sendPresenceStatus({required String targetId, required bool isOnline, DateTime? lastSeen}) {
+    final envelope = {
+      'event': 'user_presence',
+      'senderId': _currentUser?.uid,
+      'targetId': targetId,
+      'timestamp': DateTime.now().millisecondsSinceEpoch,
+      'payload': {
+        'userId': _currentUser?.uid,
+        'isOnline': isOnline,
+        'lastSeen': (lastSeen ?? DateTime.now()).millisecondsSinceEpoch,
+      },
+    };
+    _sendEnvelope(envelope);
+  }
+
+  /// Query presence status for a target user from Go Server
+  void queryPresence({required String targetId}) {
+    final envelope = {
+      'event': 'presence_query',
+      'senderId': _currentUser?.uid,
+      'targetId': targetId,
+      'timestamp': DateTime.now().millisecondsSinceEpoch,
+      'payload': {
+        'userId': targetId,
+      },
+    };
+    _sendEnvelope(envelope);
+  }
+
+  /// Send WebRTC call signaling (Offer, Answer, Candidate, Ringing, End)
+  void sendCallSignal(String event, Map<String, dynamic> signalPayload, {required String targetId}) {
+    final envelope = {
+      'event': event,
+      'senderId': _currentUser?.uid,
+      'targetId': targetId,
+      'timestamp': DateTime.now().millisecondsSinceEpoch,
+      'payload': signalPayload,
+    };
+    _sendEnvelope(envelope);
+  }
+
+  /// Send Watch Party event (Sync action, Join, Leave, Mesh signaling)
+  void sendPartyEvent(String event, String roomId, dynamic payload, {String? targetId}) {
+    final envelope = {
+      'event': event,
+      'roomId': roomId,
+      'senderId': _currentUser?.uid,
+      'targetId': targetId,
+      'timestamp': DateTime.now().millisecondsSinceEpoch,
+      'payload': payload,
+    };
+    _sendEnvelope(envelope);
+  }
+
+  void _sendEnvelope(Map<String, dynamic> envelope) {
+    try {
+      if (_socket != null) {
+        _socket!.add(jsonEncode(envelope));
+      }
+    } catch (e) {
+      debugPrint("Send Go envelope error: $e");
+    }
+  }
+
+  // ── REST Discovery APIs for 6-Digit Connect Codes ───────────────────────────
+
+  /// Generate or retrieve 6-digit Connect Code for User via Go Server
+  Future<String?> generateConnectCode(UserModel user) async {
+    try {
+      final base = AppConstants.goBackendUrl.trim();
+      final url = Uri.parse("$base/api/connect/generate");
+      final resp = await http.post(
+        url,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'userId': user.uid,
+          'userName': user.displayName,
+          'userPhoto': user.photoUrl,
+        }),
+      ).timeout(const Duration(seconds: 6));
+
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        return data['code']?.toString();
+      }
+    } catch (e) {
+      debugPrint("generateConnectCode HTTP error: $e");
+    }
+    return null;
+  }
+
+  /// Resolve a 6-digit code to user info via Go Server
+  Future<Map<String, dynamic>?> resolveConnectCode(String code) async {
+    try {
+      final base = AppConstants.goBackendUrl.trim();
+      final url = Uri.parse("$base/api/connect/resolve?code=$code");
+      final resp = await http.get(url).timeout(const Duration(seconds: 6));
+
+      if (resp.statusCode == 200) {
+        return jsonDecode(resp.body) as Map<String, dynamic>;
+      }
+    } catch (e) {
+      debugPrint("resolveConnectCode HTTP error: $e");
+    }
+    return null;
+  }
+}

@@ -1,0 +1,1183 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../models/user_model.dart';
+import '../models/direct_chat_message_model.dart';
+import '../models/direct_connection_model.dart';
+import '../models/blocked_user_model.dart';
+import '../services/direct_chat_service.dart';
+import '../services/chat_local_storage_service.dart';
+import '../services/chat_r2_storage_service.dart';
+import '../services/image_compression_service.dart';
+import '../services/media_compressor_service.dart';
+import '../services/video_thumbnail_service.dart';
+import '../services/app_notification_service.dart';
+
+class DirectChatProvider extends ChangeNotifier {
+  final DirectChatService _chatService = DirectChatService.instance;
+  final ImagePicker _picker = ImagePicker();
+
+  UserModel? _currentUser;
+  UserModel? get currentUser => _currentUser;
+
+  String _userConnectCode = '';
+  String get userConnectCode => _userConnectCode;
+
+  final Set<String> _mutedChatIds = {};
+  bool isChatMuted(String connectionId) => _mutedChatIds.contains(connectionId);
+
+  List<DirectConnectionModel> _connections = [];
+  List<DirectConnectionModel> get connections => _connections;
+
+  List<DirectChatMessageModel> _activeMessages = [];
+  List<DirectChatMessageModel> get activeMessages => _activeMessages;
+
+  String? _activeChatId;
+  String? get activeChatId => _activeChatId;
+
+  bool? _isActiveChatIsUser1;
+  bool? get isActiveChatIsUser1 => _isActiveChatIsUser1;
+
+  DirectChatMessageModel? _replyingToMessage;
+  DirectChatMessageModel? get replyingToMessage => _replyingToMessage;
+
+  bool _isLoading = false;
+  bool get isLoading => _isLoading;
+
+  final bool _isUploadingMedia = false;
+  bool get isUploadingMedia => _isUploadingMedia;
+
+  final double _uploadProgress = 0.0;
+  double get uploadProgress => _uploadProgress;
+
+  final String _uploadStatusText = '';
+  String get uploadStatusText => _uploadStatusText;
+
+  StreamSubscription? _connectionsSubscription;
+  StreamSubscription? _messagesSubscription;
+  Timer? _typingDebounceTimer;
+  bool _isCurrentlyTypingSent = false;
+
+  final Map<String, DateTime> _lastSeenMessageTimes = {};
+  bool _isFirstConnectionsLoad = true;
+
+  /// Initialize User Direct Chat Hub
+  Future<void> init(UserModel user) async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final list = sp.getStringList('chat_muted_ids') ?? [];
+      _mutedChatIds.clear();
+      _mutedChatIds.addAll(list);
+    } catch (_) {}
+
+    if (_currentUser?.uid == user.uid && _userConnectCode.isNotEmpty) {
+      if (_connectionsSubscription == null) {
+        _listenToConnections();
+      }
+      return;
+    }
+    _currentUser = user;
+    _userConnectCode = await _chatService.getOrGenerateUserConnectCode(user);
+    _listenToConnections();
+    _chatService.broadcastPresence(user.uid, true);
+    unawaited(_chatService.syncConnectionsWithCloud(user.uid));
+    notifyListeners();
+  }
+
+  void _listenToConnections() {
+    if (_currentUser == null) return;
+    _connectionsSubscription?.cancel();
+    _connectionsSubscription =
+        _chatService.streamUserConnections(_currentUser!.uid).listen((conns) {
+      // Trigger Phone System Notification on new incoming messages
+      if (!_isFirstConnectionsLoad && _currentUser != null) {
+        for (var conn in conns) {
+          final isFromOther = conn.lastMessageSenderId.isNotEmpty &&
+              conn.lastMessageSenderId != _currentUser!.uid;
+          final lastSeen = _lastSeenMessageTimes[conn.connectionId];
+          final isNewMessage =
+              lastSeen == null || conn.lastMessageTime.isAfter(lastSeen);
+
+          if (isFromOther && isNewMessage && conn.lastMessage.isNotEmpty) {
+            if (_activeChatId != conn.connectionId && !isChatMuted(conn.connectionId)) {
+              final otherName = conn.getOtherUserName(_currentUser!.uid);
+              final unreadCount = conn.getUnreadCount(_currentUser!.uid);
+
+              if (conn.isIncomingRequest(_currentUser!.uid)) {
+                AppNotificationService.showAppNotification(
+                  title: "👋 New Friend Request",
+                  body: "$otherName sent you a connection request",
+                  payload: jsonEncode({'type': 'chat', 'connectionId': conn.connectionId}),
+                );
+              } else {
+                AppNotificationService.showMessageNotification(
+                  connectionId: conn.connectionId,
+                  senderName: otherName,
+                  senderId: conn.getOtherUserId(_currentUser!.uid),
+                  messageText: conn.lastMessage,
+                  senderPhoto: conn.getOtherUserPhoto(_currentUser!.uid),
+                  unreadCount: unreadCount > 0 ? unreadCount : 1,
+                );
+              }
+            }
+          }
+        }
+      }
+
+      for (var conn in conns) {
+        _lastSeenMessageTimes[conn.connectionId] = conn.lastMessageTime;
+      }
+      _isFirstConnectionsLoad = false;
+
+      _connections = conns;
+      notifyListeners();
+    });
+  }
+
+  /// Connect with a Friend
+  Future<DirectConnectionModel?> connectWithFriend(String codeOrUid) async {
+    if (_currentUser == null) return null;
+    _isLoading = true;
+    notifyListeners();
+
+    try {
+      final conn = await _chatService.connectWithUser(
+        currentUser: _currentUser!,
+        targetCodeOrUid: codeOrUid,
+      );
+      _isLoading = false;
+      notifyListeners();
+
+      AppNotificationService.showAppNotification(
+        title: "👋 Request Sent",
+        body:
+            "Connection request sent to ${conn.getOtherUserName(_currentUser!.uid)}",
+        payload:
+            jsonEncode({'type': 'chat', 'connectionId': conn.connectionId}),
+      );
+
+      return conn;
+    } catch (e) {
+      debugPrint("Connect with friend error: $e");
+      _isLoading = false;
+      notifyListeners();
+      return null;
+    }
+  }
+
+  /// Accept incoming Connection Request
+  Future<DirectConnectionModel?> acceptConnectionRequest(String connectionId) async {
+    if (_currentUser == null) return null;
+    _isLoading = true;
+    notifyListeners();
+
+    try {
+      final updated = await _chatService.acceptConnectionRequest(
+        currentUser: _currentUser!,
+        connectionId: connectionId,
+      );
+      _isLoading = false;
+      notifyListeners();
+      return updated;
+    } catch (e) {
+      debugPrint("Error accepting request: $e");
+      _isLoading = false;
+      notifyListeners();
+      return null;
+    }
+  }
+
+  /// Decline / Cancel Connection Request
+  Future<bool> declineConnectionRequest(String connectionId) async {
+    if (_currentUser == null) return false;
+    _isLoading = true;
+    notifyListeners();
+
+    try {
+      final success = await _chatService.declineConnectionRequest(
+        currentUser: _currentUser!,
+        connectionId: connectionId,
+      );
+      _isLoading = false;
+      notifyListeners();
+      return success;
+    } catch (e) {
+      debugPrint("Error declining request: $e");
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Delete / Remove a Connection completely
+  Future<bool> deleteConnection(String connectionId) async {
+    if (_currentUser == null) return false;
+    _isLoading = true;
+    notifyListeners();
+
+    try {
+      final success = await _chatService.deleteConnection(
+        currentUser: _currentUser!,
+        connectionId: connectionId,
+      );
+      _isLoading = false;
+      notifyListeners();
+      return success;
+    } catch (e) {
+      debugPrint("Error deleting connection: $e");
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// 🚫 Check if a specific target user is blocked by me
+  bool isUserBlocked(String targetUserId) {
+    if (_currentUser == null) return false;
+    return _connections.any((c) =>
+        c.getOtherUserId(_currentUser!.uid) == targetUserId &&
+        c.isBlockedByMe(_currentUser!.uid));
+  }
+
+  /// 🚫 Check if a connection is blocked by me
+  bool isConnectionBlocked(String connectionId) {
+    if (_currentUser == null) return false;
+    final conn = _connections.firstWhere(
+      (c) => c.connectionId == connectionId,
+      orElse: () => DirectConnectionModel(
+        connectionId: connectionId,
+        user1Id: '',
+        user1Name: '',
+        user2Id: '',
+        user2Name: '',
+        lastMessageTime: DateTime.now(),
+        createdAt: DateTime.now(),
+      ),
+    );
+    return conn.isBlockedByMe(_currentUser!.uid);
+  }
+
+  /// 🚫 Check if I am blocked by peer
+  bool isBlockedByPeer(String connectionId) {
+    if (_currentUser == null) return false;
+    final conn = _connections.firstWhere(
+      (c) => c.connectionId == connectionId,
+      orElse: () => DirectConnectionModel(
+        connectionId: connectionId,
+        user1Id: '',
+        user1Name: '',
+        user2Id: '',
+        user2Name: '',
+        lastMessageTime: DateTime.now(),
+        createdAt: DateTime.now(),
+      ),
+    );
+    return conn.isBlockedByOther(_currentUser!.uid);
+  }
+
+  /// 📋 Get list of all users blocked by me
+  List<BlockedUserModel> getBlockedUsers() {
+    if (_currentUser == null) return [];
+    final myUid = _currentUser!.uid;
+    final list = <BlockedUserModel>[];
+    for (final c in _connections) {
+      if (c.isBlockedByMe(myUid)) {
+        list.add(BlockedUserModel(
+          userId: c.getOtherUserId(myUid),
+          userName: c.getOtherUserName(myUid),
+          userPhoto: c.getOtherUserPhoto(myUid),
+          connectionId: c.connectionId,
+          blockedAt: c.lastMessageTime,
+        ));
+      }
+    }
+    return list;
+  }
+
+  /// Open 1-to-1 Chat Screen & Load Messages
+  Future<void> openChat(String connectionId, {bool? isUser1, UserModel? user}) async {
+    if (user != null) {
+      _currentUser = user;
+    }
+    _activeChatId = connectionId;
+    _isActiveChatIsUser1 = isUser1;
+    _activeMessages = [];
+    _replyingToMessage = null;
+    _chatService.setActiveChat(connectionId);
+    notifyListeners();
+
+    AppNotificationService.dismissChatNotification(connectionId);
+
+    // Set online status in chat with reliable isUser1 indicator
+    if (_currentUser != null) {
+      _chatService.setUserOnlineStatus(
+        connectionId: connectionId,
+        currentUserId: _currentUser!.uid,
+        isOnline: true,
+        isUser1: _isActiveChatIsUser1,
+      );
+
+      // Probe peer presence directly from Go Server
+      final parts = connectionId.split('_');
+      final peerId = parts.firstWhere((p) => p != _currentUser!.uid, orElse: () => '');
+      if (peerId.isNotEmpty) {
+        _chatService.probePeerPresence(peerId);
+      }
+    }
+
+    // 1. Load Local Cached Messages first for instant offline opening!
+    final cached =
+        await ChatLocalStorageService.loadLocalCachedMessages(connectionId);
+    if (cached.isNotEmpty) {
+      _activeMessages = cached;
+      notifyListeners();
+    }
+
+    // 2. Stream Real-Time Messages from Local Storage with E2EE Decryption
+    _messagesSubscription?.cancel();
+    _messagesSubscription =
+        _chatService.streamMessages(connectionId).listen((messages) async {
+      _activeMessages = messages;
+      notifyListeners();
+
+      ChatLocalStorageService.cacheMessagesLocally(
+        chatId: connectionId,
+        messages: messages,
+      );
+
+      _autoCacheMedia(messages, connectionId);
+
+      // Real-time mark-as-read for newly arrived messages while user is in active chat
+      if (_currentUser != null &&
+          messages.any((m) =>
+              m.receiverId == _currentUser!.uid &&
+              m.status != MessageDeliveryStatus.read)) {
+        _chatService.markAsRead(
+          connectionId,
+          _currentUser!.uid,
+          isUser1: _isActiveChatIsUser1,
+        );
+      }
+    });
+
+    if (_currentUser != null) {
+      _chatService.markAsRead(
+        connectionId,
+        _currentUser!.uid,
+        isUser1: _isActiveChatIsUser1,
+      );
+    }
+  }
+
+  /// Auto-cache media to phone local storage
+  Future<void> _autoCacheMedia(
+      List<DirectChatMessageModel> messages, String connectionId) async {
+    for (var msg in messages) {
+      if ((msg.type == DirectMessageType.image ||
+              msg.type == DirectMessageType.video ||
+              msg.type == DirectMessageType.audio) &&
+          msg.mediaUrl != null &&
+          (msg.localFilePath == null || msg.localFilePath!.isEmpty)) {
+        ChatLocalStorageService.downloadAndCacheMedia(
+          mediaUrl: msg.mediaUrl!,
+          type: msg.type,
+          connectionId: connectionId,
+        );
+      }
+    }
+  }
+
+  /// Close Active Chat
+  void closeChat() {
+    _typingDebounceTimer?.cancel();
+    _isCurrentlyTypingSent = false;
+
+    if (_activeChatId != null && _currentUser != null) {
+      _chatService.markAsRead(
+        _activeChatId!,
+        _currentUser!.uid,
+        isUser1: _isActiveChatIsUser1,
+      );
+      _chatService.setUserOnlineStatus(
+        connectionId: _activeChatId!,
+        currentUserId: _currentUser!.uid,
+        isOnline: false,
+        isUser1: _isActiveChatIsUser1,
+      );
+      _chatService.setTypingStatus(
+        connectionId: _activeChatId!,
+        currentUserId: _currentUser!.uid,
+        isTyping: false,
+        isUser1: _isActiveChatIsUser1,
+      );
+    }
+
+    _chatService.setActiveChat(null);
+    _messagesSubscription?.cancel();
+    _messagesSubscription = null;
+    _activeChatId = null;
+    _isActiveChatIsUser1 = null;
+    _activeMessages = [];
+    _replyingToMessage = null;
+  }
+
+  /// Set Message to Reply To
+  void setReplyingTo(DirectChatMessageModel? message) {
+    _replyingToMessage = message;
+    notifyListeners();
+  }
+
+  /// Clear Quoted Reply
+  void clearReplyingTo() {
+    _replyingToMessage = null;
+    notifyListeners();
+  }
+
+  /// Set Typing Indicator Status with Smart 2.0s Debounce
+  void setTyping(String connectionId, bool isTyping, {bool? isUser1}) {
+    if (_currentUser == null) return;
+
+    if (isTyping) {
+      if (!_isCurrentlyTypingSent) {
+        _isCurrentlyTypingSent = true;
+        _chatService.setTypingStatus(
+          connectionId: connectionId,
+          currentUserId: _currentUser!.uid,
+          isTyping: true,
+          isUser1: isUser1 ?? _isActiveChatIsUser1,
+        );
+      }
+      _typingDebounceTimer?.cancel();
+      _typingDebounceTimer = Timer(const Duration(milliseconds: 2000), () {
+        _isCurrentlyTypingSent = false;
+        _chatService.setTypingStatus(
+          connectionId: connectionId,
+          currentUserId: _currentUser!.uid,
+          isTyping: false,
+          isUser1: isUser1 ?? _isActiveChatIsUser1,
+        );
+      });
+    } else {
+      _typingDebounceTimer?.cancel();
+      if (_isCurrentlyTypingSent) {
+        _isCurrentlyTypingSent = false;
+        _chatService.setTypingStatus(
+          connectionId: connectionId,
+          currentUserId: _currentUser!.uid,
+          isTyping: false,
+          isUser1: isUser1 ?? _isActiveChatIsUser1,
+        );
+      }
+    }
+  }
+
+  /// Set User Online / Offline Status
+  void setUserOnline(String connectionId, bool isOnline, {bool? isUser1}) {
+    if (_currentUser == null) return;
+    _chatService.setUserOnlineStatus(
+      connectionId: connectionId,
+      currentUserId: _currentUser!.uid,
+      isOnline: isOnline,
+      isUser1: isUser1 ?? _isActiveChatIsUser1,
+    );
+  }
+
+  /// Send Text Message (0ms Instant Optimistic UI + Background E2EE WebSocket Transmission)
+  Future<void> sendTextMessage({
+    required String connectionId,
+    required String receiverId,
+    required String text,
+  }) async {
+    if (_currentUser == null || text.trim().isEmpty) return;
+
+    // Instantly reset typing state when message is sent
+    setTyping(connectionId, false);
+
+    final reply = _replyingToMessage;
+    _replyingToMessage = null;
+    notifyListeners();
+
+    final msg = await _chatService.sendMessage(
+      connectionId: connectionId,
+      sender: _currentUser!,
+      receiverId: receiverId,
+      text: text.trim(),
+      type: DirectMessageType.text,
+      replyToMessageId: reply?.id,
+      replyToText: reply != null
+          ? (reply.type == DirectMessageType.text
+              ? reply.text
+              : reply.type == DirectMessageType.image
+                  ? "📷 Photo"
+                  : reply.type == DirectMessageType.video
+                      ? "🎥 Video"
+                      : "🎙️ Voice Message")
+          : null,
+      replyToSenderName: reply?.senderName,
+    );
+
+    // 0ms instant display check: Ensure local message appears in activeMessages immediately
+    if (!_activeMessages.any((m) => m.id == msg.id)) {
+      _activeMessages = [..._activeMessages, msg];
+      notifyListeners();
+    }
+  }
+
+  /// Send Watch Party Invite into Chat
+  Future<void> sendWatchPartyInvite({
+    required String connectionId,
+    required String receiverId,
+    required String roomCode,
+    required String videoTitle,
+    required String videoUrl,
+  }) async {
+    if (_currentUser == null) return;
+    await _chatService.sendWatchPartyInvite(
+      connectionId: connectionId,
+      sender: _currentUser!,
+      receiverId: receiverId,
+      roomCode: roomCode,
+      videoTitle: videoTitle,
+      videoUrl: videoUrl,
+    );
+  }
+
+  /// Send Link Share into Chat
+  Future<void> sendLinkShare({
+    required String connectionId,
+    required String receiverId,
+    required String linkTitle,
+    required String linkUrl,
+    String? thumbnailUrl,
+  }) async {
+    if (_currentUser == null) return;
+    await _chatService.sendLinkShare(
+      connectionId: connectionId,
+      sender: _currentUser!,
+      receiverId: receiverId,
+      linkTitle: linkTitle,
+      linkUrl: linkUrl,
+      thumbnailUrl: thumbnailUrl,
+    );
+  }
+
+  /// Set Disappearing Messages Timer (0 = Off, 24 = 24h, 168 = 7d)
+  Future<void> setDisappearingTimer({
+    required String connectionId,
+    required int timerHours,
+  }) async {
+    await _chatService.setDisappearingTimer(
+      connectionId: connectionId,
+      timerHours: timerHours,
+    );
+  }
+
+  /// Toggle Emoji Reaction
+  Future<void> reactToMessage({
+    required String connectionId,
+    required String messageId,
+    required String emoji,
+  }) async {
+    if (_currentUser == null) return;
+    await _chatService.toggleReaction(
+      connectionId: connectionId,
+      messageId: messageId,
+      userId: _currentUser!.uid,
+      emoji: emoji,
+    );
+  }
+
+  /// Delete Message
+  /// 🗑️ Delete message for everyone (WhatsApp style)
+  Future<void> deleteMessageForEveryone({
+    required String connectionId,
+    required String messageId,
+  }) async {
+    await _chatService.deleteMessageForEveryone(
+      connectionId: connectionId,
+      messageId: messageId,
+    );
+    final idx = _activeMessages.indexWhere((m) => m.id == messageId);
+    if (idx >= 0) {
+      _activeMessages[idx] = _activeMessages[idx].copyWith(
+        isDeleted: true,
+        text: "🚫 This message was deleted",
+      );
+      notifyListeners();
+    }
+  }
+
+  /// 🗑️ Delete message for me (WhatsApp style)
+  Future<void> deleteMessageForMe({
+    required String connectionId,
+    required String messageId,
+  }) async {
+    await _chatService.deleteMessageForMe(
+      connectionId: connectionId,
+      messageId: messageId,
+    );
+    _activeMessages.removeWhere((m) => m.id == messageId);
+    notifyListeners();
+  }
+
+  /// Compatibility alias for deleteMessage
+  Future<void> deleteMessage({
+    required String connectionId,
+    required String messageId,
+  }) =>
+      deleteMessageForEveryone(
+        connectionId: connectionId,
+        messageId: messageId,
+      );
+
+  /// Clear all messages in active chat
+  Future<void> clearChatHistory(String connectionId) async {
+    _activeMessages = [];
+    notifyListeners();
+    await _chatService.clearChatHistory(connectionId);
+  }
+
+  /// Delete chat connection and all messages
+  Future<void> deleteChatConnection(String connectionId) async {
+    closeChat();
+    await _chatService.deleteChatConnection(connectionId);
+  }
+
+  /// Mute chat notifications
+  Future<void> muteChat(String connectionId, {Duration? duration}) async {
+    _mutedChatIds.add(connectionId);
+    notifyListeners();
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setStringList('chat_muted_ids', _mutedChatIds.toList());
+      if (duration != null) {
+        Timer(duration, () {
+          unmuteChat(connectionId);
+        });
+      }
+    } catch (_) {}
+  }
+
+  /// Unmute chat notifications
+  Future<void> unmuteChat(String connectionId) async {
+    _mutedChatIds.remove(connectionId);
+    notifyListeners();
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setStringList('chat_muted_ids', _mutedChatIds.toList());
+    } catch (_) {}
+  }
+
+  bool _isVideoPath(String path) {
+    final lower = path.toLowerCase();
+    return lower.endsWith('.mp4') ||
+        lower.endsWith('.mov') ||
+        lower.endsWith('.mkv') ||
+        lower.endsWith('.avi') ||
+        lower.endsWith('.webm') ||
+        lower.endsWith('.3gp');
+  }
+
+  /// Send Image with WebP Compression (Instant Optimistic UI + Background Compress & Upload)
+  Future<bool> sendImage({
+    required String connectionId,
+    required String receiverId,
+    ImageSource source = ImageSource.gallery,
+    String? caption,
+    String? customFilePath,
+  }) async {
+    if (_currentUser == null) return false;
+
+    try {
+      String? targetPath = customFilePath;
+
+      if (targetPath == null) {
+        final picked = await _picker.pickImage(
+          source: source,
+          imageQuality: 80,
+          maxWidth: 1920,
+          maxHeight: 1920,
+        );
+        if (picked == null) return false;
+        targetPath = picked.path;
+      }
+
+      // Auto-route video files picked to sendVideo
+      if (_isVideoPath(targetPath)) {
+        await sendVideo(
+          connectionId: connectionId,
+          receiverId: receiverId,
+          customFilePath: targetPath,
+        );
+        return true;
+      }
+
+      final file = File(targetPath);
+      if (!file.existsSync()) return false;
+
+      final reply = _replyingToMessage;
+      _replyingToMessage = null;
+
+      final messageText = (caption != null && caption.trim().isNotEmpty)
+          ? caption.trim()
+          : "📷 Photo";
+
+      // ⚡ 1. 0ms INSTANT OPTIMISTIC RENDERING ON CHAT SCREEN
+      final optimisticMsg = await _chatService.addOptimisticMediaMessage(
+        connectionId: connectionId,
+        sender: _currentUser!,
+        receiverId: receiverId,
+        type: DirectMessageType.image,
+        localFilePath: targetPath,
+        text: messageText,
+        replyToMessageId: reply?.id,
+        replyToText: reply?.text,
+        replyToSenderName: reply?.senderName,
+        extraData: {
+          if (caption != null && caption.trim().isNotEmpty) 'caption': caption.trim(),
+          'format': 'webp',
+        },
+      );
+
+      // 🚀 2. Background Compression & Cloudflare R2 Upload (Non-blocking)
+      unawaited(() async {
+        try {
+          final rawBytes = await file.readAsBytes();
+
+          // Convert & Compress to WebP + generate 5KB Micro-Thumbnail
+          final compressed = await ImageCompressionService.processImageForChat(
+            rawBytes: rawBytes,
+            targetQuality: 80,
+          );
+
+          final bytes = compressed.webpBytes;
+
+          final localPath = await ChatLocalStorageService.saveMediaLocally(
+            bytes: bytes,
+            extension: '.webp',
+            type: DirectMessageType.image,
+          );
+
+          final r2Result = await ChatR2StorageService.uploadChatMedia(
+            bytes: bytes,
+            fileName: "img_${DateTime.now().millisecondsSinceEpoch}.webp",
+            expiryDays: 30,
+          );
+
+          await _chatService.finalizeMediaMessage(
+            connectionId: connectionId,
+            messageId: optimisticMsg.id,
+            mediaUrl: r2Result.url,
+            localFilePath: localPath,
+            fileSizeBytes: bytes.length,
+            expiresAt: null,
+            extraData: {
+              if (compressed.microThumbnailBase64.isNotEmpty)
+                'thumb': compressed.microThumbnailBase64,
+              'originalSize': compressed.originalSizeBytes,
+              'compressedSize': compressed.compressedSizeBytes,
+            },
+          );
+        } catch (e) {
+          debugPrint("Background image processing/upload error: $e");
+        }
+      }());
+
+      return true;
+    } catch (e) {
+      debugPrint("Send image error: $e");
+      return false;
+    }
+  }
+
+  /// Send Multiple Images / Videos as an Album (Instant Optimistic Collage + Background Processing)
+  Future<bool> sendMultipleImages({
+    required String connectionId,
+    required String receiverId,
+    required List<String> filePaths,
+    String? caption,
+  }) async {
+    if (_currentUser == null || filePaths.isEmpty) return false;
+
+    if (filePaths.length == 1) {
+      final path = filePaths.first;
+      if (_isVideoPath(path)) {
+        await sendVideo(
+          connectionId: connectionId,
+          receiverId: receiverId,
+          customFilePath: path,
+        );
+        return true;
+      }
+      return sendImage(
+        connectionId: connectionId,
+        receiverId: receiverId,
+        customFilePath: path,
+        caption: caption,
+      );
+    }
+
+    try {
+      final albumId = "album_${DateTime.now().millisecondsSinceEpoch}";
+      final reply = _replyingToMessage;
+      _replyingToMessage = null;
+
+      final List<Map<String, dynamic>> itemsToProcess = [];
+
+      // ⚡ 1. 0ms INSTANT OPTIMISTIC RENDERING FOR ALL ALBUM MEDIA
+      for (int i = 0; i < filePaths.length; i++) {
+        final path = filePaths[i];
+        final file = File(path);
+        if (!file.existsSync()) continue;
+
+        final isVideo = _isVideoPath(path);
+        final itemText = (i == filePaths.length - 1 &&
+                caption != null &&
+                caption.trim().isNotEmpty)
+            ? caption.trim()
+            : (isVideo ? "🎥 Video" : "📷 Photo");
+
+        final optimisticMsg = await _chatService.addOptimisticMediaMessage(
+          connectionId: connectionId,
+          sender: _currentUser!,
+          receiverId: receiverId,
+          type: isVideo ? DirectMessageType.video : DirectMessageType.image,
+          localFilePath: path,
+          text: itemText,
+          replyToMessageId: i == 0 ? reply?.id : null,
+          replyToText: i == 0 ? reply?.text : null,
+          replyToSenderName: i == 0 ? reply?.senderName : null,
+          extraData: {
+            'albumId': albumId,
+            'albumIndex': i,
+            'albumTotal': filePaths.length,
+            if (caption != null && caption.trim().isNotEmpty)
+              'caption': caption.trim(),
+            'format': isVideo ? 'mp4' : 'webp',
+          },
+        );
+
+        itemsToProcess.add({
+          'msgId': optimisticMsg.id,
+          'filePath': path,
+          'index': i,
+          'isVideo': isVideo,
+        });
+      }
+
+      // 🚀 2. Background Compression & Cloudflare R2 Upload for Album Items
+      unawaited(() async {
+        for (final item in itemsToProcess) {
+          try {
+            final msgId = item['msgId'] as String;
+            final path = item['filePath'] as String;
+            final i = item['index'] as int;
+            final isVideo = item['isVideo'] as bool;
+            final file = File(path);
+
+            if (isVideo) {
+              final compResult = await MediaCompressorService.compressVideo(
+                inputFile: file,
+              );
+              final vidFile = compResult.compressedFile ?? file;
+              final videoBytes = await vidFile.readAsBytes();
+
+              final localPath = await ChatLocalStorageService.saveMediaLocally(
+                bytes: videoBytes,
+                extension: '.mp4',
+                type: DirectMessageType.video,
+              );
+
+              final r2Result = await ChatR2StorageService.uploadChatMedia(
+                bytes: videoBytes,
+                fileName: "vid_${DateTime.now().millisecondsSinceEpoch}_$i.mp4",
+                expiryDays: 30,
+              );
+
+              Uint8List? thumbBytes = compResult.thumbnailBytes;
+              thumbBytes ??= await VideoThumbnailService.getThumbnail(file.path);
+
+              await _chatService.finalizeMediaMessage(
+                connectionId: connectionId,
+                messageId: msgId,
+                mediaUrl: r2Result.url,
+                localFilePath: localPath,
+                fileSizeBytes: compResult.fileSizeBytes > 0 ? compResult.fileSizeBytes : videoBytes.length,
+                expiresAt: null,
+                extraData: {
+                  'durationSeconds': compResult.durationSeconds,
+                  if (thumbBytes != null && thumbBytes.isNotEmpty)
+                    'thumb': base64Encode(thumbBytes),
+                },
+              );
+            } else {
+              final rawBytes = await file.readAsBytes();
+              final compressed = await ImageCompressionService.processImageForChat(
+                rawBytes: rawBytes,
+                targetQuality: 80,
+              );
+              final bytes = compressed.webpBytes;
+
+              final localPath = await ChatLocalStorageService.saveMediaLocally(
+                bytes: bytes,
+                extension: '.webp',
+                type: DirectMessageType.image,
+              );
+
+              final r2Result = await ChatR2StorageService.uploadChatMedia(
+                bytes: bytes,
+                fileName: "img_${DateTime.now().millisecondsSinceEpoch}_$i.webp",
+                expiryDays: 30,
+              );
+
+              await _chatService.finalizeMediaMessage(
+                connectionId: connectionId,
+                messageId: msgId,
+                mediaUrl: r2Result.url,
+                localFilePath: localPath,
+                fileSizeBytes: bytes.length,
+                expiresAt: null,
+                extraData: {
+                  if (compressed.microThumbnailBase64.isNotEmpty)
+                    'thumb': compressed.microThumbnailBase64,
+                  'originalSize': compressed.originalSizeBytes,
+                  'compressedSize': compressed.compressedSizeBytes,
+                },
+              );
+            }
+          } catch (itemErr) {
+            debugPrint("Album item compression/upload error: $itemErr");
+          }
+        }
+      }());
+
+      return true;
+    } catch (e) {
+      debugPrint("Send multiple images error: $e");
+      return false;
+    }
+  }
+
+  /// Pick, Validate (Max 30 mins), Compress, and Send Video (Instant Optimistic UI + Background Pipeline)
+  Future<String?> sendVideo({
+    required String connectionId,
+    required String receiverId,
+    ImageSource source = ImageSource.gallery,
+    String? customFilePath,
+  }) async {
+    if (_currentUser == null) return "User not logged in";
+
+    try {
+      String? targetPath = customFilePath;
+      if (targetPath == null) {
+        final picked = await _picker.pickVideo(source: source);
+        if (picked == null) return null;
+        targetPath = picked.path;
+      }
+
+      final rawFile = File(targetPath);
+      if (!rawFile.existsSync()) return "Video file not found";
+
+      final reply = _replyingToMessage;
+      _replyingToMessage = null;
+
+      // ⚡ 1. 0ms INSTANT OPTIMISTIC RENDERING ON CHAT SCREEN
+      final optimisticMsg = await _chatService.addOptimisticMediaMessage(
+        connectionId: connectionId,
+        sender: _currentUser!,
+        receiverId: receiverId,
+        type: DirectMessageType.video,
+        localFilePath: rawFile.path,
+        text: "🎥 Video",
+        replyToMessageId: reply?.id,
+        replyToText: reply?.text,
+        replyToSenderName: reply?.senderName,
+      );
+
+      // 🚀 2. Background Video Compression & Upload
+      unawaited(() async {
+        try {
+          final compResult = await MediaCompressorService.compressVideo(
+            inputFile: rawFile,
+          );
+
+          final vidFile = (compResult.success && compResult.compressedFile != null)
+              ? compResult.compressedFile!
+              : rawFile;
+          final videoBytes = await vidFile.readAsBytes();
+
+          final localPath = await ChatLocalStorageService.saveMediaLocally(
+            bytes: videoBytes,
+            extension: '.mp4',
+            type: DirectMessageType.video,
+          );
+
+          final r2Result = await ChatR2StorageService.uploadChatMedia(
+            bytes: videoBytes,
+            fileName: "vid_${DateTime.now().millisecondsSinceEpoch}.mp4",
+          );
+
+          Uint8List? thumbBytes = compResult.thumbnailBytes;
+          thumbBytes ??= await VideoThumbnailService.getThumbnail(rawFile.path);
+
+          await _chatService.finalizeMediaMessage(
+            connectionId: connectionId,
+            messageId: optimisticMsg.id,
+            mediaUrl: r2Result.url,
+            localFilePath: localPath,
+            fileSizeBytes: compResult.fileSizeBytes > 0 ? compResult.fileSizeBytes : videoBytes.length,
+            expiresAt: null,
+            extraData: {
+              'durationSeconds': compResult.durationSeconds,
+              if (thumbBytes != null && thumbBytes.isNotEmpty)
+                'thumb': base64Encode(thumbBytes),
+            },
+          );
+        } catch (vidErr) {
+          debugPrint("Background video process error: $vidErr");
+        }
+      }());
+
+      return null;
+    } catch (e) {
+      debugPrint("Send video error: $e");
+      return e.toString();
+    }
+  }
+
+  /// Send Voice Note / Audio Message (Instant Optimistic UI + Background Pipeline)
+  Future<bool> sendAudioMessage({
+    required String connectionId,
+    required String receiverId,
+    required List<int> audioBytes,
+    required int durationSeconds,
+  }) async {
+    if (_currentUser == null || audioBytes.isEmpty) return false;
+
+    try {
+      final uint8Bytes = Uint8List.fromList(audioBytes);
+
+      final localPath = await ChatLocalStorageService.saveMediaLocally(
+        bytes: uint8Bytes,
+        extension: '.m4a',
+        type: DirectMessageType.audio,
+      );
+
+      final reply = _replyingToMessage;
+      _replyingToMessage = null;
+
+      // ⚡ 1. 0ms INSTANT OPTIMISTIC RENDERING ON CHAT SCREEN
+      final optimisticMsg = await _chatService.addOptimisticMediaMessage(
+        connectionId: connectionId,
+        sender: _currentUser!,
+        receiverId: receiverId,
+        type: DirectMessageType.audio,
+        localFilePath: localPath,
+        text: "🎙️ Voice Message (${durationSeconds}s)",
+        replyToMessageId: reply?.id,
+        replyToText: reply?.text,
+        replyToSenderName: reply?.senderName,
+        extraData: {
+          'durationSeconds': durationSeconds,
+        },
+      );
+
+      // 🚀 2. Background Upload & Finalize
+      unawaited(() async {
+        try {
+          final r2Result = await ChatR2StorageService.uploadChatMedia(
+            bytes: uint8Bytes,
+            fileName: "aud_${DateTime.now().millisecondsSinceEpoch}.m4a",
+          );
+
+          await _chatService.finalizeMediaMessage(
+            connectionId: connectionId,
+            messageId: optimisticMsg.id,
+            mediaUrl: r2Result.url,
+            localFilePath: localPath,
+            fileSizeBytes: audioBytes.length,
+            expiresAt: null,
+            extraData: {
+              'durationSeconds': durationSeconds,
+            },
+          );
+        } catch (audErr) {
+          debugPrint("Background audio upload error: $audErr");
+        }
+      }());
+
+      return true;
+    } catch (e) {
+      debugPrint("sendAudioMessage error: $e");
+      return false;
+    }
+  }
+
+  /// Set Disappearing Messages duration
+  Future<void> setDisappearingMessages(String connectionId, int hours) async {
+    await _chatService.setDisappearingTimer(
+      connectionId: connectionId,
+      timerHours: hours,
+    );
+    notifyListeners();
+  }
+
+  /// Block a user / contact
+  Future<bool> blockUser({
+    required String connectionId,
+    required String otherUid,
+    String otherName = '',
+    String otherPhoto = '',
+  }) async {
+    if (_currentUser == null) return false;
+    final conn = _connections.where((c) => c.connectionId == connectionId).firstOrNull;
+    final name = otherName.isNotEmpty
+        ? otherName
+        : (conn != null ? conn.getOtherUserName(_currentUser!.uid) : 'User');
+    final photo = otherPhoto.isNotEmpty
+        ? otherPhoto
+        : (conn != null ? conn.getOtherUserPhoto(_currentUser!.uid) : '');
+
+    final res = await _chatService.blockUser(
+      currentUser: _currentUser!,
+      connectionId: connectionId,
+      targetUserId: otherUid,
+      targetUserName: name,
+      targetUserPhoto: photo,
+    );
+    if (res != null) {
+      notifyListeners();
+      return true;
+    }
+    return false;
+  }
+
+  /// Unblock a user / contact
+  Future<bool> unblockUser({
+    required String connectionId,
+    required String otherUid,
+  }) async {
+    if (_currentUser == null) return false;
+    final res = await _chatService.unblockUser(
+      currentUser: _currentUser!,
+      connectionId: connectionId,
+      targetUserId: otherUid,
+    );
+    if (res != null) {
+      notifyListeners();
+      return true;
+    }
+    return false;
+  }
+
+  @override
+  void dispose() {
+    _connectionsSubscription?.cancel();
+    _messagesSubscription?.cancel();
+    super.dispose();
+  }
+}

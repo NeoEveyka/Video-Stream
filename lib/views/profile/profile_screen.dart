@@ -1,0 +1,825 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/link_provider.dart';
+import '../auth/login_screen.dart';
+
+// Sub-screen Imports
+import '../../widgets/edit_profile_dialog.dart';
+import 'sub_screens/account_details_screen.dart';
+import 'sub_screens/extracted_links_screen.dart';
+import 'sub_screens/data_storage_screen.dart';
+import 'sub_screens/playback_settings_screen.dart';
+import 'sub_screens/appearance_settings_screen.dart';
+import 'sub_screens/app_lock_settings_screen.dart';
+import 'sub_screens/security_screen.dart';
+import 'sub_screens/help_faq_screen.dart';
+import 'sub_screens/feedback_screen.dart';
+import 'sub_screens/about_app_screen.dart';
+import 'sub_screens/adult_content_settings_screen.dart';
+import '../home/history_screen.dart';
+import '../admin/admin_panel_screen.dart';
+import '../wallet/wallet_screen.dart';
+import '../../providers/wallet_provider.dart';
+import '../../services/playback_settings_service.dart';
+
+class ProfileScreen extends StatefulWidget {
+  const ProfileScreen({super.key});
+
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _handleLogout(BuildContext context) async {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF17212B),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: Color(0xFF232E3C)),
+        ),
+        title: const Text(
+          "Sign Out?",
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+        ),
+        content: const Text(
+          "Are you sure you want to sign out of your account?",
+          style: TextStyle(color: Color(0xFF8E9AA8)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text("Cancel", style: TextStyle(color: Color(0xFF8E9AA8))),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              final auth = context.read<AuthProvider>();
+              await auth.signOut();
+              if (context.mounted) {
+                Navigator.pushAndRemoveUntil(
+                  context,
+                  MaterialPageRoute(builder: (context) => const LoginScreen()),
+                  (route) => false,
+                );
+              }
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFEF4444),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text("Sign Out"),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _handleDeleteAccount(BuildContext context) {
+    HapticFeedback.mediumImpact();
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1E293B),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
+        ),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEF4444).withValues(alpha: 0.2),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.warning_amber_rounded,
+                  color: Color(0xFFEF4444), size: 22),
+            ),
+            const SizedBox(width: 12),
+            const Text(
+              "Delete Account?",
+              style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 17),
+            ),
+          ],
+        ),
+        content: const Text(
+          "Are you sure you want to permanently delete your account? All your chats, connections, and personal data will be erased. Only your account will be removed.",
+          style: TextStyle(color: Colors.white70, fontSize: 13.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text("Cancel",
+                style: TextStyle(color: Color(0xFF8E9AA8))),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              final auth = context.read<AuthProvider>();
+              final success = await auth.deleteAccount();
+              if (context.mounted) {
+                if (success) {
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(
+                        builder: (context) => const LoginScreen()),
+                    (route) => false,
+                  );
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                          auth.errorMessage ?? "Failed to delete account"),
+                      backgroundColor: const Color(0xFFEF4444),
+                    ),
+                  );
+                }
+              }
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFEF4444),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            child: const Text("Yes, Delete Account",
+                style: TextStyle(fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _navigateTo(BuildContext context, Widget screen) {
+    Navigator.push(
+      context,
+      PageRouteBuilder(
+        pageBuilder: (context, animation, secondaryAnimation) => screen,
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          return FadeTransition(
+            opacity: animation,
+            child: child,
+          );
+        },
+        transitionDuration: const Duration(milliseconds: 140),
+        reverseTransitionDuration: const Duration(milliseconds: 120),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+    final authUser = auth.userModel;
+    final isGuest = auth.isGuest;
+    final uploadedLinks = context.watch<LinkProvider>().uploadedLinks;
+    final savedLinks = context.watch<LinkProvider>().savedLinks;
+    final watchHistoryLinks = context.watch<LinkProvider>().watchHistoryLinks;
+    final walletProvider = context.watch<WalletProvider>();
+    final balance = walletProvider.balance;
+
+    final extractedCount = uploadedLinks.where((l) => l.isExtracted).length +
+        savedLinks.where((l) => l.isExtracted).length;
+
+    // Telegram Classic dark theme colors
+    const cardBg = Color(0xFF17212B);
+    const cardBorder = Color(0xFF232E3C);
+    const tgCyan = Color(0xFF2AABEE);
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF0E1621),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF0E1621),
+        elevation: 0,
+        leading: Navigator.canPop(context)
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+                onPressed: () => Navigator.of(context).pop(),
+              )
+            : null,
+        actions: [
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
+            color: const Color(0xFF1F2936),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            onSelected: (val) {
+              if (val == 'edit_profile') {
+                showEditProfileDialog(context);
+              } else if (val == 'account') {
+                _navigateTo(context, const AccountDetailsScreen());
+              } else if (val == 'logout') {
+                _handleLogout(context);
+              }
+            },
+            itemBuilder: (ctx) => [
+              const PopupMenuItem(
+                value: 'edit_profile',
+                child: Row(
+                  children: [
+                    Icon(Icons.edit_rounded, color: tgCyan, size: 18),
+                    SizedBox(width: 10),
+                    Text("Edit Name & Photo", style: TextStyle(color: Colors.white, fontSize: 13.5)),
+                  ],
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'account',
+                child: Row(
+                  children: [
+                    Icon(Icons.person_rounded, color: Color(0xFF10B981), size: 18),
+                    SizedBox(width: 10),
+                    Text("Account Info", style: TextStyle(color: Colors.white, fontSize: 13.5)),
+                  ],
+                ),
+              ),
+              const PopupMenuDivider(),
+              const PopupMenuItem(
+                value: 'logout',
+                child: Row(
+                  children: [
+                    Icon(Icons.logout_rounded, color: Color(0xFFEF4444), size: 18),
+                    SizedBox(width: 10),
+                    Text("Log Out", style: TextStyle(color: Color(0xFFEF4444), fontSize: 13.5, fontWeight: FontWeight.bold)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: SingleChildScrollView(
+              controller: _scrollController,
+              physics: const BouncingScrollPhysics(),
+              padding: const EdgeInsets.only(
+                left: 14,
+                right: 14,
+                top: 4,
+                bottom: 110,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // 1. 👤 TELEGRAM CENTERED AVATAR & NAME HEADER
+                  Center(
+                    child: Column(
+                      children: [
+                        Stack(
+                          alignment: Alignment.bottomRight,
+                          children: [
+                            GestureDetector(
+                              onTap: () => showEditProfileDialog(context),
+                              child: Container(
+                                width: 88,
+                                height: 88,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: const LinearGradient(
+                                    colors: [Color(0xFFF59E0B), Color(0xFFFB923C)],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(alpha: 0.35),
+                                      blurRadius: 16,
+                                      offset: const Offset(0, 4),
+                                    ),
+                                  ],
+                                ),
+                                child: authUser.photoUrl.isNotEmpty
+                                    ? ClipOval(
+                                        child: Image.network(
+                                          authUser.photoUrl,
+                                          fit: BoxFit.cover,
+                                          width: 88,
+                                          height: 88,
+                                          errorBuilder: (_, _, _) => _buildInitialAvatar(authUser),
+                                        ),
+                                      )
+                                    : _buildInitialAvatar(authUser),
+                              ),
+                            ),
+                            // Blue Telegram Camera Badge (Clickable to change photo)
+                            GestureDetector(
+                              onTap: () => showEditProfileDialog(context),
+                              child: Container(
+                                width: 30,
+                                height: 30,
+                                decoration: BoxDecoration(
+                                  color: tgCyan,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: const Color(0xFF0E1621), width: 2.5),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: tgCyan.withValues(alpha: 0.45),
+                                      blurRadius: 6,
+                                    ),
+                                  ],
+                                ),
+                                child: const Center(
+                                  child: Icon(Icons.camera_alt_rounded, size: 15, color: Colors.white),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+
+                        // Display Name
+                        Text(
+                          authUser.displayName.isNotEmpty ? authUser.displayName : "User",
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.2,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+
+                        // Subtitle: Email • Account Status
+                        Text(
+                          authUser.email.isNotEmpty
+                              ? authUser.email
+                              : (isGuest ? "Guest Demo Account" : "Google Authenticated"),
+                          style: const TextStyle(
+                            color: Color(0xFF8E9AA8),
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 18),
+
+                  // 2. 📇 QUICK STATS & CONTENT SECTION
+                  const Padding(
+                    padding: EdgeInsets.only(left: 8, bottom: 6),
+                    child: Text(
+                      "My Media & Content",
+                      style: TextStyle(
+                        color: tgCyan,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.3,
+                      ),
+                    ),
+                  ),
+                  _TelegramCardGroup(
+                    backgroundColor: cardBg,
+                    borderColor: cardBorder,
+                    children: [
+                      _TelegramTile(
+                        iconWidget: _buildTgIcon(Icons.video_library_rounded, const Color(0xFF2AABEE)),
+                        title: "Extracted Videos & Links",
+                        subtitle: "$extractedCount total video streams saved",
+                        trailingBadge: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: tgCyan,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            "$extractedCount",
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        onTap: () => _navigateTo(context, const ExtractedLinksScreen()),
+                      ),
+                      _TelegramTile(
+                        iconWidget: _buildTgIcon(Icons.history_rounded, const Color(0xFF38BDF8)),
+                        title: "Watch History",
+                        subtitle: "${watchHistoryLinks.length} videos in history",
+                        onTap: () => _navigateTo(context, const HistoryScreen()),
+                      ),
+                      _TelegramTile(
+                        iconWidget: _buildTgIcon(Icons.bookmark_rounded, const Color(0xFF10B981)),
+                        title: "Saved Bookmarks",
+                        subtitle: "${savedLinks.length} pinned links",
+                        isLast: true,
+                        onTap: () => _navigateTo(context, const ExtractedLinksScreen(mode: 'Saved')),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  // 3. ⚙️ APP SETTINGS (Genuine App Features)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 8, bottom: 6),
+                    child: Text(
+                      "Settings",
+                      style: TextStyle(
+                        color: tgCyan,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.3,
+                      ),
+                    ),
+                  ),
+                  _TelegramCardGroup(
+                    backgroundColor: cardBg,
+                    borderColor: cardBorder,
+                    children: [
+                      // Account Details
+                      _TelegramTile(
+                        iconWidget: _buildTgIcon(Icons.person_rounded, const Color(0xFF2AABEE)),
+                        title: "Account Details",
+                        subtitle: "Username, UID, Email & Profile",
+                        onTap: () => _navigateTo(context, const AccountDetailsScreen()),
+                      ),
+                      // Playback & Video Scraper Engine
+                      _TelegramTile(
+                        iconWidget: _buildTgIcon(Icons.play_circle_fill_rounded, const Color(0xFFA855F7)),
+                        title: "Playback & Video Engine",
+                        subtitle: "Scrapers, MP4 streaming & resolution",
+                        onTap: () => _navigateTo(context, const PlaybackSettingsScreen()),
+                      ),
+                      // Appearance & Chat Wallpaper Themes
+                      _TelegramTile(
+                        iconWidget: _buildTgIcon(Icons.palette_rounded, const Color(0xFFF59E0B)),
+                        title: "Appearance & Chat Themes",
+                        subtitle: "Theme colors, wallpaper brightness & dark mode",
+                        onTap: () => _navigateTo(context, const AppearanceSettingsScreen()),
+                      ),
+                      // App Lock & PIN Security
+                      _TelegramTile(
+                        iconWidget: _buildTgIcon(Icons.lock_rounded, const Color(0xFF10B981)),
+                        title: "App Lock & PIN Security",
+                        subtitle: "4-digit security lock & biometric passkey",
+                        onTap: () => _navigateTo(context, const AppLockSettingsScreen()),
+                      ),
+                      // Privacy & Sessions
+                      _TelegramTile(
+                        iconWidget: _buildTgIcon(Icons.security_rounded, const Color(0xFF0284C7)),
+                        title: "Privacy & Active Sessions",
+                        subtitle: "Encryption, security rules & active session",
+                        onTap: () => _navigateTo(context, const SecurityScreen()),
+                      ),
+                      // Data & Storage Management
+                      _TelegramTile(
+                        iconWidget: _buildTgIcon(Icons.sd_storage_rounded, const Color(0xFFF97316)),
+                        title: "Data & Storage Management",
+                        subtitle: "Media cache cleanup & JSON backup",
+                        onTap: () => _navigateTo(context, const DataStorageScreen()),
+                      ),
+                      // 18+ Adult Content Filter
+                      _TelegramTile(
+                        iconWidget: _buildTgIcon(Icons.shield_rounded, const Color(0xFFEC4899)),
+                        title: "18+ Adult Content Settings",
+                        subtitle: PlaybackSettingsService.hideAllApp18Plus
+                            ? "Hidden Everywhere"
+                            : (PlaybackSettingsService.filterPublicFeed18Plus ? "Public Feed Hidden" : "Allowed"),
+                        isLast: true,
+                        onTap: () => _navigateTo(context, const AdultContentSettingsScreen()),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  // 4. 🪙 WALLET & ADMIN SECTION (Real Features)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 8, bottom: 6),
+                    child: Text(
+                      "Wallet & Management",
+                      style: TextStyle(
+                        color: tgCyan,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.3,
+                      ),
+                    ),
+                  ),
+                  _TelegramCardGroup(
+                    backgroundColor: cardBg,
+                    borderColor: cardBorder,
+                    children: [
+                      _TelegramTile(
+                        iconWidget: _buildTgIcon(Icons.account_balance_wallet_rounded, const Color(0xFFF59E0B)),
+                        title: "My Wallet & Earnings",
+                        subtitle: "Balance, payouts & transaction history",
+                        trailingBadge: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF59E0B).withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.6)),
+                          ),
+                          child: Text(
+                            "₹${balance.toStringAsFixed(2)}",
+                            style: const TextStyle(
+                              color: Color(0xFFF59E0B),
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        isLast: authUser.email.toLowerCase() != 'jupiterbania009@gmail.com',
+                        onTap: () => _navigateTo(context, const WalletScreen()),
+                      ),
+                      if (authUser.email.toLowerCase() == 'jupiterbania009@gmail.com')
+                        _TelegramTile(
+                          iconWidget: _buildTgIcon(Icons.admin_panel_settings_rounded, const Color(0xFFEF4444)),
+                          title: "Admin Control Panel",
+                          subtitle: "Manage Cloudflare R2, users & withdrawals",
+                          trailingBadge: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: Colors.redAccent,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Text(
+                              "ADMIN",
+                              style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                          isLast: true,
+                          onTap: () => _navigateTo(context, const AdminPanelScreen()),
+                        ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  // 5. ❓ HELP & FEEDBACK SECTION (Real Features)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 8, bottom: 6),
+                    child: Text(
+                      "Help & Support",
+                      style: TextStyle(
+                        color: tgCyan,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.3,
+                      ),
+                    ),
+                  ),
+                  _TelegramCardGroup(
+                    backgroundColor: cardBg,
+                    borderColor: cardBorder,
+                    children: [
+                      _TelegramTile(
+                        iconWidget: _buildTgIcon(Icons.quiz_outlined, const Color(0xFF2AABEE)),
+                        title: "Help & FAQs",
+                        subtitle: "Common questions about link saving & video extraction",
+                        onTap: () => _navigateTo(context, const HelpFaqScreen()),
+                      ),
+                      _TelegramTile(
+                        iconWidget: _buildTgIcon(Icons.rate_review_outlined, const Color(0xFFF59E0B)),
+                        title: "Send Feedback & Bug Report",
+                        subtitle: "Report scraper issues or request new features",
+                        onTap: () => _navigateTo(context, const FeedbackScreen()),
+                      ),
+                      _TelegramTile(
+                        iconWidget: _buildTgIcon(Icons.info_outline_rounded, const Color(0xFF10B981)),
+                        title: "About LinkStream Play",
+                        subtitle: "App v1.0.0, Cloudflare R2 & terms",
+                        isLast: true,
+                        onTap: () => _navigateTo(context, const AboutAppScreen()),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 18),
+
+                  // 6. 🚪 LOGOUT & DELETE ACCOUNT BUTTONS (Clean Telegram Style)
+                  _TelegramCardGroup(
+                    backgroundColor: cardBg,
+                    borderColor: cardBorder,
+                    children: [
+                      _TelegramTile(
+                        iconWidget: _buildTgIcon(Icons.logout_rounded, const Color(0xFFEF4444)),
+                        title: "Sign Out",
+                        titleColor: const Color(0xFFEF4444),
+                        subtitle: "Sign out of your active session",
+                        isLast: false,
+                        onTap: () => _handleLogout(context),
+                      ),
+                      _TelegramTile(
+                        iconWidget: _buildTgIcon(Icons.delete_forever_rounded, const Color(0xFFDC2626)),
+                        title: "Delete Account",
+                        titleColor: const Color(0xFFEF4444),
+                        subtitle: "Permanently delete account, chat caches & data",
+                        isLast: true,
+                        onTap: () => _handleDeleteAccount(context),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 20),
+
+                  // 7. 🏷️ FOOTER APP VERSION
+                  const Center(
+                    child: Column(
+                      children: [
+                        Text(
+                          "URL Video Stream v1.0.0",
+                          style: TextStyle(
+                            color: Color(0xFF6C7883),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          "Cloudflare R2 & P2P Stream Engine",
+                          style: TextStyle(
+                            color: Color(0xFF53606C),
+                            fontSize: 10.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 20),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInitialAvatar(dynamic authUser) {
+    return Center(
+      child: Text(
+        authUser.displayName.isNotEmpty
+            ? authUser.displayName[0].toUpperCase()
+            : "U",
+        style: const TextStyle(
+          fontSize: 36,
+          fontWeight: FontWeight.bold,
+          color: Colors.white,
+        ),
+      ),
+    );
+  }
+
+  static Widget _buildTgIcon(IconData icon, Color color) {
+    return Container(
+      width: 32,
+      height: 32,
+      decoration: BoxDecoration(
+        color: color,
+        shape: BoxShape.circle,
+      ),
+      child: Center(
+        child: Icon(icon, color: Colors.white, size: 18),
+      ),
+    );
+  }
+}
+
+// ── TELEGRAM CARD GROUP CONTAINER ───────────────────────────────────────────
+class _TelegramCardGroup extends StatelessWidget {
+  final List<Widget> children;
+  final Color backgroundColor;
+  final Color borderColor;
+
+  const _TelegramCardGroup({
+    required this.children,
+    required this.backgroundColor,
+    required this.borderColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: borderColor, width: 0.8),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.2),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: children,
+        ),
+      ),
+    );
+  }
+}
+
+// ── TELEGRAM LIST TILE ───────────────────────────────────────────────────────
+class _TelegramTile extends StatelessWidget {
+  final Widget iconWidget;
+  final String title;
+  final Color? titleColor;
+  final String? subtitle;
+  final Widget? trailingBadge;
+  final bool isLast;
+  final VoidCallback onTap;
+
+  const _TelegramTile({
+    required this.iconWidget,
+    required this.title,
+    this.titleColor,
+    this.subtitle,
+    this.trailingBadge,
+    this.isLast = false,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        splashColor: Colors.white.withValues(alpha: 0.08),
+        highlightColor: Colors.white.withValues(alpha: 0.04),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              child: Row(
+                children: [
+                  iconWidget,
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: TextStyle(
+                            color: titleColor ?? Colors.white,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (subtitle != null && subtitle!.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            subtitle!,
+                            style: const TextStyle(
+                              color: Color(0xFF8E9AA8),
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (trailingBadge != null) ...[
+                    trailingBadge!,
+                    const SizedBox(width: 8),
+                  ],
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: Color(0xFF5E6B78),
+                    size: 19,
+                  ),
+                ],
+              ),
+            ),
+            if (!isLast)
+              const Divider(
+                color: Color(0xFF232E3C),
+                height: 1,
+                indent: 60,
+                endIndent: 0,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

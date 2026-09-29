@@ -1,0 +1,390 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+import 'providers/auth_provider.dart';
+import 'providers/link_provider.dart';
+import 'providers/album_provider.dart';
+import 'providers/wallet_provider.dart';
+import 'providers/coupon_provider.dart';
+import 'providers/favourite_channels_provider.dart';
+import 'providers/in_app_mini_player_provider.dart';
+import 'providers/watch_party_provider.dart';
+import 'providers/theme_provider.dart';
+import 'providers/direct_chat_provider.dart';
+import 'providers/direct_call_provider.dart';
+import 'providers/hd_movies_provider.dart';
+import 'models/direct_connection_model.dart';
+import 'services/local_db_cache_service.dart';
+import 'services/playback_settings_service.dart';
+import 'services/watch_history_service.dart';
+import 'services/media_notification_service.dart';
+import 'services/app_notification_service.dart';
+import 'services/domain_resolver_service.dart';
+import 'services/chat_theme_service.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:video_player_media_kit/video_player_media_kit.dart';
+import 'views/auth/login_screen.dart';
+import 'views/main_layout_screen.dart';
+import 'views/splash/splash_screen.dart';
+import 'views/chat/widgets/incoming_call_overlay_widget.dart';
+import 'views/chat/widgets/floating_call_pip_overlay.dart';
+import 'views/chat/direct_chat_screen.dart';
+import 'views/chat/sub_screens/direct_call_screen.dart';
+import 'providers/app_lock_provider.dart';
+import 'views/auth/app_lock_screen.dart';
+import 'widgets/in_app_mini_player_bar.dart';
+import 'utils/constants.dart';
+
+class _MyHttpOverrides extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    return super.createHttpClient(context)
+      ..badCertificateCallback =
+          (X509Certificate cert, String host, int port) => true;
+  }
+}
+
+void _handleNotificationPayload(String payload) async {
+  try {
+    final data = jsonDecode(payload) as Map<String, dynamic>;
+    final type = data['type'];
+
+    if (type == 'chat') {
+      final connectionId = data['connectionId'] as String?;
+      if (connectionId != null && connectionId.isNotEmpty) {
+        final navContext = appNavigatorKey.currentContext;
+        if (navContext != null) {
+          final chatProvider = navContext.read<DirectChatProvider>();
+          DirectConnectionModel? targetConn;
+          try {
+            targetConn = chatProvider.connections.firstWhere(
+              (c) => c.connectionId == connectionId,
+            );
+          } catch (_) {}
+
+          if (targetConn != null) {
+            appNavigatorKey.currentState?.push(
+              MaterialPageRoute(
+                builder: (_) => DirectChatScreen(connection: targetConn!),
+              ),
+            );
+          }
+        }
+      }
+    } else if (type == 'call') {
+      final navContext = appNavigatorKey.currentContext;
+      if (navContext != null && navContext.mounted) {
+        final callProvider = navContext.read<DirectCallProvider>();
+        final incoming = callProvider.incomingCall;
+        if (incoming != null) {
+          await callProvider.answerCall(incoming);
+          appNavigatorKey.currentState?.push(
+            MaterialPageRoute(
+              builder: (_) => DirectCallScreen(call: incoming),
+            ),
+          );
+        }
+      }
+    }
+  } catch (e) {
+    debugPrint("handleNotificationPayload error: $e");
+  }
+}
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // Enable high-performance, hardware-accelerated video playback powered by libmpv (MediaKit)
+  // This solves MKV seeking (EOF Cues index), 10-bit HEVC x265, dual audio, and smooth skipping
+  try {
+    if (!kIsWeb) {
+      MediaKit.ensureInitialized();
+      VideoPlayerMediaKit.ensureInitialized(
+        android: true,
+        windows: true,
+        linux: true,
+        macOS: true,
+        iOS: true,
+      );
+    }
+  } catch (e) {
+    debugPrint("MediaKit initialization note: $e");
+  }
+
+  // In debug mode only, allow legacy/self-signed certificates if testing custom local CDNs
+  if (kDebugMode) {
+    HttpOverrides.global = _MyHttpOverrides();
+  }
+
+  // Boost image cache capacity for butter-smooth scrolling & instant rendering
+  try {
+    PaintingBinding.instance.imageCache.maximumSize = 300;
+    PaintingBinding.instance.imageCache.maximumSizeBytes = 150 * 1024 * 1024;
+  } catch (_) {}
+
+  // Safe fast local startup initializations with error handling
+  try {
+    await LocalDbCacheService.instance.prewarm();
+    await PlaybackSettingsService.loadSettings();
+    await WatchHistoryService.loadAll();
+    await ChatThemeService.instance.init();
+  } catch (e) {
+    debugPrint("PlaybackSettings / WatchHistory / ChatTheme / Cache error: $e");
+  }
+
+  // Non-blocking background initializations so Windows PC & Mobile render UI instantly
+  Future.microtask(() async {
+    try {
+      await MediaNotificationService.init();
+    } catch (e) {
+      debugPrint("MediaNotification error: $e");
+    }
+
+    try {
+      await AppNotificationService.init(
+        onTapped: (payload) {
+          _handleNotificationPayload(payload);
+        },
+      );
+    } catch (e) {
+      debugPrint("AppNotificationService init note: $e");
+    }
+
+    try {
+      await DomainResolverService.initializeHotPicSync();
+    } catch (e) {
+      debugPrint("DomainResolverService init note: $e");
+    }
+  });
+
+  // Lock to portrait only on mobile devices (allow widescreen/resizing on PC desktop & web)
+  try {
+    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.portraitDown,
+      ]);
+    }
+  } catch (_) {}
+
+  // Transparent system UI bars
+  try {
+    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.light,
+      systemNavigationBarColor: Color(0xFF26282B),
+      systemNavigationBarIconBrightness: Brightness.light,
+    ));
+  } catch (_) {}
+
+  runApp(const LinkSaverApp());
+}
+
+/// Global bouncy scroll everywhere with desktop mouse & trackpad dragging support
+class _AppScrollBehavior extends ScrollBehavior {
+  const _AppScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => {
+        PointerDeviceKind.touch,
+        PointerDeviceKind.mouse,
+        PointerDeviceKind.trackpad,
+        PointerDeviceKind.stylus,
+      };
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) =>
+      const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
+
+  @override
+  Widget buildScrollbar(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) =>
+      child; // Use custom scrollbar from theme
+}
+
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
+
+class LinkSaverApp extends StatelessWidget {
+  const LinkSaverApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => ThemeProvider()),
+        ChangeNotifierProvider(create: (_) => AuthProvider()),
+        ChangeNotifierProvider(create: (_) => LinkProvider()),
+        ChangeNotifierProvider(create: (_) => AlbumProvider()),
+        ChangeNotifierProvider(create: (_) => WalletProvider()),
+        ChangeNotifierProvider(create: (_) => CouponProvider()),
+        ChangeNotifierProvider(create: (_) => FavouriteChannelsProvider()),
+        ChangeNotifierProvider(create: (_) => AppLockProvider()),
+        ChangeNotifierProvider(create: (_) => InAppMiniPlayerProvider()),
+        ChangeNotifierProvider(create: (_) => WatchPartyProvider()),
+        ChangeNotifierProvider(create: (_) => DirectChatProvider()),
+        ChangeNotifierProvider(create: (_) => DirectCallProvider()),
+        ChangeNotifierProvider(create: (_) => HdMoviesProvider()),
+      ],
+      child: Consumer<ThemeProvider>(
+        builder: (context, themeProvider, _) {
+          return MaterialApp(
+            navigatorKey: appNavigatorKey,
+            title: 'EV',
+            debugShowCheckedModeBanner: false,
+            theme: themeProvider.themeData,
+            scrollBehavior: const _AppScrollBehavior(),
+            builder: (context, child) {
+              return AppLockLifecycleWrapper(
+                child: Stack(
+                  children: [
+                    ?child,
+                    const Positioned.fill(
+                      child: InAppMiniPlayerBar(),
+                    ),
+                    const IncomingCallOverlayWidget(),
+                    const FloatingCallPipOverlay(),
+                  ],
+                ),
+              );
+            },
+            home: const SplashScreen(),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class AppLockLifecycleWrapper extends StatefulWidget {
+  final Widget child;
+  const AppLockLifecycleWrapper({super.key, required this.child});
+
+  @override
+  State<AppLockLifecycleWrapper> createState() => _AppLockLifecycleWrapperState();
+}
+
+class _AppLockLifecycleWrapperState extends State<AppLockLifecycleWrapper> with WidgetsBindingObserver {
+  bool _isBackgrounded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final lockProvider = context.read<AppLockProvider>();
+
+    // Only lock when app is truly sent to background / paused, not on transient system dialogs (inactive)
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      if (!_isBackgrounded) {
+        setState(() {
+          _isBackgrounded = true;
+        });
+      }
+
+      // 1. Timed or Instant App Lock on pause/minimize
+      lockProvider.onAppPaused();
+
+      // 2. Stop hidden audio if mini player is not visible
+      try {
+        final miniPlayer = context.read<InAppMiniPlayerProvider>();
+        if (!miniPlayer.isVisible) {
+          miniPlayer.forcePauseIfInvisible();
+        }
+      } catch (_) {}
+    } else if (state == AppLifecycleState.resumed) {
+      if (_isBackgrounded) {
+        setState(() {
+          _isBackgrounded = false;
+        });
+      }
+
+      // Check background elapsed time against configured lock delay
+      lockProvider.onAppResumed();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lockProvider = context.watch<AppLockProvider>();
+
+    if (!lockProvider.isInitialized) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        body: Center(child: CircularProgressIndicator(color: AppColors.primaryLight)),
+      );
+    }
+
+    final isLocked = lockProvider.isLockEnabled && !lockProvider.isUnlocked;
+    final showBlackCurtain = _isBackgrounded && lockProvider.isLockEnabled && lockProvider.isBlackScreenOnMinimize;
+
+    return Stack(
+      children: [
+        widget.child,
+        if (showBlackCurtain)
+          const Positioned.fill(
+            child: ColoredBox(
+              color: Colors.black,
+            ),
+          ),
+        if (isLocked && !showBlackCurtain)
+          Positioned.fill(
+            child: Material(
+              color: Colors.transparent,
+              child: AppLockScreen(
+                mode: AppLockMode.unlock,
+                onSuccess: () {
+                  lockProvider.setUnlocked(true);
+                },
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class AuthWrapper extends StatelessWidget {
+  const AuthWrapper({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+
+    if (!auth.isAuthInitialized) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        body: Center(
+          child: CircularProgressIndicator(color: AppColors.primaryLight),
+        ),
+      );
+    }
+
+    if (auth.isAuthenticated) {
+      // Load favourite channels for this user once
+      final favs = context.read<FavouriteChannelsProvider>();
+      if (!favs.isLoaded) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          favs.load(auth.userModel.uid);
+        });
+      }
+      return const MainLayoutScreen();
+    }
+    return const LoginScreen();
+  }
+}

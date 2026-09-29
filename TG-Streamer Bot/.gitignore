@@ -1,0 +1,23 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Pyrogram session files
+*.session
+*.session-journal
+
+# Environment variables & secrets
+.env
+
+# Virtual environments
+venv/
+env/
+.venv/
+
+# OS specific
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log

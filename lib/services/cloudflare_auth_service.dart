@@ -1,0 +1,264 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import '../models/user_model.dart';
+import '../utils/constants.dart';
+
+/// Central Cloudflare Edge Auth Service with Serverless JWT & D1 Edge Database
+class CloudflareAuthService {
+  static final CloudflareAuthService instance = CloudflareAuthService._internal();
+  CloudflareAuthService._internal();
+
+  static const String _keyToken = 'cf_auth_token';
+  static const String _keyUserData = 'cf_auth_user_data';
+
+  UserModel? _currentUser;
+  String? _jwtToken;
+
+  UserModel? get currentUserModel => _currentUser;
+  String? get jwtToken => _jwtToken;
+  bool get isAuthenticated => _currentUser != null;
+
+  String get _baseUrl => AppConstants.cfWorkerHost.replaceAll(RegExp(r'/+$'), '');
+
+  Map<String, String> get _headers => {
+        'Content-Type': 'application/json',
+        if (_jwtToken != null) 'Authorization': 'Bearer $_jwtToken',
+      };
+
+  /// Initialize and restore stored session from SharedPreferences
+  Future<UserModel?> restoreSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _jwtToken = prefs.getString(_keyToken);
+      final rawUser = prefs.getString(_keyUserData);
+
+      if (rawUser != null && rawUser.isNotEmpty) {
+        final data = jsonDecode(rawUser) as Map<String, dynamic>;
+        _currentUser = UserModel(
+          uid: data['uid'] ?? 'guest',
+          email: data['email'] ?? '',
+          displayName: data['displayName'] ?? 'User',
+          photoUrl: data['photoUrl'] ?? '',
+          createdAt: data['createdAt'] != null
+              ? DateTime.tryParse(data['createdAt']) ?? DateTime.now()
+              : DateTime.now(),
+        );
+        debugPrint("✅ Restored Cloudflare session for: ${_currentUser?.email}");
+        return _currentUser;
+      }
+    } catch (e) {
+      debugPrint("CloudflareAuthService restoreSession error: $e");
+    }
+    return null;
+  }
+
+  /// Sign Up with Email & Password
+  Future<UserModel> signUpWithEmail({
+    required String email,
+    required String password,
+    String? displayName,
+  }) async {
+    final uri = Uri.parse("$_baseUrl/api/auth/register");
+    final body = jsonEncode({
+      'email': email.trim(),
+      'password': password,
+      'displayName': displayName?.trim() ?? email.split('@').first,
+    });
+
+    try {
+      final res = await http.post(uri, headers: _headers, body: body).timeout(const Duration(seconds: 12));
+      final json = jsonDecode(res.body) as Map<String, dynamic>;
+
+      if (res.statusCode >= 200 && res.statusCode < 300 && json['success'] == true) {
+        _jwtToken = json['token'];
+        final u = json['user'];
+        _currentUser = UserModel(
+          uid: u['uid'] ?? '',
+          email: u['email'] ?? email,
+          displayName: u['displayName'] ?? displayName ?? 'User',
+          photoUrl: u['photoUrl'] ?? '',
+          createdAt: DateTime.tryParse(u['createdAt'] ?? '') ?? DateTime.now(),
+        );
+        await _saveSession();
+        return _currentUser!;
+      } else {
+        throw Exception(json['error'] ?? 'Sign up failed. Please try again.');
+      }
+    } catch (e) {
+      debugPrint("Cloudflare signUp error: $e");
+      rethrow;
+    }
+  }
+
+  /// Sign In with Email & Password
+  Future<UserModel> signInWithPassword({
+    required String email,
+    required String password,
+  }) async {
+    final uri = Uri.parse("$_baseUrl/api/auth/login");
+    final body = jsonEncode({
+      'email': email.trim(),
+      'password': password,
+    });
+
+    try {
+      final res = await http.post(uri, headers: _headers, body: body).timeout(const Duration(seconds: 12));
+      final json = jsonDecode(res.body) as Map<String, dynamic>;
+
+      if (res.statusCode >= 200 && res.statusCode < 300 && json['success'] == true) {
+        _jwtToken = json['token'];
+        final u = json['user'];
+        _currentUser = UserModel(
+          uid: u['uid'] ?? '',
+          email: u['email'] ?? email,
+          displayName: u['displayName'] ?? 'User',
+          photoUrl: u['photoUrl'] ?? '',
+          createdAt: DateTime.tryParse(u['createdAt'] ?? '') ?? DateTime.now(),
+        );
+        await _saveSession();
+        return _currentUser!;
+      } else {
+        throw Exception(json['error'] ?? 'Invalid email or password.');
+      }
+    } catch (e) {
+      debugPrint("Cloudflare signIn error: $e");
+      rethrow;
+    }
+  }
+
+  /// Send 6-Digit OTP Email (For Verification or Password Reset)
+  Future<Map<String, dynamic>> sendOtp({
+    required String email,
+    String type = 'verification', // 'verification' or 'forgot_password'
+  }) async {
+    final uri = Uri.parse("$_baseUrl/api/auth/send-otp");
+    final body = jsonEncode({
+      'email': email.trim(),
+      'type': type,
+    });
+
+    try {
+      final res = await http.post(uri, headers: _headers, body: body).timeout(const Duration(seconds: 12));
+      final json = jsonDecode(res.body) as Map<String, dynamic>;
+
+      if (res.statusCode >= 200 && res.statusCode < 300 && json['success'] == true) {
+        return json;
+      } else {
+        throw Exception(json['error'] ?? 'Failed to send OTP email.');
+      }
+    } catch (e) {
+      debugPrint("Cloudflare sendOtp error: $e");
+      rethrow;
+    }
+  }
+
+  /// Verify 6-Digit OTP Code
+  Future<bool> verifyOtp({
+    required String email,
+    required String otpCode,
+  }) async {
+    final uri = Uri.parse("$_baseUrl/api/auth/verify-otp");
+    final body = jsonEncode({
+      'email': email.trim(),
+      'otpCode': otpCode.trim(),
+    });
+
+    try {
+      final res = await http.post(uri, headers: _headers, body: body).timeout(const Duration(seconds: 10));
+      final json = jsonDecode(res.body) as Map<String, dynamic>;
+
+      if (res.statusCode >= 200 && res.statusCode < 300 && json['success'] == true) {
+        return true;
+      } else {
+        throw Exception(json['error'] ?? 'Invalid OTP code.');
+      }
+    } catch (e) {
+      debugPrint("Cloudflare verifyOtp error: $e");
+      rethrow;
+    }
+  }
+
+  /// Reset Password with Verified OTP Code
+  Future<void> resetPasswordWithOtp({
+    required String email,
+    required String otpCode,
+    required String newPassword,
+  }) async {
+    final uri = Uri.parse("$_baseUrl/api/auth/reset-password");
+    final body = jsonEncode({
+      'email': email.trim(),
+      'otpCode': otpCode.trim(),
+      'newPassword': newPassword,
+    });
+
+    try {
+      final res = await http.post(uri, headers: _headers, body: body).timeout(const Duration(seconds: 12));
+      final json = jsonDecode(res.body) as Map<String, dynamic>;
+
+      if (res.statusCode >= 200 && res.statusCode < 300 && json['success'] == true) {
+        return;
+      } else {
+        throw Exception(json['error'] ?? 'Failed to reset password.');
+      }
+    } catch (e) {
+      debugPrint("Cloudflare resetPassword error: $e");
+      rethrow;
+    }
+  }
+
+  /// Update User Profile (Display Name / Photo URL)
+  Future<void> updateProfile({
+    String? displayName,
+    String? photoUrl,
+  }) async {
+    if (_currentUser == null) return;
+    final uri = Uri.parse("$_baseUrl/api/auth/update-profile");
+    final body = jsonEncode({
+      'userId': _currentUser!.uid,
+      'displayName': displayName,
+      'photoUrl': photoUrl,
+    });
+
+    try {
+      await http.post(uri, headers: _headers, body: body);
+      _currentUser = UserModel(
+        uid: _currentUser!.uid,
+        email: _currentUser!.email,
+        displayName: displayName ?? _currentUser!.displayName,
+        photoUrl: photoUrl ?? _currentUser!.photoUrl,
+        createdAt: _currentUser!.createdAt,
+      );
+      await _saveSession();
+    } catch (e) {
+      debugPrint("Cloudflare updateProfile error: $e");
+    }
+  }
+
+  /// Sign Out
+  Future<void> signOut() async {
+    _currentUser = null;
+    _jwtToken = null;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_keyToken);
+    await prefs.remove(_keyUserData);
+  }
+
+  Future<void> _saveSession() async {
+    if (_currentUser == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (_jwtToken != null) await prefs.setString(_keyToken, _jwtToken!);
+    await prefs.setString(
+      _keyUserData,
+      jsonEncode({
+        'uid': _currentUser!.uid,
+        'email': _currentUser!.email,
+        'displayName': _currentUser!.displayName,
+        'photoUrl': _currentUser!.photoUrl,
+        'createdAt': _currentUser!.createdAt.toIso8601String(),
+      }),
+    );
+  }
+}

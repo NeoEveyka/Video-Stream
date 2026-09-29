@@ -1,0 +1,1441 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:provider/provider.dart';
+import '../../../models/direct_chat_message_model.dart';
+import '../../../providers/auth_provider.dart';
+import '../../../providers/watch_party_provider.dart';
+import '../../../utils/constants.dart';
+import '../../../services/chat_theme_service.dart';
+import '../../watch_party/watch_party_room_screen.dart';
+import 'chat_inline_video_player.dart';
+import 'chat_media_viewer_dialog.dart';
+import 'chat_reaction_bar_widget.dart';
+import 'chat_voice_player_widget.dart';
+import '../../../models/call_session_model.dart';
+import '../../../providers/direct_call_provider.dart';
+import '../sub_screens/direct_call_screen.dart';
+
+class ChatMessageBubbleWidget extends StatefulWidget {
+  final DirectChatMessageModel message;
+  final List<DirectChatMessageModel>? albumMessages;
+  final bool isMe;
+  final String myUid;
+  final bool animateEntrance;
+  final Function(String emoji) onReact;
+  final VoidCallback onReply;
+  final VoidCallback onDelete;
+
+  const ChatMessageBubbleWidget({
+    super.key,
+    required this.message,
+    this.albumMessages,
+    required this.isMe,
+    required this.myUid,
+    this.animateEntrance = false,
+    required this.onReact,
+    required this.onReply,
+    required this.onDelete,
+  });
+
+  @override
+  State<ChatMessageBubbleWidget> createState() =>
+      _ChatMessageBubbleWidgetState();
+}
+
+class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _animController;
+  Animation<double>? _fadeAnim;
+  Animation<double>? _scaleAnim;
+  Animation<Offset>? _slideAnim;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.animateEntrance) {
+      _animController = AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 220),
+      );
+
+      _fadeAnim = CurvedAnimation(
+        parent: _animController!,
+        curve: Curves.easeOut,
+      );
+
+      _scaleAnim = Tween<double>(begin: 0.94, end: 1.0).animate(
+        CurvedAnimation(
+          parent: _animController!,
+          curve: Curves.easeOutBack,
+        ),
+      );
+
+      _slideAnim = Tween<Offset>(
+        begin: Offset(widget.isMe ? 0.05 : -0.05, 0.12),
+        end: Offset.zero,
+      ).animate(
+        CurvedAnimation(
+          parent: _animController!,
+          curve: Curves.easeOutCubic,
+        ),
+      );
+
+      _animController!.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _animController?.dispose();
+    super.dispose();
+  }
+
+  bool get _isAlbum =>
+      widget.albumMessages != null && widget.albumMessages!.length > 1;
+
+  @override
+  Widget build(BuildContext context) {
+    final message = widget.message;
+    final isMe = widget.isMe;
+    final isMediaMessage = message.type == DirectMessageType.image ||
+        message.type == DirectMessageType.video ||
+        _isAlbum;
+    final timeStr = DateFormat('h:mm a').format(message.timestamp);
+
+    // 0. Telegram Centered System Event Pill for Connection Requests / Acceptances
+    if (message.type == DirectMessageType.connectionAccepted ||
+        message.type == DirectMessageType.connectionRequest) {
+      final isAccepted = message.type == DirectMessageType.connectionAccepted;
+      final displayText = message.text.isNotEmpty
+          ? message.text
+          : (isAccepted
+              ? (isMe
+                  ? "You accepted the chat request! Start chatting."
+                  : "${message.senderName} accepted your chat request! Start chatting.")
+              : (isMe
+                  ? "Chat request sent"
+                  : "${message.senderName} sent you a chat request"));
+
+      return Center(
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          decoration: BoxDecoration(
+            color: const Color(0xFF1E293B).withValues(alpha: 0.8),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.white12),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                isAccepted
+                    ? Icons.celebration_rounded
+                    : Icons.person_add_rounded,
+                color: isAccepted
+                    ? const Color(0xFF10B981)
+                    : const Color(0xFF38BDF8),
+                size: 16,
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  displayText,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final screenWidth = MediaQuery.of(context).size.width;
+    final maxBubbleWidth = screenWidth < 500
+        ? screenWidth * (_isAlbum ? 0.82 : 0.78)
+        : (_isAlbum ? 440.0 : 380.0);
+
+    final bubble = Dismissible(
+      key: Key("msg_${message.id}"),
+      direction: DismissDirection.startToEnd,
+      confirmDismiss: (_) async {
+        widget.onReply();
+        return false;
+      },
+      background: Container(
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.only(left: 16),
+        child: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: AppColors.primaryLight.withValues(alpha: 0.2),
+          ),
+          child: Icon(Icons.reply_rounded,
+              color: AppColors.primaryLight, size: 20),
+        ),
+      ),
+      child: GestureDetector(
+        onLongPress: () {
+          ChatReactionBarWidget.show(
+            context: context,
+            message: message,
+            isMe: isMe,
+            onReact: widget.onReact,
+            onReply: widget.onReply,
+            onDelete: widget.onDelete,
+          );
+        },
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: isMe ? 48.0 : 8.0,
+            right: isMe ? 8.0 : 48.0,
+            bottom: 6.0,
+          ),
+          child: Row(
+            mainAxisAlignment:
+                isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              // Mini Avatar for Received Messages
+              if (!isMe) ...[
+                _buildSenderMiniAvatar(),
+                const SizedBox(width: 6),
+              ],
+              Flexible(
+                child: Container(
+                  constraints: BoxConstraints(
+                    maxWidth: maxBubbleWidth,
+                  ),
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Container(
+                        decoration: BoxDecoration(
+                          color: isMe
+                              ? ChatThemeService.instance.currentTheme.bubbleColorMe
+                              : ChatThemeService.instance.currentTheme.bubbleColorOther,
+                          borderRadius: BorderRadius.only(
+                            topLeft: const Radius.circular(16),
+                            topRight: const Radius.circular(16),
+                            bottomLeft: Radius.circular(isMe ? 16 : 4),
+                            bottomRight: Radius.circular(isMe ? 4 : 16),
+                          ),
+                          border: Border.all(
+                            color: isMe
+                                ? ChatThemeService.instance.currentTheme.accentColor.withValues(alpha: 0.35)
+                                : Colors.white.withValues(alpha: 0.08),
+                            width: 1.2,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.22),
+                              blurRadius: 5,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        padding: isMediaMessage
+                            ? EdgeInsets.zero
+                            : const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 7),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.only(
+                            topLeft: const Radius.circular(16),
+                            topRight: const Radius.circular(16),
+                            bottomLeft: Radius.circular(isMe ? 16 : 4),
+                            bottomRight: Radius.circular(isMe ? 4 : 16),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              // 👤 Sender Name Header for Received Messages
+                              if (!isMe && message.senderName.isNotEmpty)
+                                Padding(
+                                  padding: isMediaMessage
+                                      ? const EdgeInsets.fromLTRB(10, 7, 10, 4)
+                                      : const EdgeInsets.only(bottom: 3),
+                                  child: Text(
+                                    message.senderName,
+                                    style: const TextStyle(
+                                      color: Color(0xFF38BDF8),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                      letterSpacing: 0.2,
+                                    ),
+                                  ),
+                                ),
+
+                              // 1. Quoted Reply Preview
+                              if (message.isReplying && !message.isDeleted)
+                                Padding(
+                                  padding: isMediaMessage
+                                      ? const EdgeInsets.fromLTRB(8, 8, 8, 4)
+                                      : EdgeInsets.zero,
+                                  child: _buildQuotedReplyBox(),
+                                ),
+
+                              // 🚫 WhatsApp Style Deleted Message Bubble
+                              if (message.isDeleted)
+                                _buildDeletedMessageContent(isMe, timeStr)
+                              // 2. Telegram Album Collage Layout (Image 4 reference)
+                              else if (_isAlbum)
+                                _buildAlbumCollageContent(
+                                    context, widget.albumMessages!)
+                              // 3. Single Image with Caption (Image 3 reference)
+                              else if (message.type == DirectMessageType.image)
+                                _buildSingleImageContent(context)
+                              // 4. Video Content
+                              else if (message.type == DirectMessageType.video)
+                                _buildVideoContent(context)
+                              // 5. Audio Content
+                              else if (message.type == DirectMessageType.audio)
+                                _buildAudioContent()
+                              // 6. Watch Party Invite
+                              else if (message.type ==
+                                  DirectMessageType.watchPartyInvite)
+                                _buildWatchPartyInviteContent(context)
+                              // 7. Link Share
+                              else if (message.type == DirectMessageType.linkShare)
+                                _buildLinkShareContent(context)
+                              // 8. Call Log
+                              else if (message.type == DirectMessageType.callLog)
+                                _buildCallLogContent(context)
+                              // 9. Plain Text Message with intrinsic wrapping (and universal fallback)
+                              else
+                                Wrap(
+                                  alignment: WrapAlignment.end,
+                                  crossAxisAlignment: WrapCrossAlignment.end,
+                                  spacing: 8,
+                                  runSpacing: 2,
+                                  children: [
+                                    Text(
+                                      message.text.isNotEmpty ? message.text : " ",
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 14.5,
+                                        height: 1.3,
+                                      ),
+                                    ),
+                                    _buildTimestampAndStatus(isMe, timeStr),
+                                  ],
+                                ),
+
+                              // Non-text, non-image bottom timestamp fallback
+                              if (message.type != DirectMessageType.text &&
+                                  message.type != DirectMessageType.callLog &&
+                                  !isMediaMessage) ...[
+                                const SizedBox(height: 4),
+                                Align(
+                                  alignment: Alignment.bottomRight,
+                                  child: _buildTimestampAndStatus(isMe, timeStr),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+
+                      // 9. Floating Emoji Reaction Badges at Bottom Corner
+                      if (message.reactions.isNotEmpty)
+                        Positioned(
+                          bottom: -10,
+                          right: isMe ? null : 6,
+                          left: isMe ? 6 : null,
+                          child: _buildReactionPill(),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (widget.animateEntrance && _fadeAnim != null && _slideAnim != null && _scaleAnim != null) {
+      return FadeTransition(
+        opacity: _fadeAnim!,
+        child: SlideTransition(
+          position: _slideAnim!,
+          child: ScaleTransition(
+            scale: _scaleAnim!,
+            child: bubble,
+          ),
+        ),
+      );
+    }
+    return bubble;
+  }
+
+  Widget _buildSenderMiniAvatar() {
+    final photo = widget.message.senderPhoto;
+    final name = widget.message.senderName;
+    final initial = name.isNotEmpty ? name[0].toUpperCase() : 'U';
+
+    if (photo.isNotEmpty) {
+      return CircleAvatar(
+        radius: 14,
+        backgroundColor: const Color(0xFF334155),
+        backgroundImage: CachedNetworkImageProvider(photo),
+      );
+    }
+
+    return CircleAvatar(
+      radius: 14,
+      backgroundColor: const Color(0xFF0284C7),
+      child: Text(
+        initial,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 11,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTimestampAndStatus(bool isMe, String timeStr) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        Text(
+          timeStr,
+          style: TextStyle(
+            color: isMe ? Colors.white70 : AppColors.textMuted,
+            fontSize: 10,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        if (isMe) ...[
+          const SizedBox(width: 3.5),
+          _buildStatusTick(widget.message.status),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildStatusTick(MessageDeliveryStatus status) {
+    switch (status) {
+      case MessageDeliveryStatus.sending:
+        return const Icon(
+          Icons.access_time_rounded,
+          color: Colors.white60,
+          size: 11.5,
+        );
+      case MessageDeliveryStatus.sent:
+        return const Icon(
+          Icons.done_rounded,
+          color: Colors.white,
+          size: 13.5,
+        );
+      case MessageDeliveryStatus.delivered:
+        return const Icon(
+          Icons.done_all_rounded,
+          color: Colors.white70,
+          size: 14.5,
+        );
+      case MessageDeliveryStatus.read:
+        return const Icon(
+          Icons.done_all_rounded,
+          color: Colors.white,
+          size: 14.5,
+        );
+    }
+  }
+
+  Widget _buildQuotedReplyBox() {
+    final message = widget.message;
+    final isMe = widget.isMe;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.25),
+        borderRadius: BorderRadius.circular(10),
+        border: Border(
+          left: BorderSide(
+            color: isMe ? Colors.tealAccent : AppColors.primaryLight,
+            width: 3,
+          ),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            message.replyToSenderName ?? 'Friend',
+            style: TextStyle(
+              color: isMe ? Colors.tealAccent : AppColors.primaryLight,
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            message.replyToText ?? '',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildReactionPill() {
+    final message = widget.message;
+    final reactionList = message.reactions.values.toSet().toList();
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xFF262C38),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white12),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.3),
+            blurRadius: 4,
+            offset: const Offset(0, 1),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            reactionList.join(''),
+            style: const TextStyle(fontSize: 12),
+          ),
+          if (message.reactions.length > 1) ...[
+            const SizedBox(width: 3),
+            Text(
+              "${message.reactions.length}",
+              style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // ==========================================
+  // SINGLE IMAGE WITH CAPTION (Image 3)
+  // ==========================================
+  Widget _buildSingleImageContent(BuildContext context) {
+    final message = widget.message;
+    final isMe = widget.isMe;
+    final timeStr = DateFormat('h:mm a').format(message.timestamp);
+    final hasCaption = message.text.isNotEmpty && message.text != '📷 Photo';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        GestureDetector(
+          onTap: () {
+            ChatMediaViewerDialog.show(
+              context,
+              messages: [message],
+              initialIndex: 0,
+              title: message.senderName,
+            );
+          },
+          child: Stack(
+            children: [
+              _buildImageWidget(message, height: 230),
+              // Floating time badge when no caption
+              if (!hasCaption)
+                Positioned(
+                  bottom: 6,
+                  right: 6,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 7, vertical: 2.5),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: _buildTimestampAndStatus(isMe, timeStr),
+                  ),
+                ),
+            ],
+          ),
+        ),
+
+        // Telegram Style Caption Area (Image 3: "Heyy  3:22 PM ✓")
+        if (hasCaption)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 7, 10, 6),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.end,
+              spacing: 8,
+              runSpacing: 2,
+              children: [
+                Text(
+                  message.text,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    height: 1.25,
+                  ),
+                ),
+                _buildTimestampAndStatus(isMe, timeStr),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  // ==========================================
+  // TELEGRAM ALBUM COLLAGE LAYOUT (Image 4)
+  // ==========================================
+  Widget _buildAlbumCollageContent(
+      BuildContext context, List<DirectChatMessageModel> items) {
+    final count = items.length;
+    final isMe = widget.isMe;
+    final timeStr = DateFormat('h:mm a').format(items.last.timestamp);
+
+    // Look for caption in any of the album items
+    String? caption;
+    for (final m in items) {
+      if (m.text.isNotEmpty && m.text != '📷 Photo') {
+        caption = m.text;
+        break;
+      } else if (m.extraData?['caption'] != null &&
+          (m.extraData!['caption'] as String).isNotEmpty) {
+        caption = m.extraData!['caption'];
+        break;
+      }
+    }
+    final hasCaption = caption != null && caption.trim().isNotEmpty;
+
+    Widget collageGrid;
+    if (count == 2) {
+      collageGrid = _buildTwoImagesCollage(context, items);
+    } else if (count == 3) {
+      collageGrid = _buildThreeImagesCollage(context, items);
+    } else if (count == 4) {
+      // EXACT Image 4 reference layout!
+      collageGrid = _buildFourImagesCollage(context, items);
+    } else {
+      collageGrid = _buildMultiImagesCollage(context, items);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Stack(
+          children: [
+            collageGrid,
+            // Floating time badge over bottom-right image if no caption
+            if (!hasCaption)
+              Positioned(
+                bottom: 6,
+                right: 6,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 7, vertical: 2.5),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.55),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: _buildTimestampAndStatus(isMe, timeStr),
+                ),
+              ),
+          ],
+        ),
+
+        // Caption below Album Collage (if any)
+        if (hasCaption)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 7, 10, 6),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.end,
+              spacing: 8,
+              runSpacing: 2,
+              children: [
+                Text(
+                  caption,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    height: 1.25,
+                  ),
+                ),
+                _buildTimestampAndStatus(isMe, timeStr),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildTwoImagesCollage(
+      BuildContext context, List<DirectChatMessageModel> items) {
+    return SizedBox(
+      height: 200,
+      child: Row(
+        children: [
+          Expanded(
+            child: _buildCollageTile(
+              context: context,
+              item: items[0],
+              index: 0,
+              allItems: items,
+            ),
+          ),
+          const SizedBox(width: 2),
+          Expanded(
+            child: _buildCollageTile(
+              context: context,
+              item: items[1],
+              index: 1,
+              allItems: items,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildThreeImagesCollage(
+      BuildContext context, List<DirectChatMessageModel> items) {
+    return SizedBox(
+      height: 260,
+      child: Row(
+        children: [
+          Expanded(
+            flex: 6,
+            child: _buildCollageTile(
+              context: context,
+              item: items[0],
+              index: 0,
+              allItems: items,
+            ),
+          ),
+          const SizedBox(width: 2),
+          Expanded(
+            flex: 4,
+            child: Column(
+              children: [
+                Expanded(
+                  child: _buildCollageTile(
+                    context: context,
+                    item: items[1],
+                    index: 1,
+                    allItems: items,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Expanded(
+                  child: _buildCollageTile(
+                    context: context,
+                    item: items[2],
+                    index: 2,
+                    allItems: items,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 4 Images Telegram Collage Layout (Matching user screenshot 4!)
+  Widget _buildFourImagesCollage(
+      BuildContext context, List<DirectChatMessageModel> items) {
+    return SizedBox(
+      height: 285,
+      child: Row(
+        children: [
+          // Left Column (58% width): Image 0 full height
+          Expanded(
+            flex: 58,
+            child: _buildCollageTile(
+              context: context,
+              item: items[0],
+              index: 0,
+              allItems: items,
+            ),
+          ),
+          const SizedBox(width: 2),
+          // Right Column (42% width): Images 1, 2, 3 stacked vertically
+          Expanded(
+            flex: 42,
+            child: Column(
+              children: [
+                Expanded(
+                  child: _buildCollageTile(
+                    context: context,
+                    item: items[1],
+                    index: 1,
+                    allItems: items,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Expanded(
+                  child: _buildCollageTile(
+                    context: context,
+                    item: items[2],
+                    index: 2,
+                    allItems: items,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Expanded(
+                  child: _buildCollageTile(
+                    context: context,
+                    item: items[3],
+                    index: 3,
+                    allItems: items,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMultiImagesCollage(
+      BuildContext context, List<DirectChatMessageModel> items) {
+    return SizedBox(
+      height: 285,
+      child: Row(
+        children: [
+          Expanded(
+            flex: 58,
+            child: _buildCollageTile(
+              context: context,
+              item: items[0],
+              index: 0,
+              allItems: items,
+            ),
+          ),
+          const SizedBox(width: 2),
+          Expanded(
+            flex: 42,
+            child: Column(
+              children: [
+                Expanded(
+                  child: _buildCollageTile(
+                    context: context,
+                    item: items[1],
+                    index: 1,
+                    allItems: items,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Expanded(
+                  child: _buildCollageTile(
+                    context: context,
+                    item: items[2],
+                    index: 2,
+                    allItems: items,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Expanded(
+                  child: _buildCollageTile(
+                    context: context,
+                    item: items[3],
+                    index: 3,
+                    allItems: items,
+                    overlayBadge: "+${items.length - 3}",
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCollageTile({
+    required BuildContext context,
+    required DirectChatMessageModel item,
+    required int index,
+    required List<DirectChatMessageModel> allItems,
+    String? overlayBadge,
+  }) {
+    return GestureDetector(
+      onTap: () {
+        ChatMediaViewerDialog.show(
+          context,
+          messages: allItems,
+          initialIndex: index,
+          title: item.senderName,
+        );
+      },
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          _buildImageWidget(item),
+          if (overlayBadge != null)
+            Container(
+              color: Colors.black.withValues(alpha: 0.55),
+              child: Center(
+                child: Text(
+                  overlayBadge,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildImageWidget(DirectChatMessageModel message, {double? height}) {
+    final hasLocal = message.localFilePath != null &&
+        File(message.localFilePath!).existsSync();
+    final hasCloud = message.mediaUrl != null && message.mediaUrl!.isNotEmpty;
+
+    if (!hasLocal && !hasCloud) {
+      return Container(
+        height: height ?? 100,
+        alignment: Alignment.center,
+        color: Colors.black38,
+        child: const Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.broken_image_rounded,
+                color: Colors.white54, size: 24),
+            SizedBox(height: 4),
+            Text("Media unavailable",
+                style: TextStyle(color: Colors.white70, fontSize: 11)),
+          ],
+        ),
+      );
+    }
+
+    Widget baseImage;
+    if (hasLocal) {
+      baseImage = Image.file(
+        File(message.localFilePath!),
+        fit: BoxFit.cover,
+        width: double.infinity,
+        height: height,
+        cacheWidth: 600,
+        cacheHeight: height != null ? (height * 2).toInt() : 600,
+        errorBuilder: (context, error, stackTrace) => Container(
+          color: const Color(0xFF1E293B),
+          alignment: Alignment.center,
+          height: height ?? 120,
+          child: const Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.perm_media_rounded, color: Colors.white54, size: 28),
+              SizedBox(height: 4),
+              Text("Media Preview", style: TextStyle(color: Colors.white70, fontSize: 11)),
+            ],
+          ),
+        ),
+      );
+    } else {
+      baseImage = CachedNetworkImage(
+        imageUrl: message.mediaUrl!,
+        fit: BoxFit.cover,
+        width: double.infinity,
+        height: height,
+        memCacheWidth: 600,
+        memCacheHeight: height != null ? (height * 2).toInt() : 600,
+        maxWidthDiskCache: 1000,
+        maxHeightDiskCache: 1000,
+        placeholder: (context, url) => Container(
+          color: const Color(0xFF1E293B),
+          child: const Center(
+            child: SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(
+                  strokeWidth: 2, color: Colors.white54),
+            ),
+          ),
+        ),
+        errorWidget: (context, url, error) => Container(
+          color: const Color(0xFF1E293B),
+          child: const Center(
+            child: Icon(Icons.broken_image_rounded, color: Colors.white54),
+          ),
+        ),
+      );
+    }
+
+    // ⚡ WhatsApp / Telegram Style In-Bubble Uploading Spinner
+    if (message.status == MessageDeliveryStatus.sending) {
+      return Stack(
+        fit: height != null ? StackFit.loose : StackFit.passthrough,
+        alignment: Alignment.center,
+        children: [
+          baseImage,
+          Positioned.fill(
+            child: Container(
+              color: Colors.black.withValues(alpha: 0.35),
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.all(9),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.black.withValues(alpha: 0.65),
+                    border: Border.all(color: Colors.white24, width: 1.2),
+                  ),
+                  child: const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return baseImage;
+  }
+
+  // ==========================================
+  // OTHER MESSAGE TYPES (Video, Audio, Link, etc.)
+  // ==========================================
+  Widget _buildVideoContent(BuildContext context) {
+    final message = widget.message;
+    final isMe = widget.isMe;
+    final timeStr = DateFormat('h:mm a').format(message.timestamp);
+    final hasCaption = message.text.isNotEmpty &&
+        message.text != '🎥 Video' &&
+        message.text != 'Video' &&
+        message.text != '📷 Photo';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Stack(
+          children: [
+            ChatInlineVideoPlayer(
+              message: message,
+              isMe: isMe,
+            ),
+            // Floating time badge over video if no caption
+            if (!hasCaption)
+              Positioned(
+                bottom: 8,
+                right: 8,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 7, vertical: 2.5),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.6),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: _buildTimestampAndStatus(isMe, timeStr),
+                ),
+              ),
+          ],
+        ),
+
+        // Caption below video (if any)
+        if (hasCaption)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 7, 10, 6),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.end,
+              spacing: 8,
+              runSpacing: 2,
+              children: [
+                Text(
+                  message.text,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    height: 1.25,
+                  ),
+                ),
+                _buildTimestampAndStatus(isMe, timeStr),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildAudioContent() {
+    return ChatVoicePlayerWidget(
+      message: widget.message,
+      isMe: widget.isMe,
+    );
+  }
+
+  Widget _buildWatchPartyInviteContent(BuildContext context) {
+    final message = widget.message;
+    final extra = message.extraData ?? {};
+    final roomCode = extra['roomCode']?.toString() ?? '';
+    final videoTitle = extra['videoTitle']?.toString() ?? 'Watch Party';
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.25),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+            color: const Color(0xFFA855F7).withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.live_tv_rounded,
+                  color: Color(0xFFA855F7), size: 18),
+              SizedBox(width: 6),
+              Text(
+                "Watch Party Invitation",
+                style: TextStyle(
+                  color: Color(0xFFA855F7),
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12.5,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            videoTitle,
+            style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+                fontSize: 14),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 8),
+          ElevatedButton.icon(
+            onPressed: () {
+              final auth = context.read<AuthProvider>();
+              final wp = context.read<WatchPartyProvider>();
+              wp.joinRoom(
+                roomCode: roomCode,
+                guestUser: auth.userModel,
+              );
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const WatchPartyRoomScreen(),
+                ),
+              );
+            },
+            icon: const Icon(Icons.play_arrow_rounded, size: 16),
+            label: const Text("Join Party",
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFA855F7),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(
+                  horizontal: 12, vertical: 6),
+              minimumSize: const Size(0, 32),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLinkShareContent(BuildContext context) {
+    final message = widget.message;
+    final extra = message.extraData ?? {};
+    final linkTitle = extra['title']?.toString() ?? message.text;
+    final linkUrl = extra['url']?.toString() ?? '';
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.25),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.link_rounded,
+                  color: Color(0xFF2AABEE), size: 16),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  linkTitle,
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          if (linkUrl.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              linkUrl,
+              style: const TextStyle(color: Colors.tealAccent, fontSize: 11),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// 📞 WhatsApp Style Call Log Card
+  Widget _buildCallLogContent(BuildContext context) {
+    final message = widget.message;
+    final isMe = widget.isMe;
+    final extra = message.extraData ?? {};
+    final isVideo = (extra['callType']?.toString() == 'video') || message.text.toLowerCase().contains('video');
+    final callStatus = extra['callStatus']?.toString().toLowerCase() ?? '';
+    final durationSec = int.tryParse(extra['durationSeconds']?.toString() ?? '0') ?? 0;
+    final timeStr = DateFormat('h:mm a').format(message.timestamp);
+
+    final isMissed = callStatus == 'missed' || (callStatus == 'unanswered' && !isMe);
+    final isDeclined = callStatus == 'declined';
+
+    // Determine status arrow icon and color (WhatsApp Style)
+    final IconData arrowIcon;
+    final Color arrowColor;
+    final String statusLabel;
+
+    if (isMissed) {
+      arrowIcon = Icons.call_received_rounded;
+      arrowColor = const Color(0xFFFF5252);
+      statusLabel = isMe ? "Unanswered" : "Missed";
+    } else if (isDeclined) {
+      arrowIcon = Icons.call_missed_rounded;
+      arrowColor = const Color(0xFFFF5252);
+      statusLabel = "Declined";
+    } else if (durationSec > 0) {
+      arrowIcon = isMe ? Icons.call_made_rounded : Icons.call_received_rounded;
+      arrowColor = const Color(0xFF25D366);
+      final m = durationSec ~/ 60;
+      final s = durationSec % 60;
+      statusLabel = m > 0 ? "$m min $s sec" : "$s sec";
+    } else {
+      arrowIcon = isMe ? Icons.call_made_rounded : Icons.call_received_rounded;
+      arrowColor = isMe ? Colors.white60 : const Color(0xFFFF5252);
+      statusLabel = isMe ? "Cancelled" : "Missed";
+    }
+
+    // Remote peer contact info for one-tap callback
+    final targetUid = isMe
+        ? (extra['receiverId']?.toString() ?? message.receiverId)
+        : (extra['callerId']?.toString() ?? message.senderId);
+    final targetName = isMe
+        ? (extra['receiverName']?.toString() ?? 'Contact')
+        : (extra['callerName']?.toString() ?? message.senderName);
+    final targetPhoto = isMe
+        ? (extra['receiverPhoto']?.toString() ?? '')
+        : (extra['callerPhoto']?.toString() ?? message.senderPhoto);
+
+    return Container(
+      constraints: const BoxConstraints(minWidth: 210),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          // Left Icon Circle
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: isMissed || isDeclined
+                  ? const Color(0xFFFF5252).withValues(alpha: 0.15)
+                  : Colors.white.withValues(alpha: 0.12),
+              border: Border.all(
+                color: isMissed || isDeclined
+                    ? const Color(0xFFFF5252).withValues(alpha: 0.35)
+                    : Colors.white24,
+                width: 1.0,
+              ),
+            ),
+            child: Center(
+              child: Icon(
+                isVideo ? Icons.videocam_rounded : Icons.phone_rounded,
+                color: isMissed || isDeclined ? const Color(0xFFFF5252) : Colors.white,
+                size: 20,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+
+          // Middle Column: Title & Subtitle + Arrow
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  isVideo ? "Video call" : "Voice call",
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Row(
+                  children: [
+                    Icon(
+                      arrowIcon,
+                      color: arrowColor,
+                      size: 13.5,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      statusLabel,
+                      style: TextStyle(
+                        color: isMissed || isDeclined ? const Color(0xFFFF5252) : Colors.white70,
+                        fontSize: 12,
+                        fontWeight: isMissed || isDeclined ? FontWeight.w600 : FontWeight.normal,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      timeStr,
+                      style: const TextStyle(
+                        color: Colors.white38,
+                        fontSize: 10.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+
+          // Right: Direct Call Back Button
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () async {
+                if (targetUid.isEmpty) return;
+                try {
+                  final callProvider = context.read<DirectCallProvider>();
+                  final call = await callProvider.makeCall(
+                    receiverId: targetUid,
+                    receiverName: targetName,
+                    receiverPhoto: targetPhoto,
+                    callType: isVideo ? DirectCallType.video : DirectCallType.audio,
+                  );
+                  if (call != null && context.mounted) {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => DirectCallScreen(call: call),
+                      ),
+                    );
+                  }
+                } catch (e) {
+                  debugPrint("Call back error: $e");
+                }
+              },
+              child: Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: ChatThemeService.instance.currentTheme.accentColor.withValues(alpha: 0.18),
+                  border: Border.all(
+                    color: ChatThemeService.instance.currentTheme.accentColor.withValues(alpha: 0.35),
+                    width: 1.0,
+                  ),
+                ),
+                child: Icon(
+                  isVideo ? Icons.videocam_rounded : Icons.phone_rounded,
+                  color: ChatThemeService.instance.currentTheme.accentColor,
+                  size: 17,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 🚫 WhatsApp Style Deleted Message Content
+  Widget _buildDeletedMessageContent(bool isMe, String timeStr) {
+    final deletedText =
+        isMe ? "You deleted this message" : "This message was deleted";
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.end,
+        spacing: 8,
+        runSpacing: 2,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.block_rounded,
+                size: 14,
+                color: Colors.white38,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                deletedText,
+                style: const TextStyle(
+                  color: Colors.white54,
+                  fontSize: 13.5,
+                  fontStyle: FontStyle.italic,
+                  height: 1.3,
+                ),
+              ),
+            ],
+          ),
+          _buildTimestampAndStatus(isMe, timeStr),
+        ],
+      ),
+    );
+  }
+}

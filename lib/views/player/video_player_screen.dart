@@ -1,0 +1,6546 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+import 'package:video_player/video_player.dart';
+import 'package:chewie/chewie.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+import 'package:youtube_player_flutter/youtube_player_flutter.dart';
+import 'package:provider/provider.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import '../../models/link_model.dart';
+import '../../utils/constants.dart';
+import '../../utils/responsive_util.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/link_provider.dart';
+import '../../providers/album_provider.dart';
+import '../../services/url_extractor_service.dart';
+import '../../services/hls_downloader_service.dart';
+import '../../services/youtube_downloader_service.dart';
+import '../../services/download_notification_service.dart';
+import '../../services/playback_settings_service.dart';
+import '../../services/pip_service.dart';
+import '../../services/watch_history_service.dart';
+import '../../services/recent_stream_service.dart';
+import '../../services/cloudflare_db_service.dart';
+import '../../providers/in_app_mini_player_provider.dart';
+import '../../providers/watch_party_provider.dart';
+import '../../widgets/edit_link_dialog.dart';
+import '../watch_party/watch_party_room_screen.dart';
+import 'fullscreen_video_player.dart';
+
+class VideoPlayerScreen extends StatefulWidget {
+  final LinkModel link;
+  // Optional playlist — pass all album links and the current index for auto-next
+  final List<LinkModel>? playlist;
+  final int playlistIndex;
+
+  final bool isTempPlayback;
+
+  final VideoPlayerController? existingVideoPlayerController;
+  final ChewieController? existingChewieController;
+  final YoutubePlayerController? existingYoutubeController;
+  final bool? existingIsYouTube;
+
+  const VideoPlayerScreen({
+    super.key,
+    required this.link,
+    this.playlist,
+    this.playlistIndex = 0,
+    this.isTempPlayback = false,
+    this.existingVideoPlayerController,
+    this.existingChewieController,
+    this.existingYoutubeController,
+    this.existingIsYouTube,
+  });
+
+  /// Smooth Fade & Slide Page Route transition for opening & closing VideoPlayerScreen
+  static Route<void> route({
+    required LinkModel link,
+    List<LinkModel>? playlist,
+    int playlistIndex = 0,
+    bool isTempPlayback = false,
+    VideoPlayerController? existingVideoPlayerController,
+    ChewieController? existingChewieController,
+    YoutubePlayerController? existingYoutubeController,
+    bool? existingIsYouTube,
+  }) {
+    return PageRouteBuilder(
+      pageBuilder: (context, animation, secondaryAnimation) => VideoPlayerScreen(
+        link: link,
+        playlist: playlist,
+        playlistIndex: playlistIndex,
+        isTempPlayback: isTempPlayback,
+        existingVideoPlayerController: existingVideoPlayerController,
+        existingChewieController: existingChewieController,
+        existingYoutubeController: existingYoutubeController,
+        existingIsYouTube: existingIsYouTube,
+      ),
+      transitionsBuilder: (context, animation, secondaryAnimation, child) {
+        final slideTween = Tween<Offset>(
+          begin: const Offset(0.0, 0.06),
+          end: Offset.zero,
+        ).chain(CurveTween(curve: Curves.easeOutCubic));
+
+        final fadeTween = Tween<double>(begin: 0.0, end: 1.0)
+            .chain(CurveTween(curve: Curves.easeInOut));
+
+        return SlideTransition(
+          position: animation.drive(slideTween),
+          child: FadeTransition(
+            opacity: animation.drive(fadeTween),
+            child: child,
+          ),
+        );
+      },
+      transitionDuration: const Duration(milliseconds: 240),
+      reverseTransitionDuration: const Duration(milliseconds: 200),
+    );
+  }
+
+  /// Extracts YouTube video ID from various YouTube URL formats
+  static String? extractYouTubeId(String url) {
+    return YoutubePlayer.convertUrlToId(url);
+  }
+
+  /// Checks if the URL is a YouTube URL
+  static bool isYouTubeUrl(String url) {
+    final lower = url.toLowerCase();
+    return lower.contains('youtube.com/watch') ||
+        lower.contains('youtu.be/') ||
+        lower.contains('youtube.com/shorts/') ||
+        lower.contains('youtube.com/embed/');
+  }
+
+  /// Checks if URL is a direct playable media file (.mp4, .m3u8, etc)
+  /// Strict check: extension must be in the PATH (before '?'), not just anywhere in the URL.
+  static bool isDirectMediaUrl(String url) {
+    if (url.isEmpty) return false;
+    final lower = url.toLowerCase();
+
+    // Proxied direct media streams (e.g. /api/proxy?url=... or /proxy?url=...)
+    if (lower.contains('/proxy?url=') || lower.contains('/api/proxy?url=')) {
+      try {
+        final uri = Uri.parse(url);
+        final inner = uri.queryParameters['url'] ?? '';
+        if (inner.isNotEmpty) {
+          final innerLower = inner.toLowerCase();
+          final innerPath = innerLower.split('?').first.split('#').first;
+          if (innerPath.endsWith('.mp4') ||
+              innerPath.endsWith('.m3u8') ||
+              innerPath.endsWith('.webm') ||
+              innerPath.endsWith('.mkv') ||
+              innerPath.endsWith('.ts')) {
+            return true;
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (lower.contains('/stream/') || lower.contains('tg-streamer')) {
+      return true;
+    }
+    if (lower.contains('cloudflarestorage.com') ||
+        lower.contains('amazonaws.com') ||
+        lower.contains('firebasestorage.googleapis.com')) {
+      return true;
+    }
+    final pathOnly = lower.split('?').first.split('#').first;
+    return pathOnly.endsWith('.mp4') ||
+        pathOnly.endsWith('.m3u8') ||
+        pathOnly.endsWith('.mov') ||
+        pathOnly.endsWith('.flv') ||
+        pathOnly.endsWith('.webm') ||
+        pathOnly.endsWith('.m4v') ||
+        pathOnly.endsWith('.avi') ||
+        pathOnly.endsWith('.mkv') ||
+        pathOnly.endsWith('.ts') ||
+        pathOnly.endsWith('.mpd');
+  }
+
+  @override
+  State<VideoPlayerScreen> createState() => _VideoPlayerScreenState();
+}
+
+class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindingObserver {
+  late LinkModel _currentLink;
+
+  // Playlist support
+  late List<LinkModel> _playlist;
+  late int _playlistIndex;
+
+  // For regular video player (MP4/stream)
+  VideoPlayerController? _videoPlayerController;
+  ChewieController? _chewieController;
+  String? _activePlayingDirectUrl;
+  Map<String, String>? _activeStreamHeaders;
+
+  // For YouTube player
+  YoutubePlayerController? _youtubeController;
+
+  bool _isYouTube = false;
+  bool _isWebPlayer = false;
+  WebViewController? _webViewController;
+  bool _isInitializing = true;
+  bool _isExtractingInBackground = false;
+  bool _isAutoNextPending = false;
+  bool _userPaused = false; // ignore: prefer_final_fields
+  String _statusMessage = "Loading high-speed video player...";
+  String? _errorMessage;
+  Duration _lastKnownPosition = Duration.zero;
+  String? _lastSyncedDurationForLinkId;
+  double _lastKnownAspectRatio = 16 / 9;
+
+  // Video Quality Selection
+  String _selectedQuality = "Auto (Adaptive)";
+  final Map<String, String> _parsedQualities = {};
+
+  // Recommendation Cache — built once per player session, never reshuffled mid-session.
+  // Only refreshed when a brand-new video is opened from outside the player.
+  List<LinkModel> _cachedRecommendations = [];
+  String _recommendationSessionKey = ''; // tracks which opening-video seeded the cache
+
+  bool _shouldRestoreFullScreen = false;
+  final FocusNode _desktopKeyboardFocusNode = FocusNode();
+
+  void _handleDesktopKeyEvent(KeyEvent event) {
+    if (event is! KeyDownEvent) return;
+    final key = event.logicalKey;
+
+    if (key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.keyK) {
+      if (_isYouTube && _youtubeController != null) {
+        if (_youtubeController!.value.isPlaying) {
+          _youtubeController!.pause();
+        } else {
+          _youtubeController!.play();
+        }
+      } else if (_videoPlayerController != null) {
+        if (_videoPlayerController!.value.isPlaying) {
+          _videoPlayerController!.pause();
+        } else {
+          _videoPlayerController!.play();
+        }
+      }
+    } else if (key == LogicalKeyboardKey.arrowRight || key == LogicalKeyboardKey.keyL) {
+      _seekRelative(10);
+    } else if (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.keyJ) {
+      _seekRelative(-10);
+    } else if (key == LogicalKeyboardKey.keyM) {
+      _toggleMute();
+    } else if (key == LogicalKeyboardKey.escape) {
+      _onBackButtonPressed();
+    }
+  }
+
+  void _seekRelative(int seconds) {
+    if (_isYouTube && _youtubeController != null) {
+      final pos = _youtubeController!.value.position;
+      _youtubeController!.seekTo(pos + Duration(seconds: seconds));
+    } else if (_videoPlayerController != null) {
+      final pos = _videoPlayerController!.value.position;
+      final dur = _videoPlayerController!.value.duration;
+      final target = pos + Duration(seconds: seconds);
+      final clamped = target < Duration.zero
+          ? Duration.zero
+          : (dur > Duration.zero && target > dur ? dur : target);
+      _videoPlayerController!.seekTo(clamped);
+    }
+  }
+
+  void _toggleMute() {
+    if (_isYouTube && _youtubeController != null) {
+      if (_youtubeController!.value.volume > 0) {
+        _youtubeController!.mute();
+      } else {
+        _youtubeController!.unMute();
+      }
+    } else if (_videoPlayerController != null) {
+      final currentVol = _videoPlayerController!.value.volume;
+      _videoPlayerController!.setVolume(currentVol > 0 ? 0.0 : 1.0);
+    }
+  }
+
+  void _prepareForControllerSwitch() {
+    if (_chewieController != null && _chewieController!.isFullScreen) {
+      _shouldRestoreFullScreen = true;
+      try {
+        _chewieController!.exitFullScreen();
+      } catch (_) {}
+    }
+  }
+
+  void _restoreFullScreenIfNeeded() {
+    if (_shouldRestoreFullScreen && mounted && _chewieController != null) {
+      _shouldRestoreFullScreen = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _chewieController != null && !_chewieController!.isFullScreen) {
+          try {
+            _chewieController!.enterFullScreen();
+          } catch (_) {}
+        }
+      });
+    }
+  }
+
+  void _healLinkWithWorkingUrl(String workingUrlOrPath) {
+    if (!mounted) return;
+    try {
+      final cleanExtracted = DomainResolverService.isHotPicUrl(workingUrlOrPath)
+          ? DomainResolverService.extractHotPicRelativePath(workingUrlOrPath)
+          : workingUrlOrPath;
+
+      final updatedLink = _currentLink.copyWith(
+        extractedMp4Url: cleanExtracted,
+        extractedAt: DateTime.now(),
+      );
+      setState(() => _currentLink = updatedLink);
+      context.read<LinkProvider>().updateLink(updatedLink);
+      context.read<AlbumProvider>().updateCachedLinkInAlbums(updatedLink);
+      CloudflareDbService.instance.updateLink(updatedLink);
+    } catch (e) {
+      debugPrint("healLink error: $e");
+    }
+  }
+
+  // Audio Track Selection
+  String _selectedAudioTrack = "Auto / Default";
+  final List<HlsAudioTrack> _parsedAudioTracks = [];
+  String? _rawMasterM3u8Content;
+  String? _rawMasterM3u8Url;
+
+  // Download State & Cancellation
+  bool _isDownloading = false;
+  bool _isFetchingQualities = false;
+  double _downloadProgress = 0.0;
+  String _downloadStatusText = "Downloading video...";
+  DownloadCancellationToken? _cancelToken;
+
+  // Swipe Gesture Seeking HUD
+  double _dragAccumulator = 0.0;
+  bool _showSwipeHUD = false;
+  String _swipeHUDText = "";
+  String _swipeHUDSubtext = "";
+  IconData _swipeHUDIcon = Icons.fast_forward_rounded;
+  Timer? _swipeHUDTimer;
+
+  // Vertical Drag Brightness & Volume HUD
+  static const MethodChannel _nativeChannel =
+      MethodChannel('video.play.in.link_saver/media_scanner');
+  double _brightness = 0.5;
+  double _volume = 0.5;
+  bool _isDraggingLeft = true;
+  bool _showBrightnessHUD = false;
+  bool _showVolumeHUD = false;
+  Timer? _verticalHUDTimer;
+
+  // YouTube Style Double Tap Seeking State
+  bool _showDoubleTapLeft = false;
+  bool _showDoubleTapRight = false;
+  Timer? _doubleTapTimer;
+
+  // 🚀 Playback Speed & 2X Long Press Boost
+  double _currentPlaybackSpeed = 1.0;
+  bool _isLongPressBoosting = false;
+
+  // Countdown cancellation no-op
+  void _cancelCountdown() {}
+
+  // ⏱️ Watch History & Resume Prompt System
+  DateTime? _lastSavedPosTime;
+  int _savedResumePositionMs = 0;
+  bool _showResumePrompt = false;
+  Timer? _resumePromptTimer;
+
+  void _checkSavedWatchPosition() async {
+    final savedMs = await WatchHistoryService.getSavedPositionMs(
+      _currentLink.id,
+      originalUrl: _currentLink.originalUrl,
+    );
+    final cached = WatchHistoryService.getCachedEntry(
+      _currentLink.id,
+      originalUrl: _currentLink.originalUrl,
+    );
+    final totalDur = cached?.totalDurationMs ?? 0;
+
+    if (savedMs > 4000 && (totalDur == 0 || savedMs < totalDur - 4000)) {
+      if (mounted) {
+        setState(() {
+          _savedResumePositionMs = savedMs;
+          _showResumePrompt = true;
+        });
+        _resumePromptTimer?.cancel();
+        _resumePromptTimer = Timer(const Duration(seconds: 12), () {
+          if (mounted && _showResumePrompt) {
+            setState(() => _showResumePrompt = false);
+          }
+        });
+      }
+    }
+  }
+
+  void _onResumePromptSelected(bool resume) {
+    _resumePromptTimer?.cancel();
+    if (!mounted) return;
+    setState(() => _showResumePrompt = false);
+
+    if (resume && _savedResumePositionMs > 0) {
+      final target = Duration(milliseconds: _savedResumePositionMs);
+      if (_isYouTube && _youtubeController != null) {
+        _youtubeController?.seekTo(target);
+        _youtubeController?.play();
+      } else if (_videoPlayerController != null) {
+        _videoPlayerController?.seekTo(target);
+        _videoPlayerController?.play();
+      }
+      _showInPlayerToast("▶ Resumed from ${_formatDurationText(target)}");
+    } else {
+      if (_isYouTube && _youtubeController != null) {
+        _youtubeController?.seekTo(Duration.zero);
+        _youtubeController?.play();
+      } else if (_videoPlayerController != null) {
+        _videoPlayerController?.seekTo(Duration.zero);
+        _videoPlayerController?.play();
+      }
+      WatchHistoryService.savePosition(
+        _currentLink.id,
+        0,
+        totalDurationMs: _videoPlayerController?.value.duration.inMilliseconds ?? 0,
+        link: _currentLink,
+      );
+      _showInPlayerToast("⏮ Playing from start");
+    }
+  }
+
+  String _formatDurationText(Duration d) {
+    final hours = d.inHours;
+    final minutes = d.inMinutes.remainder(60);
+    final seconds = d.inSeconds.remainder(60);
+    if (hours > 0) {
+      return '$hours:${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
+    }
+    return '$minutes:${seconds.toString().padLeft(2, '0')}';
+  }
+
+  void _saveCurrentWatchPosition() {
+    try {
+      if (_isYouTube && _youtubeController != null && _youtubeController!.value.isReady) {
+        final posMs = _youtubeController!.value.position.inMilliseconds;
+        final durMs = _youtubeController!.metadata.duration.inMilliseconds;
+        if (durMs > 0) {
+          final targetPos = (posMs >= durMs - 3000) ? 0 : posMs;
+          WatchHistoryService.savePosition(
+            _currentLink.id,
+            targetPos,
+            totalDurationMs: durMs,
+            link: _currentLink,
+            isTemp: widget.isTempPlayback,
+          );
+          if (widget.isTempPlayback) {
+            RecentStreamService.updatePlaybackPosition(_currentLink.originalUrl, targetPos, durMs);
+          }
+        }
+      } else if (_videoPlayerController != null && _videoPlayerController!.value.isInitialized) {
+        final val = _videoPlayerController!.value;
+        final posMs = val.position.inMilliseconds;
+        final durMs = val.duration.inMilliseconds;
+        if (durMs > 0) {
+          final targetPos = (posMs >= durMs - 3000) ? 0 : posMs;
+          WatchHistoryService.savePosition(
+            _currentLink.id,
+            targetPos,
+            totalDurationMs: durMs,
+            link: _currentLink,
+            isTemp: widget.isTempPlayback,
+          );
+          if (widget.isTempPlayback) {
+            RecentStreamService.updatePlaybackPosition(_currentLink.originalUrl, targetPos, durMs);
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  void _onLongPressStart(LongPressStartDetails details) {
+    if (_videoPlayerController == null || !_videoPlayerController!.value.isInitialized) return;
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _isLongPressBoosting = true;
+    });
+    _videoPlayerController!.setPlaybackSpeed(2.0);
+  }
+
+  void _onLongPressEnd(LongPressEndDetails details) {
+    if (!_isLongPressBoosting) return;
+    setState(() {
+      _isLongPressBoosting = false;
+    });
+    _videoPlayerController?.setPlaybackSpeed(_currentPlaybackSpeed);
+  }
+
+  Widget _buildFullScreenRoute(BuildContext context, VideoPlayerController controller) {
+    final isPortrait = _currentLink.isPortrait ||
+        (controller.value.isInitialized &&
+            (controller.value.size.height > controller.value.size.width ||
+                (controller.value.aspectRatio > 0 && controller.value.aspectRatio < 0.98)));
+
+    final nextIndex = _playlistIndex + 1;
+    final hasNext = nextIndex < _playlist.length;
+    final hasPrevious = _playlistIndex > 0;
+
+    return PopScope(
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) {
+          _currentPlaybackSpeed = PlaybackSettingsService.preferredPlaybackSpeed;
+        }
+      },
+      child: FullScreenVideoPlayer(
+        controller: controller,
+        isPortrait: isPortrait,
+        title: _currentLink.title,
+        qualities: _parsedQualities,
+        selectedQuality: _selectedQuality,
+        onQualityChanged: (label, url) {
+          _changeQuality(label, url);
+        },
+        audioTracks: _parsedAudioTracks.map((t) => t.displayName).toList(),
+        selectedAudioTrack: _selectedAudioTrack,
+        onAudioTrackChanged: (trackName) {
+          final track = _parsedAudioTracks.firstWhere(
+            (t) => t.displayName == trackName || t.rawName == trackName,
+            orElse: () => _parsedAudioTracks.first,
+          );
+          _changeAudioTrack(track);
+        },
+        hasNext: hasNext,
+        hasPrevious: hasPrevious,
+        onNext: hasNext
+            ? () {
+                Navigator.of(context).pop();
+                _playNext();
+              }
+            : null,
+        onPrevious: hasPrevious
+            ? () {
+                Navigator.of(context).pop();
+                _playAtIndex(_playlistIndex - 1);
+              }
+            : null,
+      ),
+    );
+  }
+
+  void _onDoubleTapDown(TapDownDetails details, double screenWidth) {
+    final dx = details.globalPosition.dx;
+    final controller = _videoPlayerController;
+    if (controller == null || !controller.value.isInitialized) return;
+
+    _doubleTapTimer?.cancel();
+
+    if (dx < (screenWidth * 0.42)) {
+      final pos = controller.value.position;
+      final target = pos - const Duration(seconds: 10);
+      controller.seekTo(target < Duration.zero ? Duration.zero : target);
+
+      setState(() {
+        _showDoubleTapLeft = true;
+        _showDoubleTapRight = false;
+      });
+    } else if (dx > (screenWidth * 0.58)) {
+      final pos = controller.value.position;
+      final duration = controller.value.duration;
+      final target = pos + const Duration(seconds: 10);
+      final clamped = (duration > Duration.zero && target > duration) ? duration : target;
+      controller.seekTo(clamped);
+
+      setState(() {
+        _showDoubleTapRight = true;
+        _showDoubleTapLeft = false;
+      });
+    }
+
+    _doubleTapTimer = Timer(const Duration(milliseconds: 650), () {
+      if (mounted) {
+        setState(() {
+          _showDoubleTapLeft = false;
+          _showDoubleTapRight = false;
+        });
+      }
+    });
+  }
+
+  void _onVerticalDragStart(DragStartDetails details, double screenWidth) {
+    _verticalHUDTimer?.cancel();
+    _isDraggingLeft = details.globalPosition.dx < (screenWidth / 2);
+  }
+
+  void _onVerticalDragUpdate(DragUpdateDetails details, double screenHeight) {
+    final delta = -details.primaryDelta! / (screenHeight * 0.5);
+    _verticalHUDTimer?.cancel();
+    setState(() {
+      if (_isDraggingLeft) {
+        _brightness = (_brightness + delta).clamp(0.01, 1.0);
+        _showBrightnessHUD = true;
+        _showVolumeHUD = false;
+        _nativeChannel.invokeMethod('setBrightness', {'brightness': _brightness});
+      } else {
+        _volume = (_volume + delta).clamp(0.0, 1.0);
+        _showVolumeHUD = true;
+        _showBrightnessHUD = false;
+        _nativeChannel.invokeMethod('setVolume', {'volume': _volume});
+        _videoPlayerController?.setVolume(_volume);
+      }
+    });
+  }
+
+  void _onVerticalDragEnd(DragEndDetails details) {
+    _verticalHUDTimer?.cancel();
+    _verticalHUDTimer = Timer(const Duration(milliseconds: 1000), () {
+      if (mounted) {
+        setState(() {
+          _showBrightnessHUD = false;
+          _showVolumeHUD = false;
+        });
+      }
+    });
+
+    // 🚀 Smooth Swipe-Down gesture on player viewport minimizes to Mini Player!
+    if (details.primaryVelocity != null && details.primaryVelocity! > 350) {
+      _onBackButtonPressed();
+    }
+  }
+
+  String _formatDuration(Duration d) {
+    final hours = d.inHours;
+    final minutes = d.inMinutes % 60;
+    final seconds = d.inSeconds % 60;
+    if (hours > 0) {
+      return "$hours:${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}";
+    }
+    return "${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}";
+  }
+
+  /// Automatically monitors and syncs the exact, true video duration from active player to LinkProvider & Firestore
+  void _checkAndSyncRealDuration(Duration d) {
+    if (d <= Duration.zero || _isDisposed || !mounted) return;
+    final formatted = _formatDuration(d);
+    if (formatted.isEmpty || formatted == "00:00" || formatted == "0:00") return;
+
+    // Check if already synchronized for this link in this session
+    if (_lastSyncedDurationForLinkId == _currentLink.id && _currentLink.duration == formatted) {
+      return;
+    }
+
+    if (_currentLink.duration != null && _currentLink.duration!.trim() == formatted) {
+      _lastSyncedDurationForLinkId = _currentLink.id;
+      return;
+    }
+
+    _lastSyncedDurationForLinkId = _currentLink.id;
+
+    if (mounted) {
+      setState(() {
+        _currentLink = _currentLink.copyWith(duration: formatted);
+      });
+    }
+
+    try {
+      if (mounted && _currentLink.id.isNotEmpty) {
+        context.read<LinkProvider>().updateVideoDuration(_currentLink.id, formatted);
+      }
+    } catch (e) {
+      debugPrint("Failed to sync video duration: $e");
+    }
+  }
+
+  void _onHorizontalDragStart(DragStartDetails details) {
+    _dragAccumulator = 0.0;
+    _swipeHUDTimer?.cancel();
+  }
+
+  void _onHorizontalDragUpdate(DragUpdateDetails details) {
+    _dragAccumulator += details.primaryDelta ?? 0;
+
+    final controller = _videoPlayerController;
+    if (controller == null || !controller.value.isInitialized) return;
+
+    final duration = controller.value.duration;
+    if (duration <= Duration.zero) return;
+
+    // Calculate skip seconds (10s per 70px drag)
+    final secondsDelta = (_dragAccumulator / 70.0 * 10).round();
+    if (secondsDelta == 0) return;
+
+    final newPos = controller.value.position + Duration(seconds: secondsDelta);
+    final clampedPos = newPos < Duration.zero
+        ? Duration.zero
+        : (newPos > duration ? duration : newPos);
+
+    _swipeHUDTimer?.cancel();
+    setState(() {
+      _showSwipeHUD = true;
+      _swipeHUDIcon = secondsDelta > 0 ? Icons.fast_forward_rounded : Icons.fast_rewind_rounded;
+      _swipeHUDText = "${secondsDelta > 0 ? '+' : ''}${secondsDelta}s";
+      _swipeHUDSubtext = "${_formatDuration(clampedPos)} / ${_formatDuration(duration)}";
+    });
+  }
+
+  void _onHorizontalDragEnd(DragEndDetails details) {
+    if (_dragAccumulator.abs() < 25) {
+      _dragAccumulator = 0.0;
+      _swipeHUDTimer?.cancel();
+      _swipeHUDTimer = Timer(const Duration(milliseconds: 600), () {
+        if (mounted) {
+          setState(() {
+            _showSwipeHUD = false;
+          });
+        }
+      });
+      return;
+    }
+
+    final controller = _videoPlayerController;
+    if (controller == null || !controller.value.isInitialized) return;
+
+    final duration = controller.value.duration;
+    if (duration <= Duration.zero) return;
+
+    final secondsDelta = (_dragAccumulator / 70.0 * 10).round();
+    if (secondsDelta != 0) {
+      final newPos = controller.value.position + Duration(seconds: secondsDelta);
+      final clampedPos = newPos < Duration.zero
+          ? Duration.zero
+          : (newPos > duration ? duration : newPos);
+
+      controller.seekTo(clampedPos);
+    }
+
+    _swipeHUDTimer?.cancel();
+    _swipeHUDTimer = Timer(const Duration(milliseconds: 1100), () {
+      if (mounted) {
+        setState(() {
+          _showSwipeHUD = false;
+        });
+      }
+    });
+
+    _dragAccumulator = 0.0;
+  }
+
+  void _cancelDownload() {
+    if (_cancelToken != null) {
+      _cancelToken!.cancel();
+    }
+    DownloadNotificationService.showCancelledNotification();
+    if (mounted) {
+      setState(() {
+        _isDownloading = false;
+        _downloadProgress = 0.0;
+        _downloadStatusText = "Download cancelled";
+      });
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("❌ Video download cancelled"),
+          backgroundColor: AppColors.danger,
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  bool _isInSystemPipMode = false;
+  void Function()? _pipModeUnsubscribe;
+  void Function()? _pipActionUnsubscribe;
+
+  void _setupPipListener() {
+    _pipModeUnsubscribe?.call();
+    _pipActionUnsubscribe?.call();
+
+    _pipModeUnsubscribe = PipService.listenPipMode((isPip) {
+      if (mounted) {
+        setState(() {
+          _isInSystemPipMode = isPip;
+        });
+      }
+    });
+
+    _pipActionUnsubscribe = PipService.listenPipAction((action) {
+      if (action == 'play_pause') {
+        _toggleActivePlayPause();
+      }
+    });
+  }
+
+  void _toggleActivePlayPause() {
+    if (_isYouTube && _youtubeController != null) {
+      if (_youtubeController!.value.isPlaying) {
+        _youtubeController!.pause();
+      } else {
+        _youtubeController!.play();
+      }
+    } else if (_videoPlayerController != null) {
+      if (_videoPlayerController!.value.isPlaying) {
+        _videoPlayerController!.pause();
+        _chewieController?.pause();
+      } else {
+        _videoPlayerController!.play();
+      }
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    try {
+      WakelockPlus.enable();
+    } catch (_) {}
+    try {
+      if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+        SystemChrome.setPreferredOrientations([
+          DeviceOrientation.portraitUp,
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ]);
+      }
+    } catch (_) {}
+    WidgetsBinding.instance.addObserver(this);
+    PlaybackSettingsService.loadSettings();
+    _setupPipListener();
+    _currentLink = widget.link;
+    _playlist = widget.playlist ?? [widget.link];
+    _playlistIndex = widget.playlistIndex;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _desktopKeyboardFocusNode.requestFocus();
+    });
+
+    if (widget.existingVideoPlayerController != null || widget.existingYoutubeController != null) {
+      _videoPlayerController = widget.existingVideoPlayerController;
+      _chewieController = widget.existingChewieController;
+      _youtubeController = widget.existingYoutubeController;
+      _isYouTube = widget.existingIsYouTube ?? false;
+      _isInitializing = false;
+
+      if (_isYouTube && _youtubeController != null) {
+        _youtubeController!.addListener(_onYouTubeUpdate);
+      }
+
+      if (_videoPlayerController != null) {
+        _videoPlayerController!.addListener(_onVideoUpdate);
+        if (_chewieController == null && _videoPlayerController!.value.isInitialized) {
+          _chewieController = ChewieController(
+            videoPlayerController: _videoPlayerController!,
+            aspectRatio: null,
+            autoPlay: _videoPlayerController!.value.isPlaying,
+            looping: false,
+            allowFullScreen: true,
+            allowedScreenSleep: false,
+            allowPlaybackSpeedChanging: true,
+            deviceOrientationsOnEnterFullScreen: const [
+              DeviceOrientation.portraitUp,
+              DeviceOrientation.landscapeLeft,
+              DeviceOrientation.landscapeRight,
+            ],
+            deviceOrientationsAfterFullScreen: const [
+              DeviceOrientation.portraitUp,
+              DeviceOrientation.portraitDown,
+            ],
+            routePageBuilder: (context, animation, secondaryAnimation, controllerProvider) {
+              return _buildFullScreenRoute(context, _videoPlayerController!);
+            },
+            bufferingBuilder: (context) => Center(
+              child: CircularProgressIndicator(
+                strokeWidth: 3.0,
+                valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryLight),
+              ),
+            ),
+            materialProgressColors: ChewieProgressColors(
+              playedColor: AppColors.primary,
+              handleColor: AppColors.primaryLight,
+              backgroundColor: Colors.white24,
+              bufferedColor: AppColors.primaryLight.withValues(alpha: 0.4),
+            ),
+          );
+        }
+      }
+    } else {
+      _initializePlayer();
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        context.read<LinkProvider>().recordVideoPlay(_currentLink.id, link: _currentLink);
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    final bool isBackgroundPlay = PlaybackSettingsService.backgroundPlay;
+
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      final bool wasPlaying = (_isYouTube && _youtubeController != null)
+          ? _youtubeController!.value.isPlaying
+          : (_videoPlayerController != null && _videoPlayerController!.value.isPlaying);
+
+      if (isBackgroundPlay && wasPlaying) {
+        // Keep video/audio stream playing smoothly in background ONLY if it was actively playing
+        if (_videoPlayerController != null && _videoPlayerController!.value.isInitialized) {
+          _videoPlayerController!.play();
+        }
+        if (_youtubeController != null) {
+          _youtubeController!.play();
+        }
+      } else {
+        // Explicitly pause playback if background play is disabled OR if video was paused
+        try {
+          _videoPlayerController?.pause();
+          _chewieController?.pause();
+          _youtubeController?.pause();
+        } catch (_) {}
+        PipService.setPipEnabled(enabled: false, isPlaying: false);
+      }
+    } else if (state == AppLifecycleState.resumed) {
+      final isPlaying = (_isYouTube && _youtubeController != null)
+          ? _youtubeController!.value.isPlaying
+          : (_videoPlayerController != null && _videoPlayerController!.value.isPlaying);
+      PipService.setPipEnabled(
+        enabled: PlaybackSettingsService.showMiniPlayer && isPlaying,
+        isPlaying: isPlaying,
+      );
+    }
+  }
+
+  /// Extracts YouTube video ID from various YouTube URL formats
+  static String? extractYouTubeId(String url) {
+    return YoutubePlayer.convertUrlToId(url);
+  }
+
+  /// Checks if the URL is a YouTube URL
+  static bool isYouTubeUrl(String url) {
+    final lower = url.toLowerCase();
+    return lower.contains('youtube.com/watch') ||
+        lower.contains('youtu.be/') ||
+        lower.contains('youtube.com/shorts/') ||
+        lower.contains('youtube.com/embed/');
+  }
+
+  static bool isDirectMediaUrl(String url) => VideoPlayerScreen.isDirectMediaUrl(url);
+
+  bool _isDisposed = false;
+
+  void _stopAndDisposeImmediately() {
+    _playerToastTimer?.cancel();
+    _resumePromptTimer?.cancel();
+    _saveCurrentWatchPosition();
+    try {
+      _videoPlayerController?.pause();
+      _chewieController?.pause();
+      _youtubeController?.pause();
+    } catch (_) {}
+    _disposeControllers();
+  }
+
+  @override
+  void dispose() {
+    _desktopKeyboardFocusNode.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    _pipModeUnsubscribe?.call();
+    _pipActionUnsubscribe?.call();
+    _resumePromptTimer?.cancel();
+    _cancelCountdown();
+    _saveCurrentWatchPosition();
+    _isDisposed = true;
+
+    try {
+      WakelockPlus.disable();
+    } catch (_) {}
+    // Reset window brightness back to system default normal brightness on closing player
+    try {
+      if (!kIsWeb && Platform.isAndroid) {
+        _nativeChannel.invokeMethod('resetBrightness').catchError((_) => null);
+      }
+    } catch (_) {}
+    try {
+      if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+        SystemChrome.setPreferredOrientations([
+          DeviceOrientation.portraitUp,
+          DeviceOrientation.portraitDown,
+        ]);
+      }
+    } catch (_) {}
+
+    // Only disable PipService and stop controllers if they weren't transferred to mini player
+    if (_videoPlayerController != null || _youtubeController != null) {
+      _videoPlayerController?.removeListener(_onVideoUpdate);
+      _youtubeController?.removeListener(_onYouTubeUpdate);
+      PipService.setPipEnabled(enabled: false, isPlaying: false);
+      _stopAndDisposeImmediately();
+    }
+    super.dispose();
+  }
+
+
+  void _disposeControllers() {
+    _cancelCountdown();
+    if (_chewieController != null && _chewieController!.isFullScreen) {
+      try {
+        _chewieController!.exitFullScreen();
+      } catch (_) {}
+    }
+    _videoPlayerController?.removeListener(_onVideoUpdate);
+    _videoPlayerController?.dispose();
+    _videoPlayerController = null;
+    _chewieController?.dispose();
+    _chewieController = null;
+    _youtubeController?.removeListener(_onYouTubeUpdate);
+    _youtubeController?.dispose();
+    _youtubeController = null;
+    _webViewController = null;
+    _isWebPlayer = false;
+  }
+
+  Future<void> _checkWebForDirectVideoUrl(WebViewController webController) async {
+    for (int i = 0; i < 25; i++) {
+      if (_isDisposed || !mounted || !_isWebPlayer) return;
+      await Future.delayed(Duration(milliseconds: 500 * (i + 1)));
+      if (_isDisposed || !mounted || !_isWebPlayer) return;
+
+      try {
+        final result = await webController.runJavaScriptReturningResult(r'''
+          (function() {
+            // 1. Check top-level <video> elements
+            var videos = document.querySelectorAll('video');
+            for (var v = 0; v < videos.length; v++) {
+              var src = videos[v].currentSrc || videos[v].src;
+              if (src && src.startsWith('http') && !src.startsWith('blob:')) {
+                return src;
+              }
+            }
+            // 2. Check <video source> elements
+            var sources = document.querySelectorAll('video source');
+            for (var i = 0; i < sources.length; i++) {
+              if (sources[i].src && sources[i].src.startsWith('http')) {
+                return sources[i].src;
+              }
+            }
+            // 3. Check JWPlayer / VideoJS API instances
+            try {
+              if (window.jwplayer && typeof window.jwplayer === 'function') {
+                var jw = window.jwplayer();
+                if (jw && jw.getPlaylist) {
+                  var pl = jw.getPlaylist();
+                  if (pl && pl[0] && pl[0].file) return pl[0].file;
+                }
+              }
+            } catch(e) {}
+            // 3b. Check KVS flashvars (kt_player)
+            try {
+              if (window.flashvars && window.flashvars.video_url) {
+                return window.flashvars.video_url;
+              }
+              var html = document.documentElement.innerHTML;
+              var fvMatch = html.match(/var\s+flashvars\s*=\s*(\{.*?\});/);
+              if (fvMatch && fvMatch[1]) {
+                var vm = fvMatch[1].match(/video_url\s*:\s*['"]([^'"]+)['"]/);
+                if (vm && vm[1]) return vm[1];
+              }
+            } catch(e) {}
+            // 3c. Check VideoJS (e.g. Eporner EPvideo)
+            try {
+              if (window.videojs) {
+                var vjs = window.videojs('EPvideo') || (typeof window.videojs.getAllPlayers === 'function' ? window.videojs.getAllPlayers()[0] : null);
+                if (vjs && typeof vjs.currentSrc === 'function') {
+                  var vSrc = vjs.currentSrc();
+                  if (vSrc && vSrc.startsWith('http')) return vSrc;
+                }
+              }
+            } catch(e) {}
+            // 4. Check player-x.php?q= base64 payload in DOM
+            try {
+              var html = document.documentElement.innerHTML;
+              var qm = html.match(/player-x\.php\?q=([A-Za-z0-9+/=]+)/i);
+              if (qm && qm[1]) {
+                var decoded = atob(qm[1]);
+                var sm = decoded.match(/src=["']([^"']+\.mp4[^"']*)["']/i);
+                if (sm && sm[1]) return sm[1];
+              }
+              var m = html.match(/(https?:\/\/[^\s"'<>]+\.(?:mp4|m3u8)[^\s"'<>]*)/i);
+              if (m && m[1]) return m[1];
+            } catch(e) {}
+            // 5. Check inside nested iframes
+            try {
+              var frames = document.querySelectorAll('iframe');
+              for (var f = 0; f < frames.length; f++) {
+                try {
+                  var iDoc = frames[f].contentDocument || frames[f].contentWindow.document;
+                  var iVideos = iDoc.querySelectorAll('video');
+                  for (var iv = 0; iv < iVideos.length; iv++) {
+                    var isrc = iVideos[iv].currentSrc || iVideos[iv].src;
+                    if (isrc && isrc.startsWith('http') && !isrc.startsWith('blob:')) {
+                      return isrc;
+                    }
+                  }
+                  var iSources = iDoc.querySelectorAll('video source');
+                  for (var is = 0; is < iSources.length; is++) {
+                    if (iSources[is].src && iSources[is].src.startsWith('http')) {
+                      return iSources[is].src;
+                    }
+                  }
+                } catch(e) {}
+              }
+            } catch(e) {}
+            return '';
+          })();
+        ''');
+
+        String directUrl = result.toString().replaceAll('"', '').replaceAll(r'\"', '').trim();
+        if (directUrl.isNotEmpty && directUrl.startsWith('http')) {
+          debugPrint("🚀 DIRECT STREAM EXTRACTED VIA BACKGROUND SNIFFER: $directUrl");
+          final success = await _tryPlay(directUrl);
+          if (success && mounted) {
+            setState(() {
+              _isWebPlayer = false;
+              _webViewController = null;
+            });
+            _showInPlayerToast("Direct HD stream active!");
+            return;
+          }
+        }
+      } catch (e) {
+        debugPrint("JS extract error: $e");
+      }
+    }
+
+    // Sniffer checks completed — keep interactive Web Player active so user can enjoy the video stream!
+    if (mounted && _isWebPlayer) {
+      debugPrint("Web direct stream sniffer cycle completed. Continuing in interactive Web Player.");
+    }
+  }
+
+  void _initWebPlayer(String url) {
+    _disposeControllers();
+    String targetUrl = url;
+    final lower = url.toLowerCase();
+
+    if (!kIsWeb && Platform.isWindows) {
+      // Windows Desktop: WebView is not supported natively in Flutter.
+      // Extract direct playable stream through Go backend / yt-dlp
+      BackendExtractorService.extract(url).then((res) {
+        if (res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty && mounted) {
+          _tryPlay(res.extractedMp4Url!);
+        } else {
+          UrlExtractorService.extractMediaUrl(url).then((res2) {
+            if (res2.extractedMp4Url != null && res2.extractedMp4Url!.isNotEmpty && mounted) {
+              _tryPlay(res2.extractedMp4Url!);
+            } else if (mounted) {
+              setState(() {
+                _isInitializing = false;
+                _errorMessage = "Web embeds require external browser playback on Windows.\nTap 'Open in Browser' below.";
+              });
+            }
+          });
+        }
+      });
+      return;
+    }
+
+    // Instagram: convert to embed URL
+    if (lower.contains('instagram.com') || lower.contains('instagr.am')) {
+      final RegExp regExp = RegExp(r'instagram\.com/(?:p|reel|tv)/([^/?#&]+)', caseSensitive: false);
+      final match = regExp.firstMatch(url);
+      if (match != null) {
+        final shortcode = match.group(1)!;
+        targetUrl = "https://www.instagram.com/p/$shortcode/embed/captioned/";
+      } else if (!targetUrl.contains('/embed')) {
+        targetUrl = targetUrl.endsWith('/') ? '${targetUrl}embed/captioned/' : '$targetUrl/embed/captioned/';
+      }
+    }
+
+    // Determine appropriate Referer for the target URL
+    String referer = 'https://www.google.com/';
+    if (lower.contains('instagram.com') || lower.contains('instagr.am')) {
+      referer = 'https://www.instagram.com/';
+    } else if (lower.contains('vidsrc.')) {
+      referer = 'https://vidsrc.pm/';
+    } else if (lower.contains('nextgencloudfabric')) {
+      referer = 'https://vidsrc.pm/';
+    } else if (lower.contains('hdmovieschannel') || lower.contains('allmovieland')) {
+      referer = 'https://hdmovieschannel.com/';
+    }
+
+    final controller = WebViewController();
+    controller
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(Colors.black)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onPageStarted: (String url) {},
+          onPageFinished: (String url) {
+            _checkWebForDirectVideoUrl(controller);
+          },
+          onWebResourceError: (WebResourceError error) {},
+        ),
+      )
+      ..loadRequest(
+        Uri.parse(targetUrl),
+        headers: {
+          'User-Agent':
+              'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+          'Referer': referer,
+        },
+      );
+
+    if (mounted) {
+      setState(() {
+        _webViewController = controller;
+        _isWebPlayer = true;
+        _isYouTube = false;
+        _isInitializing = false;
+        _errorMessage = null;
+        _statusMessage = "Connecting to stream server...";
+      });
+
+      // Show a toast so user knows what's happening with JS-protected embeds
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _isWebPlayer) {
+          _showInPlayerToast(
+            "🔍 Extracting direct stream... this may take a few seconds",
+            duration: const Duration(seconds: 6),
+          );
+        }
+      });
+    }
+  }
+
+  bool _isReExtracting = false;
+  bool _wasBuffering = false;
+
+  String? _playerToastMessage;
+  bool _showPlayerToast = false;
+  Timer? _playerToastTimer;
+
+  void _showInPlayerToast(String message, {Duration duration = const Duration(seconds: 3)}) {
+    _playerToastTimer?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _playerToastMessage = message;
+      _showPlayerToast = true;
+    });
+    _playerToastTimer = Timer(duration, () {
+      if (mounted) {
+        setState(() => _showPlayerToast = false);
+      }
+    });
+  }
+
+  int _bufferingEventCount = 0;
+  DateTime? _lastBufferingEventTime;
+  bool _hasAutoSwitchedLowQuality = false;
+
+  void _onVideoUpdate() {
+    if (_videoPlayerController == null || !mounted) return;
+    final value = _videoPlayerController!.value;
+
+    final isPlaying = value.isPlaying;
+    PipService.setPipEnabled(
+      enabled: PlaybackSettingsService.showMiniPlayer && isPlaying,
+      isPlaying: isPlaying,
+    );
+
+    if (value.isInitialized && value.position > Duration.zero) {
+      _lastKnownPosition = value.position;
+    }
+
+    // 📐 Dynamically track true aspect ratio so video is never stretched or squished
+    if (value.isInitialized && value.aspectRatio > 0) {
+      if ((value.aspectRatio - _lastKnownAspectRatio).abs() > 0.02) {
+        _lastKnownAspectRatio = value.aspectRatio;
+        if (mounted) {
+          setState(() {});
+        }
+      }
+    }
+
+    // ⏱️ Auto-monitor & sync 100% accurate video duration from player directly
+    if (value.isInitialized && value.duration > Duration.zero) {
+      _checkAndSyncRealDuration(value.duration);
+
+      final posMs = value.position.inMilliseconds;
+      final durMs = value.duration.inMilliseconds;
+      if (posMs >= durMs - 3000) {
+        WatchHistoryService.savePosition(_currentLink.id, 0, totalDurationMs: durMs, link: _currentLink, isTemp: widget.isTempPlayback);
+        if (widget.isTempPlayback) {
+          RecentStreamService.updatePlaybackPosition(_currentLink.originalUrl, 0, durMs);
+        }
+      } else if (_lastSavedPosTime == null || DateTime.now().difference(_lastSavedPosTime!).inSeconds >= 2) {
+        _lastSavedPosTime = DateTime.now();
+        WatchHistoryService.savePosition(_currentLink.id, posMs, totalDurationMs: durMs, link: _currentLink, isTemp: widget.isTempPlayback);
+        if (widget.isTempPlayback) {
+          RecentStreamService.updatePlaybackPosition(_currentLink.originalUrl, posMs, durMs);
+        }
+      }
+    }
+
+    if (value.hasError && !_isReExtracting) {
+      debugPrint("ExoPlayer playback error detected: ${value.errorDescription}");
+      _reExtractAndPlay();
+      return;
+    }
+
+    // Video finished playing
+    if (value.isInitialized &&
+        !value.isPlaying &&
+        !_userPaused &&
+        value.duration > Duration.zero &&
+        value.position >= value.duration &&
+        !_isAutoNextPending) {
+      return;
+    }
+
+    // Instant playback auto-resume once target seek byte range finishes buffering
+    if (value.isInitialized && _wasBuffering && !value.isBuffering && !_userPaused) {
+      _wasBuffering = false;
+      _videoPlayerController!.play();
+    } else if (value.isBuffering) {
+      if (!_wasBuffering) {
+        _wasBuffering = true;
+        _handleLowNetworkBuffering();
+      }
+    }
+  }
+
+  void _handleLowNetworkBuffering() {
+    final now = DateTime.now();
+    if (_lastBufferingEventTime == null || now.difference(_lastBufferingEventTime!).inSeconds > 30) {
+      _bufferingEventCount = 1;
+    } else {
+      _bufferingEventCount++;
+    }
+    _lastBufferingEventTime = now;
+
+    // Gentle toast if persistent network buffer delay is detected without disposing active controller
+    if (_bufferingEventCount >= 4 && !_hasAutoSwitchedLowQuality) {
+      _hasAutoSwitchedLowQuality = true;
+      _showInPlayerToast("⚡ Network buffer optimization active (Smoothing stream)", duration: const Duration(seconds: 3));
+    }
+  }
+
+  /// Plays the next video in the playlist, if available
+  void _playNext() {
+    _cancelCountdown();
+    if (_isAutoNextPending) return;
+    final nextIndex = _playlistIndex + 1;
+    if (nextIndex >= _playlist.length) return; // no more videos
+
+    setState(() => _isAutoNextPending = true);
+    _prepareForControllerSwitch();
+
+    final nextLink = _playlist[nextIndex];
+    // Small delay so the user sees the "ended" state briefly
+    Future.delayed(const Duration(milliseconds: 600), () {
+      if (!mounted) return;
+      _disposeControllers();
+      setState(() {
+        _playlistIndex = nextIndex;
+        _currentLink = nextLink;
+        _isInitializing = true;
+        _isAutoNextPending = false;
+        _isReExtracting = false;
+        _lastKnownPosition = Duration.zero;
+        _selectedQuality = "Auto (Adaptive)";
+        _parsedQualities.clear();
+        _errorMessage = null;
+        _statusMessage = "Loading next video...";
+      });
+      _initializePlayer();
+      context.read<LinkProvider>().recordVideoPlay(nextLink.id, link: nextLink);
+    });
+  }
+
+  /// Plays a specific video from the playlist by index
+  void _playAtIndex(int index) {
+    _cancelCountdown();
+    if (index < 0 || index >= _playlist.length || index == _playlistIndex) return;
+    _prepareForControllerSwitch();
+    _disposeControllers();
+    setState(() {
+      _playlistIndex = index;
+      _currentLink = _playlist[index];
+      _isInitializing = true;
+      _isAutoNextPending = false;
+      _isReExtracting = false;
+      _lastKnownPosition = Duration.zero;
+      _selectedQuality = "Auto (Adaptive)";
+      _parsedQualities.clear();
+      _errorMessage = null;
+      _statusMessage = "Loading video...";
+    });
+    _initializePlayer();
+    context.read<LinkProvider>().recordVideoPlay(_playlist[index].id, link: _playlist[index]);
+  }
+
+  /// Seamlessly switches playback to a recommended video
+  void _playRecommendedLink(LinkModel link) {
+    _cancelCountdown();
+    if (link.id == _currentLink.id) return;
+    _prepareForControllerSwitch();
+    _disposeControllers();
+    setState(() {
+      _currentLink = link;
+      if (!_playlist.any((p) => p.id == link.id)) {
+        _playlist.add(link);
+        _playlistIndex = _playlist.length - 1;
+      } else {
+        _playlistIndex = _playlist.indexWhere((p) => p.id == link.id);
+      }
+      _isInitializing = true;
+      _isAutoNextPending = false;
+      _isReExtracting = false;
+      _lastKnownPosition = Duration.zero;
+      _selectedQuality = "Auto (Adaptive)";
+      _parsedQualities.clear();
+      _errorMessage = null;
+      _statusMessage = "Loading video...";
+    });
+    _initializePlayer();
+    context.read<LinkProvider>().recordVideoPlay(link.id, link: link);
+  }
+
+  Future<void> _reExtractAndPlay() async {
+    if (_isReExtracting) return;
+    _isReExtracting = true;
+
+    // Save exact playback position BEFORE disposing current controllers
+    final lastPos = (_videoPlayerController != null && _videoPlayerController!.value.position > Duration.zero)
+        ? _videoPlayerController!.value.position
+        : _lastKnownPosition;
+
+    _prepareForControllerSwitch();
+    _disposeControllers();
+    if (mounted) {
+      setState(() {
+        _isInitializing = true;
+        _errorMessage = null;
+        _statusMessage = "Stream link expired. Re-extracting fresh video stream...";
+      });
+      _showInPlayerToast("🔄 Stream expired — Auto re-extracting...");
+    }
+
+    ExtractionResult? result;
+    try {
+      result = await UrlExtractorService.extractMediaUrl(_currentLink.originalUrl, forceRefresh: true);
+      if (!mounted) return;
+
+      if (result.headers != null && result.headers!.isNotEmpty) {
+        _activeStreamHeaders = result.headers;
+      }
+
+      if (result.extractedMp4Url != null && result.extractedMp4Url!.isNotEmpty) {
+        // Don't save short-lived CDN URLs — Pornhub/phncdn tokens expire in minutes
+        final isExpiringUrl = result.extractedMp4Url!.contains('phncdn.com') ||
+            result.extractedMp4Url!.contains('workers.dev') ||
+            result.extractedMp4Url!.contains('pornhub.com');
+
+        final saveableUrl = isExpiringUrl ? _currentLink.extractedMp4Url : result.extractedMp4Url;
+
+        final updatedLink = _currentLink.copyWith(
+          extractedMp4Url: saveableUrl,
+          thumbnailUrl: (result.thumbnailUrl != null && result.thumbnailUrl!.isNotEmpty && !_currentLink.hasCustomThumbnail)
+              ? result.thumbnailUrl!
+              : _currentLink.thumbnailUrl,
+          title: (result.title != null && result.title!.isNotEmpty && !_currentLink.hasCustomTitle)
+              ? result.title!
+              : _currentLink.title,
+          category: (result.category != null && result.category!.isNotEmpty && result.category != 'Other')
+              ? result.category!
+              : _currentLink.category,
+          duration: (result.duration != null && result.duration!.isNotEmpty)
+              ? result.duration
+              : _currentLink.duration,
+          videoUploadDate: (result.videoUploadDate != null && result.videoUploadDate!.isNotEmpty)
+              ? result.videoUploadDate
+              : _currentLink.videoUploadDate,
+          extractedAt: DateTime.now(),
+        );
+        setState(() => _currentLink = updatedLink);
+        context.read<LinkProvider>().updateLink(updatedLink);
+        context.read<AlbumProvider>().updateCachedLinkInAlbums(updatedLink);
+
+        String targetPlayUrl = result.extractedMp4Url!;
+        if (result.needsProxy && !targetPlayUrl.contains('/api/proxy?url=')) {
+          targetPlayUrl = BackendExtractorService.getProxiedStreamUrl(targetPlayUrl, referer: result.headers?['Referer']);
+        }
+
+        final ok = await _tryPlay(targetPlayUrl, startAtPosition: lastPos);
+        if (ok) {
+          _isReExtracting = false;
+          final mins = lastPos.inMinutes;
+          final secs = (lastPos.inSeconds % 60).toString().padLeft(2, '0');
+          _showInPlayerToast("✅ Auto-resumed from $mins:$secs");
+          return;
+        }
+      }
+
+      // Domain Fallback Probing on Re-extraction failure
+      if (DomainResolverService.hasDomainFallbacks(_currentLink.originalUrl) ||
+          (_currentLink.extractedMp4Url != null &&
+              DomainResolverService.hasDomainFallbacks(_currentLink.extractedMp4Url!))) {
+        final target = (_currentLink.extractedMp4Url != null &&
+                _currentLink.extractedMp4Url!.isNotEmpty)
+            ? _currentLink.extractedMp4Url!
+            : _currentLink.originalUrl;
+        final working = await DomainResolverService.findWorkingMediaUrl(target);
+        if (working != null && working.isNotEmpty && mounted) {
+          final ok = await _tryPlay(working, startAtPosition: lastPos);
+          if (ok) {
+            _isReExtracting = false;
+            _healLinkWithWorkingUrl(working);
+            final mins = lastPos.inMinutes;
+            final secs = (lastPos.inSeconds % 60).toString().padLeft(2, '0');
+            _showInPlayerToast("⚡ Mirror resolved — Auto-resumed from $mins:$secs");
+            return;
+          }
+        }
+      }
+    } catch (_) {}
+
+    if (mounted) {
+      setState(() {
+        _isInitializing = false;
+        _errorMessage = (result?.message != null && result!.message.isNotEmpty)
+            ? result.message
+            : "Stream could not be loaded.\nTap \"Retry Playback\" to try again.";
+      });
+    }
+    _isReExtracting = false;
+  }
+
+  // ── Initialize YouTube Player ──────────────────────────────────────────────
+  void _initYouTubePlayer(String videoId) {
+    final fullYtUrl = "https://www.youtube.com/watch?v=$videoId";
+
+    if (!kIsWeb && Platform.isWindows) {
+      // Windows Desktop: bypass webview-based YoutubePlayer and use high-performance libmpv direct playback
+      YoutubeDownloaderService.getDirectPlayableStream(fullYtUrl).then((stream) {
+        if (stream != null && stream.isNotEmpty && mounted) {
+          _tryPlay(stream);
+        } else {
+          UrlExtractorService.extractMediaUrl(fullYtUrl).then((res) {
+            if (res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty && mounted) {
+              _tryPlay(res.extractedMp4Url!);
+            }
+          });
+        }
+      });
+      return;
+    }
+
+    _youtubeController = YoutubePlayerController(
+      initialVideoId: videoId,
+      flags: const YoutubePlayerFlags(
+        autoPlay: true,
+        mute: false,
+        enableCaption: true,
+        forceHD: true,
+      ),
+    );
+
+    _youtubeController!.addListener(_onYouTubeUpdate);
+
+    if (mounted) {
+      setState(() {
+        _isYouTube = true;
+        _activePlayingDirectUrl = fullYtUrl;
+        _isInitializing = false;
+        _errorMessage = null;
+        _selectedQuality = "Auto (Adaptive)";
+        _parsedQualities.clear();
+        _parsedQualities["Auto (Adaptive)"] = fullYtUrl;
+      });
+    }
+  }
+
+  void _onYouTubeUpdate() {
+    if (_youtubeController == null || !mounted || !_isYouTube) return;
+    final value = _youtubeController!.value;
+
+    final isPlaying = value.isPlaying;
+    PipService.setPipEnabled(
+      enabled: PlaybackSettingsService.showMiniPlayer && isPlaying,
+      isPlaying: isPlaying,
+      aspectRatio: 16.0 / 9.0,
+    );
+
+    // Auto-monitor & sync YouTube duration
+    if (_youtubeController != null && _youtubeController!.metadata.duration > Duration.zero) {
+      _checkAndSyncRealDuration(_youtubeController!.metadata.duration);
+
+      final posMs = value.position.inMilliseconds;
+      final durMs = _youtubeController!.metadata.duration.inMilliseconds;
+      if (posMs >= durMs - 3000) {
+        WatchHistoryService.savePosition(_currentLink.id, 0, totalDurationMs: durMs, link: _currentLink, isTemp: widget.isTempPlayback);
+        if (widget.isTempPlayback) {
+          RecentStreamService.updatePlaybackPosition(_currentLink.originalUrl, 0, durMs);
+        }
+      } else if (_lastSavedPosTime == null || DateTime.now().difference(_lastSavedPosTime!).inSeconds >= 2) {
+        _lastSavedPosTime = DateTime.now();
+        WatchHistoryService.savePosition(_currentLink.id, posMs, totalDurationMs: durMs, link: _currentLink, isTemp: widget.isTempPlayback);
+        if (widget.isTempPlayback) {
+          RecentStreamService.updatePlaybackPosition(_currentLink.originalUrl, posMs, durMs);
+        }
+      }
+    }
+
+    // YouTube video completion
+    if (value.playerState == PlayerState.ended && !_isAutoNextPending) {
+      // Finished playback
+    }
+  }
+
+  Future<void> _fetchAndParseQualities(String masterUrl) async {
+    _parsedQualities.clear();
+    _parsedQualities["Auto (Adaptive)"] = masterUrl;
+
+    if (!masterUrl.toLowerCase().contains('.m3u8')) {
+      return;
+    }
+
+    try {
+      final Map<String, String> headers = {
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+        'Accept': '*/*',
+      };
+      final origUrl = _currentLink.originalUrl;
+      if (origUrl.isNotEmpty) {
+        headers['Referer'] = origUrl;
+        try {
+          final uri = Uri.parse(origUrl);
+          headers['Origin'] = '${uri.scheme}://${uri.host}';
+        } catch (_) {}
+      }
+
+      final response = await http.get(
+        Uri.parse(masterUrl),
+        headers: headers,
+      ).timeout(const Duration(seconds: 5));
+
+      if (response.statusCode == 200) {
+        final body = response.body;
+        final lines = body.split('\n');
+        final baseUri = Uri.parse(masterUrl);
+
+        for (int i = 0; i < lines.length - 1; i++) {
+          final line = lines[i].trim();
+          if (line.startsWith('#EXT-X-STREAM-INF:')) {
+            String? label;
+            final resMatch = RegExp(r'RESOLUTION=(\d+)x(\d+)', caseSensitive: false).firstMatch(line);
+            if (resMatch != null) {
+              label = "${resMatch.group(2)}p";
+            } else {
+              final nameMatch = RegExp(r'NAME="?([^",]+)"?', caseSensitive: false).firstMatch(line);
+              if (nameMatch != null) {
+                label = nameMatch.group(1);
+              } else {
+                final bwMatch = RegExp(r'BANDWIDTH=(\d+)', caseSensitive: false).firstMatch(line);
+                if (bwMatch != null) {
+                  final bw = int.tryParse(bwMatch.group(1)!) ?? 0;
+                  if (bw > 3000000) {
+                    label = "1080p";
+                  } else if (bw > 1500000) {
+                    label = "720p";
+                  } else if (bw > 800000) {
+                    label = "480p";
+                  } else {
+                    label = "360p";
+                  }
+                }
+              }
+            }
+
+            if (label != null && label.isNotEmpty) {
+              // Get sub-playlist stream URL on next line
+              for (int j = i + 1; j < lines.length; j++) {
+                final subUrlLine = lines[j].trim();
+                if (subUrlLine.isNotEmpty && !subUrlLine.startsWith('#')) {
+                  String absoluteSubUrl = subUrlLine;
+                  if (!subUrlLine.startsWith('http')) {
+                    final resolved = baseUri.resolve(subUrlLine);
+                    absoluteSubUrl = resolved.toString();
+                  }
+                  _parsedQualities[label] = absoluteSubUrl;
+                  break;
+                }
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  bool _isDiscoveringQualities = false;
+
+  /// Non-blocking background worker to discover extra video qualities (1080p, 720p, etc.)
+  /// while video playback is already running.
+  Future<void> _discoverQualitiesInBackground(String masterUrl) async {
+    if (_isDiscoveringQualities) return;
+    _isDiscoveringQualities = true;
+
+    try {
+      final initialCount = _parsedQualities.length;
+      await _fetchAndParseQualities(masterUrl);
+
+      if (!mounted) {
+        _isDiscoveringQualities = false;
+        return;
+      }
+
+      if (_parsedQualities.length > initialCount) {
+        setState(() {}); // refresh UI for quality picker
+
+        final newQualities = _parsedQualities.keys
+            .where((k) => k != "Auto (Adaptive)")
+            .join(", ");
+
+        if (newQualities.isNotEmpty) {
+          _showInPlayerToast("✨ Qualities found: $newQualities");
+        }
+      }
+    } catch (_) {
+    } finally {
+      _isDiscoveringQualities = false;
+    }
+  }
+
+  /// Whether a URL is a Pornhub CDN stream (phncdn.com)
+  bool _isPhnCdn(String url) {
+    final lower = url.toLowerCase();
+    return lower.contains('phncdn.com') ||
+        lower.contains('pornhub.com') ||
+        lower.contains('pornhub.org');
+  }
+
+  VideoPlayerController _createVideoController(String url, {bool forceHls = false}) {
+    String cleanUrl = UrlExtractorService.cleanUrl(url);
+    if (cleanUrl.startsWith('/') || cleanUrl.contains('127.0.0.1') || cleanUrl.contains('localhost')) {
+      cleanUrl = BackendExtractorService.sanitizeBackendUrl(cleanUrl, AppConstants.telegramStreamerUrl);
+    }
+    if (cleanUrl.contains('.av1.')) {
+      cleanUrl = cleanUrl.replaceAll('.av1.', '.h264.');
+    }
+    if (cleanUrl.contains('hv-h.phncdn.com') || cleanUrl.contains('://hv-')) {
+      cleanUrl = cleanUrl.replaceAll('hv-h.phncdn.com', 'ev-h.phncdn.com').replaceAll('://hv-', '://ev-');
+    }
+    final lowerUrl = cleanUrl.toLowerCase();
+    final isMkv = lowerUrl.contains('.mkv') ||
+        cleanUrl.contains('filename%3d%22') && lowerUrl.contains('.mkv') ||
+        cleanUrl.contains('filename=') && lowerUrl.contains('.mkv');
+
+    VideoFormat? formatHint;
+    if (forceHls || lowerUrl.contains('.m3u8') || lowerUrl.contains('hls') || lowerUrl.contains('mpegurl')) {
+      formatHint = VideoFormat.hls;
+    } else if (isMkv) {
+      formatHint = VideoFormat.other;
+    }
+
+    final isProxiedWorker = cleanUrl.contains('workers.dev') || cleanUrl.contains('/proxy?url=');
+
+    final Map<String, String> headers = {};
+    if (isProxiedWorker) {
+      headers['User-Agent'] =
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+    } else {
+      headers.addAll({
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Accept': lowerUrl.contains('.mkv')
+            ? 'video/x-matroska,video/webm,video/*;q=0.9,*/*;q=0.8'
+            : 'video/mp4,video/*;q=0.9,*/*;q=0.8',
+        'Accept-Encoding': 'identity',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Connection': 'keep-alive',
+      });
+
+      // Determine origin page for Referer
+      final origUrl = _currentLink.originalUrl;
+      String referer = origUrl;
+      String origin = '';
+      try {
+        final origUri = Uri.parse(origUrl);
+        origin = '${origUri.scheme}://${origUri.host}';
+        // For Pornhub CDN: Referer must be canonical https://www.pornhub.com/
+        if (_isPhnCdn(cleanUrl)) {
+          referer = 'https://www.pornhub.com/';
+          origin = 'https://www.pornhub.com';
+        } else if (cleanUrl.contains('indiansexstories')) {
+          referer = 'https://www.indiansexstories3.com/';
+          origin = 'https://www.indiansexstories3.com';
+        } else if (cleanUrl.contains('eporner') || cleanUrl.contains('gvideo')) {
+          referer = 'https://www.eporner.com/';
+          origin = 'https://www.eporner.com';
+        } else if (cleanUrl.contains('acek-cdn.com') || cleanUrl.contains('hdstream')) {
+          referer = origUrl.contains('/file/')
+              ? origUrl.replaceAll('/file/', '/embed/')
+              : '$origin/';
+        } else if (cleanUrl.contains('hdm2') || cleanUrl.contains('hdmovie2')) {
+          referer = 'https://hdm2.ink/';
+        } else if (cleanUrl.contains('ok.ru') || cleanUrl.contains('okcdn.ru')) {
+          referer = 'https://ok.ru/';
+          origin = 'https://ok.ru';
+        } else if (cleanUrl.contains('molop.art') || cleanUrl.contains('streamembed')) {
+          referer = 'https://molop.art/';
+          origin = 'https://molop.art';
+        } else if (cleanUrl.contains('hubstream') || cleanUrl.contains('luminaryvision') || cleanUrl.contains('riverstonecreativehub')) {
+          referer = 'https://hubstream.art/';
+          origin = 'https://hubstream.art';
+        }
+      } catch (_) {}
+
+      // For KVS engine sites (e.g. freepornvideo.sex) or get_file URLs
+      try {
+        final streamUri = Uri.parse(cleanUrl);
+        if (cleanUrl.contains('indiansexstories') || streamUri.host.contains('indiansexstories')) {
+          String targetHost = 'www.indiansexstories3.com';
+          try {
+            if (cleanUrl.contains('/proxy?url=')) {
+              final rawTarget = Uri.decodeComponent(cleanUrl.split('/proxy?url=')[1].split('&')[0]);
+              targetHost = Uri.parse(rawTarget).host;
+            } else {
+              targetHost = streamUri.host;
+            }
+          } catch (_) {
+            targetHost = streamUri.host;
+          }
+          origin = 'https://$targetHost';
+          referer = 'https://$targetHost/';
+        } else if (cleanUrl.contains('/get_file/') || streamUri.host.contains('freepornvideo')) {
+          origin = 'https://${streamUri.host}';
+          final vidMatch = RegExp(r'/(\d+)/(?:\1\.mp4)?').firstMatch(cleanUrl);
+          if (vidMatch != null) {
+            referer = 'https://${streamUri.host}/embed/${vidMatch.group(1)}/';
+          } else if (origUrl.isNotEmpty && origUrl.startsWith('http')) {
+            referer = origUrl;
+          } else {
+            referer = '$origin/';
+          }
+        }
+      } catch (_) {}
+
+      final isCloudStorage = cleanUrl.contains('cloudflarestorage.com') ||
+          cleanUrl.contains('amazonaws.com') ||
+          cleanUrl.contains('storage.googleapis.com') ||
+          cleanUrl.contains('hubdrive') ||
+          cleanUrl.contains('hubcloud');
+
+      final isTelegramStream = cleanUrl.contains('/stream/') ||
+          cleanUrl.contains('tg-streamer') ||
+          cleanUrl.contains('onrender.com/stream');
+
+      final isInstagram = cleanUrl.contains('instagram.com') || cleanUrl.contains('cdninstagram.com');
+      final isAdult = _isPhnCdn(cleanUrl) ||
+          cleanUrl.contains('pornhub') ||
+          cleanUrl.contains('phncdn') ||
+          cleanUrl.contains('xvideos') ||
+          cleanUrl.contains('xnxx') ||
+          cleanUrl.contains('eporner') ||
+          cleanUrl.contains('pussyspace');
+
+      if (isTelegramStream) {
+        headers.remove('Cookie');
+        headers.remove('Referer');
+        headers.remove('Origin');
+      } else if (isInstagram) {
+        headers['Referer'] = 'https://www.instagram.com/';
+        headers['Origin'] = 'https://www.instagram.com';
+      } else if (isAdult && !isCloudStorage) {
+        headers['Cookie'] =
+            'platform=pc; ageVerified=1; hasVisited=1; cookiesBannerSeen=1; accessAgeDisclaimerPH=1; RTA=1; age_verified=1; disclaimer=1; IS_MOBILE=0';
+        if (_isPhnCdn(cleanUrl)) {
+          headers['Referer'] = 'https://www.pornhub.com/';
+          headers['Origin'] = 'https://www.pornhub.com';
+        } else if (cleanUrl.contains('pussyspace')) {
+          headers['Referer'] = 'https://www.pussyspace.com/';
+          headers['Origin'] = 'https://www.pussyspace.com';
+        } else if (referer.isNotEmpty) {
+          headers['Referer'] = referer;
+          if (origin.isNotEmpty) headers['Origin'] = origin;
+        }
+      } else if (referer.isNotEmpty) {
+        headers['Referer'] = referer;
+        if (origin.isNotEmpty) headers['Origin'] = origin;
+      }
+    }
+
+    final Map<String, String> finalHeaders = Map.from(headers);
+
+    // ⚡ Critical: Strip Referer/Origin/Cookie on Cloudflare R2 / S3 Presigned URLs
+    // AWS SigV4 signed URLs reject or break HTTP Range seek requests if extra Referer headers are sent.
+    final isR2orS3 = cleanUrl.contains('.r2.cloudflarestorage.com') ||
+        cleanUrl.contains('X-Amz-Signature') ||
+        cleanUrl.contains('amazonaws.com') ||
+        cleanUrl.contains('storage.googleapis.com');
+
+    if (isR2orS3) {
+      finalHeaders.remove('Referer');
+      finalHeaders.remove('Origin');
+      finalHeaders.remove('Cookie');
+    }
+
+    if (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://')) {
+      final localFile = File(cleanUrl.startsWith('file://') ? Uri.parse(cleanUrl).toFilePath() : cleanUrl);
+      if (localFile.existsSync()) {
+        return VideoPlayerController.file(
+          localFile,
+          videoPlayerOptions: VideoPlayerOptions(
+            allowBackgroundPlayback: PlaybackSettingsService.backgroundPlay,
+            mixWithOthers: true,
+          ),
+        );
+      }
+    }
+
+    return VideoPlayerController.networkUrl(
+      Uri.parse(cleanUrl),
+      formatHint: formatHint,
+      httpHeaders: finalHeaders.isNotEmpty ? finalHeaders : const {},
+      videoPlayerOptions: VideoPlayerOptions(
+        allowBackgroundPlayback: PlaybackSettingsService.backgroundPlay,
+        mixWithOthers: true,
+      ),
+    );
+  }
+
+
+
+  Future<void> _changeQuality(String label, String url) async {
+    if (_selectedQuality == label) return;
+
+    final currentPosition = _isYouTube
+        ? (_youtubeController?.value.position ?? Duration.zero)
+        : (_videoPlayerController?.value.position ?? Duration.zero);
+
+    setState(() {
+      _selectedQuality = label;
+      _isInitializing = true;
+      _errorMessage = null;
+      _statusMessage = "Switching quality to $label...";
+    });
+
+    // If switching back to YouTube Auto Adaptive player
+    final ytId = YoutubePlayer.convertUrlToId(_currentLink.originalUrl);
+    if (label == "Auto (Adaptive)" && ytId != null && ytId.isNotEmpty) {
+      if (!kIsWeb && Platform.isWindows) {
+        final stream = _parsedQualities.values.firstWhere((u) => u.startsWith('http'), orElse: () => '');
+        if (stream.isNotEmpty) {
+          _prepareForControllerSwitch();
+          _disposeControllers();
+          _tryPlay(stream);
+          return;
+        }
+      } else {
+        _prepareForControllerSwitch();
+        _disposeControllers();
+        _initYouTubePlayer(ytId);
+        return;
+      }
+    }
+
+    _prepareForControllerSwitch();
+    _disposeControllers();
+
+    try {
+      final isHlsStream = url.toLowerCase().contains('.m3u8') ||
+          url.toLowerCase().contains('hls') ||
+          url.toLowerCase().contains('mpegurl');
+      final controller = _createVideoController(url, forceHls: isHlsStream);
+
+      controller.addListener(_onVideoUpdate);
+      await controller.initialize();
+
+      _currentPlaybackSpeed = PlaybackSettingsService.preferredPlaybackSpeed;
+      if ((_currentPlaybackSpeed - 1.0).abs() > 0.01) {
+        controller.setPlaybackSpeed(_currentPlaybackSpeed);
+      }
+
+      final chewie = ChewieController(
+        videoPlayerController: controller,
+        aspectRatio: null,
+        autoPlay: true,
+        startAt: currentPosition,
+        looping: false,
+        allowFullScreen: true,
+        allowedScreenSleep: false,
+        allowPlaybackSpeedChanging: true,
+        deviceOrientationsOnEnterFullScreen: const [
+          DeviceOrientation.portraitUp,
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ],
+        deviceOrientationsAfterFullScreen: const [
+          DeviceOrientation.portraitUp,
+          DeviceOrientation.portraitDown,
+        ],
+        routePageBuilder: (context, animation, secondaryAnimation, controllerProvider) {
+          return _buildFullScreenRoute(context, controller);
+        },
+        bufferingBuilder: (context) => Center(
+          child: CircularProgressIndicator(
+            strokeWidth: 3.0,
+            valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryLight),
+          ),
+        ),
+        materialProgressColors: ChewieProgressColors(
+          playedColor: AppColors.primary,
+          handleColor: AppColors.primaryLight,
+          backgroundColor: Colors.white24,
+          bufferedColor: AppColors.primaryLight.withValues(alpha: 0.4),
+        ),
+      );
+
+      if (mounted) {
+        setState(() {
+          _isYouTube = false;
+          _activePlayingDirectUrl = url;
+          _videoPlayerController = controller;
+          _chewieController = chewie;
+          _isInitializing = false;
+        });
+        if (controller.value.isInitialized && controller.value.duration > Duration.zero) {
+          _checkAndSyncRealDuration(controller.value.duration);
+        }
+        _showInPlayerToast("🎬 Quality set to: $label");
+        _restoreFullScreenIfNeeded();
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isInitializing = false;
+          _errorMessage = "Failed to switch quality to $label. Falling back.";
+        });
+      }
+      _initializePlayer();
+    }
+  }
+
+  // ── Try playing a direct URL with Chewie ──────────────────────────────────
+  Future<bool> _tryPlay(String url, {Duration? startAtPosition, bool isCachedAttempt = false}) async {
+    _disposeControllers();
+    String effectiveUrl = url.trim();
+
+    // Unwrap any existing Go server or recursive proxy wrapper to find true target stream
+    while (effectiveUrl.contains('/api/proxy?url=')) {
+      try {
+        final uri = Uri.parse(effectiveUrl);
+        final inner = uri.queryParameters['url'];
+        if (inner != null && inner.isNotEmpty && inner != effectiveUrl) {
+          effectiveUrl = inner.trim();
+        } else {
+          break;
+        }
+      } catch (_) {
+        break;
+      }
+    }
+
+    if (effectiveUrl.contains('.av1.')) {
+      effectiveUrl = effectiveUrl.replaceAll('.av1.', '.h264.');
+    }
+    if (effectiveUrl.contains('hv-h.phncdn.com') || effectiveUrl.contains('://hv-')) {
+      effectiveUrl = effectiveUrl.replaceAll('hv-h.phncdn.com', 'ev-h.phncdn.com').replaceAll('://hv-', '://ev-');
+    }
+
+    // 🔒 Pornhub CF Worker Hard Gate — ALWAYS route phncdn/pornhub CDN streams
+    // through the Cloudflare Worker proxy, regardless of how we got here.
+    // This is the final safety net that guarantees 0 direct CDN exposure and avoids 470 IP blocks.
+    final lowerEffectiveUrl = effectiveUrl.toLowerCase();
+    if ((lowerEffectiveUrl.contains('phncdn.com') || lowerEffectiveUrl.contains('pornhub.com')) &&
+        !lowerEffectiveUrl.contains('workers.dev')) {
+      effectiveUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://www.pornhub.com/')}';
+      debugPrint('🔒 PH CF-Gate: Wrapped stream through Cloudflare Worker');
+    }
+
+    // 🔒 IndianSexStories CF Worker Hard Gate
+    if (lowerEffectiveUrl.contains('indiansexstories') &&
+        !lowerEffectiveUrl.contains('workers.dev')) {
+      try {
+        final host = Uri.parse(effectiveUrl).host;
+        effectiveUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://$host/')}';
+        debugPrint('🔒 IndianSexStories CF-Gate: Wrapped stream through Cloudflare Worker');
+      } catch (_) {}
+    }
+
+    // 🔒 Eporner CF Worker Hard Gate — ALWAYS route eporner CDN streams
+    // through Cloudflare Worker proxy to bypass ISP DNS sinkholing in India.
+    if ((lowerEffectiveUrl.contains('eporner') || lowerEffectiveUrl.contains('gvideo')) &&
+        !lowerEffectiveUrl.contains('workers.dev')) {
+      effectiveUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://www.eporner.com/')}';
+      debugPrint('🔒 Eporner CF-Gate: Wrapped stream through Cloudflare Worker');
+    }
+
+    if (!_parsedQualities.containsKey("Auto (Adaptive)")) {
+      _parsedQualities["Auto (Adaptive)"] = effectiveUrl;
+    }
+
+    final cleanUrl = UrlExtractorService.cleanUrl(effectiveUrl);
+
+    try {
+      bool isControllerBroken(VideoPlayerController c) =>
+          !c.value.isInitialized || c.value.hasError;
+
+      // 1. Direct Play — fast timeout for cached link validation
+      final directTimeout = isCachedAttempt ? const Duration(seconds: 5) : const Duration(seconds: 15);
+      VideoPlayerController controller = _createVideoController(effectiveUrl);
+
+      bool initFailed = false;
+      try {
+        await controller.initialize().timeout(directTimeout);
+      } catch (_) {
+        initFailed = true;
+      }
+
+      if (_isDisposed || !mounted) {
+        try { controller.dispose(); } catch (_) {}
+        return false;
+      }
+
+      // If cached attempt failed on first try, fail fast so fresh URL extraction can run immediately
+      if (isCachedAttempt && (initFailed || isControllerBroken(controller))) {
+        try { controller.dispose(); } catch (_) {}
+        return false;
+      }
+
+      // 2. Retry with explicit HLS format hint if initial initialization failed
+      if (initFailed || isControllerBroken(controller)) {
+        try { controller.dispose(); } catch (_) {}
+        controller = _createVideoController(effectiveUrl, forceHls: true);
+        initFailed = false;
+        try {
+          await controller.initialize().timeout(const Duration(seconds: 15));
+        } catch (_) {
+          initFailed = true;
+        }
+
+        if (_isDisposed || !mounted) {
+          try { controller.dispose(); } catch (_) {}
+          return false;
+        }
+      }
+
+      // 3. Auto-retry with Cloudflare Worker Streaming Proxy first (Universal CORS bypass, HLS token & referer propagation)
+      if ((initFailed || isControllerBroken(controller)) &&
+          !cleanUrl.contains('workers.dev') &&
+          !cleanUrl.contains('/proxy?url=')) {
+        try { controller.dispose(); } catch (_) {}
+
+        final String? ref = _activeStreamHeaders?['Referer'] ??
+            (_currentLink.originalUrl.startsWith('http') ? _currentLink.originalUrl : null);
+
+        final String cfProxyUrl;
+        if (_isPhnCdn(cleanUrl)) {
+          cfProxyUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(cleanUrl)}&referer=${Uri.encodeComponent('https://www.pornhub.com/')}';
+        } else if (ref != null && ref.isNotEmpty) {
+          cfProxyUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(cleanUrl)}&referer=${Uri.encodeComponent(ref)}';
+        } else {
+          cfProxyUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(cleanUrl)}';
+        }
+
+        debugPrint("⚡ Direct playback failed, retrying via Cloudflare Worker Proxy: $cfProxyUrl");
+        initFailed = false;
+        try {
+          controller = _createVideoController(cfProxyUrl);
+          await controller.initialize().timeout(const Duration(seconds: 15));
+        } catch (_) {
+          initFailed = true;
+        }
+        if (_isDisposed || !mounted) {
+          try { controller.dispose(); } catch (_) {}
+          return false;
+        }
+      }
+
+      // 4. Auto-retry with Go Server Streaming Proxy if Cloudflare Worker failed
+      if ((initFailed || isControllerBroken(controller)) &&
+          !cleanUrl.contains('/api/proxy?url=')) {
+        try { controller.dispose(); } catch (_) {}
+
+        final String? ref = _activeStreamHeaders?['Referer'] ??
+            (_currentLink.originalUrl.startsWith('http') ? _currentLink.originalUrl : null);
+        final fallbackProxyUrl = BackendExtractorService.getProxiedStreamUrl(cleanUrl, referer: ref);
+
+        debugPrint("⚡ Retrying via Go Streaming Proxy: $fallbackProxyUrl");
+        initFailed = false;
+        try {
+          controller = _createVideoController(fallbackProxyUrl);
+          await controller.initialize().timeout(const Duration(seconds: 15));
+        } catch (_) {
+          initFailed = true;
+        }
+        if (_isDisposed || !mounted) {
+          try { controller.dispose(); } catch (_) {}
+          return false;
+        }
+      }
+
+      if (initFailed || isControllerBroken(controller) || _isDisposed || !mounted) {
+        try {
+          controller.dispose();
+        } catch (_) {}
+        return false;
+      }
+
+      // Attach listener only after successful initialization
+      controller.addListener(_onVideoUpdate);
+
+      _currentPlaybackSpeed = PlaybackSettingsService.preferredPlaybackSpeed;
+      if ((_currentPlaybackSpeed - 1.0).abs() > 0.01) {
+        controller.setPlaybackSpeed(_currentPlaybackSpeed);
+      }
+
+      final chewie = ChewieController(
+        videoPlayerController: controller,
+        aspectRatio: null,
+        autoPlay: true,
+        startAt: startAtPosition,
+        looping: false,
+        allowFullScreen: true,
+        allowedScreenSleep: false,
+        allowPlaybackSpeedChanging: true,
+        deviceOrientationsOnEnterFullScreen: const [
+          DeviceOrientation.portraitUp,
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ],
+        deviceOrientationsAfterFullScreen: const [
+          DeviceOrientation.portraitUp,
+          DeviceOrientation.portraitDown,
+        ],
+        routePageBuilder: (context, animation, secondaryAnimation, controllerProvider) {
+          return _buildFullScreenRoute(context, controller);
+        },
+        bufferingBuilder: (context) => Center(
+          child: CircularProgressIndicator(
+            strokeWidth: 3.0,
+            valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryLight),
+          ),
+        ),
+        materialProgressColors: ChewieProgressColors(
+          playedColor: AppColors.primary,
+          handleColor: AppColors.primaryLight,
+          backgroundColor: Colors.white24,
+          bufferedColor: AppColors.primaryLight.withValues(alpha: 0.4),
+        ),
+      );
+
+      if (_isDisposed || !mounted) {
+        try {
+          chewie.dispose();
+          controller.dispose();
+        } catch (_) {}
+        return false;
+      }
+
+      if (mounted) {
+        setState(() {
+          _isYouTube = false;
+          _activePlayingDirectUrl = url;
+          _videoPlayerController = controller;
+          _chewieController = chewie;
+          _isInitializing = false;
+          _errorMessage = null;
+        });
+        if (controller.value.isInitialized && controller.value.duration > Duration.zero) {
+          _checkAndSyncRealDuration(controller.value.duration);
+        }
+        _restoreFullScreenIfNeeded();
+      }
+
+      // Auto-save discovered live domain for HotPic URLs so all users get it
+      if (DomainResolverService.isHotPicUrl(url)) {
+        DomainResolverService.saveDiscoveredDomain(url, updatedBy: 'auto_discovery');
+      }
+
+      // 🚀 Instant Playback active: Scan for extra qualities & audio tracks in non-blocking background task
+      _discoverQualitiesInBackground(url);
+      _fetchAndParseHlsAudioTracks(url);
+
+      return true;
+    } catch (_) {
+      _disposeControllers();
+      return false;
+    }
+  }
+
+  bool _isWebPlayerUrl(String url) {
+    final lower = url.toLowerCase();
+    return lower.contains('tiktok.com') ||
+        lower.contains('pinterest.com') ||
+        lower.contains('pin.it') ||
+        lower.contains('hanna427def.com') ||
+        lower.contains('play.php') ||
+        lower.contains('vidcloud.eu.org') ||
+        lower.contains('vidsrc.pm') ||
+        lower.contains('vidsrc.to') ||
+        lower.contains('vidsrc.me') ||
+        lower.contains('vidsrc.cc') ||
+        lower.contains('vidsrc.net') ||
+        lower.contains('nextgencloudfabric.com') ||
+        lower.contains('embed.su') ||
+        lower.contains('vidlink.pro') ||
+        lower.contains('videasy.net') ||
+        lower.contains('autoembed.co') ||
+        lower.contains('player.autoembed.co') ||
+        lower.contains('hdmovieschannel') ||
+        lower.contains('allmovieland') ||
+        lower.contains('streamtape.com/e/') ||
+        lower.contains('dood') ||
+        lower.contains('filelions') ||
+        lower.contains('streamwish') ||
+        lower.contains('streamembed') ||
+        lower.contains('molop.art') ||
+        lower.contains('superembed') ||
+        lower.contains('2embed') ||
+        (lower.contains('/embed/') && !lower.contains('youtube.com') && !lower.contains('youtu.be'));
+  }
+
+  // ── Main Player Initialization ─────────────────────────────────────────────
+  Future<void> _initializePlayer() async {
+    if (!mounted) return;
+    setState(() {
+      _isInitializing = true;
+      _isYouTube = false;
+      _errorMessage = null;
+      _statusMessage = "Loading high-speed video player...";
+    });
+
+    _checkSavedWatchPosition();
+
+    final originalUrl = _currentLink.originalUrl;
+    final startPosition = _lastKnownPosition;
+
+    // 1. YouTube Direct Fast-Path
+    if (isYouTubeUrl(originalUrl)) {
+      final videoId = extractYouTubeId(originalUrl);
+      if (videoId != null && videoId.isNotEmpty) {
+        if (!kIsWeb && Platform.isWindows) {
+          if (!mounted) return;
+          setState(() => _statusMessage = "Connecting to YouTube stream on Windows PC...");
+          final directStream = await YoutubeDownloaderService.getDirectPlayableStream(originalUrl);
+          if (directStream != null && directStream.isNotEmpty) {
+            YoutubeDownloaderService.getAvailableQualities(originalUrl).then((options) {
+              if (mounted) {
+                setState(() {
+                  for (final opt in options) {
+                    if (!opt.isAudioOnly) {
+                      String resLabel = opt.videoStream.qualityLabel;
+                      if (resLabel.isEmpty) resLabel = opt.badgeText;
+                      if (resLabel.isNotEmpty) {
+                        _parsedQualities[resLabel] = opt.videoStream.url.toString();
+                      }
+                    }
+                  }
+                });
+              }
+            }).catchError((_) {});
+
+            final ok = await _tryPlay(directStream, startAtPosition: startPosition);
+            if (ok) return;
+          }
+        } else {
+          if (!mounted) return;
+          setState(() => _statusMessage = "Connecting to YouTube stream...");
+          _initYouTubePlayer(videoId);
+          return;
+        }
+      }
+    }
+
+    // 1b. HotPic / Kiwi CDN Fast-Path with Dynamic Active Domain
+    if (DomainResolverService.isHotPicUrl(originalUrl) ||
+        (_currentLink.extractedMp4Url != null &&
+            DomainResolverService.isHotPicUrl(_currentLink.extractedMp4Url!))) {
+      final candidatePathOrUrl = (_currentLink.extractedMp4Url != null &&
+              _currentLink.extractedMp4Url!.isNotEmpty &&
+              !_currentLink.extractedMp4Url!.contains('/embed/'))
+          ? _currentLink.extractedMp4Url!
+          : originalUrl;
+
+      final hotPicFullUrl = DomainResolverService.buildHotPicFullUrl(candidatePathOrUrl);
+
+      if (!mounted) return;
+      setState(() => _statusMessage = "Buffering HotPic stream via active CDN...");
+      final ok = await _tryPlay(hotPicFullUrl, startAtPosition: startPosition);
+      if (ok) {
+        if (candidatePathOrUrl.startsWith('http')) {
+          DomainResolverService.saveDiscoveredDomain(candidatePathOrUrl, updatedBy: 'user_playback');
+        }
+        return;
+      }
+
+      // If active domain failed, probe all fallback mirrors
+      if (mounted) {
+        setState(() => _statusMessage = "Resolving active mirror domain...");
+      }
+      final workingUrl = await DomainResolverService.findWorkingMediaUrl(candidatePathOrUrl);
+      if (workingUrl != null && workingUrl.isNotEmpty && mounted) {
+        final mirrorOk = await _tryPlay(workingUrl, startAtPosition: startPosition);
+        if (mirrorOk) {
+          _healLinkWithWorkingUrl(DomainResolverService.extractHotPicRelativePath(workingUrl));
+          _showInPlayerToast("⚡ Auto-switched to active CDN mirror!");
+          return;
+        }
+      }
+    }
+
+    // 2. Direct Media Fast-Path (.mp4, .m3u8, Bunny CDN, Cloudflare R2, S3 signed, etc.)
+    if (isDirectMediaUrl(originalUrl)) {
+      if (!mounted) return;
+      setState(() => _statusMessage = "Buffering direct stream...");
+      final ok = await _tryPlay(originalUrl, startAtPosition: startPosition);
+      if (!mounted) return;
+      if (ok) return;
+    }
+
+    // NOTE: Cached extractedMp4Url is intentionally NOT tried here.
+    // Pornhub and many CDN URLs expire within minutes, causing stale-cache errors.
+    // We always go straight to live extraction for reliable first-play.
+
+    // 2c. Dynamic Domain Fallback & Self-Healing for CDN/Mirror Rotation (Kiwi/HotPic etc.)
+    if (DomainResolverService.hasDomainFallbacks(originalUrl) ||
+        (_currentLink.extractedMp4Url != null &&
+            DomainResolverService.hasDomainFallbacks(_currentLink.extractedMp4Url!))) {
+      final target = (_currentLink.extractedMp4Url != null &&
+              _currentLink.extractedMp4Url!.isNotEmpty &&
+              !_currentLink.extractedMp4Url!.contains('/embed/'))
+          ? _currentLink.extractedMp4Url!
+          : originalUrl;
+
+      if (mounted) {
+        setState(() => _statusMessage = "Resolving active CDN mirror domain...");
+      }
+      final workingUrl = await DomainResolverService.findWorkingMediaUrl(target);
+      if (workingUrl != null && workingUrl.isNotEmpty && mounted) {
+        final ok = await _tryPlay(workingUrl, startAtPosition: startPosition);
+        if (ok) {
+          _healLinkWithWorkingUrl(workingUrl);
+          _showInPlayerToast("⚡ Auto-switched to active CDN mirror!");
+          return;
+        }
+      }
+    }
+
+    // 4. ON-THE-FLY DIRECT CLIENT EXTRACTION (Always attempt to resolve direct stream first)
+    if (!mounted) return;
+    final isTelegramUrl = originalUrl.toLowerCase().contains('t.me/') ||
+        originalUrl.toLowerCase().contains('telegram.me/') ||
+        originalUrl.toLowerCase().contains('telegram.dog/') ||
+        originalUrl.toLowerCase().contains('web.telegram.org/');
+    setState(() {
+      _isExtractingInBackground = true;
+      _statusMessage = isTelegramUrl
+          ? "📡 Connecting to High-Speed Stream Engine..."
+          : "Extracting high-speed video stream...";
+    });
+
+    final result = await UrlExtractorService.extractMediaUrl(originalUrl);
+
+    if (!mounted) return;
+    setState(() => _isExtractingInBackground = false);
+
+    if (result.headers != null && result.headers!.isNotEmpty) {
+      _activeStreamHeaders = result.headers;
+    }
+
+    if (result.extractedMp4Url != null && isYouTubeUrl(result.extractedMp4Url!)) {
+      final videoId = extractYouTubeId(result.extractedMp4Url!);
+      if (videoId != null && videoId.isNotEmpty) {
+        if (!kIsWeb && Platform.isWindows) {
+          final directStream = await YoutubeDownloaderService.getDirectPlayableStream(result.extractedMp4Url!);
+          if (directStream != null && directStream.isNotEmpty) {
+            final ok = await _tryPlay(directStream, startAtPosition: startPosition);
+            if (ok) return;
+          }
+        } else {
+          _initYouTubePlayer(videoId);
+          return;
+        }
+      }
+    }
+
+    if (result.qualities != null && result.qualities!.isNotEmpty) {
+      _parsedQualities.addAll(result.qualities!);
+    }
+
+    if ((result.extractedMp4Url != null && result.extractedMp4Url!.isNotEmpty) ||
+        (result.title != null && result.title!.isNotEmpty) ||
+        (result.thumbnailUrl != null && result.thumbnailUrl!.isNotEmpty)) {
+      final shouldUpdateTitle = !_currentLink.hasCustomTitle &&
+          (result.title != null && result.title!.isNotEmpty);
+      final shouldUpdateThumb = !_currentLink.hasCustomThumbnail &&
+          (result.thumbnailUrl != null && result.thumbnailUrl!.isNotEmpty);
+
+      // Don't save short-lived CDN URLs (Pornhub/phncdn tokens expire in minutes).
+      // Saving them causes stale-cache playback failures on next open.
+      final isExpiringUrl = result.extractedMp4Url != null &&
+          (result.extractedMp4Url!.contains('phncdn.com') ||
+           result.extractedMp4Url!.contains('workers.dev') ||
+           result.extractedMp4Url!.contains('pornhub.com') ||
+           result.extractedMp4Url!.contains('eporner') ||
+           result.extractedMp4Url!.contains('indiansexstories'));
+
+      final validExtractedMp4 = (!isExpiringUrl &&
+              result.extractedMp4Url != null &&
+              result.extractedMp4Url!.isNotEmpty &&
+              UrlExtractorService.shouldSaveExtractedUrl(result.extractedMp4Url!))
+          ? result.extractedMp4Url
+          : _currentLink.extractedMp4Url; // keep old non-expiring value or null
+
+      final updatedLink = _currentLink.copyWith(
+        extractedMp4Url: validExtractedMp4,
+        title: shouldUpdateTitle ? result.title! : _currentLink.title,
+        thumbnailUrl: shouldUpdateThumb ? result.thumbnailUrl! : _currentLink.thumbnailUrl,
+        extractedAt: DateTime.now(),
+        duration: (result.duration != null && result.duration!.isNotEmpty)
+            ? result.duration
+            : _currentLink.duration,
+        videoUploadDate: (result.videoUploadDate != null && result.videoUploadDate!.isNotEmpty)
+            ? result.videoUploadDate
+            : _currentLink.videoUploadDate,
+      );
+      if (!mounted) return;
+      setState(() => _currentLink = updatedLink);
+      if (mounted) {
+        context.read<LinkProvider>().updateLink(updatedLink);
+        context.read<AlbumProvider>().updateCachedLinkInAlbums(updatedLink);
+      }
+    }
+
+    // Attempt direct native playback if valid media stream was extracted
+    if (result.extractedMp4Url != null &&
+        result.extractedMp4Url!.isNotEmpty &&
+        UrlExtractorService.shouldSaveExtractedUrl(result.extractedMp4Url!)) {
+      if (_isWebPlayerUrl(result.extractedMp4Url!)) {
+        _initWebPlayer(result.extractedMp4Url!);
+        return;
+      }
+
+      String targetPlayUrl = result.extractedMp4Url!;
+      if (result.needsProxy && !targetPlayUrl.contains('/api/proxy?url=')) {
+        targetPlayUrl = BackendExtractorService.getProxiedStreamUrl(targetPlayUrl, referer: result.headers?['Referer']);
+      }
+
+      if (!mounted) return;
+      setState(() => _statusMessage = "Buffering video stream...");
+      final ok = await _tryPlay(targetPlayUrl, startAtPosition: startPosition);
+      if (!mounted) return;
+      if (ok) return;
+
+      // Retry with proxy if direct stream playback failed
+      if (!targetPlayUrl.contains('/api/proxy?url=') && !targetPlayUrl.contains('workers.dev')) {
+        final String proxiedUrl;
+        if (_isPhnCdn(targetPlayUrl)) {
+          proxiedUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(targetPlayUrl)}&referer=${Uri.encodeComponent('https://www.pornhub.com/')}';
+        } else {
+          proxiedUrl = BackendExtractorService.getProxiedStreamUrl(targetPlayUrl, referer: result.headers?['Referer']);
+        }
+        setState(() => _statusMessage = "Bypassing network restrictions via proxy...");
+        final proxyOk = await _tryPlay(proxiedUrl, startAtPosition: startPosition);
+        if (!mounted) return;
+        if (proxyOk) return;
+      }
+    }
+
+    // 5. Only use Web Player if extracted stream is explicitly an embed/web player URL
+    if (result.extractedMp4Url != null &&
+        result.extractedMp4Url!.isNotEmpty &&
+        _isWebPlayerUrl(result.extractedMp4Url!)) {
+      if (mounted) {
+        setState(() => _statusMessage = "Loading web stream player...");
+      }
+      _initWebPlayer(result.extractedMp4Url!);
+      return;
+    }
+
+    // Do NOT open raw website in WebView — report clear error and allow Retry!
+    if (mounted) {
+      final isMkv = originalUrl.toLowerCase().contains('.mkv') ||
+          (_currentLink.extractedMp4Url?.toLowerCase().contains('.mkv') ?? false);
+      setState(() {
+        _isInitializing = false;
+        if (!kIsWeb && Platform.isWindows && isMkv) {
+          _errorMessage =
+              "Windows Media Player cannot decode this .mkv file format natively.\n\n"
+              "💡 Tap 'Open in VLC Player' below to play instantly with full audio & video, "
+              "or install K-Lite Codec Pack for in-app MKV playback.";
+        } else {
+          _errorMessage = (result.message.isNotEmpty && !result.success)
+              ? result.message
+              : "Could not play this video stream on this device.\nTap below to retry or open in VLC / external player.";
+        }
+      });
+    }
+  }
+
+  Map<String, String> _getDownloadHeaders() {
+    final Map<String, String> headers = {
+      'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+      'Accept': '*/*',
+      'Connection': 'keep-alive',
+    };
+    final origUrl = _currentLink.originalUrl;
+    final streamUrl = _currentLink.extractedMp4Url ?? '';
+    if (streamUrl.contains('ok.ru') || streamUrl.contains('okcdn.ru') || origUrl.contains('mkvfun')) {
+      headers['Referer'] = 'https://ok.ru/';
+      headers['Origin'] = 'https://ok.ru';
+    } else if (origUrl.isNotEmpty) {
+      headers['Referer'] = origUrl;
+      try {
+        final uri = Uri.parse(origUrl);
+        headers['Origin'] = '${uri.scheme}://${uri.host}';
+      } catch (_) {}
+    }
+    return headers;
+  }
+
+  // ── Video Downloading Handler (Direct Gallery Save) ─────────────────────
+  Future<void> _downloadVideo() async {
+    if (_isDownloading) return;
+
+    String? downloadUrl;
+    if (_selectedQuality != "Auto (Adaptive)" &&
+        _parsedQualities.containsKey(_selectedQuality)) {
+      downloadUrl = _parsedQualities[_selectedQuality];
+    }
+    downloadUrl ??= _currentLink.extractedMp4Url;
+
+    // ── Check if YouTube URL ─────────────────────────────────────────────
+    if (isYouTubeUrl(_currentLink.originalUrl) ||
+        (downloadUrl != null && isYouTubeUrl(downloadUrl))) {
+      final ytUrl = isYouTubeUrl(_currentLink.originalUrl)
+          ? _currentLink.originalUrl
+          : downloadUrl!;
+      await _startYouTubeDownload(ytUrl);
+      return;
+    }
+
+    // ── In-App Stream URL Extractor ──────────────────────────────────────
+    if (downloadUrl == null ||
+        downloadUrl.isEmpty ||
+        (!downloadUrl.toLowerCase().contains('.mp4') &&
+            !downloadUrl.toLowerCase().contains('.m3u8'))) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                    strokeWidth: 2, color: Colors.white),
+              ),
+              SizedBox(width: 10),
+              Text("Extracting direct video stream..."),
+            ],
+          ),
+          duration: Duration(seconds: 3),
+          backgroundColor: AppColors.primary,
+        ),
+      );
+
+      final result = await UrlExtractorService.extractMediaUrl(
+          _currentLink.originalUrl);
+      if (!mounted) return;
+      if (result.success &&
+          result.extractedMp4Url != null &&
+          result.extractedMp4Url!.isNotEmpty) {
+        downloadUrl = result.extractedMp4Url;
+      } else {
+        downloadUrl = _currentLink.originalUrl;
+      }
+    }
+
+    if (downloadUrl == null || downloadUrl.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("❌ No direct downloadable video stream found."),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+      return;
+    }
+
+    _cancelToken = DownloadCancellationToken();
+    DownloadNotificationService.setCancelCallback(_cancelDownload);
+    setState(() {
+      _isDownloading = true;
+      _downloadProgress = 0.0;
+      _downloadStatusText = "Starting download...";
+    });
+
+    String fileName = "video_${DateTime.now().millisecondsSinceEpoch}.mp4";
+    if (_currentLink.title.isNotEmpty) {
+      final cleanTitle = _currentLink.title
+          .replaceAll(RegExp(r'[^\w\s\.-]'), '')
+          .replaceAll(' ', '_');
+      if (cleanTitle.isNotEmpty) {
+        fileName =
+            "${cleanTitle.length > 25 ? cleanTitle.substring(0, 25) : cleanTitle}.mp4";
+      }
+    }
+
+    // ── Check if URL is an .m3u8 HLS Stream (With Quality Selector) ──────
+    if (downloadUrl.toLowerCase().contains('.m3u8')) {
+      await _startHlsDownload(downloadUrl, fileName);
+      return;
+    }
+
+    // ── Standard Direct MP4 Download ──────────────────────────────────────
+    try {
+      final uri = Uri.parse(downloadUrl);
+      final request = http.Request('GET', uri);
+      request.headers.addAll(_getDownloadHeaders());
+
+      final client = http.Client();
+      final response = await client.send(request);
+
+      if (response.statusCode == 200) {
+        final contentLength = response.contentLength ?? 0;
+        final List<int> bytes = [];
+        int downloaded = 0;
+
+        await response.stream.listen(
+          (chunk) {
+            if (_cancelToken?.isCancelled == true) return;
+            bytes.addAll(chunk);
+            downloaded += chunk.length;
+            if (mounted) {
+              final progress = contentLength > 0 ? (downloaded / contentLength) : 0.5;
+              final percent = (progress * 100).toInt();
+              final mb = (downloaded / (1024 * 1024)).toStringAsFixed(1);
+              final statusMsg = contentLength > 0
+                  ? "Downloading MP4: $percent% ($mb MB)"
+                  : "Downloading MP4: $mb MB";
+              setState(() {
+                _downloadProgress = progress;
+                _downloadStatusText = statusMsg;
+              });
+              DownloadNotificationService.showProgressNotification(
+                progressPercent: percent,
+                statusText: statusMsg,
+                title: _currentLink.title,
+              );
+            }
+          },
+          cancelOnError: true,
+        ).asFuture();
+
+        if (_cancelToken?.isCancelled == true) {
+          if (mounted) setState(() => _isDownloading = false);
+          return;
+        }
+
+        final String savedPath = await _saveFileToGallery(bytes, fileName);
+
+        if (mounted) {
+          setState(() {
+            _isDownloading = false;
+            _downloadProgress = 1.0;
+          });
+          DownloadNotificationService.showCompletedNotification(
+            title: _currentLink.title,
+            savedPath: savedPath,
+          );
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text("✅ Video saved to Gallery / Downloads!\nPath: $savedPath"),
+              backgroundColor: AppColors.success,
+              duration: const Duration(seconds: 5),
+            ),
+          );
+        }
+      } else {
+        DownloadNotificationService.dismissProgress();
+        if (mounted) {
+          setState(() => _isDownloading = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text("❌ Video stream download failed (Server response error)."),
+              backgroundColor: AppColors.danger,
+            ),
+          );
+        }
+      }
+    } catch (_) {
+      DownloadNotificationService.dismissProgress();
+      if (mounted) {
+        setState(() => _isDownloading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("❌ Direct video download failed. Please check connection."),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _startHlsDownload(String m3u8Url, String fileName) async {
+    setState(() => _isFetchingQualities = true);
+
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+            ),
+            SizedBox(width: 10),
+            Expanded(child: Text("Fetching fresh video stream URL...")),
+          ],
+        ),
+        duration: Duration(days: 1),
+        backgroundColor: AppColors.primary,
+      ),
+    );
+
+    // ── Step 1: Always fetch a fresh stream URL — m3u8 URLs expire quickly ──
+    String freshUrl = m3u8Url;
+    try {
+      final result = await UrlExtractorService.extractMediaUrl(_currentLink.originalUrl);
+      if (result.success &&
+          result.extractedMp4Url != null &&
+          result.extractedMp4Url!.isNotEmpty) {
+        freshUrl = result.extractedMp4Url!;
+        debugPrint('HLS download: Fresh URL obtained: $freshUrl');
+      }
+    } catch (e) {
+      debugPrint('HLS download: Failed to refresh URL, using cached: $e');
+    }
+
+    if (!mounted) return;
+
+    // ── If fresh URL is a plain MP4, skip HLS segment logic — do direct download ──
+    final freshLower = freshUrl.toLowerCase();
+    if (!freshLower.contains('.m3u8') && freshLower.contains('.mp4')) {
+      setState(() => _isFetchingQualities = false);
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      debugPrint('HLS download: extracted URL is MP4, switching to direct download');
+      _cancelToken = DownloadCancellationToken();
+      DownloadNotificationService.setCancelCallback(_cancelDownload);
+      setState(() {
+        _isDownloading = true;
+        _downloadProgress = 0.0;
+        _downloadStatusText = "Starting MP4 download...";
+      });
+      await _runDirectMp4Download(freshUrl, fileName);
+      return;
+    }
+
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+            ),
+            SizedBox(width: 10),
+            Expanded(child: Text("Fetching available HLS download qualities...")),
+          ],
+        ),
+        duration: Duration(days: 1),
+        backgroundColor: AppColors.primary,
+      ),
+    );
+
+    // ── Step 2: Parse qualities from the fresh URL ──
+    final dlHeaders = _getDownloadHeaders();
+    final options = await HlsDownloaderService.parseHlsQualities(freshUrl, headers: dlHeaders);
+    if (!mounted) return;
+
+    setState(() => _isFetchingQualities = false);
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+
+    String targetM3u8Url = freshUrl;
+
+    if (options.length > 1) {
+      final HlsQualityOption? selectedOption =
+          await showModalBottomSheet<HlsQualityOption>(
+        context: context,
+        backgroundColor: AppColors.surface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        builder: (ctx) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppColors.glassBorder,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Icon(Icons.stream_rounded, color: AppColors.primaryLight, size: 22),
+                    SizedBox(width: 8),
+                    Text(
+                      "Select HLS Video Download Quality",
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                ...options.map((opt) {
+                  final is4K = opt.label.contains('4K');
+                  final is2K = opt.label.contains('2K');
+                  final is1080 = opt.label.contains('Full HD') || opt.label.contains('1080');
+
+                  return ListTile(
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    leading: Icon(
+                      is4K || is2K
+                          ? Icons.workspace_premium_rounded
+                          : is1080
+                              ? Icons.hd_rounded
+                              : Icons.sd_rounded,
+                      color: is4K
+                          ? Colors.amber
+                          : is2K
+                              ? Colors.purpleAccent
+                              : is1080
+                                  ? AppColors.primaryLight
+                                  : AppColors.textSecondary,
+                    ),
+                    title: Text(
+                      opt.label,
+                      style: TextStyle(
+                        color: is4K ? Colors.amber : AppColors.textPrimary,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
+                    ),
+                    trailing: Container(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: is4K
+                            ? Colors.amber.withValues(alpha: 0.15)
+                            : AppColors.primary.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: is4K ? Colors.amber : AppColors.primaryLight,
+                        ),
+                      ),
+                      child: Text(
+                        is4K
+                            ? "4K ULTRA"
+                            : is2K
+                                ? "2K QHD"
+                                : is1080
+                                    ? "1080p"
+                                    : "HLS",
+                        style: TextStyle(
+                          color: is4K ? Colors.amber : AppColors.primaryLight,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    onTap: () => Navigator.pop(ctx, opt),
+                  );
+                }),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      if (selectedOption == null || !mounted) return;
+      targetM3u8Url = selectedOption.streamUrl;
+    }
+
+    _cancelToken = DownloadCancellationToken();
+    DownloadNotificationService.setCancelCallback(_cancelDownload);
+    setState(() {
+      _isDownloading = true;
+      _downloadProgress = 0.0;
+      _downloadStatusText = "Starting download...";
+    });
+
+    // ── Step 3: First download attempt ──
+    String? savedPath = await HlsDownloaderService.downloadHlsStream(
+      m3u8Url: targetM3u8Url,
+      fileName: fileName,
+      cancelToken: _cancelToken,
+      headers: dlHeaders,
+      onProgress: (progress, statusText) {
+        if (mounted && _cancelToken?.isCancelled != true) {
+          setState(() {
+            _downloadProgress = progress;
+            _downloadStatusText = statusText;
+          });
+          DownloadNotificationService.showProgressNotification(
+            progressPercent: (progress * 100).toInt(),
+            statusText: statusText,
+            title: _currentLink.title,
+          );
+        }
+      },
+    );
+
+    // ── Auto-retry: download returned null → URL expired mid-stream ──
+    // Re-extract a completely fresh URL from the original page and try once more.
+    if (savedPath == null && mounted && _cancelToken?.isCancelled != true) {
+      setState(() {
+        _downloadProgress = 0.0;
+        _downloadStatusText = "Stream URL expired — fetching fresh URL...";
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Row(
+              children: [
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                ),
+                SizedBox(width: 10),
+                Expanded(child: Text("URL expired — fetching fresh stream & retrying...")),
+              ],
+            ),
+            duration: Duration(days: 1),
+            backgroundColor: AppColors.warning,
+          ),
+        );
+      }
+
+      String retryUrl = targetM3u8Url;
+      try {
+        final retryResult =
+            await UrlExtractorService.extractMediaUrl(_currentLink.originalUrl);
+        if (retryResult.success &&
+            retryResult.extractedMp4Url != null &&
+            retryResult.extractedMp4Url!.isNotEmpty) {
+          retryUrl = retryResult.extractedMp4Url!;
+          debugPrint('HLS download retry: New URL = $retryUrl');
+        }
+      } catch (e) {
+        debugPrint('HLS download retry: URL fetch error: $e');
+      }
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+
+      // If retry URL is an MP4, switch to direct download
+      final retryLower = retryUrl.toLowerCase();
+      if (!retryLower.contains('.m3u8') && retryLower.contains('.mp4')) {
+        debugPrint('HLS retry: got MP4, switching to direct download');
+        setState(() {
+          _downloadProgress = 0.0;
+          _downloadStatusText = "Downloading MP4 directly...";
+        });
+        await _runDirectMp4Download(retryUrl, fileName);
+        return;
+      }
+
+      setState(() {
+        _downloadProgress = 0.0;
+        _downloadStatusText = "Retrying with fresh HLS URL...";
+      });
+
+      savedPath = await HlsDownloaderService.downloadHlsStream(
+        m3u8Url: retryUrl,
+        fileName: fileName,
+        cancelToken: _cancelToken,
+        headers: dlHeaders,
+        onProgress: (progress, statusText) {
+          if (mounted && _cancelToken?.isCancelled != true) {
+            setState(() {
+              _downloadProgress = progress;
+              _downloadStatusText = statusText;
+            });
+            DownloadNotificationService.showProgressNotification(
+              progressPercent: (progress * 100).toInt(),
+              statusText: statusText,
+              title: _currentLink.title,
+            );
+          }
+        },
+      );
+    }
+
+    if (mounted) {
+      setState(() => _isDownloading = false);
+      if (_cancelToken?.isCancelled == true) {
+        return;
+      }
+      if (savedPath != null && savedPath.isNotEmpty) {
+        DownloadNotificationService.showCompletedNotification(
+          title: _currentLink.title,
+          savedPath: savedPath,
+        );
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("✅ Video saved to Gallery!\nPath: $savedPath"),
+            backgroundColor: AppColors.success,
+            duration: const Duration(seconds: 5),
+          ),
+        );
+      } else {
+        DownloadNotificationService.dismissProgress();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("❌ HLS Video download failed. Stream URL could not be refreshed."),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+    }
+  }
+
+  /// Direct HTTP byte-stream download for a plain MP4 URL → saved to Gallery.
+  /// Called when the extracted URL turns out to be MP4 instead of HLS.
+  Future<void> _runDirectMp4Download(String mp4Url, String fileName) async {
+    try {
+      final uri = Uri.parse(mp4Url);
+      final request = http.Request('GET', uri);
+      request.headers.addAll(_getDownloadHeaders());
+
+      final client = http.Client();
+      final response = await client.send(request);
+
+      if (response.statusCode == 200) {
+        final contentLength = response.contentLength ?? 0;
+        final List<int> bytes = [];
+        int downloaded = 0;
+
+        await response.stream.listen(
+          (chunk) {
+            if (_cancelToken?.isCancelled == true) return;
+            bytes.addAll(chunk);
+            downloaded += chunk.length;
+            if (mounted) {
+              final progress = contentLength > 0 ? (downloaded / contentLength) : 0.5;
+              final percent = (progress * 100).toInt();
+              final mb = (downloaded / (1024 * 1024)).toStringAsFixed(1);
+              final statusMsg = contentLength > 0
+                  ? "Downloading MP4: $percent% ($mb MB)"
+                  : "Downloading MP4: $mb MB";
+              setState(() {
+                _downloadProgress = progress;
+                _downloadStatusText = statusMsg;
+              });
+              DownloadNotificationService.showProgressNotification(
+                progressPercent: percent,
+                statusText: statusMsg,
+                title: _currentLink.title,
+              );
+            }
+          },
+          cancelOnError: true,
+        ).asFuture();
+
+        if (_cancelToken?.isCancelled == true) {
+          if (mounted) setState(() => _isDownloading = false);
+          return;
+        }
+
+        final String savedPath = await _saveFileToGallery(bytes, fileName);
+
+        if (mounted) {
+          setState(() {
+            _isDownloading = false;
+            _downloadProgress = 1.0;
+          });
+          DownloadNotificationService.showCompletedNotification(
+            title: _currentLink.title,
+            savedPath: savedPath,
+          );
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text("✅ Video saved to Gallery!\nPath: $savedPath"),
+              backgroundColor: AppColors.success,
+              duration: const Duration(seconds: 5),
+            ),
+          );
+        }
+      } else {
+        if (mounted) {
+          setState(() => _isDownloading = false);
+          DownloadNotificationService.dismissProgress();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text("❌ MP4 download failed (${response.statusCode})."),
+              backgroundColor: AppColors.danger,
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isDownloading = false);
+        DownloadNotificationService.dismissProgress();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("❌ MP4 download failed. Check your connection."),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _startYouTubeDownload(String ytUrl) async {
+    try {
+      await const MethodChannel('video.play.in.link_saver/media_scanner')
+          .invokeMethod('requestStoragePermission');
+    } catch (_) {}
+
+    if (!mounted) return;
+
+    setState(() => _isFetchingQualities = true);
+
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+            ),
+            SizedBox(width: 10),
+            Expanded(child: Text("Fetching available YouTube download qualities...")),
+          ],
+        ),
+        duration: Duration(days: 1),
+        backgroundColor: AppColors.primary,
+      ),
+    );
+
+    final options = await YoutubeDownloaderService.getAvailableQualities(ytUrl);
+    if (!mounted) return;
+
+    setState(() => _isFetchingQualities = false);
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+
+    if (options.isEmpty) {
+      _showYouTubeDownloadNotice();
+      return;
+    }
+
+    final YoutubeQualityOption? selectedOption = await showModalBottomSheet<YoutubeQualityOption>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.glassBorder,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Icon(Icons.video_call_rounded, color: AppColors.primaryLight, size: 22),
+                  SizedBox(width: 8),
+                  Text(
+                    "Select YouTube Download Quality",
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              ...options.map((opt) {
+                final isAudio = opt.isAudioOnly;
+                final isMuxed = opt.isMuxed;
+                final is4K = opt.label.contains('2160') || opt.badgeText.contains('4K');
+                final is2K = opt.label.contains('1440') || opt.badgeText.contains('2K');
+                final is1080 = opt.label.contains('1080') || opt.badgeText.contains('1080');
+                final is720 = opt.label.contains('720') || opt.badgeText.contains('720');
+
+                final badgeColor = isAudio
+                    ? Colors.purpleAccent
+                    : is4K
+                        ? Colors.amber
+                        : is2K
+                            ? Colors.orangeAccent
+                            : is1080
+                                ? AppColors.primaryLight
+                                : is720
+                                    ? Colors.cyanAccent
+                                    : isMuxed
+                                        ? Colors.lightGreenAccent
+                                        : Colors.blueAccent;
+
+                return ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  leading: Icon(
+                    isAudio
+                        ? Icons.music_note_rounded
+                        : is4K || is2K
+                            ? Icons.workspace_premium_rounded
+                            : is1080 || is720
+                                ? Icons.hd_rounded
+                                : isMuxed
+                                    ? Icons.flash_on_rounded
+                                    : Icons.movie_rounded,
+                    color: badgeColor,
+                  ),
+                  title: Text(
+                    opt.label,
+                    style: TextStyle(
+                      color: is4K
+                          ? Colors.amber
+                          : is2K
+                              ? Colors.orangeAccent
+                              : isAudio
+                                  ? Colors.purpleAccent
+                                  : AppColors.textPrimary,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                  trailing: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: badgeColor.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: badgeColor,
+                      ),
+                    ),
+                    child: Text(
+                      opt.badgeText,
+                      style: TextStyle(
+                        color: badgeColor,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  onTap: () => Navigator.pop(ctx, opt),
+                );
+              }),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (selectedOption == null || !mounted) return;
+
+    _cancelToken = DownloadCancellationToken();
+    DownloadNotificationService.setCancelCallback(_cancelDownload);
+    setState(() {
+      _isDownloading = true;
+      _downloadProgress = 0.0;
+      _downloadStatusText = "Starting download...";
+    });
+
+    final savedPath = await YoutubeDownloaderService.downloadYouTubeVideoWithOption(
+      youtubeUrl: ytUrl,
+      title: _currentLink.title,
+      option: selectedOption,
+      cancelToken: _cancelToken,
+      onProgress: (progress, statusText) {
+        if (mounted && _cancelToken?.isCancelled != true) {
+          setState(() {
+            _downloadProgress = progress;
+            _downloadStatusText = statusText;
+          });
+          DownloadNotificationService.showProgressNotification(
+            progressPercent: (progress * 100).toInt(),
+            statusText: statusText,
+            title: _currentLink.title,
+          );
+        }
+      },
+    );
+
+    if (mounted) {
+      setState(() => _isDownloading = false);
+      if (_cancelToken?.isCancelled == true) {
+        return;
+      }
+      if (savedPath != null && savedPath.isNotEmpty) {
+        DownloadNotificationService.showCompletedNotification(
+          title: _currentLink.title,
+          savedPath: savedPath,
+        );
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("✅ YouTube Video (${selectedOption.label}) saved to Gallery!\nPath: $savedPath"),
+            backgroundColor: AppColors.success,
+            duration: const Duration(seconds: 5),
+          ),
+        );
+      } else {
+        DownloadNotificationService.dismissProgress();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("❌ Could not download YouTube video. Please check connection and storage permissions."),
+            backgroundColor: AppColors.danger,
+            duration: Duration(seconds: 4),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<String> _saveFileToGallery(List<int> bytes, String fileName) async {
+    String finalSavedPath = '';
+
+    // Candidate directories so video shows up under DCIM & Movies in Gallery
+    final candidateDirs = [
+      "/storage/emulated/0/DCIM/Camera",
+      "/storage/emulated/0/DCIM/LinkSaver",
+      "/storage/emulated/0/Movies/LinkSaver",
+      "/storage/emulated/0/Download",
+    ];
+
+    for (final dirPath in candidateDirs) {
+      try {
+        final dir = Directory(dirPath);
+        if (!await dir.exists()) {
+          await dir.create(recursive: true);
+        }
+        final filePath = "$dirPath/$fileName";
+        final file = File(filePath);
+        await file.writeAsBytes(bytes);
+        finalSavedPath = filePath;
+
+        // Trigger Android MediaScanner so file appears instantly in Phone Gallery
+        _scanFileForGallery(filePath);
+
+        // Save ONLY 1 single copy in Gallery
+        break;
+      } catch (_) {}
+    }
+
+    if (finalSavedPath.isNotEmpty) {
+      return finalSavedPath;
+    }
+
+    // Last resort: save to app's private cache (always writable, no permission needed)
+    final cacheDir = await getTemporaryDirectory();
+    final fallbackFile = File('${cacheDir.path}/$fileName');
+    await fallbackFile.writeAsBytes(bytes);
+    _scanFileForGallery(fallbackFile.path);
+    return fallbackFile.path;
+  }
+
+  void _scanFileForGallery(String path) {
+    try {
+      const MethodChannel('video.play.in.link_saver/media_scanner')
+          .invokeMethod('scanFile', {'path': path});
+    } catch (_) {}
+  }
+
+  void _showYouTubeDownloadNotice() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Icon(Icons.file_download_outlined, color: AppColors.primaryLight),
+            SizedBox(width: 8),
+            Text("Download YouTube Video",
+                style: TextStyle(color: AppColors.textPrimary, fontSize: 16)),
+          ],
+        ),
+        content: Text(
+          "YouTube videos require direct external download via web browser.",
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text("Cancel", style: TextStyle(color: AppColors.textMuted)),
+          ),
+          ElevatedButton.icon(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _openInBrowser();
+            },
+            icon: const Icon(Icons.open_in_browser, size: 16),
+            label: const Text("Download in Browser"),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _shareLink() {
+    _copyOriginalUrl();
+  }
+
+  void _copyOriginalUrl() {
+    Clipboard.setData(ClipboardData(text: _currentLink.originalUrl));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text("Original URL copied to clipboard!"),
+        backgroundColor: AppColors.primary,
+        behavior: SnackBarBehavior.floating,
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _openInBrowser() async {
+    final urlString = _currentLink.originalUrl;
+    final Uri? uri = Uri.tryParse(urlString);
+    if (uri != null) {
+      try {
+        final bool launched = await launchUrl(
+          uri,
+          mode: LaunchMode.externalApplication,
+        );
+        if (!launched && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text("Could not open browser for this URL"),
+              backgroundColor: AppColors.danger,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text("Error opening browser: $e"),
+              backgroundColor: AppColors.danger,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      }
+    }
+  }
+
+  /// Open active or direct stream URL in VLC Media Player on Windows desktop, or external player
+  Future<void> _openInVlcOrExternalPlayer() async {
+    final streamUrl = _activePlayingDirectUrl ??
+        _currentLink.extractedMp4Url ??
+        _currentLink.originalUrl;
+    if (streamUrl.isEmpty) return;
+
+    if (!kIsWeb && Platform.isWindows) {
+      const vlcPaths = [
+        r'C:\Program Files\VideoLAN\VLC\vlc.exe',
+        r'C:\Program Files (x86)\VideoLAN\VLC\vlc.exe',
+      ];
+      for (final path in vlcPaths) {
+        if (File(path).existsSync()) {
+          try {
+            await Process.start(path, [streamUrl]);
+            _showInPlayerToast("🚀 Opened in VLC Media Player!");
+            return;
+          } catch (e) {
+            debugPrint("VLC launch error: $e");
+          }
+        }
+      }
+    }
+
+    try {
+      final uri = Uri.parse(streamUrl);
+      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!launched && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("Could not open external player for this stream"),
+            backgroundColor: AppColors.danger,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Error opening external player: $e"),
+            backgroundColor: AppColors.danger,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
+  Widget _buildYouTubeLikeDislikePill() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            onTap: () {
+              _showInPlayerToast("Liked video 👍");
+            },
+            borderRadius: const BorderRadius.horizontal(left: Radius.circular(20)),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+              child: Row(
+                children: [
+                  Icon(Icons.thumb_up_alt_outlined, size: 15, color: Colors.white),
+                  SizedBox(width: 6),
+                  Text(
+                    "Like",
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Container(
+            width: 1,
+            height: 16,
+            color: Colors.white.withValues(alpha: 0.2),
+          ),
+          InkWell(
+            onTap: () {
+              _showInPlayerToast("Disliked video 👎");
+            },
+            borderRadius: const BorderRadius.horizontal(right: Radius.circular(20)),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              child: Icon(Icons.thumb_down_alt_outlined, size: 15, color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActionButton({
+    required IconData icon,
+    required String label,
+    Color? color,
+    required VoidCallback onTap,
+    Gradient? gradient,
+  }) {
+    final themeColor = color ?? Colors.white;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        splashColor: themeColor.withValues(alpha: 0.2),
+        highlightColor: themeColor.withValues(alpha: 0.1),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 14),
+          decoration: BoxDecoration(
+            gradient: gradient,
+            color: gradient == null ? Colors.white.withValues(alpha: 0.08) : null,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: gradient == null ? Colors.white.withValues(alpha: 0.12) : Colors.transparent,
+              width: 1,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: gradient != null ? Colors.white : themeColor, size: 15),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  color: gradient != null ? Colors.white : themeColor,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+
+
+
+
+  // Show Quality Selection Bottom Sheet
+  void _showQualitySelector(BuildContext context) async {
+    final localCtx = context;
+    if (_isYouTube && _parsedQualities.length <= 1 && !_isFetchingQualities) {
+      _isFetchingQualities = true;
+      final videoId = extractYouTubeId(_currentLink.originalUrl);
+      if (videoId != null && videoId.isNotEmpty) {
+        final fullYtUrl = "https://www.youtube.com/watch?v=$videoId";
+        final options = await YoutubeDownloaderService.getAvailableQualities(fullYtUrl);
+        if (mounted) {
+          setState(() {
+            for (final opt in options) {
+              if (!opt.isAudioOnly) {
+                String resLabel = opt.videoStream.qualityLabel;
+                if (resLabel.isEmpty) resLabel = opt.badgeText;
+                if (resLabel.isNotEmpty) {
+                  _parsedQualities[resLabel] = opt.videoStream.url.toString();
+                }
+              }
+            }
+          });
+        }
+      }
+      _isFetchingQualities = false;
+    }
+
+    if (!mounted) return;
+
+    showModalBottomSheet(
+      context: localCtx, // ignore: use_build_context_synchronously
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final hasQualities = _parsedQualities.length > 1;
+        final screenHeight = MediaQuery.of(ctx).size.height;
+
+        return Center(
+          child: Container(
+            constraints: BoxConstraints(
+              maxHeight: screenHeight * 0.65,
+              maxWidth: 450,
+            ),
+            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            decoration: BoxDecoration(
+              color: const Color(0xFF14141E).withValues(alpha: 0.96),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: Colors.white24, width: 1.0),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.6),
+                  blurRadius: 20,
+                  spreadRadius: 2,
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 10, bottom: 6),
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.white30,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.high_quality_rounded, color: Colors.white, size: 20),
+                      const SizedBox(width: 8),
+                      const Text(
+                        "Video Playback Quality",
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                        ),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 18),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(color: Colors.white12, height: 1),
+                if (!hasQualities)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Row(
+                      children: const [
+                        Icon(Icons.radio_button_checked_rounded, color: Colors.white, size: 18),
+                        SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                "Auto (Original)",
+                                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13.5),
+                              ),
+                              SizedBox(height: 2),
+                              Text(
+                                "This direct media link does not contain multiple quality streams.",
+                                style: TextStyle(color: Colors.white60, fontSize: 11),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      physics: const BouncingScrollPhysics(),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      itemCount: _parsedQualities.length,
+                      itemBuilder: (context, index) {
+                        final label = _parsedQualities.keys.elementAt(index);
+                        final url = _parsedQualities[label]!;
+                        final isSelected = _selectedQuality == label;
+
+                        String detail = "Custom Resolution Stream";
+                        if (label.contains("Auto")) {
+                          detail = "Adaptive bandwidth master playlist";
+                        } else if (label.contains("1080p")) {
+                          detail = "Full HD stream • Crystal Clear";
+                        } else if (label.contains("720p")) {
+                          detail = "HD stream • High definition";
+                        } else if (label.contains("480p")) {
+                          detail = "SD stream • Standard definition";
+                        } else if (label.contains("360p")) {
+                          detail = "Medium quality • Data saver";
+                        } else if (label.contains("240p")) {
+                          detail = "Low quality • Minimal data usage";
+                        }
+
+                        return InkWell(
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            _changeQuality(label, url);
+                          },
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            margin: const EdgeInsets.symmetric(vertical: 2.5),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: isSelected ? Colors.white.withValues(alpha: 0.14) : Colors.transparent,
+                              borderRadius: BorderRadius.circular(12),
+                              border: isSelected
+                                  ? Border.all(color: Colors.white38, width: 1.0)
+                                  : Border.all(color: Colors.transparent, width: 1.0),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  isSelected
+                                      ? Icons.check_circle_rounded
+                                      : Icons.radio_button_unchecked_rounded,
+                                  color: isSelected ? Colors.white : Colors.white38,
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        label,
+                                        style: TextStyle(
+                                          color: isSelected ? Colors.white : Colors.white70,
+                                          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        detail,
+                                        style: TextStyle(
+                                          color: isSelected ? Colors.white70 : Colors.white38,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (isSelected)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.2),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: const Text(
+                                      "Active",
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                const SizedBox(height: 6),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+
+
+  void _showAudioLanguageSelector(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final hasTracks = _parsedAudioTracks.isNotEmpty;
+        return Container(
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            border: Border(top: BorderSide(color: AppColors.glassBorder, width: 1.5)),
+          ),
+          padding: EdgeInsets.only(
+            left: 16,
+            right: 16,
+            top: 14,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.textMuted.withValues(alpha: 0.4),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Icon(Icons.translate_rounded, color: Colors.purpleAccent, size: 20),
+                  SizedBox(width: 8),
+                  Text(
+                    "Select Audio Language / Track",
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (!hasTracks) ...[
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                  dense: true,
+                  leading: const Icon(Icons.radio_button_checked_rounded, color: Colors.purpleAccent, size: 18),
+                  title: Text(
+                    "Auto / Original Stream Audio",
+                    style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 13.5),
+                  ),
+                  subtitle: Text(
+                    "Main audio track (Hindi / English / Dual Audio)",
+                    style: TextStyle(color: AppColors.textMuted, fontSize: 11),
+                  ),
+                ),
+              ] else
+                ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: _parsedAudioTracks.length,
+                  separatorBuilder: (_, ix) => Divider(color: AppColors.glassBorder, height: 1),
+                  itemBuilder: (context, index) {
+                    final track = _parsedAudioTracks[index];
+                    final isSelected = _selectedAudioTrack == track.displayName || _selectedAudioTrack == track.rawName;
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
+                      dense: true,
+                      leading: Icon(
+                        isSelected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                        color: isSelected ? Colors.purpleAccent : AppColors.textMuted,
+                        size: 18,
+                      ),
+                      title: Text(
+                        track.displayName,
+                        style: TextStyle(
+                          color: isSelected ? Colors.purpleAccent : AppColors.textPrimary,
+                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _changeAudioTrack(track);
+                      },
+                    );
+                  },
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  // ── HLS Audio Track Fetching & Parsing ────────────────────────────────────
+  static String _formatLanguageName(String rawName, String langCode) {
+    final lang = langCode.toLowerCase().trim();
+    final nameLower = rawName.toLowerCase();
+
+    if (lang == 'hi' || nameLower.contains('hindi') || rawName.contains('à¤')) return 'Hindi';
+    if (lang == 'en' || nameLower.contains('english')) return 'English';
+    if (lang == 'te' || nameLower.contains('telugu') || rawName.contains('à°')) return 'Telugu';
+    if (lang == 'ta' || nameLower.contains('tamil') || rawName.contains('à®')) return 'Tamil';
+    if (lang == 'kn' || nameLower.contains('kannada') || rawName.contains('à²')) return 'Kannada';
+    if (lang == 'ml' || nameLower.contains('malayalam') || rawName.contains('à´')) return 'Malayalam';
+    if (lang == 'bn' || nameLower.contains('bengali') || nameLower.contains('bangla') || rawName.contains('à¬')) return 'Bengali';
+    if (lang == 'mr' || nameLower.contains('marathi')) return 'Marathi';
+    if (lang == 'gu' || nameLower.contains('gujarati') || rawName.contains('àª')) return 'Gujarati';
+    if (lang == 'pa' || nameLower.contains('punjabi') || rawName.contains('à¨')) return 'Punjabi';
+    if (lang == 'ur' || nameLower.contains('urdu')) return 'Urdu';
+
+    if (rawName.trim().isNotEmpty && !rawName.contains('à')) {
+      return rawName.trim();
+    }
+
+    if (lang.isNotEmpty) {
+      return lang.toUpperCase();
+    }
+    return 'Audio Track';
+  }
+
+  Future<void> _fetchAndParseHlsAudioTracks(String m3u8Url) async {
+    if (!m3u8Url.toLowerCase().contains('.m3u8')) return;
+    try {
+      final res = await http.get(
+        Uri.parse(m3u8Url),
+        headers: _getDownloadHeaders(),
+      ).timeout(const Duration(seconds: 6));
+
+      if (res.statusCode == 200) {
+        String bodyText;
+        try {
+          bodyText = utf8.decode(res.bodyBytes, allowMalformed: true);
+        } catch (_) {
+          bodyText = res.body;
+        }
+
+        _rawMasterM3u8Content = bodyText;
+        _rawMasterM3u8Url = m3u8Url;
+        _parsedAudioTracks.clear();
+
+        final lines = bodyText.split('\n');
+        for (final line in lines) {
+          if (line.contains('#EXT-X-MEDIA') && line.contains('TYPE=AUDIO')) {
+            final nameMatch = RegExp(r'NAME="([^"]+)"', caseSensitive: false).firstMatch(line);
+            final langMatch = RegExp(r'LANGUAGE="([^"]+)"', caseSensitive: false).firstMatch(line);
+            final uriMatch = RegExp(r'URI="([^"]+)"', caseSensitive: false).firstMatch(line);
+            final isDef = line.contains('DEFAULT=YES');
+
+            if (uriMatch != null) {
+              String trackUri = uriMatch.group(1)!;
+              if (!trackUri.startsWith('http://') && !trackUri.startsWith('https://')) {
+                final masterUri = Uri.parse(m3u8Url);
+                final pathSegments = List<String>.from(masterUri.pathSegments);
+                if (pathSegments.isNotEmpty) pathSegments.removeLast();
+                pathSegments.add(trackUri);
+                trackUri = masterUri.replace(pathSegments: pathSegments).toString();
+              }
+              final rawName = nameMatch?.group(1) ?? '';
+              final lang = langMatch?.group(1) ?? '';
+              final displayName = _formatLanguageName(rawName, lang);
+
+              _parsedAudioTracks.add(HlsAudioTrack(
+                rawName: rawName,
+                displayName: displayName,
+                language: lang,
+                uri: trackUri,
+                isDefault: isDef,
+              ));
+            }
+          }
+        }
+
+        if (mounted && _parsedAudioTracks.isNotEmpty) {
+          setState(() {});
+
+          // Auto-apply Default Audio Language setting if matching track exists
+          await PlaybackSettingsService.loadSettings();
+          final prefLang = PlaybackSettingsService.defaultAudioLanguage.toLowerCase();
+          if (prefLang != "default / auto") {
+            for (final track in _parsedAudioTracks) {
+              if (track.displayName.toLowerCase().contains(prefLang) ||
+                  track.language.toLowerCase() == prefLang ||
+                  (prefLang.contains("hindi") && (track.displayName == "Hindi" || track.language == "hi")) ||
+                  (prefLang.contains("telugu") && (track.displayName == "Telugu" || track.language == "te")) ||
+                  (prefLang.contains("tamil") && (track.displayName == "Tamil" || track.language == "ta")) ||
+                  (prefLang.contains("english") && (track.displayName == "English" || track.language == "en"))) {
+                _changeAudioTrack(track);
+                break;
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  static String _makeM3u8UrlsAbsolute(String m3u8Content, String masterUrl) {
+    final masterUri = Uri.parse(masterUrl);
+    final lines = m3u8Content.split('\n');
+    final newLines = <String>[];
+
+    for (var line in lines) {
+      final trimmed = line.trim();
+      if (trimmed.isEmpty) {
+        newLines.add(line);
+        continue;
+      }
+
+      if (trimmed.startsWith('#')) {
+        var modifiedLine = trimmed;
+        if (trimmed.contains('URI="')) {
+          modifiedLine = trimmed.replaceAllMapped(
+            RegExp(r'URI="([^"]+)"', caseSensitive: false),
+            (match) {
+              final uriStr = match.group(1)!;
+              if (uriStr.startsWith('http://') || uriStr.startsWith('https://')) {
+                return match.group(0)!;
+              }
+              final resolved = masterUri.resolve(uriStr).toString();
+              return 'URI="$resolved"';
+            },
+          );
+        }
+        newLines.add(modifiedLine);
+      } else {
+        if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+          newLines.add(line);
+        } else {
+          final resolved = masterUri.resolve(trimmed).toString();
+          newLines.add(resolved);
+        }
+      }
+    }
+    return newLines.join('\n');
+  }
+
+  Future<void> _changeAudioTrack(HlsAudioTrack selectedTrack) async {
+    if (_selectedAudioTrack == selectedTrack.displayName) return;
+    if (_rawMasterM3u8Content == null || _rawMasterM3u8Url == null) return;
+
+    final currentPosition = _videoPlayerController?.value.position ?? Duration.zero;
+
+    setState(() {
+      _selectedAudioTrack = selectedTrack.displayName;
+      _isInitializing = true;
+      _statusMessage = "Switching audio track to ${selectedTrack.displayName}...";
+    });
+
+    try {
+      String modifiedM3u8;
+      if (selectedTrack.displayName == "Auto / Default") {
+        modifiedM3u8 = _rawMasterM3u8Content!;
+      } else {
+        final lines = _rawMasterM3u8Content!.split('\n');
+        final newLines = <String>[];
+        for (var line in lines) {
+          if (line.contains('#EXT-X-MEDIA') && line.contains('TYPE=AUDIO')) {
+            bool isTarget = false;
+            if (selectedTrack.rawName.isNotEmpty && line.contains('NAME="${selectedTrack.rawName}"')) {
+              isTarget = true;
+            } else if (selectedTrack.language.isNotEmpty && line.contains('LANGUAGE="${selectedTrack.language}"')) {
+              isTarget = true;
+            } else if (selectedTrack.uri.isNotEmpty) {
+              final uriMatch = RegExp(r'URI="([^"]+)"', caseSensitive: false).firstMatch(line);
+              if (uriMatch != null && selectedTrack.uri.contains(uriMatch.group(1)!)) {
+                isTarget = true;
+              }
+            }
+
+            if (isTarget) {
+              line = line.replaceAll('DEFAULT=NO', 'DEFAULT=YES').replaceAll('AUTOSELECT=NO', 'AUTOSELECT=YES');
+            } else {
+              line = line.replaceAll('DEFAULT=YES', 'DEFAULT=NO').replaceAll('AUTOSELECT=YES', 'AUTOSELECT=NO');
+            }
+          }
+          newLines.add(line);
+        }
+        modifiedM3u8 = newLines.join('\n');
+      }
+
+      final absoluteM3u8 = _makeM3u8UrlsAbsolute(modifiedM3u8, _rawMasterM3u8Url!);
+      final tempDir = await getTemporaryDirectory();
+      final file = File('${tempDir.path}/audio_${DateTime.now().millisecondsSinceEpoch}.m3u8');
+      await file.writeAsString(absoluteM3u8);
+
+      _disposeControllers();
+      final controller = VideoPlayerController.file(
+        file,
+        httpHeaders: _getDownloadHeaders(),
+      );
+      controller.addListener(_onVideoUpdate);
+      await controller.initialize();
+
+      final chewie = ChewieController(
+        videoPlayerController: controller,
+        aspectRatio: null,
+        autoPlay: true,
+        startAt: currentPosition,
+        looping: false,
+        allowFullScreen: true,
+        allowedScreenSleep: false,
+        allowPlaybackSpeedChanging: true,
+        deviceOrientationsOnEnterFullScreen: const [
+          DeviceOrientation.portraitUp,
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ],
+        deviceOrientationsAfterFullScreen: const [
+          DeviceOrientation.portraitUp,
+          DeviceOrientation.portraitDown,
+        ],
+        routePageBuilder: (context, animation, secondaryAnimation, controllerProvider) {
+          return _buildFullScreenRoute(context, controller);
+        },
+        materialProgressColors: ChewieProgressColors(
+          playedColor: AppColors.primary,
+          handleColor: AppColors.primaryLight,
+          backgroundColor: Colors.white24,
+          bufferedColor: AppColors.primaryLight.withValues(alpha: 0.4),
+        ),
+      );
+
+      if (mounted) {
+        setState(() {
+          _isYouTube = false;
+          _videoPlayerController = controller;
+          _chewieController = chewie;
+          _isInitializing = false;
+        });
+        _showInPlayerToast("🔊 Audio track set to: ${selectedTrack.displayName}");
+        _restoreFullScreenIfNeeded();
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isInitializing = false;
+          _errorMessage = "Failed to switch audio track to ${selectedTrack.displayName}.";
+        });
+      }
+    }
+  }
+
+
+
+  Widget _buildPlayerViewport() {
+    if (_isWebPlayer && _webViewController != null) {
+      final isInstagram = _currentLink.originalUrl.contains('instagram.com') ||
+          _currentLink.originalUrl.contains('instagr.am');
+      final double playerHeight = isInstagram ? 380 : 250;
+
+      return Container(
+        color: Colors.black,
+        height: playerHeight,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: WebViewWidget(controller: _webViewController!),
+        ),
+      );
+    }
+
+    if (_isYouTube && _youtubeController != null) {
+      if (!kIsWeb && Platform.isWindows) {
+        return Container(
+          color: Colors.black,
+          width: double.infinity,
+          child: AspectRatio(
+            aspectRatio: 16 / 9,
+            child: Center(
+              child: CircularProgressIndicator(color: AppColors.primary),
+            ),
+          ),
+        );
+      }
+      return Container(
+        color: Colors.black,
+        width: double.infinity,
+        child: AspectRatio(
+          aspectRatio: 16 / 9,
+          child: YoutubePlayer(
+            controller: _youtubeController!,
+            showVideoProgressIndicator: true,
+            progressIndicatorColor: AppColors.primary,
+            progressColors: ProgressBarColors(
+              playedColor: AppColors.primary,
+              handleColor: AppColors.primaryLight,
+              bufferedColor: Colors.white38,
+              backgroundColor: Colors.white12,
+            ),
+            onReady: () => _youtubeController!.play(),
+          ),
+        ),
+      );
+    }
+
+    if (_isInitializing) {
+      return Container(
+        color: Colors.black,
+        width: double.infinity,
+        child: AspectRatio(
+          aspectRatio: 16 / 9,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Center(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    CircularProgressIndicator(
+                      color: _isExtractingInBackground
+                          ? AppColors.warning
+                          : AppColors.primary,
+                    ),
+                    const SizedBox(height: 12),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      child: Text(
+                        _statusMessage,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                            color: AppColors.textSecondary, fontSize: 13),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (_errorMessage != null) {
+      return Container(
+        color: Colors.black,
+        width: double.infinity,
+        child: AspectRatio(
+          aspectRatio: 16 / 9,
+          child: Stack(
+            children: [
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+                  child: SingleChildScrollView(
+                    physics: const BouncingScrollPhysics(),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.broken_image_outlined,
+                            color: AppColors.danger, size: 28),
+                        const SizedBox(height: 6),
+                        Text(
+                          "Video Playback Failed!\nPlease Retry.",
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: AppColors.textSecondary, fontSize: 13, fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 8,
+                          alignment: WrapAlignment.center,
+                          children: [
+                            if (!kIsWeb && Platform.isWindows)
+                              ElevatedButton.icon(
+                                onPressed: _openInVlcOrExternalPlayer,
+                                icon: const Icon(Icons.play_circle_filled_rounded, size: 16),
+                                label: const Text("Open in VLC Player"),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFFFF8800),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                ),
+                              ),
+                            ElevatedButton.icon(
+                              onPressed: _initializePlayer,
+                              icon: const Icon(Icons.refresh_rounded, size: 16),
+                              label: const Text("Retry Playback"),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.primary,
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              ),
+                            ),
+
+                            if (!kIsWeb && Platform.isWindows)
+                              OutlinedButton.icon(
+                                onPressed: () {
+                                  launchUrl(
+                                    Uri.parse("https://codecguide.com/download_k-lite_codec_pack_basic.htm"),
+                                    mode: LaunchMode.externalApplication,
+                                  );
+                                },
+                                icon: const Icon(Icons.download_for_offline_rounded, size: 16, color: Colors.orangeAccent),
+                                label: const Text("Get K-Lite Codecs", style: TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.w600, fontSize: 12)),
+                                style: OutlinedButton.styleFrom(
+                                  side: const BorderSide(color: Colors.orangeAccent),
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (_chewieController == null) {
+      return Container(
+        color: Colors.black,
+        width: double.infinity,
+        child: AspectRatio(
+          aspectRatio: 16 / 9,
+          child: Stack(
+            children: [
+              Center(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    CircularProgressIndicator(color: AppColors.primary),
+                    const SizedBox(height: 12),
+                    Text(
+                      _statusMessage.isNotEmpty ? _statusMessage : "Initializing video player...",
+                      style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final screenSize = MediaQuery.of(context).size;
+
+    final playerWidget = GestureDetector(
+      onLongPressStart: _onLongPressStart,
+      onLongPressEnd: _onLongPressEnd,
+      onDoubleTapDown: (details) => _onDoubleTapDown(details, screenSize.width),
+      onHorizontalDragStart: _onHorizontalDragStart,
+      onHorizontalDragUpdate: _onHorizontalDragUpdate,
+      onHorizontalDragEnd: _onHorizontalDragEnd,
+      onVerticalDragStart: (details) => _onVerticalDragStart(details, screenSize.width),
+      onVerticalDragUpdate: (details) => _onVerticalDragUpdate(details, screenSize.height),
+      onVerticalDragEnd: _onVerticalDragEnd,
+      child: Container(
+        color: Colors.black,
+        width: double.infinity,
+        height: double.infinity,
+        alignment: Alignment.center,
+        child: Chewie(controller: _chewieController!),
+      ),
+    );
+
+    final playerWithToast = Container(
+      color: Colors.black,
+      width: double.infinity,
+      child: AspectRatio(
+        aspectRatio: 16 / 9,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            playerWidget,
+            if (_isLongPressBoosting)
+          Positioned(
+            top: 14,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(24),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.40),
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.25),
+                        width: 1,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.2),
+                          blurRadius: 10,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.fast_forward_rounded,
+                          color: Colors.white.withValues(alpha: 0.95),
+                          size: 15,
+                        ),
+                        const SizedBox(width: 6),
+                        const Text(
+                          "2X Speed",
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (_showDoubleTapLeft)
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: screenSize.width * 0.4,
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                opacity: _showDoubleTapLeft ? 1.0 : 0.0,
+                duration: const Duration(milliseconds: 150),
+                child: Container(
+                  decoration: const BoxDecoration(
+                    color: Colors.transparent,
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: const [
+                      Icon(
+                        Icons.fast_rewind_rounded,
+                        color: Colors.white,
+                        size: 38,
+                        shadows: [Shadow(color: Colors.black54, blurRadius: 10)],
+                      ),
+                      SizedBox(height: 4),
+                      Text(
+                        "-10s",
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          shadows: [Shadow(color: Colors.black87, blurRadius: 8)],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (_showDoubleTapRight)
+          Positioned(
+            right: 0,
+            top: 0,
+            bottom: 0,
+            width: screenSize.width * 0.4,
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                opacity: _showDoubleTapRight ? 1.0 : 0.0,
+                duration: const Duration(milliseconds: 150),
+                child: Container(
+                  decoration: const BoxDecoration(
+                    color: Colors.transparent,
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: const [
+                      Icon(
+                        Icons.fast_forward_rounded,
+                        color: Colors.white,
+                        size: 38,
+                        shadows: [Shadow(color: Colors.black54, blurRadius: 10)],
+                      ),
+                      SizedBox(height: 4),
+                      Text(
+                        "+10s",
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          shadows: [Shadow(color: Colors.black87, blurRadius: 8)],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (_showBrightnessHUD)
+          Positioned(
+            left: 20,
+            top: 20,
+            bottom: 20,
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                opacity: _showBrightnessHUD ? 1.0 : 0.0,
+                duration: const Duration(milliseconds: 180),
+                child: Container(
+                  width: 46,
+                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.8),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.5), width: 1.2),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Icon(
+                        _brightness > 0.6
+                            ? Icons.brightness_7_rounded
+                            : (_brightness > 0.3 ? Icons.brightness_6_rounded : Icons.brightness_4_rounded),
+                        color: Colors.amberAccent,
+                        size: 20,
+                      ),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Stack(
+                            alignment: Alignment.bottomCenter,
+                            children: [
+                              Container(
+                                width: 6,
+                                decoration: BoxDecoration(
+                                  color: Colors.white24,
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                              ),
+                              FractionallySizedBox(
+                                heightFactor: _brightness,
+                                child: Container(
+                                  width: 6,
+                                  decoration: BoxDecoration(
+                                    color: Colors.amberAccent,
+                                    borderRadius: BorderRadius.circular(3),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Text(
+                        "${(_brightness * 100).toInt()}%",
+                        style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (_showVolumeHUD)
+          Positioned(
+            right: 20,
+            top: 20,
+            bottom: 20,
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                opacity: _showVolumeHUD ? 1.0 : 0.0,
+                duration: const Duration(milliseconds: 180),
+                child: Container(
+                  width: 46,
+                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.8),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.5), width: 1.2),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Icon(
+                        _volume == 0
+                            ? Icons.volume_off_rounded
+                            : (_volume < 0.5 ? Icons.volume_down_rounded : Icons.volume_up_rounded),
+                        color: Colors.amberAccent,
+                        size: 20,
+                      ),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Stack(
+                            alignment: Alignment.bottomCenter,
+                            children: [
+                              Container(
+                                width: 6,
+                                decoration: BoxDecoration(
+                                  color: Colors.white24,
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                              ),
+                              FractionallySizedBox(
+                                heightFactor: _volume,
+                                child: Container(
+                                  width: 6,
+                                  decoration: BoxDecoration(
+                                    color: Colors.amberAccent,
+                                    borderRadius: BorderRadius.circular(3),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Text(
+                        "${(_volume * 100).toInt()}%",
+                        style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (_showSwipeHUD)
+          IgnorePointer(
+            child: AnimatedOpacity(
+              opacity: _showSwipeHUD ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 180),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.82),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.6), width: 1.2),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.5),
+                      blurRadius: 10,
+                      spreadRadius: 1,
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(_swipeHUDIcon, color: Colors.amberAccent, size: 24),
+                        const SizedBox(width: 6),
+                        Text(
+                          _swipeHUDText,
+                          style: const TextStyle(
+                            color: Colors.amberAccent,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (_swipeHUDSubtext.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        _swipeHUDSubtext,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        if (_playerToastMessage != null)
+          Positioned(
+            top: 10,
+            right: 10,
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                opacity: _showPlayerToast ? 1.0 : 0.0,
+                duration: const Duration(milliseconds: 280),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.82),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: Colors.amberAccent.withValues(alpha: 0.85),
+                      width: 1.0,
+                    ),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Colors.black45,
+                        blurRadius: 6,
+                        offset: Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.hd_rounded, color: Colors.amberAccent, size: 15),
+                      const SizedBox(width: 5),
+                      Text(
+                        _playerToastMessage!,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 10.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+        // ── ⏱️ Resume / Start from 1st Prompt Banner ───────────────────────
+        if (_showResumePrompt && _savedResumePositionMs > 0)
+          Positioned(
+            bottom: 12,
+            left: 12,
+            right: 12,
+            child: Center(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.82),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.22),
+                        width: 1.0,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.5),
+                          blurRadius: 16,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.history_toggle_off_rounded, color: Colors.amberAccent, size: 17),
+                        const SizedBox(width: 7),
+                        Flexible(
+                          child: Text(
+                            "Resume at ${_formatDurationText(Duration(milliseconds: _savedResumePositionMs))}?",
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        // Start over button
+                        InkWell(
+                          onTap: () => _onResumePromptSelected(false),
+                          borderRadius: BorderRadius.circular(8),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4.5),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: Colors.white24, width: 0.8),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.replay_rounded, color: Colors.white70, size: 12),
+                                SizedBox(width: 3),
+                                Text(
+                                  "Start 1st",
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        // Resume button
+                        InkWell(
+                          onTap: () => _onResumePromptSelected(true),
+                          borderRadius: BorderRadius.circular(8),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFFE50914), Color(0xFFFF5252)],
+                              ),
+                              borderRadius: BorderRadius.circular(8),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.redAccent.withValues(alpha: 0.4),
+                                  blurRadius: 6,
+                                ),
+                              ],
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.play_arrow_rounded, color: Colors.white, size: 13),
+                                SizedBox(width: 3),
+                                Text(
+                                  "Resume",
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+    return playerWithToast;
+  }
+
+  void _onBackButtonPressed() {
+    _saveCurrentWatchPosition();
+    final bool enableMiniPlayer = PlaybackSettingsService.showMiniPlayer;
+    final miniPlayer = context.read<InAppMiniPlayerProvider>();
+
+    if (enableMiniPlayer) {
+      // 1. Unhook VideoPlayerScreen's internal listeners before handoff
+      _videoPlayerController?.removeListener(_onVideoUpdate);
+      _youtubeController?.removeListener(_onYouTubeUpdate);
+
+      // 2. Activate mini player with active video controllers
+      miniPlayer.activateMiniPlayer(
+        link: _currentLink,
+        playlist: _playlist,
+        playlistIndex: _playlistIndex,
+        isTempPlayback: widget.isTempPlayback,
+        videoPlayerController: _videoPlayerController,
+        chewieController: _chewieController,
+        youtubeController: _youtubeController,
+        isYouTube: _isYouTube,
+      );
+
+      // 3. Detach local references so dispose() won't pause or kill them
+      _videoPlayerController = null;
+      _chewieController = null;
+      _youtubeController = null;
+    } else {
+      miniPlayer.dismissMiniPlayer();
+      _stopAndDisposeImmediately();
+    }
+
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isInSystemPipMode) {
+      return Scaffold(
+        backgroundColor: Colors.black,
+        body: Center(
+          child: (_isYouTube && _youtubeController != null)
+              ? YoutubePlayer(
+                  controller: _youtubeController!,
+                  showVideoProgressIndicator: false,
+                )
+              : _buildPlayerViewport(),
+        ),
+      );
+    }
+
+    final authUser = context.watch<AuthProvider>().userModel;
+    final currentUid = authUser.uid;
+    final linkProvider = context.watch<LinkProvider>();
+    final isSaved = _currentLink.isSavedBy(currentUid);
+
+    final isDesktop = ResponsiveUtil.isDesktop(context);
+
+    Widget buildTheaterContent({
+      required Widget playerWidget,
+      required Widget metaSection,
+    }) {
+      if (isDesktop) {
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Left main theater (~68% width): Big Video Player + Info + Actions
+            Expanded(
+              flex: 68,
+              child: SingleChildScrollView(
+                physics: const BouncingScrollPhysics(),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    playerWidget,
+                    metaSection,
+                    const SizedBox(height: 40),
+                  ],
+                ),
+              ),
+            ),
+
+            // Divider
+            Container(
+              width: 1,
+              color: Colors.white12,
+            ),
+
+            // Right Sidebar (~32% width): Recommendations
+            Expanded(
+              flex: 32,
+              child: SingleChildScrollView(
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.video_library_rounded, color: Colors.cyanAccent, size: 20),
+                        SizedBox(width: 8),
+                        Text(
+                          "Recommendations",
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    _buildRecommendedVideosSection(context, linkProvider),
+                    const SizedBox(height: 40),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      }
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          playerWidget,
+          Expanded(
+            child: SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  metaSection,
+                  const SizedBox(height: 30),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final playerContent = (_isYouTube && _youtubeController != null)
+        ? YoutubePlayerBuilder(
+            player: YoutubePlayer(
+              controller: _youtubeController!,
+              showVideoProgressIndicator: true,
+              progressIndicatorColor: AppColors.primary,
+              progressColors: ProgressBarColors(
+                playedColor: AppColors.primary,
+                handleColor: AppColors.primaryLight,
+                bufferedColor: Colors.white38,
+                backgroundColor: Colors.white12,
+              ),
+            ),
+            builder: (context, player) {
+              return buildTheaterContent(
+                playerWidget: Container(
+                  color: Colors.black,
+                  width: double.infinity,
+                  child: AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: player,
+                  ),
+                ),
+                metaSection: _buildMetaSection(context, authUser.uid, linkProvider, isSaved),
+              );
+            },
+          )
+        : buildTheaterContent(
+            playerWidget: _buildPlayerViewport(),
+            metaSection: _buildMetaSection(context, authUser.uid, linkProvider, isSaved),
+          );
+
+    return KeyboardListener(
+      focusNode: _desktopKeyboardFocusNode,
+      onKeyEvent: _handleDesktopKeyEvent,
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, result) {
+          if (!didPop) {
+            _onBackButtonPressed();
+          }
+        },
+        child: Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: isDesktop
+            ? AppBar(
+                leading: IconButton(
+                  icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+                  onPressed: _onBackButtonPressed,
+                ),
+                title: Text(
+                  _currentLink.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 16),
+                ),
+                actions: [
+                  IconButton(
+                    icon: const Icon(Icons.share_rounded, size: 20),
+                    tooltip: "Share Video Link",
+                    onPressed: _shareLink,
+                  ),
+                  const SizedBox(width: 6),
+                ],
+              )
+            : null,
+      body: SafeArea(
+        top: true,
+        bottom: false,
+        child: Stack(
+          children: [
+            GestureDetector(
+              onVerticalDragEnd: (details) {
+                if (details.primaryVelocity != null && details.primaryVelocity! > 350) {
+                  _onBackButtonPressed();
+                }
+              },
+              child: playerContent,
+            ),
+
+            // ── Floating Live Download Progress & Cancel Notification Banner ────────────
+            if (_isDownloading)
+              Positioned(
+                left: 12,
+                right: 12,
+                bottom: 12,
+                child: Material(
+                  elevation: 10,
+                  borderRadius: BorderRadius.circular(16),
+                  color: AppColors.surface,
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppColors.primaryLight, width: 1.5),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.45),
+                          blurRadius: 14,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: AppColors.primary.withValues(alpha: 0.2),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(Icons.file_download_rounded,
+                                  color: AppColors.primaryLight, size: 18),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                _downloadStatusText,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: AppColors.textPrimary,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            // Cancel Download Button
+                            InkWell(
+                              onTap: _cancelDownload,
+                              borderRadius: BorderRadius.circular(14),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: AppColors.danger.withValues(alpha: 0.15),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                      color: AppColors.danger.withValues(alpha: 0.4)),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.close_rounded,
+                                        color: AppColors.danger, size: 14),
+                                    SizedBox(width: 4),
+                                    Text(
+                                      "Cancel",
+                                      style: TextStyle(
+                                        color: AppColors.danger,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: LinearProgressIndicator(
+                            value: _downloadProgress > 0 ? _downloadProgress : null,
+                            backgroundColor: AppColors.glassBorder,
+                            color: AppColors.primaryLight,
+                            minHeight: 6,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    ),
+  ),
+);
+}
+
+  Future<void> _saveCurrentLinkToPrivateLibrary() async {
+    final user = context.read<AuthProvider>().userModel;
+    final linkProvider = context.read<LinkProvider>();
+
+    try {
+      final savedLink = LinkModel(
+        id: 'saved_play_${DateTime.now().millisecondsSinceEpoch}',
+        userId: user.uid,
+        userName: user.displayName,
+        userAvatar: user.photoUrl,
+        title: _currentLink.title.isNotEmpty
+            ? _currentLink.title
+            : UrlExtractorService.cleanUrl(_currentLink.originalUrl),
+        originalUrl: _currentLink.originalUrl,
+        extractedMp4Url: _currentLink.extractedMp4Url,
+        thumbnailUrl: _currentLink.thumbnailUrl,
+        category: _currentLink.category.isNotEmpty
+            ? _currentLink.category
+            : UrlExtractorService.detectCategory(_currentLink.originalUrl, _currentLink.title),
+        isPublic: false, // Default: ALWAYS Private
+        createdAt: DateTime.now(),
+      );
+
+      final success = await linkProvider.addLink(savedLink);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              success
+                  ? "🔒 Saved to your Private Library!"
+                  : "❌ Failed to save link to library.",
+            ),
+            backgroundColor: success ? AppColors.success : AppColors.danger,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+        setState(() {});
+      }
+    } catch (_) {}
+  }
+
+  void _showFullTitleAndDescriptionModal(BuildContext context) {
+    final formattedUploadDate = (_currentLink.videoUploadDate != null && _currentLink.videoUploadDate!.isNotEmpty)
+        ? _currentLink.videoUploadDate!
+        : DateFormat('MMM dd, yyyy').format(_currentLink.createdAt);
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) {
+        return Container(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(ctx).size.height * 0.85,
+          ),
+          decoration: BoxDecoration(
+            color: const Color(0xFF161618),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+            border: Border(top: BorderSide(color: Colors.white.withValues(alpha: 0.12), width: 1.2)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.7),
+                blurRadius: 24,
+                offset: const Offset(0, -4),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Drag Handle
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  margin: const EdgeInsets.only(top: 10, bottom: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.3),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              // Header Row: "Description" + Close Button
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: Row(
+                  children: [
+                    const Text(
+                      "Description",
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 22),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(color: Colors.white10, height: 1),
+
+              // Scrollable Content
+              Flexible(
+                child: SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // 1. Full Selectable Title
+                      SelectableText(
+                        _currentLink.title.isNotEmpty ? _currentLink.title : "Streaming Video",
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.bold,
+                          height: 1.35,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+
+                      // 2. YouTube Stats Row Card (Likes, Views, Upload Date)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.05),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                          children: [
+                            // Likes Stat
+                            Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.thumb_up_alt_rounded, size: 14, color: Colors.white70),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      _currentLink.likes > 0 ? "${_currentLink.likes}" : "Like",
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 13.5,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  "Likes",
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.5),
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Container(width: 1, height: 26, color: Colors.white12),
+                            // Views Stat
+                            Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  _currentLink.views > 0 ? "${_currentLink.views}" : "—",
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  "Views",
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.5),
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Container(width: 1, height: 26, color: Colors.white12),
+                            // Upload Date
+                            Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  DateFormat('MMM d').format(_currentLink.createdAt),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  DateFormat('yyyy').format(_currentLink.createdAt),
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.5),
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+
+                      // 3. Channel Info Pill
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.04),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+                        ),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 15,
+                              backgroundColor: AppColors.primary.withValues(alpha: 0.25),
+                              backgroundImage: _currentLink.userAvatar.isNotEmpty
+                                  ? NetworkImage(_currentLink.userAvatar)
+                                  : null,
+                              child: _currentLink.userAvatar.isEmpty
+                                  ? Text(
+                                      _currentLink.userName.isNotEmpty
+                                          ? _currentLink.userName[0].toUpperCase()
+                                          : "V",
+                                      style: TextStyle(
+                                        color: AppColors.primaryLight,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12,
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          _currentLink.userName.isNotEmpty
+                                              ? _currentLink.userName
+                                              : "Verified Channel",
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Icon(Icons.check_circle_rounded, size: 13, color: AppColors.primaryLight),
+                                    ],
+                                  ),
+                                  Text(
+                                    formattedUploadDate,
+                                    style: TextStyle(
+                                      color: Colors.white.withValues(alpha: 0.5),
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: AppColors.primary.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                _currentLink.category.isNotEmpty ? _currentLink.category : "Public",
+                                style: TextStyle(
+                                  color: AppColors.primaryLight,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+
+                      // 4. Video Description
+                      if (_currentLink.description.trim().isNotEmpty) ...[
+                        Text(
+                          "About Video",
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.7),
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.04),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+                          ),
+                          child: SelectableText(
+                            _currentLink.description.trim(),
+                            style: const TextStyle(
+                              color: Color(0xFFE2E8F0),
+                              fontSize: 13,
+                              height: 1.45,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+
+                      // 5. Original Source & Link Card (Clean & Systematic)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.04),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(Icons.link_rounded, size: 16, color: AppColors.primaryLight),
+                                const SizedBox(width: 6),
+                                const Text(
+                                  "Source & Stream Details",
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                const Spacer(),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: _isYouTube
+                                        ? Colors.red.withValues(alpha: 0.2)
+                                        : AppColors.primary.withValues(alpha: 0.2),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    _isYouTube
+                                        ? "YouTube"
+                                        : (_currentLink.isExtracted ? "Stream HD" : "Web Stream"),
+                                    style: TextStyle(
+                                      color: _isYouTube ? Colors.redAccent : AppColors.primaryLight,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              "Original URL:",
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.5),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.4),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: Colors.white12),
+                              ),
+                              child: SelectableText(
+                                _currentLink.originalUrl,
+                                style: TextStyle(
+                                  fontFamily: 'monospace',
+                                  color: Colors.cyanAccent.shade100,
+                                  fontSize: 11.5,
+                                  height: 1.35,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            // Action buttons row
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                OutlinedButton.icon(
+                                  onPressed: _copyOriginalUrl,
+                                  icon: const Icon(Icons.content_copy_rounded, size: 13),
+                                  label: const Text("Copy URL", style: TextStyle(fontSize: 11.5)),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: Colors.white,
+                                    side: const BorderSide(color: Colors.white24),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: _openInBrowser,
+                                  icon: Icon(Icons.open_in_browser_rounded, size: 15, color: AppColors.primaryLight),
+                                  label: Text("Open in Browser", style: TextStyle(color: AppColors.primaryLight, fontSize: 11.5)),
+                                  style: OutlinedButton.styleFrom(
+                                    side: BorderSide(color: AppColors.primaryLight.withValues(alpha: 0.4)),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                ),
+                                if (_currentLink.isExtracted && _currentLink.extractedMp4Url != null)
+                                  OutlinedButton.icon(
+                                    onPressed: () {
+                                      Clipboard.setData(ClipboardData(text: _currentLink.extractedMp4Url!));
+                                      _showInPlayerToast("Stream URL copied!");
+                                    },
+                                    icon: const Icon(Icons.movie_outlined, size: 14, color: Colors.orangeAccent),
+                                    label: const Text("Direct Stream Link", style: TextStyle(color: Colors.orangeAccent, fontSize: 11.5)),
+                                    style: OutlinedButton.styleFrom(
+                                      side: BorderSide(color: Colors.orangeAccent.withValues(alpha: 0.4)),
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildMetaSection(
+    BuildContext context,
+    String userId,
+    LinkProvider linkProvider,
+    bool isSaved,
+  ) {
+    final formattedDate = DateFormat('MMM dd, yyyy').format(_currentLink.createdAt);
+    // Show "Save Private" ONLY when playing via Instant Play (not from saved library)
+    final bool showSavePrivateOption = widget.isTempPlayback;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 12.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 1. Video Title (YouTube bold headline)
+          GestureDetector(
+            onTap: () => _showFullTitleAndDescriptionModal(context),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    _currentLink.title.isNotEmpty ? _currentLink.title : "Streaming Video",
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w700,
+                      height: 1.3,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    color: AppColors.textSecondary,
+                    size: 22,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+
+          // 2. Views, Upload Date & Badges (YouTube style inline subtitle)
+          Row(
+            children: [
+              Text(
+                (_currentLink.videoUploadDate != null && _currentLink.videoUploadDate!.isNotEmpty)
+                    ? _currentLink.videoUploadDate!
+                    : formattedDate,
+                style: TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              Text(
+                " • ",
+                style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  _isYouTube ? "YouTube" : (_currentLink.isExtracted ? "Stream HD" : "Web Stream"),
+                  style: TextStyle(
+                    color: _isYouTube ? Colors.redAccent : AppColors.primaryLight,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  _selectedQuality.replaceAll("Auto (Adaptive)", "Auto"),
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          // 3. Channel / Uploader Row (YouTube style)
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 17,
+                backgroundColor: AppColors.primary.withValues(alpha: 0.2),
+                backgroundImage: _currentLink.userAvatar.isNotEmpty
+                    ? NetworkImage(_currentLink.userAvatar)
+                    : null,
+                child: _currentLink.userAvatar.isEmpty
+                    ? Text(
+                        _currentLink.userName.isNotEmpty
+                            ? _currentLink.userName[0].toUpperCase()
+                            : "V",
+                        style: TextStyle(
+                          color: AppColors.primaryLight,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
+                      )
+                    : null,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            _currentLink.userName.isNotEmpty ? _currentLink.userName : "Verified Channel",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: AppColors.textPrimary,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(Icons.check_circle_rounded, size: 14, color: AppColors.primaryLight),
+                      ],
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      _currentLink.category.isNotEmpty ? _currentLink.category : "Public Video",
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // YouTube Subscribe/Save Pill Button
+              GestureDetector(
+                onTap: () {
+                  linkProvider.toggleBookmarkLink(userId, _currentLink);
+                  if (isSaved) {
+                    _showInPlayerToast("Removed from Library");
+                  } else {
+                    _showInPlayerToast("Saved to Library ✨");
+                  }
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: isSaved
+                        ? Colors.white.withValues(alpha: 0.12)
+                        : Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: isSaved ? Colors.white24 : Colors.transparent,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        isSaved ? Icons.check_rounded : Icons.bookmark_add_rounded,
+                        size: 15,
+                        color: isSaved ? Colors.white : Colors.black,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        isSaved ? "Saved" : "Save Link",
+                        style: TextStyle(
+                          color: isSaved ? Colors.white : Colors.black,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          // 4. Action Pills (Horizontal scrollable, YouTube style)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            child: Row(
+              children: [
+                _buildYouTubeLikeDislikePill(),
+                const SizedBox(width: 8),
+                _buildActionButton(
+                  icon: Icons.groups_rounded,
+                  label: "Party 🎬",
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF8B5CF6), Color(0xFFEC4899)],
+                  ),
+                  onTap: () => _openWatchParty(context),
+                ),
+                const SizedBox(width: 8),
+                _buildActionButton(
+                  icon: Icons.file_download_rounded,
+                  label: "Download",
+                  onTap: _downloadVideo,
+                ),
+                if (!kIsWeb && Platform.isWindows) ...[
+                  const SizedBox(width: 8),
+                  _buildActionButton(
+                    icon: Icons.play_circle_filled_rounded,
+                    label: "VLC Player",
+                    onTap: _openInVlcOrExternalPlayer,
+                  ),
+                ],
+                const SizedBox(width: 8),
+                _buildActionButton(
+                  icon: Icons.hd_rounded,
+                  label: _selectedQuality.replaceAll("Auto (Adaptive)", "Quality"),
+                  onTap: () => _showQualitySelector(context),
+                ),
+                const SizedBox(width: 8),
+                _buildActionButton(
+                  icon: Icons.share_rounded,
+                  label: "Share",
+                  onTap: _shareLink,
+                ),
+                const SizedBox(width: 8),
+                _buildActionButton(
+                  icon: Icons.translate_rounded,
+                  label: _selectedAudioTrack,
+                  onTap: () => _showAudioLanguageSelector(context),
+                ),
+                const SizedBox(width: 8),
+                if (_currentLink.userId == userId)
+                  _buildActionButton(
+                    icon: Icons.edit_note_rounded,
+                    label: "Edit",
+                    onTap: () => showEditLinkDialog(context, _currentLink),
+                  )
+                else if (showSavePrivateOption)
+                  _buildActionButton(
+                    icon: Icons.lock_outline_rounded,
+                    label: "Private",
+                    onTap: _saveCurrentLinkToPrivateLibrary,
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // 5. YouTube Style Description Preview Snippet (Tapping opens YouTube Description Bottom Sheet)
+          GestureDetector(
+            onTap: () => _showFullTitleAndDescriptionModal(context),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.06),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        "${_currentLink.views > 0 ? '${_currentLink.views} views' : 'Streams'}  •  $formattedDate",
+                        style: TextStyle(
+                          color: AppColors.textPrimary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          _currentLink.category.isNotEmpty ? _currentLink.category : "Public",
+                          style: TextStyle(
+                            color: AppColors.primaryLight,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  RichText(
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    text: TextSpan(
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 12.5,
+                        height: 1.35,
+                      ),
+                      children: [
+                        TextSpan(
+                          text: _currentLink.description.trim().isNotEmpty
+                              ? _currentLink.description.trim()
+                              : (_currentLink.title.isNotEmpty
+                                  ? _currentLink.title
+                                  : "Tap to view description and source link"),
+                        ),
+                        TextSpan(
+                          text: " ...more",
+                          style: TextStyle(
+                            color: AppColors.primaryLight,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+
+          // 6. Recommended Videos Section (80/20 category recommendation feed)
+          _buildRecommendedVideosSection(context, linkProvider),
+        ],
+      ),
+    );
+  }
+
+  /// YouTube-style recommended videos feed
+  Widget _buildRecommendedVideosSection(BuildContext context, LinkProvider linkProvider) {
+    // ── Stable Recommendation Cache ──────────────────────────────────────────
+    // Build the list exactly once per player session (seeded by the first video
+    // that opened this player screen). Clicking a recommended video inside the
+    // player does NOT reset the cache — recommendations stay frozen so the user
+    // never sees them jump around mid-session.
+    final sessionKey = widget.link.id; // always the ORIGINAL opening video
+    if (_cachedRecommendations.isEmpty || _recommendationSessionKey != sessionKey) {
+      _recommendationSessionKey = sessionKey;
+
+      final currentCat = widget.link.category.trim(); // base category on opening video
+      final allOtherVideos = linkProvider.allRawLinks
+          .where((l) => l.id != widget.link.id)
+          .fold<List<LinkModel>>([], (list, item) {
+            if (!list.any((x) => x.id == item.id)) list.add(item);
+            return list;
+          });
+
+      if (allOtherVideos.isEmpty) {
+        _cachedRecommendations = [];
+      } else {
+        final sameCatVideos = allOtherVideos.where((l) {
+          if (currentCat.isEmpty || currentCat.toLowerCase() == 'all') return true;
+          return l.category.trim().toLowerCase() == currentCat.toLowerCase();
+        }).toList();
+
+        final otherCatVideos = allOtherVideos.where((l) {
+          if (currentCat.isEmpty || currentCat.toLowerCase() == 'all') return false;
+          return l.category.trim().toLowerCase() != currentCat.toLowerCase();
+        }).toList()..shuffle(); // shuffle only once, never again
+
+        List<LinkModel> recList = [];
+        int sameIndex = 0;
+        int otherIndex = 0;
+
+        while (sameIndex < sameCatVideos.length || otherIndex < otherCatVideos.length) {
+          for (int i = 0; i < 4 && sameIndex < sameCatVideos.length; i++) {
+            recList.add(sameCatVideos[sameIndex++]);
+          }
+          if (otherIndex < otherCatVideos.length) {
+            recList.add(otherCatVideos[otherIndex++]);
+          }
+          if (sameIndex >= sameCatVideos.length && otherIndex < otherCatVideos.length) {
+            recList.add(otherCatVideos[otherIndex++]);
+          }
+          if (recList.length >= 20) break;
+        }
+
+        if (recList.isEmpty) recList = allOtherVideos;
+        _cachedRecommendations = recList.take(16).toList();
+      }
+    }
+
+    final currentCat = _currentLink.category.trim();
+    if (_cachedRecommendations.isEmpty) return const SizedBox.shrink();
+    final displayList = _cachedRecommendations;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 18),
+        // YouTube Filter Chips Row ("All", Category, "Related")
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          physics: const BouncingScrollPhysics(),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Text(
+                  "All",
+                  style: TextStyle(
+                    color: Colors.black,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              if (currentCat.isNotEmpty && currentCat.toLowerCase() != 'all') ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.white12),
+                  ),
+                  child: Text(
+                    currentCat,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.white12),
+                ),
+                child: const Text(
+                  "Related",
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // YouTube style compact video cards (Horizontal card: Thumbnail left, Details right)
+        ListView.separated(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: displayList.length,
+          separatorBuilder: (ctx, ix) => const SizedBox(height: 12),
+          itemBuilder: (context, index) {
+            final video = displayList[index];
+            final isPlaying = video.id == _currentLink.id;
+            return InkWell(
+              onTap: () => _playRecommendedLink(video),
+              borderRadius: BorderRadius.circular(10),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 16:9 Thumbnail with rounded corners & Category badge
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: SizedBox(
+                        width: 130,
+                        height: 74,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            video.thumbnailUrl.isNotEmpty
+                                ? Image.network(
+                                    video.thumbnailUrl,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (ctx, err, stack) => Container(
+                                      color: const Color(0xFF222222),
+                                      child: const Center(
+                                        child: Icon(Icons.play_circle_outline_rounded,
+                                            color: Colors.white38, size: 28),
+                                      ),
+                                    ),
+                                  )
+                                : Container(
+                                    color: const Color(0xFF222222),
+                                    child: const Center(
+                                      child: Icon(Icons.play_circle_outline_rounded,
+                                          color: Colors.white38, size: 28),
+                                    ),
+                                  ),
+                            // Duration / HD pill badge (bottom right)
+                            if (!isPlaying)
+                              Positioned(
+                                bottom: 4,
+                                right: 4,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.82),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    video.category.isNotEmpty ? video.category : "HD",
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (isPlaying)
+                              Positioned.fill(
+                                child: Container(
+                                  color: Colors.black.withValues(alpha: 0.6),
+                                  child: Center(
+                                    child: Column(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        Icon(Icons.equalizer_rounded, color: AppColors.primaryLight, size: 24),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          "Playing",
+                                          style: TextStyle(
+                                            color: AppColors.primaryLight,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    // Video Metadata (Title, Channel, Info)
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            video.title.isNotEmpty ? video.title : "Untitled Video",
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: isPlaying ? AppColors.primaryLight : Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              height: 1.25,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            video.userName.isNotEmpty ? video.userName : "Streaming Link",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.6),
+                              fontSize: 11,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Row(
+                            children: [
+                              Text(
+                                DateFormat('MMM dd').format(video.createdAt),
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.45),
+                                  fontSize: 10.5,
+                                ),
+                              ),
+                              Text(
+                                " • ",
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.45),
+                                  fontSize: 10.5,
+                                ),
+                              ),
+                              Icon(
+                                Icons.play_arrow_rounded,
+                                size: 14,
+                                color: AppColors.primaryLight,
+                              ),
+                              const SizedBox(width: 2),
+                              Text(
+                                "Play",
+                                style: TextStyle(
+                                  color: AppColors.primaryLight,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    // Action button
+                    IconButton(
+                      icon: const Icon(Icons.more_vert_rounded, size: 16, color: Colors.white38),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                      onPressed: () => _playRecommendedLink(video),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Future<void> _openWatchParty(BuildContext context) async {
+    final auth = context.read<AuthProvider>();
+    final partyProvider = context.read<WatchPartyProvider>();
+
+    // Use original source link so party mode extracts a fresh, shareable universal stream URL
+    String partySourceUrl = _currentLink.originalUrl.isNotEmpty
+        ? _currentLink.originalUrl
+        : (_activePlayingDirectUrl ?? _currentLink.extractedMp4Url ?? '');
+
+    // Show lightweight party start toast
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: const Color(0xFF8B5CF6),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(milliseconds: 1500),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        content: const Row(
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+            ),
+            SizedBox(width: 10),
+            Text(
+              "Creating Watch Party with Fresh Stream (0:00) 🎬...",
+              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    // 2. Automatically create room in background starting fresh from 0.0s with new extracted stream
+    final success = await partyProvider.createRoom(
+      hostUser: auth.userModel,
+      rawUrl: partySourceUrl,
+      customTitle: _currentLink.title,
+      initialPositionSeconds: 0.0, // Starts from beginning (1st se)
+      initialIsPlaying: true,
+    );
+
+    if (success && context.mounted) {
+      // 3. Smoothly crossfade replace with WatchPartyRoomScreen
+      Navigator.of(context).pushReplacement(
+        PageRouteBuilder(
+          pageBuilder: (context, animation, secondaryAnimation) => const WatchPartyRoomScreen(),
+          transitionsBuilder: (context, animation, secondaryAnimation, child) =>
+              FadeTransition(opacity: animation, child: child),
+          transitionDuration: const Duration(milliseconds: 250),
+        ),
+      );
+    } else if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.danger,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          content: const Text('Failed to start Watch Party room. Please check connection.'),
+        ),
+      );
+    }
+  }
+}
+
+class HlsAudioTrack {
+  final String rawName;
+  final String displayName;
+  final String language;
+  final String uri;
+  final bool isDefault;
+
+  HlsAudioTrack({
+    required this.rawName,
+    required this.displayName,
+    required this.language,
+    required this.uri,
+    this.isDefault = false,
+  });
+}

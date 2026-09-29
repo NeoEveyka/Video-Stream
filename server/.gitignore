@@ -1,0 +1,35 @@
+# Binaries & Executables
+*.exe
+/server
+/api
+/server-bin
+*.bin
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.session
+*.session-journal
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+
+# Scratch & Temporary
+scratch/
+tmp/
+temp/
+
+# OS and IDE files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

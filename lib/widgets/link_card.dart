@@ -1,0 +1,1096 @@
+import 'dart:ui';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../models/link_model.dart';
+import '../utils/constants.dart';
+import '../utils/content_filter_util.dart';
+import '../providers/auth_provider.dart';
+import '../providers/link_provider.dart';
+import '../providers/album_provider.dart';
+import '../providers/theme_provider.dart';
+import '../views/player/video_player_screen.dart';
+import '../views/player/image_viewer_screen.dart';
+import '../views/watch_party/watch_party_lobby_screen.dart';
+import '../services/url_extractor_service.dart';
+import '../services/watch_history_service.dart';
+import 'fast_network_image.dart';
+import 'in_app_notification.dart';
+import '../utils/responsive_util.dart';
+import '../views/profile/public_profile_screen.dart';
+
+class LinkCard extends StatefulWidget {
+  final LinkModel link;
+  final VoidCallback? onExtractTap;
+  final VoidCallback? onDeleteTap;
+  final VoidCallback? onEditTap;
+  final bool isOwner;
+  final bool showManagementOptions;
+  final bool isLocked;
+  final bool isDemo;
+  final VoidCallback? onLockedTap;
+  final bool showDemoToggle;
+  final bool isDemoSelected;
+  final VoidCallback? onToggleDemo;
+  final bool showSetCoverOption;
+  final VoidCallback? onSetCoverTap;
+  final bool showPublicPinOption;
+  final bool isPublicPinned;
+  final VoidCallback? onTogglePublicPin;
+  // Playlist support: pass album links so VideoPlayerScreen can auto-play next
+  final List<LinkModel>? playlist;
+  final int playlistIndex;
+  final bool inGrid;
+
+  const LinkCard({
+    super.key,
+    required this.link,
+    this.onExtractTap,
+    this.onDeleteTap,
+    this.onEditTap,
+    this.isOwner = false,
+    this.showManagementOptions = false,
+    this.isLocked = false,
+    this.isDemo = false,
+    this.onLockedTap,
+    this.showDemoToggle = false,
+    this.isDemoSelected = false,
+    this.onToggleDemo,
+    this.showSetCoverOption = false,
+    this.onSetCoverTap,
+    this.showPublicPinOption = false,
+    this.isPublicPinned = false,
+    this.onTogglePublicPin,
+    this.playlist,
+    this.playlistIndex = 0,
+    this.inGrid = false,
+  });
+
+  @override
+  State<LinkCard> createState() => _LinkCardState();
+}
+
+class _LinkCardState extends State<LinkCard> {
+  String? _liveThumbnailUrl;
+  bool _isAutoFetching = false;
+  bool _isHovered = false;
+  static final Map<String, double> _aspectRatioCache = {};
+
+  void _resolveImageAspectRatio(String url) {
+    if (url.isEmpty || _aspectRatioCache.containsKey(url)) return;
+    try {
+      final ImageStream stream = NetworkImage(
+        url,
+        headers: AppConstants.imageHeaders,
+      ).resolve(ImageConfiguration.empty);
+      late final ImageStreamListener listener;
+      listener = ImageStreamListener((ImageInfo info, bool _) {
+        final w = info.image.width;
+        final h = info.image.height;
+        if (w > 0 && h > 0) {
+          final ratio = w / h;
+          _aspectRatioCache[url] = ratio;
+          if (mounted) setState(() {});
+        }
+        stream.removeListener(listener);
+      }, onError: (dynamic err, dynamic stackTrace) {
+        _aspectRatioCache[url] = 16 / 9;
+        stream.removeListener(listener);
+      });
+      stream.addListener(listener);
+    } catch (_) {}
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _checkAndAutoFetchThumbnail();
+  }
+
+  @override
+  void didUpdateWidget(covariant LinkCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.link != widget.link ||
+        oldWidget.link.thumbnailUrl != widget.link.thumbnailUrl ||
+        oldWidget.link.title != widget.link.title ||
+        oldWidget.link.duration != widget.link.duration ||
+        oldWidget.link.originalUrl != widget.link.originalUrl) {
+      _checkAndAutoFetchThumbnail();
+    }
+  }
+
+  void _checkAndAutoFetchThumbnail() {
+    final existingThumb = widget.link.thumbnailUrl.isNotEmpty
+        ? widget.link.thumbnailUrl
+        : ((widget.link.extractedMp4Url != null && widget.link.extractedMp4Url!.isNotEmpty)
+            ? widget.link.extractedMp4Url
+            : null);
+
+    setState(() {
+      _liveThumbnailUrl = existingThumb;
+    });
+
+    if (existingThumb == null || existingThumb.isEmpty) {
+      _autoFetchLiveThumbnail();
+    }
+  }
+
+  Future<void> _autoFetchLiveThumbnail() async {
+    if (_isAutoFetching || widget.link.originalUrl.isEmpty) return;
+    _isAutoFetching = true;
+
+    try {
+      final result = await UrlExtractorService.extractMediaUrl(widget.link.originalUrl);
+      if (!mounted) return;
+
+      final freshThumb = result.thumbnailUrl;
+      if (freshThumb != null && freshThumb.isNotEmpty) {
+        final isCurrentR2 = widget.link.thumbnailUrl.contains('r2.cloudflarestorage.com') ||
+            widget.link.thumbnailUrl.contains('pub-') ||
+            widget.link.thumbnailUrl.contains('firebasestorage');
+        final isFreshR2 = freshThumb.contains('r2.cloudflarestorage.com') ||
+            freshThumb.contains('pub-') ||
+            freshThumb.contains('firebasestorage');
+
+        final finalThumb = (isCurrentR2 && !isFreshR2) ? widget.link.thumbnailUrl : freshThumb;
+
+        setState(() {
+          _liveThumbnailUrl = finalThumb;
+        });
+
+        // Update link in provider & firestore silently
+        final updatedLink = widget.link.copyWith(
+          thumbnailUrl: finalThumb,
+          extractedMp4Url: result.extractedMp4Url ?? widget.link.extractedMp4Url,
+          title: (result.title != null && result.title!.isNotEmpty) ? result.title : widget.link.title,
+        );
+        context.read<LinkProvider>().updateLink(updatedLink);
+      }
+    } catch (_) {
+    } finally {
+      _isAutoFetching = false;
+    }
+  }
+
+  void _openPlayer(BuildContext context) {
+    if (widget.isLocked) {
+      if (widget.onLockedTap != null) widget.onLockedTap!();
+      return;
+    }
+
+    if (widget.link.isProcessing) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const Icon(Icons.hourglass_top_rounded, color: Colors.amber, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  widget.link.processingStatus ?? '⏳ Preparing video on server... Not ready to play yet!',
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+          backgroundColor: Colors.grey.shade900,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+      return;
+    }
+
+    if (widget.link.isImage) {
+      final fullResUrl = (widget.link.extractedMp4Url != null && widget.link.extractedMp4Url!.isNotEmpty)
+          ? widget.link.extractedMp4Url!
+          : (widget.link.originalUrl.isNotEmpty
+              ? widget.link.originalUrl
+              : (widget.link.thumbnailUrl.isNotEmpty ? widget.link.thumbnailUrl : (_liveThumbnailUrl ?? '')));
+
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ImageViewerScreen(
+            imageUrl: fullResUrl,
+            title: widget.link.title,
+            originalUrl: widget.link.originalUrl,
+          ),
+        ),
+      );
+      return;
+    }
+
+    Navigator.push(
+      context,
+      VideoPlayerScreen.route(
+        link: widget.link,
+        playlist: widget.playlist,
+        playlistIndex: widget.playlistIndex,
+      ),
+    ).then((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  Future<void> _handleDefaultReExtract(BuildContext context, LinkModel targetLink) async {
+    InAppNotification.show(
+      context,
+      title: "Re-extracting Stream...",
+      message: "Fetching fresh video stream, title & thumbnail...",
+      type: NotificationType.info,
+    );
+
+    try {
+      final result = await UrlExtractorService.extractMediaUrl(
+        targetLink.originalUrl,
+        forceRefresh: true,
+      );
+
+      if (result.success ||
+          result.extractedMp4Url != null ||
+          (result.thumbnailUrl != null && result.thumbnailUrl!.isNotEmpty) ||
+          (result.title != null && result.title!.isNotEmpty)) {
+        
+        // Preserve manual title if user explicitly set a custom title
+        final shouldUpdateTitle = !targetLink.hasCustomTitle &&
+            (result.title != null && result.title!.trim().isNotEmpty);
+
+        final newTitle = shouldUpdateTitle
+            ? result.title!.trim()
+            : targetLink.title;
+
+        final newCategory = (result.category != null &&
+                result.category!.isNotEmpty &&
+                result.category != 'Other')
+            ? result.category!
+            : targetLink.category;
+
+        // Preserve manual thumbnail if user explicitly set a custom thumbnail
+        final shouldUpdateThumb = !targetLink.hasCustomThumbnail &&
+            (result.thumbnailUrl != null && result.thumbnailUrl!.trim().isNotEmpty);
+
+        final newThumb = shouldUpdateThumb
+            ? result.thumbnailUrl!.trim()
+            : targetLink.thumbnailUrl;
+
+        // Extract fresh stream URL
+        final newStream = (result.extractedMp4Url != null && result.extractedMp4Url!.isNotEmpty)
+            ? result.extractedMp4Url!
+            : targetLink.extractedMp4Url;
+
+        final updatedLink = targetLink.copyWith(
+          extractedMp4Url: newStream,
+          thumbnailUrl: newThumb,
+          title: newTitle,
+          category: newCategory,
+          duration: (result.duration != null && result.duration!.isNotEmpty)
+              ? result.duration
+              : targetLink.duration,
+          videoUploadDate: (result.videoUploadDate != null && result.videoUploadDate!.isNotEmpty)
+              ? result.videoUploadDate
+              : targetLink.videoUploadDate,
+          hasCustomThumbnail: targetLink.hasCustomThumbnail,
+          hasCustomTitle: targetLink.hasCustomTitle,
+          extractedAt: DateTime.now(),
+        );
+
+        if (context.mounted) {
+          setState(() {
+            _liveThumbnailUrl = newThumb;
+          });
+          await context.read<LinkProvider>().updateLink(updatedLink);
+          if (context.mounted) {
+            context.read<AlbumProvider>().updateCachedLinkInAlbums(updatedLink);
+          }
+          if (context.mounted) {
+            final hasManual = targetLink.hasCustomTitle || targetLink.hasCustomThumbnail;
+            InAppNotification.show(
+              context,
+              title: "Re-extract Complete! 🎉",
+              message: hasManual
+                  ? "Stream refreshed while keeping your manual customizations safe!"
+                  : "Successfully updated video stream, title & thumbnail!",
+              type: NotificationType.success,
+            );
+          }
+        }
+      } else {
+        if (context.mounted) {
+          InAppNotification.show(
+            context,
+            title: "Re-extract Result",
+            message: result.message.isNotEmpty ? result.message : "Could not extract fresh stream.",
+            type: NotificationType.warning,
+          );
+        }
+      }
+    } catch (e) {
+      if (context.mounted) {
+        InAppNotification.show(
+          context,
+          title: "Extraction Error",
+          message: e.toString(),
+          type: NotificationType.error,
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final link = widget.link;
+    final currentUserId = context.select<AuthProvider, String>((a) => a.userModel.uid);
+    final isOwner = widget.isOwner || (currentUserId.isNotEmpty && link.userId == currentUserId);
+
+    if (!ContentFilterUtil.isLinkVisible(link, isPublicContext: link.isPublic && !isOwner, currentUserId: currentUserId)) {
+      return const SizedBox.shrink();
+    }
+
+    final showManagementOptions = widget.showManagementOptions;
+    final isLocked = widget.isLocked;
+    final isDemo = widget.isDemo;
+
+    final theme = context.watch<ThemeProvider>();
+    final isBookmarked = link.isSavedBy(currentUserId);
+
+    final VoidCallback effectiveExtractTap = widget.onExtractTap ?? () => _handleDefaultReExtract(context, link);
+
+    String domainHost = '';
+    try {
+      final uri = Uri.parse(link.originalUrl);
+      domainHost = uri.host.replaceFirst(RegExp(r'^www\.'), '');
+    } catch (_) {}
+
+    final String faviconUrl = domainHost.isNotEmpty
+        ? 'https://www.google.com/s2/favicons?domain=$domainHost&sz=64'
+        : '';
+
+    final rawImageUrl = (_liveThumbnailUrl != null && _liveThumbnailUrl!.isNotEmpty)
+        ? _liveThumbnailUrl!
+        : (widget.link.thumbnailUrl.isNotEmpty
+            ? widget.link.thumbnailUrl
+            : ((widget.link.extractedMp4Url != null && widget.link.extractedMp4Url!.isNotEmpty)
+                ? widget.link.extractedMp4Url!
+                : widget.link.originalUrl));
+
+    final displayImageUrl = DomainResolverService.isHotPicUrl(rawImageUrl)
+        ? DomainResolverService.buildHotPicFullUrl(rawImageUrl)
+        : rawImageUrl;
+
+    if (displayImageUrl.isNotEmpty) {
+      _resolveImageAspectRatio(displayImageUrl);
+    }
+
+    final double? cachedRatio = displayImageUrl.isNotEmpty ? _aspectRatioCache[displayImageUrl] : null;
+
+    final String categoryLower = widget.link.category.toLowerCase();
+    final String urlLower = widget.link.originalUrl.toLowerCase();
+    final bool isShortsOrReels = categoryLower.contains('shorts') ||
+        categoryLower.contains('reels') ||
+        categoryLower.contains('tiktok') ||
+        urlLower.contains('/shorts/') ||
+        urlLower.contains('/reel/') ||
+        urlLower.contains('tiktok.com');
+
+    final bool isUrlVertical = isShortsOrReels ||
+        urlLower.contains('pinterest') ||
+        urlLower.contains('pin.it') ||
+        urlLower.contains('instagr.am') ||
+        urlLower.contains('instagram.com/reel');
+
+    bool isVerticalMedia = widget.link.isPortrait || isUrlVertical;
+
+    if (widget.link.isPortrait) {
+      isVerticalMedia = true;
+    } else if (cachedRatio != null) {
+      if (cachedRatio < 0.95) {
+        // Portrait / Vertical Media
+        isVerticalMedia = true;
+      } else {
+        // Horizontal / Landscape Media
+        isVerticalMedia = false;
+      }
+    }
+
+    final watchEntry = WatchHistoryService.getCachedEntry(link.id, originalUrl: link.originalUrl);
+    final int watchPosMs = watchEntry?.positionMs ?? 0;
+    final int watchDurMs = watchEntry?.totalDurationMs ?? 0;
+    final double watchProgressPct = watchEntry?.watchProgressPercentage ?? 0.0;
+
+    final isDesktop = ResponsiveUtil.isDesktop(context);
+    final inGrid = widget.inGrid || isDesktop;
+    final String cardDate = (link.videoUploadDate != null && link.videoUploadDate!.trim().isNotEmpty)
+        ? link.videoUploadDate!.trim()
+        : _formatCardDate(link.createdAt);
+
+    final cardContent = Container(
+      margin: EdgeInsets.only(bottom: inGrid ? 0 : 16),
+      decoration: BoxDecoration(
+        color: theme.cardBgColor,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: _isHovered
+              ? AppColors.primaryLight.withValues(alpha: 0.85)
+              : (isLocked
+                  ? Colors.amber.withValues(alpha: 0.6)
+                  : isDemo
+                      ? AppColors.successGreen.withValues(alpha: 0.6)
+                      : link.isImage
+                          ? Colors.cyan.withValues(alpha: 0.5)
+                          : theme.glassBorderColor.withValues(alpha: 0.4)),
+          width: _isHovered ? 1.5 : 1,
+        ),
+        boxShadow: [
+          if (_isHovered)
+            BoxShadow(
+              color: AppColors.primary.withValues(alpha: 0.25),
+              blurRadius: 16,
+              spreadRadius: 0.5,
+              offset: const Offset(0, 4),
+            )
+          else
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.2),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // ── 1. YouTube 16:9 THUMBNAIL VIEWPORT ────────────────────────────
+            AspectRatio(
+              aspectRatio: 16 / 9,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Background Thumbnail Image
+                  Container(
+                    color: AppColors.surfaceLight,
+                    child: displayImageUrl.isNotEmpty
+                        ? Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              // Ambient Blur for Non-Standard Aspect Ratio Images
+                              if (isVerticalMedia)
+                                ImageFiltered(
+                                  imageFilter: ImageFilter.blur(sigmaX: 25, sigmaY: 25),
+                                  child: Transform.scale(
+                                    scale: 1.5,
+                                    child: FastNetworkImage(
+                                      imageUrl: displayImageUrl,
+                                      fit: BoxFit.cover,
+                                      memCacheWidth: 150,
+                                    ),
+                                  ),
+                                ),
+                              FastNetworkImage(
+                                imageUrl: displayImageUrl,
+                                fit: isVerticalMedia ? BoxFit.contain : BoxFit.cover,
+                                memCacheWidth: 640,
+                              ),
+                            ],
+                          )
+                        : _buildDefaultThumbnail(),
+                  ),
+
+                  // Top & Bottom Subtle Contrast Gradients
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            Colors.black.withValues(alpha: 0.45),
+                            Colors.transparent,
+                            Colors.black.withValues(alpha: 0.75),
+                          ],
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          stops: const [0.0, 0.5, 1.0],
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Top Badges (Left: Pinned, Image, Free Demo; Right: Save & 3-Dots Buttons)
+                  Positioned(
+                    top: 8,
+                    left: 8,
+                    right: 8,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Wrap(
+                            spacing: 4,
+                            runSpacing: 4,
+                            children: [
+                              if (widget.isPublicPinned && widget.showPublicPinOption)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                                  decoration: BoxDecoration(
+                                    gradient: const LinearGradient(colors: [Color(0xFFFFD700), Color(0xFFFF8C00)]),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.push_pin_rounded, color: Colors.black, size: 10),
+                                      SizedBox(width: 3),
+                                      Text(
+                                        "PINNED",
+                                        style: TextStyle(color: Colors.black, fontSize: 9, fontWeight: FontWeight.w900),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              if (link.isImage)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                                  decoration: BoxDecoration(
+                                    color: Colors.cyan.shade700,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: const Text(
+                                    "IMAGE",
+                                    style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
+                                  ),
+                                ),
+                              if (isDemo)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.successGreen,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: const Text(
+                                    "DEMO",
+                                    style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+
+                        // Top-Right Action Buttons (Bookmark / Save + 3-Dots Menu)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            GestureDetector(
+                              onTap: () {
+                                context.read<LinkProvider>().toggleBookmarkLink(currentUserId, link);
+                                InAppNotification.show(
+                                  context,
+                                  title: isBookmarked ? "Removed Bookmark 🔖" : "Bookmark Saved 📌",
+                                  message: isBookmarked ? "Link removed from My Saved Links." : "Link saved to My Saved Links!",
+                                  type: isBookmarked ? NotificationType.info : NotificationType.success,
+                                );
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.all(5.5),
+                                decoration: BoxDecoration(
+                                  color: isBookmarked ? AppColors.primary : Colors.black.withValues(alpha: 0.65),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: isBookmarked ? AppColors.primaryLight : Colors.white30,
+                                    width: 0.8,
+                                  ),
+                                  boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 4)],
+                                ),
+                                child: Icon(
+                                  isBookmarked ? Icons.bookmark_rounded : Icons.bookmark_outline_rounded,
+                                  color: Colors.white,
+                                  size: 15,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Theme(
+                              data: Theme.of(context).copyWith(cardColor: AppColors.surface),
+                              child: PopupMenuButton<String>(
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                                offset: const Offset(0, 32),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  side: BorderSide(color: AppColors.glassBorder),
+                                ),
+                                onSelected: (value) {
+                                  if (value == 'party') {
+                                    final playable = (link.extractedMp4Url != null && link.extractedMp4Url!.isNotEmpty)
+                                        ? link.extractedMp4Url!
+                                        : link.originalUrl;
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => WatchPartyLobbyScreen(
+                                          prefillUrl: playable,
+                                          prefillTitle: link.title,
+                                        ),
+                                      ),
+                                    );
+                                  } else if (value == 'toggle_demo' && widget.onToggleDemo != null) {
+                                    widget.onToggleDemo!();
+                                  } else if (value == 'set_cover' && widget.onSetCoverTap != null) {
+                                    widget.onSetCoverTap!();
+                                  } else if (value == 'reextract') {
+                                    effectiveExtractTap();
+                                  } else if (value == 'bookmark') {
+                                    context.read<LinkProvider>().toggleBookmarkLink(currentUserId, link);
+                                  } else if (value == 'pin' && widget.onTogglePublicPin != null) {
+                                    widget.onTogglePublicPin!();
+                                  } else if (value == 'edit' && widget.onEditTap != null) {
+                                    widget.onEditTap!();
+                                  } else if (value == 'delete' && widget.onDeleteTap != null) {
+                                    widget.onDeleteTap!();
+                                  }
+                                },
+                                itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+                                  if (!link.isImage)
+                                    const PopupMenuItem<String>(
+                                      value: 'party',
+                                      child: Row(
+                                        children: [
+                                          Icon(Icons.groups_rounded, color: Color(0xFFEC4899), size: 18),
+                                          SizedBox(width: 10),
+                                          Text('Watch Party 🎬', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
+                                        ],
+                                      ),
+                                    ),
+                                  if (widget.showDemoToggle && widget.onToggleDemo != null)
+                                    PopupMenuItem<String>(
+                                      value: 'toggle_demo',
+                                      child: Row(
+                                        children: [
+                                          Icon(widget.isDemoSelected ? Icons.star_rounded : Icons.star_border_rounded, color: Colors.amber, size: 18),
+                                          const SizedBox(width: 10),
+                                          Text(widget.isDemoSelected ? 'Remove Free Demo' : 'Set as Free Demo Video', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                                        ],
+                                      ),
+                                    ),
+                                  if (widget.showSetCoverOption && widget.onSetCoverTap != null)
+                                    const PopupMenuItem<String>(
+                                      value: 'set_cover',
+                                      child: Row(
+                                        children: [
+                                          Icon(Icons.collections_rounded, color: Colors.cyanAccent, size: 18),
+                                          SizedBox(width: 10),
+                                          Text('Set as Album Cover', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                                        ],
+                                      ),
+                                    ),
+                                  PopupMenuItem<String>(
+                                    value: 'reextract',
+                                    child: Row(
+                                      children: [
+                                        Icon(Icons.refresh_rounded, color: AppColors.primaryLight, size: 18),
+                                        const SizedBox(width: 10),
+                                        const Text('Re-extract Stream', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                                      ],
+                                    ),
+                                  ),
+                                  PopupMenuItem<String>(
+                                    value: 'bookmark',
+                                    child: Row(
+                                      children: [
+                                        Icon(isBookmarked ? Icons.bookmark_rounded : Icons.bookmark_outline_rounded, color: isBookmarked ? AppColors.primaryLight : Colors.white70, size: 18),
+                                        const SizedBox(width: 10),
+                                        Text(isBookmarked ? 'Remove Bookmark' : 'Save / Bookmark Link', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                                      ],
+                                    ),
+                                  ),
+                                  if (widget.showPublicPinOption && widget.onTogglePublicPin != null)
+                                    PopupMenuItem<String>(
+                                      value: 'pin',
+                                      child: Row(
+                                        children: [
+                                          Icon(widget.isPublicPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined, color: Colors.amber, size: 18),
+                                          const SizedBox(width: 10),
+                                          Text(widget.isPublicPinned ? 'Unpin from Top' : 'Pin to Top', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                                        ],
+                                      ),
+                                    ),
+                                  if (widget.onEditTap != null)
+                                    PopupMenuItem<String>(
+                                      value: 'edit',
+                                      child: Row(
+                                        children: [
+                                          Icon(Icons.edit_rounded, color: AppColors.secondary, size: 18),
+                                          const SizedBox(width: 10),
+                                          const Text('Edit Video', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                                        ],
+                                      ),
+                                    ),
+                                  if (widget.onDeleteTap != null)
+                                    const PopupMenuItem<String>(
+                                      value: 'delete',
+                                      child: Row(
+                                        children: [
+                                          Icon(Icons.delete_outline_rounded, color: AppColors.danger, size: 18),
+                                          SizedBox(width: 10),
+                                          Text('Delete Video', style: TextStyle(color: Colors.redAccent, fontSize: 13, fontWeight: FontWeight.bold)),
+                                        ],
+                                      ),
+                                    ),
+                                ],
+                                child: Container(
+                                  padding: const EdgeInsets.all(5.5),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.65),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(color: Colors.white30, width: 0.8),
+                                    boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 4)],
+                                  ),
+                                  child: const Icon(
+                                    Icons.more_vert_rounded,
+                                    color: Colors.white,
+                                    size: 15,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // Bottom-Right YouTube Duration Badge
+                  if (!link.isImage && link.duration != null && link.duration!.trim().isNotEmpty)
+                    Positioned(
+                      bottom: 8,
+                      right: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.85),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          link.duration!.trim(),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.3,
+                          ),
+                        ),
+                      ),
+                    ),
+
+                  // Bottom-Left Watched Progress Pill Badge
+                  if (watchPosMs > 2000 && !link.isImage && !isLocked)
+                    Positioned(
+                      bottom: 8,
+                      left: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.85),
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(color: Colors.redAccent.withValues(alpha: 0.8), width: 0.8),
+                        ),
+                        child: Text(
+                          watchDurMs > 0
+                              ? "${watchProgressPct.round()}% WATCHED"
+                              : "RESUME ${(watchPosMs ~/ 60000)}:${((watchPosMs ~/ 1000) % 60).toString().padLeft(2, '0')}",
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 9,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
+
+                  // Bottom Edge Red Watch History Progress Bar
+                  if (watchPosMs > 2000 && !link.isImage)
+                    Positioned(
+                      bottom: 0,
+                      left: 0,
+                      right: 0,
+                      child: Container(
+                        height: 3,
+                        color: Colors.black45,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: FractionallySizedBox(
+                            widthFactor: (watchProgressPct > 0 ? (watchProgressPct / 100.0) : 0.35).clamp(0.02, 1.0),
+                            child: Container(
+                              color: const Color(0xFFFF0000),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+
+                  // Locked Center Overlay Badge
+                  if (isLocked)
+                    Positioned.fill(
+                      child: Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: Colors.black87,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: Colors.amber, width: 1.2),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.lock_rounded, color: Colors.amber, size: 14),
+                              SizedBox(width: 5),
+                              Text(
+                                "LOCKED",
+                                style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 11),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+
+                  // Processing Overlay
+                  if (link.isProcessing)
+                    Positioned.fill(
+                      child: Container(
+                        color: Colors.black87,
+                        child: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const SizedBox(
+                                width: 24,
+                                height: 24,
+                                child: CircularProgressIndicator(strokeWidth: 2.5, valueColor: AlwaysStoppedAnimation<Color>(Colors.amber)),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                link.processingStatus ?? 'Processing...',
+                                style: const TextStyle(color: Colors.amber, fontSize: 10.5, fontWeight: FontWeight.bold),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+
+            // ── 2. YOUTUBE VIDEO METADATA & ACTIONS FOOTER ────────────────────
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Left: Channel / Creator / Domain Avatar Circle
+                      GestureDetector(
+                        onTap: (link.userId.isNotEmpty)
+                            ? () {
+                                PublicProfileScreen.open(
+                                  context,
+                                  userId: link.userId,
+                                  userName: link.userName.isNotEmpty ? link.userName : domainHost,
+                                  userAvatar: link.userAvatar,
+                                );
+                              }
+                            : null,
+                        child: Container(
+                          width: 34,
+                          height: 34,
+                          margin: const EdgeInsets.only(right: 10, top: 1),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withValues(alpha: 0.18),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: link.userAvatar.isNotEmpty
+                                  ? AppColors.primaryLight.withValues(alpha: 0.6)
+                                  : AppColors.glassBorder.withValues(alpha: 0.5),
+                              width: link.userAvatar.isNotEmpty ? 1.2 : 0.8,
+                            ),
+                          ),
+                          child: ClipOval(
+                            child: (link.userAvatar.isNotEmpty || faviconUrl.isNotEmpty)
+                                ? FastNetworkImage(
+                                    imageUrl: link.userAvatar.isNotEmpty ? link.userAvatar : faviconUrl,
+                                    width: 34,
+                                    height: 34,
+                                    memCacheWidth: 80,
+                                    fit: BoxFit.cover,
+                                  )
+                                : Center(
+                                    child: Text(
+                                      (link.userName.isNotEmpty
+                                              ? link.userName[0]
+                                              : (domainHost.isNotEmpty ? domainHost[0] : 'V'))
+                                          .toUpperCase(),
+                                      style: TextStyle(
+                                        color: AppColors.primaryLight,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 14,
+                                      ),
+                                    ),
+                                  ),
+                          ),
+                        ),
+                      ),
+
+                      // Center: Video Title + Single Metadata Line (Domain & Date)
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              link.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: AppColors.textPrimary,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13.5,
+                                height: 1.22,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              domainHost.isNotEmpty
+                                  ? "$domainHost • $cardDate"
+                                  : (link.userName.isNotEmpty ? "${link.userName} • $cardDate" : cardDate),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: AppColors.textSecondary,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w400,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  // Owner Public/Private Switch Toggle
+                  if (showManagementOptions && isOwner) ...[
+                    const SizedBox(height: 6),
+                    Divider(color: AppColors.glassBorder, height: 1),
+                    const SizedBox(height: 4),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              link.isPublic ? Icons.public_rounded : Icons.lock_outline_rounded,
+                              size: 13,
+                              color: link.isPublic ? AppColors.primaryLight : AppColors.warningYellow,
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              link.isPublic ? "Public Feed (ON)" : "Private Collection",
+                              style: TextStyle(
+                                color: link.isPublic ? AppColors.primaryLight : AppColors.warningYellow,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                        SizedBox(
+                          height: 22,
+                          child: Switch(
+                            value: link.isPublic,
+                            activeThumbColor: AppColors.primaryLight,
+                            activeTrackColor: AppColors.primary.withValues(alpha: 0.3),
+                            inactiveThumbColor: AppColors.textMuted,
+                            inactiveTrackColor: AppColors.glassBorder,
+                            onChanged: (val) {
+                              final updatedLink = link.copyWith(isPublic: val);
+                              context.read<LinkProvider>().updateLink(updatedLink);
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final interactiveCard = MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() => _isHovered = false),
+      child: AnimatedScale(
+        scale: _isHovered ? 1.015 : 1.0,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        child: GestureDetector(
+          onTap: () => _openPlayer(context),
+          child: cardContent,
+        ),
+      ),
+    );
+
+    return RepaintBoundary(
+      child: inGrid ? interactiveCard : Center(child: interactiveCard),
+    );
+  }
+
+  String _formatCardDate(DateTime dt) {
+    final now = DateTime.now();
+    final diff = now.difference(dt);
+    if (diff.inDays > 365) {
+      return "${dt.day}/${dt.month}/${dt.year}";
+    } else if (diff.inDays >= 30) {
+      final months = (diff.inDays / 30).floor();
+      return "$months mo ago";
+    } else if (diff.inDays > 0) {
+      return "${diff.inDays}d ago";
+    } else if (diff.inHours > 0) {
+      return "${diff.inHours}h ago";
+    } else if (diff.inMinutes > 0) {
+      return "${diff.inMinutes}m ago";
+    } else {
+      return "Just now";
+    }
+  }
+
+  Widget _buildDefaultThumbnail() {
+    return Container(
+      color: AppColors.surface,
+      child: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              widget.link.isImage ? Icons.image_rounded : Icons.video_library_rounded,
+              color: widget.link.isImage ? Colors.cyan : AppColors.textMuted,
+              size: 40,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              widget.link.isImage ? "Image Preview" : "LinkStream Player",
+              style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

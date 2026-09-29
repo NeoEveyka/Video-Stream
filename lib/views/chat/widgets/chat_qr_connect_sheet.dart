@@ -1,0 +1,958 @@
+import 'dart:convert';
+import 'dart:io' show Platform;
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:provider/provider.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import '../../../models/user_model.dart';
+import '../../../providers/auth_provider.dart';
+import '../../../providers/direct_chat_provider.dart';
+import '../direct_chat_screen.dart';
+
+class ChatQrConnectSheet extends StatefulWidget {
+  final int initialTabIndex; // 0: My QR, 1: Scan QR
+
+  const ChatQrConnectSheet({
+    super.key,
+    this.initialTabIndex = 0,
+  });
+
+  static Future<void> show(BuildContext context, {int initialTabIndex = 0}) {
+    return showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => ChatQrConnectSheet(initialTabIndex: initialTabIndex),
+    );
+  }
+
+  @override
+  State<ChatQrConnectSheet> createState() => _ChatQrConnectSheetState();
+}
+
+class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
+    with TickerProviderStateMixin {
+  late TabController _tabController;
+  final TextEditingController _manualPinController = TextEditingController();
+  MobileScannerController? _scannerController;
+
+  bool _isConnecting = false;
+  bool _hasScanned = false;
+  bool _isTorchOn = false;
+  bool _isScannerActive = false;
+  CameraFacing _cameraFacing = CameraFacing.back;
+  late AnimationController _laserAnimController;
+  late Animation<double> _laserAnimation;
+
+  bool get isCameraSupported =>
+      !kIsWeb && (Platform.isAndroid || Platform.isIOS || Platform.isMacOS);
+
+  @override
+  void initState() {
+    super.initState();
+    _isScannerActive = widget.initialTabIndex == 1;
+    _tabController = TabController(
+      length: 2,
+      vsync: this,
+      initialIndex: widget.initialTabIndex,
+    );
+
+    _laserAnimController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    );
+
+    _laserAnimation = Tween<double>(begin: 0.1, end: 0.9).animate(
+      CurvedAnimation(parent: _laserAnimController, curve: Curves.easeInOut),
+    );
+
+    if (_isScannerActive && isCameraSupported) {
+      // Delay camera init slightly after modal slide-in transition finishes for ultra-smooth 60fps
+      Future.delayed(const Duration(milliseconds: 300), () {
+        if (mounted && _tabController.index == 1) {
+          _startCamera();
+        }
+      });
+    }
+
+    _tabController.addListener(_handleTabChange);
+  }
+
+  void _handleTabChange() {
+    if (!mounted) return;
+    if (_tabController.index == 1) {
+      if (!_isScannerActive) {
+        setState(() {
+          _isScannerActive = true;
+        });
+        if (isCameraSupported) {
+          _startCamera();
+        }
+      }
+    } else {
+      if (_isScannerActive) {
+        _stopCamera();
+        setState(() {
+          _isScannerActive = false;
+        });
+      }
+    }
+  }
+
+  void _startCamera() async {
+    if (!isCameraSupported) return;
+    try {
+      _hasScanned = false;
+      _scannerController ??= MobileScannerController(
+        autoStart: false,
+        detectionSpeed: DetectionSpeed.normal,
+        facing: CameraFacing.back,
+        torchEnabled: false,
+      );
+      _laserAnimController.repeat(reverse: true);
+      // Wait if controller is not already started
+      try {
+        await _scannerController?.start();
+      } catch (e) {
+        debugPrint("Scanner controller start note: $e");
+      }
+    } catch (e) {
+      debugPrint("Scanner setup note: $e");
+    }
+  }
+
+  void _stopCamera() {
+    try {
+      _laserAnimController.stop();
+      _scannerController?.stop();
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _tabController.removeListener(_handleTabChange);
+    _laserAnimController.dispose();
+    try {
+      _scannerController?.dispose();
+    } catch (_) {}
+    _tabController.dispose();
+    _manualPinController.dispose();
+    super.dispose();
+  }
+
+  void _copyToClipboard(String text, String message) {
+    HapticFeedback.lightImpact();
+    Clipboard.setData(ClipboardData(text: text));
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: const Color(0xFF1E293B),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        margin: const EdgeInsets.all(16),
+        content: Row(
+          children: [
+            const Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                message,
+                style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  String _generateQrPayload(UserModel user, String connectCode) {
+    return 'linkstream://connect?code=$connectCode&uid=${user.uid}&name=${Uri.encodeComponent(user.displayName)}';
+  }
+
+  String _extractCodeOrUid(String rawValue) {
+    final trimmed = rawValue.trim();
+    if (trimmed.isEmpty) return '';
+
+    // 1. Check URI scheme linkstream://connect?code=...
+    if (trimmed.startsWith('linkstream://')) {
+      try {
+        final uri = Uri.parse(trimmed);
+        final code = uri.queryParameters['code'];
+        final uid = uri.queryParameters['uid'];
+        if (code != null && code.isNotEmpty) return code;
+        if (uid != null && uid.isNotEmpty) return uid;
+      } catch (_) {}
+    }
+
+    // 2. Check JSON payload
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      try {
+        final data = jsonDecode(trimmed) as Map<String, dynamic>;
+        final code = data['code']?.toString();
+        final uid = data['uid']?.toString();
+        if (code != null && code.isNotEmpty) return code;
+        if (uid != null && uid.isNotEmpty) return uid;
+      } catch (_) {}
+    }
+
+    // 3. Plain connect code or UID (clean # or spaces)
+    return trimmed.replaceAll('#', '').trim();
+  }
+
+  Future<void> _processConnect(String target) async {
+    if (target.isEmpty || _isConnecting) return;
+
+    setState(() {
+      _isConnecting = true;
+    });
+
+    HapticFeedback.mediumImpact();
+    final chatProvider = context.read<DirectChatProvider>();
+    final conn = await chatProvider.connectWithFriend(target);
+
+    if (!mounted) return;
+
+    setState(() {
+      _isConnecting = false;
+    });
+
+    if (conn != null) {
+      HapticFeedback.heavyImpact();
+      Navigator.of(context).pop(); // Close bottom sheet
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => DirectChatScreen(connection: conn),
+        ),
+      );
+    } else {
+      HapticFeedback.vibrate();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFFDC2626),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          margin: const EdgeInsets.all(16),
+          content: const Row(
+            children: [
+              Icon(Icons.error_outline_rounded, color: Colors.white, size: 20),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  "Could not connect. Please check the code or QR code and try again.",
+                  style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500),
+                ),
+              ),
+            ],
+          ),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+      setState(() {
+        _hasScanned = false;
+      });
+    }
+  }
+
+  void _onBarcodeDetected(BarcodeCapture capture) {
+    if (_hasScanned || _isConnecting) return;
+
+    for (final barcode in capture.barcodes) {
+      final raw = barcode.rawValue;
+      if (raw != null && raw.isNotEmpty) {
+        final parsed = _extractCodeOrUid(raw);
+        if (parsed.isNotEmpty) {
+          _hasScanned = true;
+          _processConnect(parsed);
+          break;
+        }
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+    final chatProvider = context.watch<DirectChatProvider>();
+    final user = auth.userModel;
+    final myCode = chatProvider.userConnectCode.isNotEmpty
+        ? chatProvider.userConnectCode
+        : user.uid.length >= 6
+            ? user.uid.substring(0, 6).toUpperCase()
+            : user.uid;
+
+    final keyboardHeight = MediaQuery.of(context).viewInsets.bottom;
+    final screenHeight = MediaQuery.of(context).size.height;
+    final sheetHeight = (screenHeight * 0.82).clamp(520.0, 720.0);
+
+    return Container(
+      height: sheetHeight + (keyboardHeight > 0 ? keyboardHeight * 0.4 : 0),
+      decoration: const BoxDecoration(
+        color: Color(0xFF0F172A),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black54,
+            blurRadius: 30,
+            offset: Offset(0, -10),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          const SizedBox(height: 12),
+          // Drag Handle
+          Center(
+            child: Container(
+              width: 44,
+              height: 4.5,
+              decoration: BoxDecoration(
+                color: Colors.white24,
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Top Header & Close
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(Icons.qr_code_scanner_rounded, color: Colors.white, size: 20),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        "Add & Connect Friends",
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                      Text(
+                        "Scan QR code or enter 6-digit PIN",
+                        style: TextStyle(color: Colors.white54, fontSize: 11),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Glassy Tab Bar
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 20),
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: const Color(0xFF1E293B),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+            ),
+            child: TabBar(
+              controller: _tabController,
+              indicatorSize: TabBarIndicatorSize.tab,
+              dividerColor: Colors.transparent,
+              indicator: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF6366F1), Color(0xFF4F46E5)],
+                ),
+                borderRadius: BorderRadius.circular(12),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF6366F1).withValues(alpha: 0.35),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              labelColor: Colors.white,
+              unselectedLabelColor: Colors.white60,
+              labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+              unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
+              tabs: const [
+                Tab(
+                  iconMargin: EdgeInsets.only(bottom: 2),
+                  icon: Icon(Icons.qr_code_2_rounded, size: 18),
+                  text: "My QR Code",
+                ),
+                Tab(
+                  iconMargin: EdgeInsets.only(bottom: 2),
+                  icon: Icon(Icons.camera_alt_rounded, size: 18),
+                  text: "Scan Friend's QR",
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Tab Views
+          Expanded(
+            child: TabBarView(
+              controller: _tabController,
+              children: [
+                _buildMyQrTab(user, myCode),
+                _buildScanQrTab(),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 📱 Tab 1: My QR Code Display
+  Widget _buildMyQrTab(UserModel user, String myCode) {
+    final qrData = _generateQrPayload(user, myCode);
+
+    return SingleChildScrollView(
+      physics: const BouncingScrollPhysics(),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+      child: Column(
+        children: [
+          // QR Card Container
+          Container(
+            padding: const EdgeInsets.all(22),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  const Color(0xFF1E293B),
+                  const Color(0xFF0F172A).withValues(alpha: 0.95),
+                ],
+              ),
+              borderRadius: BorderRadius.circular(28),
+              border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.3), width: 1.5),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF6366F1).withValues(alpha: 0.15),
+                  blurRadius: 25,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Column(
+              children: [
+                // User Profile Mini Header
+                Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 22,
+                      backgroundColor: const Color(0xFF6366F1),
+                      backgroundImage: user.photoUrl.isNotEmpty ? CachedNetworkImageProvider(user.photoUrl) : null,
+                      child: user.photoUrl.isEmpty
+                          ? Text(
+                              user.displayName.isNotEmpty ? user.displayName[0].toUpperCase() : '?',
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18),
+                            )
+                          : null,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            user.displayName.isNotEmpty ? user.displayName : "LinkStream User",
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Row(
+                            children: [
+                              Container(
+                                width: 7,
+                                height: 7,
+                                decoration: const BoxDecoration(
+                                  color: Color(0xFF10B981),
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                              const Text(
+                                "Ready to Connect",
+                                style: TextStyle(color: Color(0xFF10B981), fontSize: 11, fontWeight: FontWeight.w600),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+
+                // Beautiful QR Code with White Frame
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(22),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.2),
+                        blurRadius: 15,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: QrImageView(
+                    data: qrData,
+                    version: QrVersions.auto,
+                    size: 190,
+                    backgroundColor: Colors.white,
+                    eyeStyle: const QrEyeStyle(
+                      eyeShape: QrEyeShape.square,
+                      color: Color(0xFF0F172A),
+                    ),
+                    dataModuleStyle: const QrDataModuleStyle(
+                      dataModuleShape: QrDataModuleShape.square,
+                      color: Color(0xFF0F172A),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                // 6-digit Connect Code Box
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.4),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: Colors.white12),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            "YOUR CONNECT PIN",
+                            style: TextStyle(
+                              color: Colors.white54,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.8,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            "#$myCode",
+                            style: const TextStyle(
+                              color: Color(0xFF38BDF8),
+                              fontSize: 18,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 2.0,
+                            ),
+                          ),
+                        ],
+                      ),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF6366F1),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          elevation: 0,
+                        ),
+                        onPressed: () => _copyToClipboard(myCode, "Connect PIN #$myCode copied!"),
+                        icon: const Icon(Icons.copy_rounded, size: 14),
+                        label: const Text(
+                          "Copy PIN",
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Quick Helper Hint
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.info_outline_rounded, color: Colors.white60, size: 18),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    "Have your friend scan this QR code or share your 6-digit PIN to connect directly.",
+                    style: TextStyle(color: Colors.white70, fontSize: 11.5, height: 1.3),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+      ),
+    );
+  }
+
+  /// 📷 Tab 2: Live Camera QR Scanner (Mobile) & Direct Desktop PIN Connect (PC)
+  Widget _buildScanQrTab() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Column(
+        children: [
+          // Live Camera Scanner Box or Desktop Connect Panel
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(24),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (isCameraSupported && _isScannerActive)
+                    MobileScanner(
+                      controller: _scannerController,
+                      onDetect: _onBarcodeDetected,
+                      errorBuilder: (context, error) {
+                        return Container(
+                          color: const Color(0xFF1E293B),
+                          padding: const EdgeInsets.all(24),
+                          child: const Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.videocam_off_rounded, color: Colors.amberAccent, size: 48),
+                                SizedBox(height: 12),
+                                Text(
+                                  "Camera Scan Unavailable",
+                                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                                ),
+                                SizedBox(height: 6),
+                                Text(
+                                  "Please allow camera access or enter the 6-digit PIN below.",
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: Colors.white70, fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    )
+                  else if (!isCameraSupported)
+                    Container(
+                      color: const Color(0xFF1E293B),
+                      padding: const EdgeInsets.all(24),
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(18),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: const LinearGradient(
+                                  colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFF6366F1).withValues(alpha: 0.4),
+                                    blurRadius: 20,
+                                    spreadRadius: 2,
+                                  ),
+                                ],
+                              ),
+                              child: const Icon(Icons.desktop_windows_rounded, color: Colors.white, size: 42),
+                            ),
+                            const SizedBox(height: 18),
+                            const Text(
+                              "PC & Desktop Connect",
+                              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18),
+                            ),
+                            const SizedBox(height: 8),
+                            const Text(
+                              "Camera scanner is designed for mobile devices. On PC, enter your friend's 6-digit PIN or paste their connect link below to connect instantly!",
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: Colors.white70, fontSize: 12.5, height: 1.4),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else
+                    Container(
+                      color: const Color(0xFF1E293B),
+                      child: const Center(
+                        child: CircularProgressIndicator(
+                          color: Color(0xFF6366F1),
+                          strokeWidth: 2.5,
+                        ),
+                      ),
+                    ),
+
+                  // Scanner Dark Overlay with Cutout (Only when camera is supported)
+                  if (isCameraSupported)
+                    CustomPaint(
+                      painter: _ScannerOverlayPainter(),
+                    ),
+
+                  // Animated Laser Scanner Line (Only animates when active on camera supported devices)
+                  if (isCameraSupported && _isScannerActive)
+                    AnimatedBuilder(
+                      animation: _laserAnimation,
+                      builder: (context, child) {
+                        return Positioned(
+                          top: MediaQuery.of(context).size.height * 0.28 * _laserAnimation.value,
+                          left: 40,
+                          right: 40,
+                          child: Container(
+                            height: 2.5,
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Colors.transparent, Color(0xFF38BDF8), Color(0xFF6366F1), Colors.transparent],
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF38BDF8).withValues(alpha: 0.8),
+                                  blurRadius: 10,
+                                  spreadRadius: 1.5,
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+
+                  // Scanner Controls (Flash & Flip)
+                  if (isCameraSupported && _isScannerActive)
+                    Positioned(
+                      top: 14,
+                      right: 14,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton.filledTonal(
+                            style: IconButton.styleFrom(
+                              backgroundColor: Colors.black54,
+                              foregroundColor: _isTorchOn ? const Color(0xFFFBBF24) : Colors.white,
+                            ),
+                            onPressed: () async {
+                              await _scannerController?.toggleTorch();
+                              setState(() {
+                                _isTorchOn = !_isTorchOn;
+                              });
+                            },
+                            icon: Icon(_isTorchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded, size: 20),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton.filledTonal(
+                            style: IconButton.styleFrom(
+                              backgroundColor: Colors.black54,
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed: () async {
+                              await _scannerController?.switchCamera();
+                              setState(() {
+                                _cameraFacing = _cameraFacing == CameraFacing.back
+                                    ? CameraFacing.front
+                                    : CameraFacing.back;
+                              });
+                            },
+                            icon: const Icon(Icons.flip_camera_ios_rounded, size: 20),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                  // Loading Overlay on Connect
+                  if (_isConnecting)
+                    Container(
+                      color: Colors.black87,
+                      child: const Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CircularProgressIndicator(
+                              valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF6366F1)),
+                              strokeWidth: 3,
+                            ),
+                            SizedBox(height: 16),
+                            Text(
+                              "Connecting with Friend...",
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                              ),
+                            ),
+                            SizedBox(height: 4),
+                            Text(
+                              "Establishing secure encrypted channel",
+                              style: TextStyle(color: Colors.white60, fontSize: 12),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Manual 6-digit Code Bar (Fallback & Super Handy)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFF1E293B),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: Colors.white12),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.dialpad_rounded, color: Color(0xFF38BDF8), size: 20),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: _manualPinController,
+                    keyboardType: TextInputType.text,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1.2,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: "Or enter 6-digit PIN manually...",
+                      hintStyle: const TextStyle(color: Colors.white38, fontSize: 12, letterSpacing: 0),
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: EdgeInsets.zero,
+                      suffixIcon: IconButton(
+                        icon: const Icon(Icons.content_paste_rounded, color: Colors.white60, size: 18),
+                        tooltip: "Paste",
+                        onPressed: () async {
+                          final data = await Clipboard.getData('text/plain');
+                          if (data?.text != null && data!.text!.trim().isNotEmpty) {
+                            _manualPinController.text = data.text!.trim().replaceAll('#', '');
+                            setState(() {});
+                          }
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF6366F1),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    elevation: 0,
+                  ),
+                  onPressed: _isConnecting
+                      ? null
+                      : () {
+                          final pin = _manualPinController.text.trim();
+                          if (pin.isNotEmpty) {
+                            _processConnect(pin);
+                          }
+                        },
+                  child: const Text(
+                    "Connect",
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+      ),
+    );
+  }
+}
+
+/// Custom Viewfinder Overlay Painter
+class _ScannerOverlayPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scanSize = size.width * 0.72;
+    final left = (size.width - scanSize) / 2;
+    final top = (size.height - scanSize) / 2.2;
+    final rect = Rect.fromLTWH(left, top, scanSize, scanSize);
+
+    final backgroundPaint = Paint()
+      ..color = Colors.black.withValues(alpha: 0.55)
+      ..style = PaintingStyle.fill;
+
+    // Outer background with cut out
+    final path = Path()
+      ..addRect(Rect.fromLTWH(0, 0, size.width, size.height))
+      ..addRRect(RRect.fromRectAndRadius(rect, const Radius.circular(20)))
+      ..fillType = PathFillType.evenOdd;
+
+    canvas.drawPath(path, backgroundPaint);
+
+    // Corner Accents
+    final cornerPaint = Paint()
+      ..color = const Color(0xFF38BDF8)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.5
+      ..strokeCap = StrokeCap.round;
+
+    const cornerLength = 22.0;
+
+    // Top-Left
+    canvas.drawLine(Offset(left, top + cornerLength), Offset(left, top), cornerPaint);
+    canvas.drawLine(Offset(left, top), Offset(left + cornerLength, top), cornerPaint);
+
+    // Top-Right
+    canvas.drawLine(Offset(left + scanSize - cornerLength, top), Offset(left + scanSize, top), cornerPaint);
+    canvas.drawLine(Offset(left + scanSize, top), Offset(left + scanSize, top + cornerLength), cornerPaint);
+
+    // Bottom-Left
+    canvas.drawLine(Offset(left, top + scanSize - cornerLength), Offset(left, top + scanSize), cornerPaint);
+    canvas.drawLine(Offset(left, top + scanSize), Offset(left + cornerLength, top + scanSize), cornerPaint);
+
+    // Bottom-Right
+    canvas.drawLine(Offset(left + scanSize - cornerLength, top + scanSize), Offset(left + scanSize, top + scanSize), cornerPaint);
+    canvas.drawLine(Offset(left + scanSize, top + scanSize), Offset(left + scanSize, top + scanSize - cornerLength), cornerPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}

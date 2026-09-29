@@ -1,0 +1,983 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../../services/voice_recorder_service.dart';
+import '../../../services/chat_theme_service.dart';
+import 'chat_attachment_picker_sheet.dart';
+
+class ChatInputBarWidget extends StatefulWidget {
+  final TextEditingController controller;
+  final Function(String text) onSendText;
+  final Function(List<int> audioBytes, int durationSeconds) onSendAudio;
+  final VoidCallback onPickGalleryImage;
+  final VoidCallback onPickCameraImage;
+  final VoidCallback onPickVideo;
+  final Function(bool isTyping) onTypingChanged;
+  final bool isEmojiPickerOpen;
+  final VoidCallback? onToggleEmojiPicker;
+  final VoidCallback? onWatchTogether;
+  final Function(List<String> paths, String caption)? onSendMediaBatch;
+
+  const ChatInputBarWidget({
+    super.key,
+    required this.controller,
+    required this.onSendText,
+    required this.onSendAudio,
+    required this.onPickGalleryImage,
+    required this.onPickCameraImage,
+    required this.onPickVideo,
+    required this.onTypingChanged,
+    this.isEmojiPickerOpen = false,
+    this.onToggleEmojiPicker,
+    this.onWatchTogether,
+    this.onSendMediaBatch,
+  });
+
+  @override
+  State<ChatInputBarWidget> createState() => _ChatInputBarWidgetState();
+}
+
+class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
+    with TickerProviderStateMixin {
+  bool _hasText = false;
+  bool _isCurrentlyTyping = false;
+  Timer? _typingDebounceTimer;
+
+  // 🎙️ Voice Recording State
+  bool _isRecordingVoice = false;
+  bool _isLocked = false;
+  bool _isPaused = false;
+  bool _isCancelHovered = false;
+  int _recordMs = 0;
+  Timer? _recordTimer;
+  double _dragOffsetX = 0.0;
+  Offset _pointerDownPos = Offset.zero;
+  DateTime? _pointerDownTime;
+
+  // Animations
+  late AnimationController _pulseController;
+  late Animation<double> _pulseAnimation;
+
+  late AnimationController _rippleController;
+  late Animation<double> _rippleScaleAnimation;
+  late Animation<double> _rippleOpacityAnimation;
+
+  late AnimationController _lockChevronController;
+  late Animation<double> _lockChevronAnimation;
+
+  late final FocusNode _inputFocusNode;
+
+  @override
+  void initState() {
+    super.initState();
+    _hasText = widget.controller.text.trim().isNotEmpty;
+    widget.controller.addListener(_handleTextChange);
+
+    // Desktop/Physical Keyboard: Enter to Send, Shift+Enter for Newline
+    _inputFocusNode = FocusNode(onKeyEvent: (node, event) {
+      if (event is KeyDownEvent &&
+          (event.logicalKey == LogicalKeyboardKey.enter ||
+              event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
+        final isShiftPressed = HardwareKeyboard.instance.isShiftPressed;
+        final isCtrlPressed = HardwareKeyboard.instance.isControlPressed;
+
+        if (!isShiftPressed && !isCtrlPressed) {
+          if (widget.controller.text.trim().isNotEmpty) {
+            _handleSend();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.handled;
+        } else {
+          // Insert newline at cursor
+          final val = widget.controller.value;
+          final text = val.text;
+          final sel = val.selection;
+          final start = sel.start >= 0 ? sel.start : text.length;
+          final end = sel.end >= 0 ? sel.end : text.length;
+          final newText = text.replaceRange(start, end, '\n');
+          widget.controller.value = TextEditingValue(
+            text: newText,
+            selection: TextSelection.collapsed(offset: start + 1),
+          );
+          return KeyEventResult.handled;
+        }
+      }
+      return KeyEventResult.ignored;
+    });
+
+    // Blinking live red dot
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 800),
+    )..repeat(reverse: true);
+
+    _pulseAnimation = Tween<double>(begin: 0.8, end: 1.25).animate(
+      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
+    );
+
+    // Expanding blue ripples behind mic button
+    _rippleController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    );
+
+    _rippleScaleAnimation = Tween<double>(begin: 1.0, end: 2.3).animate(
+      CurvedAnimation(parent: _rippleController, curve: Curves.easeOutCubic),
+    );
+
+    _rippleOpacityAnimation = Tween<double>(begin: 0.65, end: 0.0).animate(
+      CurvedAnimation(parent: _rippleController, curve: Curves.easeOutCubic),
+    );
+
+    // Bouncing chevron for lock hint
+    _lockChevronController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 600),
+    )..repeat(reverse: true);
+
+    _lockChevronAnimation = Tween<double>(begin: 0.0, end: -6.0).animate(
+      CurvedAnimation(parent: _lockChevronController, curve: Curves.easeInOut),
+    );
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_handleTextChange);
+    _inputFocusNode.dispose();
+    _typingDebounceTimer?.cancel();
+    _recordTimer?.cancel();
+    _pulseController.dispose();
+    _rippleController.dispose();
+    _lockChevronController.dispose();
+    if (_isRecordingVoice) {
+      VoiceRecorderService.cancelRecording();
+    }
+    super.dispose();
+  }
+
+  void _handleTextChange() {
+    final text = widget.controller.text.trim();
+    final hasNow = text.isNotEmpty;
+
+    if (hasNow != _hasText) {
+      setState(() {
+        _hasText = hasNow;
+      });
+    }
+
+    if (hasNow) {
+      if (!_isCurrentlyTyping) {
+        _isCurrentlyTyping = true;
+        widget.onTypingChanged(true);
+      }
+      _typingDebounceTimer?.cancel();
+      _typingDebounceTimer =
+          Timer(const Duration(milliseconds: 2500), () {
+        if (mounted) {
+          _isCurrentlyTyping = false;
+          widget.onTypingChanged(false);
+        }
+      });
+    } else {
+      _typingDebounceTimer?.cancel();
+      if (_isCurrentlyTyping) {
+        _isCurrentlyTyping = false;
+        widget.onTypingChanged(false);
+      }
+    }
+  }
+
+  void _handleSend() {
+    final text = widget.controller.text.trim();
+    if (text.isNotEmpty) {
+      _typingDebounceTimer?.cancel();
+      _isCurrentlyTyping = false;
+      widget.onTypingChanged(false);
+
+      widget.controller.clear();
+      widget.onSendText(text);
+    }
+  }
+
+  // 🎙️ Voice Recording Gestures: Pointer Listener for 100% Reliable Drag & Lock Tracking
+  Future<void> _startRecording() async {
+    final hasPerm = await VoiceRecorderService.hasPermission();
+    if (!hasPerm) {
+      await VoiceRecorderService.requestPermission();
+      final nowHas = await VoiceRecorderService.hasPermission();
+      if (!nowHas) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text("Microphone permission is required to record voice notes."),
+              backgroundColor: Colors.redAccent,
+            ),
+          );
+        }
+        return;
+      }
+    }
+
+    final ok = await VoiceRecorderService.startRecording();
+    if (ok && mounted) {
+      HapticFeedback.mediumImpact();
+      _rippleController.repeat();
+      setState(() {
+        _isRecordingVoice = true;
+        _isLocked = false;
+        _isPaused = false;
+        _isCancelHovered = false;
+        _recordMs = 0;
+        _dragOffsetX = 0.0;
+      });
+
+      _recordTimer?.cancel();
+      _recordTimer = Timer.periodic(const Duration(milliseconds: 100), (timer) {
+        if (mounted && _isRecordingVoice && !_isPaused) {
+          setState(() {
+            _recordMs += 100;
+          });
+        }
+      });
+    }
+  }
+
+  void _onMicPointerDown(PointerDownEvent event) {
+    if (_isRecordingVoice) return;
+    _pointerDownPos = event.position;
+    _pointerDownTime = DateTime.now();
+    _startRecording();
+  }
+
+  void _onMicPointerMove(PointerMoveEvent event) {
+    if (!_isRecordingVoice || _isLocked) return;
+    final dx = event.position.dx - _pointerDownPos.dx;
+    final dy = event.position.dy - _pointerDownPos.dy;
+
+    // Check slide up to lock (dy < -45)
+    if (dy < -45) {
+      HapticFeedback.heavyImpact();
+      setState(() {
+        _isLocked = true;
+        _isCancelHovered = false;
+        _dragOffsetX = 0.0;
+      });
+      _rippleController.stop();
+      return;
+    }
+
+    // Check slide left to cancel (dx < -55)
+    final isCancel = dx < -55;
+    if (isCancel != _isCancelHovered) {
+      HapticFeedback.selectionClick();
+      setState(() {
+        _isCancelHovered = isCancel;
+      });
+    }
+    setState(() {
+      _dragOffsetX = dx.clamp(-160.0, 0.0);
+    });
+  }
+
+  void _onMicPointerUp(PointerUpEvent event) {
+    if (!_isRecordingVoice) return;
+    if (_isLocked) {
+      // User locked the recording and released finger; keep running hands-free
+      return;
+    }
+
+    if (_isCancelHovered) {
+      _cancelRecording();
+      return;
+    }
+
+    final elapsedMs = _pointerDownTime != null
+        ? DateTime.now().difference(_pointerDownTime!).inMilliseconds
+        : _recordMs;
+
+    if (elapsedMs < 350) {
+      // Quick tap instead of hold -> cancel quietly and show instruction toast
+      _cancelRecording(silent: true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("🎙️ Hold to record, slide left to cancel, slide up to lock"),
+          duration: Duration(seconds: 2),
+          backgroundColor: Color(0xFF1E293B),
+        ),
+      );
+      return;
+    }
+
+    // Release finger to send
+    _stopAndSendRecording();
+  }
+
+  void _onMicPointerCancel(PointerCancelEvent event) {
+    if (_isRecordingVoice && !_isLocked) {
+      _cancelRecording();
+    }
+  }
+
+  Future<void> _togglePauseRecording() async {
+    if (!_isRecordingVoice) return;
+    if (_isPaused) {
+      final ok = await VoiceRecorderService.resumeRecording();
+      if (ok && mounted) {
+        HapticFeedback.selectionClick();
+        setState(() => _isPaused = false);
+        _pulseController.repeat(reverse: true);
+      }
+    } else {
+      final ok = await VoiceRecorderService.pauseRecording();
+      if (ok && mounted) {
+        HapticFeedback.selectionClick();
+        setState(() => _isPaused = true);
+        _pulseController.stop();
+      }
+    }
+  }
+
+  Future<void> _cancelRecording({bool silent = false}) async {
+    if (!_isRecordingVoice) return;
+    _recordTimer?.cancel();
+    _rippleController.stop();
+    setState(() {
+      _isRecordingVoice = false;
+      _isLocked = false;
+      _isPaused = false;
+      _isCancelHovered = false;
+      _dragOffsetX = 0.0;
+    });
+    if (!silent) HapticFeedback.lightImpact();
+    await VoiceRecorderService.cancelRecording();
+    if (!silent && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("🗑️ Voice recording discarded"),
+          duration: Duration(seconds: 1),
+          backgroundColor: Color(0xFF1E293B),
+        ),
+      );
+    }
+  }
+
+  Future<void> _stopAndSendRecording() async {
+    if (!_isRecordingVoice) return;
+    _recordTimer?.cancel();
+    _rippleController.stop();
+
+    final isCancel = _isCancelHovered;
+    final durationSecs = (_recordMs / 1000).ceil().clamp(1, 1800);
+
+    setState(() {
+      _isRecordingVoice = false;
+      _isLocked = false;
+      _isPaused = false;
+      _isCancelHovered = false;
+      _dragOffsetX = 0.0;
+    });
+
+    if (isCancel) {
+      HapticFeedback.lightImpact();
+      await VoiceRecorderService.cancelRecording();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("🗑️ Voice recording discarded"),
+            duration: Duration(seconds: 1),
+            backgroundColor: Color(0xFF1E293B),
+          ),
+        );
+      }
+    } else {
+      final res = await VoiceRecorderService.stopRecording();
+      if (res != null && res.bytes.isNotEmpty) {
+        HapticFeedback.heavyImpact();
+        final actualDuration = res.durationSeconds > 0 ? res.durationSeconds : durationSecs;
+        widget.onSendAudio(res.bytes, actualDuration);
+      }
+    }
+  }
+
+  /// Format tenths timer: 0:04,7 (Screenshot format)
+  String _formatTenthsTimer(int totalMs) {
+    final totalSecs = totalMs ~/ 1000;
+    final mins = totalSecs ~/ 60;
+    final secs = totalSecs % 60;
+    final tenths = (totalMs % 1000) ~/ 100;
+    return "$mins:${secs.toString().padLeft(2, '0')},$tenths";
+  }
+
+  void _showAttachmentSheet(BuildContext context) {
+    ChatAttachmentPickerSheet.show(
+      context: context,
+      onPickGallery: widget.onPickGalleryImage,
+      onPickCamera: widget.onPickCameraImage,
+      onPickVideo: widget.onPickVideo,
+      onWatchTogether: () => widget.onWatchTogether?.call(),
+      onSendMediaBatch: widget.onSendMediaBatch,
+      onSendText: widget.onSendText,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: ChatThemeService.instance,
+      builder: (context, _) {
+        final theme = ChatThemeService.instance.currentTheme;
+
+        return Container(
+          color: Colors.transparent,
+          padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.bottomCenter,
+            children: [
+              // 1. Main Typing Bar / Locked Bar / Holding Bar
+              _isLocked
+                  ? _buildLockedRecordingBar(theme)
+                  : _isRecordingVoice
+                      ? _buildHoldingRecordingBar(theme)
+                      : _buildNormalInputBar(theme),
+
+              // 2. Floating "Slide up to lock recording" Glass Island Pod (Above mic during active hold)
+              if (_isRecordingVoice && !_isLocked)
+                Positioned(
+                  bottom: 60,
+                  right: 2,
+                  child: _buildFloatingLockHintPod(theme),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  /// 🔒 Floating "Slide up to lock recording ^" Glass Island Hint Pod
+  Widget _buildFloatingLockHintPod(ChatThemeModel theme) {
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.heavyImpact();
+        setState(() {
+          _isLocked = true;
+          _isCancelHovered = false;
+          _dragOffsetX = 0.0;
+        });
+        _rippleController.stop();
+      },
+      child: AnimatedBuilder(
+        animation: _lockChevronAnimation,
+        builder: (context, child) {
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: theme.podBackground,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: theme.podBorder,
+                width: 0.8,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.35),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  "Slide up to lock recording",
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Transform.translate(
+                  offset: Offset(0, _lockChevronAnimation.value),
+                  child: const Icon(
+                    Icons.keyboard_arrow_up_rounded,
+                    color: Colors.white70,
+                    size: 20,
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// 💬 Normal Typing Bar Island (Responsive on Phone & PC)
+  Widget _buildNormalInputBar(ChatThemeModel theme) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isDesktop = screenWidth >= 700;
+
+    return Container(
+      constraints: const BoxConstraints(minHeight: 48, maxHeight: 120),
+      decoration: BoxDecoration(
+        color: theme.podBackground,
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(
+          color: theme.podBorder,
+          width: 0.8,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.3),
+            blurRadius: 12,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          // 1. Emoji Smile Button (Telegram left)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: IconButton(
+              icon: Icon(
+                widget.isEmojiPickerOpen
+                    ? Icons.keyboard_alt_outlined
+                    : Icons.sentiment_satisfied_alt_outlined,
+                color: const Color(0xFF7E90A2),
+                size: 24,
+              ),
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                widget.onToggleEmojiPicker?.call();
+              },
+            ),
+          ),
+
+          // 2. Message Text Input Field
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: TextField(
+                controller: widget.controller,
+                focusNode: _inputFocusNode,
+                maxLines: 4,
+                minLines: 1,
+                textInputAction: TextInputAction.newline,
+                keyboardType: TextInputType.multiline,
+                style: const TextStyle(color: Colors.white, fontSize: 15),
+                cursorColor: theme.accentColor,
+                decoration: InputDecoration(
+                  hintText: isDesktop
+                      ? "Message (Enter to send, Shift+Enter for new line)"
+                      : "Message...",
+                  hintStyle: const TextStyle(
+                    color: Color(0xFF6C7A89),
+                    fontSize: 14.5,
+                  ),
+                  filled: false,
+                  fillColor: Colors.transparent,
+                  hoverColor: Colors.transparent,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  disabledBorder: InputBorder.none,
+                  errorBorder: InputBorder.none,
+                  focusedErrorBorder: InputBorder.none,
+                  isDense: true,
+                  contentPadding:
+                      const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                ),
+              ),
+            ),
+          ),
+
+          // 3. Paperclip Attachment Button
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: IconButton(
+              tooltip: "Send Media / File",
+              icon: const Icon(
+                Icons.attach_file_rounded,
+                color: Color(0xFF7E90A2),
+                size: 23,
+              ),
+              onPressed: () => _showAttachmentSheet(context),
+            ),
+          ),
+
+          // 4. Circular Action Button (Mic with Listener / Send)
+          Padding(
+            padding: const EdgeInsets.only(right: 4, bottom: 3),
+            child: _hasText
+                ? Tooltip(
+                    message: "Send",
+                    child: InkWell(
+                      key: const ValueKey("send_btn"),
+                      onTap: _handleSend,
+                      borderRadius: BorderRadius.circular(21),
+                      child: Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: theme.accentColor,
+                        ),
+                        child: const Center(
+                          child: Icon(Icons.send_rounded,
+                              color: Colors.white, size: 20),
+                        ),
+                      ),
+                    ),
+                  )
+                : Listener(
+                    key: const ValueKey("mic_listener"),
+                    behavior: HitTestBehavior.opaque,
+                    onPointerDown: _onMicPointerDown,
+                    onPointerMove: _onMicPointerMove,
+                    onPointerUp: _onMicPointerUp,
+                    onPointerCancel: _onMicPointerCancel,
+                    child: Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: theme.accentColor,
+                      ),
+                      child: const Center(
+                        child: Icon(Icons.mic_rounded,
+                            color: Colors.white, size: 22),
+                      ),
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 🎙️ Holding Recording Bar Island (Live Timer + Slide to cancel + Ripples)
+  Widget _buildHoldingRecordingBar(ChatThemeModel theme) {
+    return Container(
+      height: 52,
+      decoration: BoxDecoration(
+        color: theme.podBackground,
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(
+          color: theme.podBorder,
+          width: 0.8,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.3),
+            blurRadius: 12,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          const SizedBox(width: 14),
+
+          // Pulsing Live Red Dot
+          ScaleTransition(
+            scale: _pulseAnimation,
+            child: Container(
+              width: 11,
+              height: 11,
+              decoration: const BoxDecoration(
+                color: Color(0xFFEF4444),
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: Color(0xFFEF4444),
+                    blurRadius: 8,
+                    spreadRadius: 2,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+
+          // Live Tenths-of-a-Second Timer: 0:04,7
+          Text(
+            _formatTenthsTimer(_recordMs),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 0.5,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+
+          const Spacer(),
+
+          // Slide to Cancel Hint (moves with horizontal drag)
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 60),
+            transform: Matrix4.translationValues(_dragOffsetX, 0, 0),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  _isCancelHovered
+                      ? Icons.delete_forever_rounded
+                      : Icons.chevron_left_rounded,
+                  color: _isCancelHovered
+                      ? const Color(0xFFEF4444)
+                      : Colors.white70,
+                  size: _isCancelHovered ? 20 : 18,
+                ),
+                const SizedBox(width: 2),
+                Text(
+                  _isCancelHovered ? "Release to cancel" : "< < Slide to cancel",
+                  style: TextStyle(
+                    color: _isCancelHovered
+                        ? const Color(0xFFEF4444)
+                        : Colors.white70,
+                    fontSize: 13.5,
+                    fontWeight: _isCancelHovered
+                        ? FontWeight.bold
+                        : FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(width: 12),
+
+          // Expanding Accent Ripples + Active Mic Button with persistent pointer listener
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: Listener(
+              behavior: HitTestBehavior.opaque,
+              onPointerMove: _onMicPointerMove,
+              onPointerUp: _onMicPointerUp,
+              onPointerCancel: _onMicPointerCancel,
+              child: Stack(
+                alignment: Alignment.center,
+                clipBehavior: Clip.none,
+                children: [
+                  // Ripple Rings
+                  AnimatedBuilder(
+                    animation: _rippleController,
+                    builder: (context, child) {
+                      return Container(
+                        width: 44 * _rippleScaleAnimation.value,
+                        height: 44 * _rippleScaleAnimation.value,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: theme.accentColor.withValues(
+                              alpha: _rippleOpacityAnimation.value),
+                        ),
+                      );
+                    },
+                  ),
+                  // Main Active Mic Button
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: _isCancelHovered
+                          ? const Color(0xFFEF4444)
+                          : theme.accentColor,
+                      boxShadow: [
+                        BoxShadow(
+                          color: (_isCancelHovered
+                                  ? const Color(0xFFEF4444)
+                                  : theme.accentColor)
+                              .withValues(alpha: 0.5),
+                          blurRadius: 10,
+                          spreadRadius: 2,
+                        ),
+                      ],
+                    ),
+                    child: Center(
+                      child: Icon(
+                        _isCancelHovered
+                            ? Icons.delete_outline_rounded
+                            : Icons.mic_rounded,
+                        color: Colors.white,
+                        size: 24,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 🔒 Locked Hands-Free Recording Console Island (Delete + Timer + Waveform + Pause/Resume + Send Button)
+  Widget _buildLockedRecordingBar(ChatThemeModel theme) {
+    return Container(
+      height: 52,
+      decoration: BoxDecoration(
+        color: theme.podBackground,
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(
+          color: theme.accentColor.withValues(alpha: 0.5),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.35),
+            blurRadius: 12,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          // 1. Delete / Trash Button (Left)
+          IconButton(
+            tooltip: "Delete recording",
+            icon: const Icon(
+              Icons.delete_outline_rounded,
+              color: Color(0xFFEF4444),
+              size: 24,
+            ),
+            onPressed: () => _cancelRecording(),
+          ),
+
+          // 2. Pulsing Live Dot + Live Tenths Timer
+          ScaleTransition(
+            scale: _pulseAnimation,
+            child: Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(
+                color: _isPaused ? const Color(0xFFF59E0B) : const Color(0xFFEF4444),
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: (_isPaused ? const Color(0xFFF59E0B) : const Color(0xFFEF4444))
+                        .withValues(alpha: 0.6),
+                    blurRadius: 8,
+                    spreadRadius: 2,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+
+          Text(
+            _formatTenthsTimer(_recordMs),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 0.5,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+
+          const SizedBox(width: 8),
+
+          // 3. Audio Wave Visualizer Simulation
+          Expanded(
+            child: _buildAudioWaveformVisualizer(theme),
+          ),
+
+          // 4. Pause / Resume Button
+          IconButton(
+            tooltip: _isPaused ? "Resume recording" : "Pause recording",
+            icon: Icon(
+              _isPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+              color: _isPaused ? const Color(0xFFF59E0B) : Colors.white,
+              size: 26,
+            ),
+            onPressed: _togglePauseRecording,
+          ),
+
+          // 5. Send Button (Right)
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: InkWell(
+              onTap: _stopAndSendRecording,
+              borderRadius: BorderRadius.circular(22),
+              child: Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: theme.accentColor,
+                  boxShadow: [
+                    BoxShadow(
+                      color: theme.accentColor.withValues(alpha: 0.5),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: const Center(
+                  child: Icon(
+                    Icons.arrow_upward_rounded,
+                    color: Colors.white,
+                    size: 24,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 🌊 Animated Audio Waveform Bars Simulation
+  Widget _buildAudioWaveformVisualizer(ChatThemeModel theme) {
+    if (_isPaused) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: List.generate(12, (index) {
+          return Container(
+            width: 2.5,
+            height: (index % 3 == 0) ? 14.0 : 8.0,
+            margin: const EdgeInsets.symmetric(horizontal: 1.5),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF59E0B).withValues(alpha: 0.7),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          );
+        }),
+      );
+    }
+
+    return AnimatedBuilder(
+      animation: _pulseController,
+      builder: (context, child) {
+        final val = _pulseController.value;
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: List.generate(12, (index) {
+            final phase = (index * 0.45) % 1.0;
+            final height = 6.0 + 16.0 * (0.5 + 0.5 * (val + phase) % 1.0);
+            return Container(
+              width: 2.5,
+              height: height,
+              margin: const EdgeInsets.symmetric(horizontal: 1.5),
+              decoration: BoxDecoration(
+                color: theme.accentColor.withValues(alpha: 0.8),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            );
+          }),
+        );
+      },
+    );
+  }
+}

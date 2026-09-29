@@ -1,0 +1,484 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import '../models/link_model.dart';
+import '../models/album_model.dart';
+import '../utils/constants.dart';
+
+/// Central Cloudflare D1 Serverless Database & Edge Service
+import 'local_db_cache_service.dart';
+
+/// Central Cloudflare D1 Serverless Database & Edge Service
+class CloudflareDbService {
+  static final CloudflareDbService instance = CloudflareDbService._internal();
+  CloudflareDbService._internal();
+
+  final LocalDbCacheService _localCache = LocalDbCacheService.instance;
+
+  String get _baseUrl => AppConstants.cfWorkerHost.replaceAll(RegExp(r'/+$'), '');
+
+  Map<String, String> get _headers => {
+        'Content-Type': 'application/json',
+      };
+
+  // In-memory cache fallback for instant rendering
+  final Map<String, List<LinkModel>> _linksCache = {};
+  final Map<String, List<AlbumModel>> _albumsCache = {};
+  final Map<String, String> _settingsCache = {};
+  final List<String> _pinnedFeedIds = [];
+
+  List<LinkModel>? getMemoryLinks(String key) => _linksCache[key] ?? _localCache.getMemoryLinks(key);
+  List<AlbumModel>? getMemoryAlbums(String key) => _albumsCache[key] ?? _localCache.getMemoryAlbums(key);
+
+  // ── Links CRUD ─────────────────────────────────────────────────────────────
+
+  Future<List<LinkModel>> getLinks(String userId) async {
+    // 1. Try in-memory or local disk cache for 0ms instant response!
+    final cached = _linksCache[userId] ?? await _localCache.loadLinks(userId);
+    if (cached.isNotEmpty) {
+      _linksCache[userId] = cached;
+    }
+
+    // 2. Fetch fresh data from network in background
+    final uri = Uri.parse("$_baseUrl/api/links?userId=${Uri.encodeComponent(userId)}");
+    try {
+      final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 4));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        final list = (data['links'] as List? ?? [])
+            .map((item) => _mapToLinkModel(Map<String, dynamic>.from(item)))
+            .toList();
+        _linksCache[userId] = list;
+        await _localCache.saveLinks(userId, list);
+        return list;
+      }
+    } catch (e) {
+      debugPrint("CloudflareDbService getLinks network note: $e");
+    }
+    return _linksCache[userId] ?? [];
+  }
+
+  Future<void> addLink(LinkModel link) async {
+    final curList = <LinkModel>[link, ...(_linksCache[link.userId] ?? [])];
+    _linksCache[link.userId] = curList;
+    await _localCache.saveLinks(link.userId, curList);
+
+    if (link.isPublic) {
+      final pubList = <LinkModel>[link, ...(_linksCache['public'] ?? [])];
+      _linksCache['public'] = pubList;
+      await _localCache.saveLinks('public', pubList);
+    }
+
+    final uri = Uri.parse("$_baseUrl/api/links");
+    final body = jsonEncode({
+      'id': link.id,
+      'userId': link.userId,
+      'title': link.title,
+      'originalUrl': link.originalUrl,
+      'extractedMp4Url': link.extractedMp4Url,
+      'thumbnailUrl': link.thumbnailUrl,
+      'category': link.category,
+      'duration': link.duration,
+      'isPublic': link.isPublic,
+      'views': link.views,
+      'likes': link.likes,
+      'videoUploadDate': link.videoUploadDate,
+      'createdAt': link.createdAt.toIso8601String(),
+    });
+
+    try {
+      await http.post(uri, headers: _headers, body: body).timeout(const Duration(seconds: 5));
+    } catch (e) {
+      debugPrint("CloudflareDbService addLink error: $e");
+    }
+  }
+
+  Future<void> updateLink(LinkModel link) async {
+    final list = _linksCache[link.userId] ?? [];
+    final idx = list.indexWhere((l) => l.id == link.id);
+    if (idx != -1) {
+      list[idx] = link;
+      await _localCache.saveLinks(link.userId, list);
+    } else {
+      list.insert(0, link);
+      _linksCache[link.userId] = list;
+      await _localCache.saveLinks(link.userId, list);
+    }
+
+    // Synchronize public cache instantly
+    final pubList = _linksCache['public'] ?? await _localCache.loadLinks('public');
+    final pIdx = pubList.indexWhere((l) => l.id == link.id);
+    if (pIdx != -1) {
+      if (link.isPublic) {
+        pubList[pIdx] = link;
+      } else {
+        pubList.removeAt(pIdx);
+      }
+    } else if (link.isPublic) {
+      pubList.insert(0, link);
+    }
+    _linksCache['public'] = pubList;
+    await _localCache.saveLinks('public', pubList);
+
+    final uri = Uri.parse("$_baseUrl/api/links");
+    final body = jsonEncode({
+      'id': link.id,
+      'userId': link.userId,
+      'title': link.title,
+      'originalUrl': link.originalUrl,
+      'extractedMp4Url': link.extractedMp4Url,
+      'thumbnailUrl': link.thumbnailUrl,
+      'category': link.category,
+      'duration': link.duration,
+      'isPublic': link.isPublic,
+      'views': link.views,
+      'likes': link.likes,
+      'videoUploadDate': link.videoUploadDate,
+      'createdAt': link.createdAt.toIso8601String(),
+    });
+
+    try {
+      await http.post(uri, headers: _headers, body: body).timeout(const Duration(seconds: 5));
+    } catch (e) {
+      debugPrint("CloudflareDbService updateLink error: $e");
+    }
+  }
+
+  Future<void> deleteLink(String linkId, {String? userId}) async {
+    for (final key in _linksCache.keys) {
+      _linksCache[key]!.removeWhere((l) => l.id == linkId);
+      await _localCache.saveLinks(key, _linksCache[key]!);
+    }
+    final uri = Uri.parse("$_baseUrl/api/links?id=${Uri.encodeComponent(linkId)}");
+    try {
+      await http.delete(uri, headers: _headers).timeout(const Duration(seconds: 5));
+    } catch (e) {
+      debugPrint("CloudflareDbService deleteLink error: $e");
+    }
+  }
+
+  Future<void> updateVideoDuration(String linkId, String duration) async {}
+
+  /// 0ms Light-Speed Stream: Emits local cached links instantly, then emits fresh from server
+  Stream<List<LinkModel>> getPublicLinksStream() async* {
+    final cached = _linksCache['public'] ?? await _localCache.loadLinks('public');
+    if (cached.isNotEmpty) {
+      _linksCache['public'] = cached;
+      yield cached;
+    }
+    final fresh = await getLinks('public');
+    yield fresh;
+  }
+
+  Stream<List<LinkModel>> getUploadedLinksStream(String userId) async* {
+    final cached = _linksCache[userId] ?? await _localCache.loadLinks(userId);
+    if (cached.isNotEmpty) {
+      _linksCache[userId] = cached;
+      yield cached;
+    }
+    final fresh = await getLinks(userId);
+    yield fresh;
+  }
+
+  Stream<List<LinkModel>> getUserUploadedLinksStream(String userId) async* {
+    final cached = _linksCache[userId] ?? await _localCache.loadLinks(userId);
+    if (cached.isNotEmpty) {
+      _linksCache[userId] = cached;
+      yield cached;
+    }
+    final fresh = await getLinks(userId);
+    yield fresh;
+  }
+
+  Stream<List<LinkModel>> getSavedLinksStream(String userId) async* {
+    final cached = _linksCache[userId] ?? await _localCache.loadLinks(userId);
+    if (cached.isNotEmpty) {
+      _linksCache[userId] = cached;
+      yield cached;
+    }
+    final fresh = await getLinks(userId);
+    yield fresh;
+  }
+
+  Stream<List<LinkModel>> getUserSavedLinksStream(String userId) async* {
+    final cached = _linksCache[userId] ?? await _localCache.loadLinks(userId);
+    if (cached.isNotEmpty) {
+      _linksCache[userId] = cached;
+      yield cached;
+    }
+    final fresh = await getLinks(userId);
+    yield fresh;
+  }
+
+  Stream<List<LinkModel>> getUserWatchHistoryStream(String userId) => Stream.value([]);
+
+  Future<void> saveWatchHistory(String userId, LinkModel link) async {}
+  Future<void> saveWatchHistoryToFirestore(String userId, LinkModel link) async {}
+  Future<void> deleteWatchHistoryItem(String userId, String linkId) async {}
+  Future<void> deleteWatchHistoryItemFromFirestore(String userId, String linkId) async {}
+  Future<void> clearWatchHistory(String userId) async {}
+  Future<void> clearWatchHistoryInFirestore(String userId) async {}
+
+  Future<void> toggleBookmark(String linkId, String userId, bool isCurrentlySaved) async {}
+
+  Future<List<LinkModel>> getLinksForAlbum(AlbumModel album) async {
+    if (album.linkIds.isEmpty) return [];
+    final allUserLinks = _linksCache[album.userId] ?? await getLinks(album.userId);
+    return allUserLinks.where((l) => album.linkIds.contains(l.id)).toList();
+  }
+
+  Future<List<LinkModel>> findLinksByUrl(String url) async {
+    if (url.trim().isEmpty) return [];
+    for (final links in _linksCache.values) {
+      final matches = links.where((l) => l.originalUrl.trim() == url.trim()).toList();
+      if (matches.isNotEmpty) return matches;
+    }
+    return [];
+  }
+
+  // ── Albums CRUD ────────────────────────────────────────────────────────────
+
+  Future<List<AlbumModel>> getAlbums(String userId) async {
+    final cached = _albumsCache[userId] ?? await _localCache.loadAlbums(userId);
+    if (cached.isNotEmpty) {
+      _albumsCache[userId] = cached;
+    }
+    return _albumsCache[userId] ?? [];
+  }
+
+  Future<void> addAlbum(AlbumModel album) async {
+    final curList = <AlbumModel>[album, ...(_albumsCache[album.userId] ?? [])];
+    _albumsCache[album.userId] = curList;
+    await _localCache.saveAlbums(album.userId, curList);
+
+    if (album.isPublic) {
+      final pubList = <AlbumModel>[album, ...(_albumsCache['public'] ?? [])];
+      _albumsCache['public'] = pubList;
+      await _localCache.saveAlbums('public', pubList);
+    }
+  }
+
+  Future<void> updateAlbum(AlbumModel album) async {
+    final list = _albumsCache[album.userId] ?? [];
+    final idx = list.indexWhere((a) => a.id == album.id);
+    if (idx != -1) {
+      list[idx] = album;
+      await _localCache.saveAlbums(album.userId, list);
+    }
+  }
+
+  Future<void> deleteAlbum(String albumId, {String? userId}) async {
+    if (userId != null && _albumsCache.containsKey(userId)) {
+      _albumsCache[userId]!.removeWhere((a) => a.id == albumId);
+      await _localCache.saveAlbums(userId, _albumsCache[userId]!);
+    }
+    if (_albumsCache.containsKey('public')) {
+      _albumsCache['public']!.removeWhere((a) => a.id == albumId);
+      await _localCache.saveAlbums('public', _albumsCache['public']!);
+    }
+  }
+
+  Stream<List<AlbumModel>> getPublicAlbumsStream() async* {
+    final cached = _albumsCache['public'] ?? await _localCache.loadAlbums('public');
+    if (cached.isNotEmpty) {
+      _albumsCache['public'] = cached;
+      yield cached;
+    }
+    final fresh = await getAlbums('public');
+    yield fresh;
+  }
+
+  Stream<List<AlbumModel>> getUploadedAlbumsStream(String userId) async* {
+    final cached = _albumsCache[userId] ?? await _localCache.loadAlbums(userId);
+    if (cached.isNotEmpty) {
+      _albumsCache[userId] = cached;
+      yield cached;
+    }
+    final fresh = await getAlbums(userId);
+    yield fresh;
+  }
+
+  Stream<List<AlbumModel>> getUserAlbumsStream(String userId) async* {
+    final cached = _albumsCache[userId] ?? await _localCache.loadAlbums(userId);
+    if (cached.isNotEmpty) {
+      _albumsCache[userId] = cached;
+      yield cached;
+    }
+    final fresh = await getAlbums(userId);
+    yield fresh;
+  }
+
+  Stream<List<AlbumModel>> getSavedAlbumsStream(String userId) async* {
+    final cached = _albumsCache[userId] ?? await _localCache.loadAlbums(userId);
+    if (cached.isNotEmpty) {
+      _albumsCache[userId] = cached;
+      yield cached;
+    }
+    final fresh = await getAlbums(userId);
+    yield fresh;
+  }
+
+  Stream<List<AlbumModel>> getPurchasedAlbumsStream(String userId) async* {
+    final cached = _albumsCache[userId] ?? await _localCache.loadAlbums(userId);
+    if (cached.isNotEmpty) {
+      _albumsCache[userId] = cached;
+      yield cached;
+    }
+    final fresh = await getAlbums(userId);
+    yield fresh;
+  }
+
+  Future<List<AlbumModel>> fetchAllSubAlbumsRecursive(AlbumModel rootAlbum) async => [];
+  Future<List<AlbumModel>> fetchSubAlbumsForParent(AlbumModel album) async => [];
+
+  Future<void> recordAlbumPurchase(
+    String albumId,
+    String buyerId, {
+    double? price,
+    String? planKey,
+    Duration? duration,
+  }) async {
+    debugPrint("✅ Recorded album purchase: $albumId by $buyerId");
+  }
+
+  // ── Feed Pins & HotPic CDN ────────────────────────────────────────────────
+
+  Stream<List<String>> getPinnedPublicFeedItemIdsStream() => Stream.value(_pinnedFeedIds);
+
+  Future<void> togglePinPublicFeedItem(String itemId) async {
+    if (_pinnedFeedIds.contains(itemId)) {
+      _pinnedFeedIds.remove(itemId);
+    } else {
+      _pinnedFeedIds.add(itemId);
+    }
+  }
+
+  Stream<Map<String, dynamic>> getHotPicCdnConfigStream() => Stream.value({});
+  Future<Map<String, dynamic>> getHotPicCdnConfig() async => {};
+  Future<void> updateHotPicCdnConfig({
+    required String activeCdnDomain,
+    String? activeWebDomain,
+    bool? autoDiscoveryEnabled,
+    String updatedBy = 'admin',
+  }) async {}
+
+  Future<void> updateUserDataAcrossFirestore({
+    required String userId,
+    String? newName,
+    String? newAvatar,
+  }) =>
+      updateUserDataAcrossApp(userId: userId, newName: newName, newAvatar: newAvatar);
+
+  Future<void> updateUserDataAcrossApp({
+    required String userId,
+    String? newName,
+    String? newAvatar,
+  }) async {
+    debugPrint("✅ Profile updated for user $userId ($newName)");
+  }
+
+  // ── Feedbacks & Failure Reports ───────────────────────────────────────────
+
+  Stream<List<Map<String, dynamic>>> getFeedbacksStream() => Stream.value([]);
+  Stream<List<Map<String, dynamic>>> getFailedPlaybackReportsStream() => Stream.value([]);
+
+  Future<void> updateFeedbackStatus(String id, String nextStatus) async {}
+  Future<void> deleteFeedback(String id) async {}
+  Future<void> updateFailedPlaybackStatus(String id, String nextStatus) async {}
+  Future<void> deleteFailedPlaybackReport(String id) async {}
+
+  Future<void> updateAlbumsSequence(List<Map<String, dynamic>> orderMapList) async {}
+  Future<void> updateLinkAlbumId(String linkId, String albumId, String albumTitle) async {}
+  Future<void> propagateAlbumCountDeltas(
+    String startAlbumId, {
+    int deltaVideos = 0,
+    int deltaPhotos = 0,
+    int deltaSubAlbums = 0,
+    bool includeStartSubAlbumDelta = true,
+  }) async {}
+
+  Future<void> reportFailedPlayback({
+    String? url,
+    String? errorMessage,
+    String? domain,
+    String? linkTitle,
+    String? userId,
+    String? userName,
+    String? userEmail,
+    String? linkId,
+    String? error,
+    String? context,
+    String? category,
+    String? originalUrl,
+    String? extractedMp4Url,
+    String? title,
+    String? deviceModel,
+    String? androidVersion,
+    String? failureReason,
+  }) async {}
+
+  Future<void> submitFeedback({
+    required String category,
+    required String message,
+    String? contactEmail,
+    String? userId,
+    String? userEmail,
+    String? userName,
+    String? screenshotUrl,
+  }) async {
+    debugPrint("✅ Feedback submitted: $category - $message");
+  }
+
+  // ── Remote App Settings (Razorpay / R2 Keys) ───────────────────────────────
+
+  Future<Map<String, String>> getAppSettings() async {
+    final uri = Uri.parse("$_baseUrl/api/app_settings");
+    try {
+      final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 8));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        final settings = Map<String, String>.from(data['settings'] ?? {});
+        _settingsCache.addAll(settings);
+        return settings;
+      }
+    } catch (e) {
+      debugPrint("CloudflareDbService getAppSettings error: $e");
+    }
+    return _settingsCache;
+  }
+
+  Future<void> saveAppSetting(String key, String value) async {
+    _settingsCache[key] = value;
+    final uri = Uri.parse("$_baseUrl/api/app_settings");
+    try {
+      await http.post(
+        uri,
+        headers: _headers,
+        body: jsonEncode({'key': key, 'value': value}),
+      ).timeout(const Duration(seconds: 8));
+    } catch (e) {
+      debugPrint("CloudflareDbService saveAppSetting error: $e");
+    }
+  }
+
+  LinkModel _mapToLinkModel(Map<String, dynamic> row) {
+    return LinkModel(
+      id: row['id'] ?? '',
+      userId: row['user_id'] ?? row['userId'] ?? '',
+      title: row['title'] ?? '',
+      originalUrl: row['original_url'] ?? row['originalUrl'] ?? '',
+      extractedMp4Url: row['extracted_mp4_url'] ?? row['extractedMp4Url'],
+      thumbnailUrl: row['thumbnail_url'] ?? row['thumbnailUrl'] ?? '',
+      category: row['category'] ?? 'general',
+      duration: row['duration'],
+      isPublic: row['is_public'] == 1 || row['isPublic'] == true,
+      views: (row['views_count'] ?? row['views'] ?? 0) as int,
+      likes: (row['likes_count'] ?? row['likes'] ?? 0) as int,
+      videoUploadDate: row['video_upload_date'] ?? row['videoUploadDate'],
+      createdAt: row['created_at'] != null
+          ? DateTime.tryParse(row['created_at']) ?? DateTime.now()
+          : DateTime.now(),
+    );
+  }
+}

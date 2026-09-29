@@ -1,0 +1,244 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import '../utils/constants.dart';
+import 'extractors/models/extraction_result.dart';
+
+/// High-Performance Client for the Go Video Extraction & Streaming Microservice
+/// Features automatic multi-endpoint failover (USB adb localhost -> PC Wi-Fi IP -> Cloud Render)
+class BackendExtractorService {
+  static String _activeBaseUrl = AppConstants.renderBackendUrl;
+
+  static String get activeBaseUrl => _activeBaseUrl;
+
+  /// Quick check if Go server is reachable
+  static Future<bool> checkHealth() async {
+    try {
+      final res = await http
+          .get(Uri.parse("$_activeBaseUrl/health"))
+          .timeout(const Duration(milliseconds: 1800));
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Ordered list of candidate backend URLs to try
+  static List<String> get _candidateUrls {
+    return [
+      AppConstants.renderBackendUrl,
+      if (!kReleaseMode) "http://10.0.2.2:8080",
+    ];
+  }
+
+  /// Extract playable video stream from original URL using Go Backend (Fast domain router + Universal fallback)
+  static Future<ExtractionResult> extract(String rawUrl, {bool forceRefresh = false}) async {
+    return _extractWithEndpoint(rawUrl, path: "/api/extract", forceRefresh: forceRefresh);
+  }
+
+  /// Extract using Universal Engine directly (for unknown domains or when specific parser is bypassed)
+  static Future<ExtractionResult> extractUniversal(String rawUrl, {bool forceRefresh = false}) async {
+    return _extractWithEndpoint(rawUrl, path: "/api/universal", forceRefresh: forceRefresh);
+  }
+
+  static Future<ExtractionResult> _extractWithEndpoint(
+    String rawUrl, {
+    required String path,
+    bool forceRefresh = false,
+  }) async {
+    final cleanUrl = rawUrl.trim();
+    if (cleanUrl.isEmpty) {
+      return ExtractionResult(
+        success: false,
+        title: "Invalid URL",
+        message: "URL cannot be empty",
+      );
+    }
+
+    final candidates = _candidateUrls;
+
+    for (final baseUrl in candidates) {
+      try {
+        final isLocal = baseUrl.contains('localhost') || baseUrl.contains('10.0.2.2') || baseUrl.contains('192.168.');
+        final timeoutDuration = isLocal ? const Duration(milliseconds: 1200) : const Duration(seconds: 12);
+
+        final endpoint = Uri.parse("$baseUrl$path");
+        final response = await http
+            .post(
+              endpoint,
+              headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+              },
+              body: jsonEncode({
+                'url': cleanUrl,
+                if (forceRefresh) 'refresh': true,
+              }),
+            )
+            .timeout(timeoutDuration);
+
+        if (response.statusCode == 200) {
+          final Map<String, dynamic> data = jsonDecode(response.body);
+          if (data['success'] == true) {
+            _activeBaseUrl = baseUrl; // Cache working base URL!
+
+            String? playableUrl = data['playable_url']?.toString();
+            String? thumbUrl = data['thumbnail_url']?.toString();
+            final bool needsProxy = data['needs_proxy'] == true;
+
+            if (playableUrl != null && playableUrl.isNotEmpty) {
+              playableUrl = sanitizeBackendUrl(playableUrl, _activeBaseUrl);
+            }
+            if (thumbUrl != null && thumbUrl.isNotEmpty) {
+              thumbUrl = sanitizeBackendUrl(thumbUrl, _activeBaseUrl);
+            }
+
+            // Automatically convert AV1 video streams to H.264 for universal ExoPlayer compatibility
+            if (playableUrl != null && playableUrl.contains('.av1.')) {
+              playableUrl = playableUrl.replaceAll('.av1.', '.h264.');
+            }
+
+            // If backend indicates stream needs proxy, route through Go proxy endpoint
+            if (playableUrl != null && playableUrl.isNotEmpty && needsProxy) {
+              playableUrl = getProxiedStreamUrl(playableUrl);
+            }
+
+            Map<String, String>? qualities;
+            if (data['qualities'] is Map) {
+              qualities = (data['qualities'] as Map).map(
+                (k, v) {
+                  String val = sanitizeBackendUrl(v.toString(), _activeBaseUrl);
+                  if (val.contains('.av1.')) {
+                    val = val.replaceAll('.av1.', '.h264.');
+                  }
+                  return MapEntry(k.toString(), needsProxy ? getProxiedStreamUrl(val) : val);
+                },
+              );
+            }
+
+            Map<String, String>? headers;
+            if (data['headers'] is Map) {
+              headers = (data['headers'] as Map).map(
+                (k, v) => MapEntry(k.toString(), v.toString()),
+              );
+            }
+
+            return ExtractionResult(
+              success: true,
+              extractedMp4Url: playableUrl,
+              title: data['title']?.toString() ?? '',
+              thumbnailUrl: thumbUrl ?? '',
+              category: data['category']?.toString() ?? 'Other',
+              duration: data['duration']?.toString() ?? '',
+              qualities: qualities,
+              headers: headers,
+              needsProxy: needsProxy,
+              message: data['message']?.toString() ?? "Extracted via Go Engine",
+            );
+          } else {
+            // Backend reached, but site returned no stream
+            return ExtractionResult(
+              success: false,
+              title: data['title']?.toString() ?? '',
+              thumbnailUrl: data['thumbnail_url']?.toString() ?? '',
+              message: data['message']?.toString() ?? "Could not extract stream",
+            );
+          }
+        }
+      } on SocketException catch (_) {
+        debugPrint("Go Backend endpoint $baseUrl unreachable, trying next...");
+      } on TimeoutException catch (_) {
+        debugPrint("Go Backend endpoint $baseUrl timed out, trying next...");
+      } catch (e) {
+        debugPrint("BackendExtractorService error on $baseUrl: $e");
+      }
+    }
+
+    return ExtractionResult(
+      success: false,
+      message: "Could not connect to Go Extraction Engine",
+    );
+  }
+
+  /// Helper to generate Go Proxy URL for restricted or CORS-blocked streams
+  static String getProxiedStreamUrl(String directStreamUrl, {String? referer}) {
+    String cleanUrl = directStreamUrl.trim();
+    // Prevent recursive proxy URL nesting (unwrap both Go proxy and CF worker proxy)
+    while (cleanUrl.contains('/api/proxy?url=') || cleanUrl.contains('/proxy?url=')) {
+      try {
+        final uri = Uri.parse(cleanUrl);
+        final inner = uri.queryParameters['url'];
+        if (inner != null && inner.isNotEmpty && inner != cleanUrl) {
+          cleanUrl = inner.trim();
+        } else {
+          break;
+        }
+      } catch (_) {
+        break;
+      }
+    }
+    final lower = cleanUrl.toLowerCase();
+    if (lower.contains('phncdn.com') ||
+        lower.contains('pornhub.com') ||
+        lower.contains('eporner') ||
+        lower.contains('indiansexstories') ||
+        lower.contains('xvideos') ||
+        lower.contains('xhamster') ||
+        lower.contains('spankbang')) {
+      String defaultRef = referer ?? '';
+      if (defaultRef.isEmpty) {
+        if (lower.contains('phncdn.com') || lower.contains('pornhub.com')) {
+          defaultRef = 'https://www.pornhub.com/';
+        } else if (lower.contains('eporner')) {
+          defaultRef = 'https://www.eporner.com/';
+        }
+      }
+      String cfRes = "${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(cleanUrl)}";
+      if (defaultRef.isNotEmpty) {
+        cfRes += "&referer=${Uri.encodeComponent(defaultRef)}";
+      }
+      return cfRes;
+    }
+
+    final effectiveBase = (_activeBaseUrl.contains('localhost') ||
+            _activeBaseUrl.contains('127.0.0.1') ||
+            _activeBaseUrl.contains('10.0.2.2'))
+        ? AppConstants.renderBackendUrl
+        : _activeBaseUrl;
+    String res = "$effectiveBase/api/proxy?url=${Uri.encodeComponent(cleanUrl)}";
+    if (referer != null && referer.isNotEmpty) {
+      res += "&referer=${Uri.encodeComponent(referer)}";
+    }
+    return res;
+  }
+
+  /// Rewrites relative paths (e.g. /stream/...) and internal loopback addresses (127.0.0.1:8000)
+  /// to the publicly accessible backend domain.
+  static String sanitizeBackendUrl(String url, String baseUrl) {
+    var clean = url.trim();
+    if (clean.isEmpty) return clean;
+
+    final effectiveBase = (baseUrl.contains('localhost') ||
+            baseUrl.contains('127.0.0.1') ||
+            baseUrl.contains('10.0.2.2'))
+        ? AppConstants.renderBackendUrl
+        : baseUrl;
+    final normalizedBase = effectiveBase.replaceAll(RegExp(r'/+$'), '');
+
+    if (clean.startsWith('/')) {
+      return "$normalizedBase$clean";
+    }
+
+    if (clean.contains('127.0.0.1') || clean.contains('localhost')) {
+      try {
+        final uri = Uri.parse(clean);
+        final pathWithQuery = "${uri.path}${uri.hasQuery ? '?${uri.query}' : ''}";
+        return "$normalizedBase$pathWithQuery";
+      } catch (_) {}
+    }
+
+    return clean;
+  }
+}
