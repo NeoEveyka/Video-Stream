@@ -350,6 +350,42 @@ class GoRelayService {
     _sendEnvelope(envelope);
   }
 
+  /// 📲 Register Cloud Messaging Framework (CMF / FCM) Push Token with Go Server
+  void registerCmfToken(String userId, String token) {
+    final envelope = {
+      'event': 'register_cmf_token',
+      'senderId': userId,
+      'timestamp': DateTime.now().millisecondsSinceEpoch,
+      'payload': {
+        'userId': userId,
+        'cmfToken': token,
+        'platform': !kIsWeb && Platform.isAndroid ? 'android' : (!kIsWeb && Platform.isIOS ? 'ios' : 'client'),
+      },
+    };
+    _sendEnvelope(envelope);
+  }
+
+  /// 🚀 Dispatch CMF Push Notification to a user via Go Server
+  void sendPushNotification({
+    required String targetUserId,
+    required String title,
+    required String body,
+    required Map<String, dynamic> data,
+  }) {
+    final envelope = {
+      'event': 'dispatch_push',
+      'senderId': _currentUser?.uid,
+      'targetId': targetUserId,
+      'timestamp': DateTime.now().millisecondsSinceEpoch,
+      'payload': {
+        'title': title,
+        'body': body,
+        'data': data,
+      },
+    };
+    _sendEnvelope(envelope);
+  }
+
   void _sendEnvelope(Map<String, dynamic> envelope) {
     try {
       if (_socket != null) {

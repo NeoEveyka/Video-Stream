@@ -153,23 +153,37 @@ class AppNotificationService {
     try {
       final data = jsonDecode(payloadStr) as Map<String, dynamic>;
 
-      // ── 1. INLINE QUICK REPLY ──────────────────────────────────────────────
+      // ── 1. INLINE QUICK REPLY (WhatsApp Style Sending Loading Feedback) ────
       if (actionId == actionReplyId) {
         if (input != null && input.trim().isNotEmpty) {
           final connectionId = data['connectionId']?.toString() ?? '';
           final senderId = data['senderId']?.toString() ?? '';
+          final senderName = data['senderName']?.toString() ?? 'Friend';
+          final notificationId = response.id ?? (connectionId.hashCode.abs() % 100000);
 
           if (connectionId.isNotEmpty) {
+            // ⏳ 1. WhatsApp style loading progress state in notification
+            await showSendingReplyNotification(
+              notificationId: notificationId,
+              connectionId: connectionId,
+              senderName: senderName,
+              replyText: input.trim(),
+            );
+
+            // 🚀 2. Dispatch encrypted message over Go WebSocket relay & local outbox
             await DirectChatService.sendQuickReplyFromNotification(
               connectionId: connectionId,
               replyText: input.trim(),
               targetUserId: senderId,
             );
 
-            // Dismiss notification once replied
-            if (response.id != null) {
-              await _notificationsPlugin.cancel(response.id!);
-            }
+            // ✨ 3. WhatsApp style sent checkmark and auto-dismiss
+            await showReplySentNotification(
+              notificationId: notificationId,
+              connectionId: connectionId,
+              senderName: senderName,
+              replyText: input.trim(),
+            );
           }
         }
       }
@@ -181,6 +195,9 @@ class AppNotificationService {
         }
         if (response.id != null) {
           await _notificationsPlugin.cancel(response.id!);
+        } else {
+          final nId = connectionId.hashCode.abs() % 100000;
+          await _notificationsPlugin.cancel(nId);
         }
       }
       // ── 3. CALL ANSWER ACTION ──────────────────────────────────────────────
@@ -231,6 +248,125 @@ class AppNotificationService {
     await CloudMessagingFramework.syncDeviceToken(userId);
   }
 
+  /// ⏳ WhatsApp Style: Show sending loading progress state on notification when user sends reply
+  static Future<void> showSendingReplyNotification({
+    required int notificationId,
+    required String connectionId,
+    required String senderName,
+    required String replyText,
+  }) async {
+    if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
+    try {
+      final String displayTitle = senderName.isNotEmpty ? senderName : "EV";
+      final person = Person(
+        name: displayTitle,
+        key: connectionId,
+      );
+
+      final messagingStyleInfo = MessagingStyleInformation(
+        person,
+        conversationTitle: displayTitle,
+        groupConversation: false,
+        messages: [
+          Message(
+            "⏳ Sending: $replyText",
+            DateTime.now(),
+            null, // from current user
+          ),
+        ],
+      );
+
+      final androidDetails = AndroidNotificationDetails(
+        chatChannelId,
+        chatChannelName,
+        channelDescription: chatChannelDescription,
+        importance: Importance.low,
+        priority: Priority.low,
+        category: AndroidNotificationCategory.message,
+        styleInformation: messagingStyleInfo,
+        playSound: false,
+        enableVibration: false,
+        ongoing: true,
+        autoCancel: false,
+        showProgress: true,
+        indeterminate: true,
+        maxProgress: 0,
+        progress: 0,
+        icon: '@mipmap/launcher_icon',
+      );
+
+      await _notificationsPlugin.show(
+        notificationId,
+        displayTitle,
+        "Sending reply...",
+        NotificationDetails(android: androidDetails),
+      );
+    } catch (e) {
+      debugPrint("showSendingReplyNotification error: $e");
+    }
+  }
+
+  /// ✨ WhatsApp Style: Show sent confirmation checkmark state before auto-dismissing
+  static Future<void> showReplySentNotification({
+    required int notificationId,
+    required String connectionId,
+    required String senderName,
+    required String replyText,
+  }) async {
+    if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
+    try {
+      final String displayTitle = senderName.isNotEmpty ? senderName : "EV";
+      final person = Person(
+        name: displayTitle,
+        key: connectionId,
+      );
+
+      final messagingStyleInfo = MessagingStyleInformation(
+        person,
+        conversationTitle: displayTitle,
+        groupConversation: false,
+        messages: [
+          Message(
+            "✓ Sent: $replyText",
+            DateTime.now(),
+            null, // from current user
+          ),
+        ],
+      );
+
+      final androidDetails = AndroidNotificationDetails(
+        chatChannelId,
+        chatChannelName,
+        channelDescription: chatChannelDescription,
+        importance: Importance.low,
+        priority: Priority.low,
+        category: AndroidNotificationCategory.message,
+        styleInformation: messagingStyleInfo,
+        playSound: false,
+        enableVibration: false,
+        ongoing: false,
+        autoCancel: true,
+        icon: '@mipmap/launcher_icon',
+      );
+
+      await _notificationsPlugin.show(
+        notificationId,
+        displayTitle,
+        "Reply sent",
+        NotificationDetails(android: androidDetails),
+      );
+
+      // Auto dismiss after 1.4 seconds like WhatsApp
+      Future.delayed(const Duration(milliseconds: 1400), () async {
+        try {
+          await _notificationsPlugin.cancel(notificationId);
+        } catch (_) {}
+      });
+    } catch (e) {
+      debugPrint("showReplySentNotification error: $e");
+    }
+  }
+
   /// Show Phone System Notification for Incoming Chat Message with Inline Quick Reply
   static Future<void> showMessageNotification({
     required String connectionId,
@@ -250,7 +386,7 @@ class AppNotificationService {
     try {
       final int notificationId = connectionId.hashCode.abs() % 100000;
       final String displayTitle =
-          senderName.isNotEmpty ? senderName : "LinkStream Friend";
+          senderName.isNotEmpty ? senderName : "EV Friend";
       final String displayBody =
           messageText.isNotEmpty ? messageText : "Sent a message";
 
@@ -493,6 +629,7 @@ class CloudMessagingFramework {
 
   /// Synchronize device token for push notifications
   static Future<String> syncDeviceToken(String userId) async {
+    if (userId.isEmpty) return "cmf_guest_token";
     try {
       final sp = await SharedPreferences.getInstance();
       String? token = sp.getString(_keyCmfToken);
@@ -506,6 +643,13 @@ class CloudMessagingFramework {
             "cmf_${platform}_${userId.substring(0, userId.length.clamp(0, 8))}_${timestamp}_$rand";
         await sp.setString(_keyCmfToken, token);
       }
+
+      // Register with Go Realtime Relay Engine
+      final relay = GoRelayService.instance;
+      if (relay.isConnected) {
+        relay.registerCmfToken(userId, token);
+      }
+
       debugPrint("📲 [CMF Token Synced]: $token for user: $userId");
       return token;
     } catch (e) {
@@ -529,9 +673,13 @@ class CloudMessagingFramework {
   }) async {
     try {
       final relay = GoRelayService.instance;
-      if (relay.isConnected) {
-        debugPrint("🚀 [CMF Dispatch]: Sending push payload to user $targetUserId");
-      }
+      relay.sendPushNotification(
+        targetUserId: targetUserId,
+        title: title,
+        body: body,
+        data: data,
+      );
+      debugPrint("🚀 [CMF Dispatch]: Push payload sent to user $targetUserId via Go Server");
       return true;
     } catch (e) {
       debugPrint("dispatchCloudMessage error: $e");
