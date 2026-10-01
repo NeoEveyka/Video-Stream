@@ -73,15 +73,24 @@ class _DirectChatScreenState extends State<DirectChatScreen>
       final msg = messages[i];
       final albumId = msg.extraData?['albumId'];
 
+      if (msg.isDeleted) {
+        displayGroups.add(_ChatDisplayGroup(
+          primaryMessage: msg,
+        ));
+        i++;
+        continue;
+      }
+
       if (msg.type == DirectMessageType.image) {
         final List<DirectChatMessageModel> albumList = [msg];
         int j = i + 1;
         while (j < messages.length &&
+            !messages[j].isDeleted &&
             messages[j].type == DirectMessageType.image &&
             messages[j].senderId == msg.senderId &&
             ((albumId != null && messages[j].extraData?['albumId'] == albumId) ||
              (albumId == null && messages[j].extraData?['albumId'] == null &&
-              messages[j].timestamp.difference(messages[j - 1].timestamp).abs().inSeconds <= 90)) &&
+              messages[j].timestamp.difference(messages[j - 1].timestamp).abs().inSeconds <= 5)) &&
             albumList.length < 10) {
           albumList.add(messages[j]);
           j++;

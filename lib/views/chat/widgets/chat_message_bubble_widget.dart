@@ -94,7 +94,9 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
   }
 
   bool get _isAlbum =>
-      widget.albumMessages != null && widget.albumMessages!.length > 1;
+      !widget.message.isDeleted &&
+      widget.albumMessages != null &&
+      widget.albumMessages!.where((m) => !m.isDeleted).length > 1;
 
   @override
   Widget build(BuildContext context) {
