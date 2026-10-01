@@ -217,15 +217,8 @@ class WebRTCCallService {
                   }
                 : isWindows
                     ? {
-                        'mandatory': {
-                          'minWidth': '640',
-                          'minHeight': '480',
-                          'maxWidth': '640',
-                          'maxHeight': '480',
-                          'minFrameRate': '15',
-                          'maxFrameRate': '30',
-                        },
-                        'optional': [],
+                        'width': {'ideal': 640},
+                        'height': {'ideal': 480},
                       }
                     : true)
             : false,

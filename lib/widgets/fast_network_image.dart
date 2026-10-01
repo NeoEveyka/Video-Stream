@@ -37,13 +37,26 @@ class FastNetworkImage extends StatelessWidget {
         ? DomainResolverService.buildHotPicFullUrl(imageUrl)
         : imageUrl;
 
-    // Restrict decoded image size in memory to prevent scroll lag & high RAM usage
-    final int effectiveMemWidth = (width != null && width! > 0 && width! < 1000)
-        ? (width! * 2).toInt()
-        : memCacheWidth;
-    final int? effectiveMemHeight = (height != null && height! > 0 && height! < 1000)
-        ? (height! * 2).toInt()
-        : null;
+    // Restrict decoded image size in memory while strictly preserving native aspect ratio.
+    // Specifying only effectiveMemWidth prevents non-uniform scaling / flattening (chapta distortion).
+    final int? effectiveMemWidth = memCacheWidth > 0
+        ? memCacheWidth
+        : ((width != null && width! > 0 && width! < 1000)
+            ? (width! * 2).toInt().clamp(80, 1280)
+            : null);
+
+    final Map<String, String> resolvedHeaders;
+    if (DomainResolverService.isHotPicUrl(effectiveUrl) ||
+        effectiveUrl.contains('phncdn.com') ||
+        effectiveUrl.contains('pornhub.com')) {
+      resolvedHeaders = AppConstants.imageHeaders;
+    } else {
+      resolvedHeaders = const {
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+      };
+    }
 
     Widget image = CachedNetworkImage(
       imageUrl: effectiveUrl,
@@ -51,13 +64,13 @@ class FastNetworkImage extends StatelessWidget {
       height: height,
       fit: fit,
       memCacheWidth: effectiveMemWidth,
-      memCacheHeight: effectiveMemHeight,
+      memCacheHeight: null,
       maxWidthDiskCache: 1280,
       maxHeightDiskCache: 1280,
       filterQuality: FilterQuality.low,
       fadeInDuration: const Duration(milliseconds: 100),
       fadeOutDuration: const Duration(milliseconds: 50),
-      httpHeaders: AppConstants.imageHeaders,
+      httpHeaders: resolvedHeaders,
       placeholder: (context, url) => customPlaceholder ?? _buildPlaceholder(),
       errorWidget: (context, url, error) => _buildPlaceholder(),
     );

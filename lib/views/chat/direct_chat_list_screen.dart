@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -26,7 +27,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   String _filterType = 'all'; // 'all', 'online', 'unread'
-  int _mainTabIndex = 0; // 0 = Chats, 1 = Requests
+  bool _showFilterChips = false; // Hidden normally; reveals on scroll down, hides on scroll up
   DirectConnectionModel? _selectedConnection;
 
   @override
@@ -50,6 +51,168 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
     ChatQrConnectSheet.show(context, initialTabIndex: initialTabIndex);
   }
 
+  /// Open dedicated modal sheet for reviewing incoming & sent friend requests
+  void _openRequestsModal(BuildContext context) {
+    HapticFeedback.selectionClick();
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final screenHeight = MediaQuery.of(ctx).size.height;
+        return Consumer<DirectChatProvider>(
+          builder: (context, chatProvider, _) {
+            final auth = context.read<AuthProvider>();
+            final myUid = auth.userModel.uid;
+            final rawConnections = chatProvider.connections;
+            final connections = _deduplicateConnections(rawConnections, myUid);
+            final incomingRequests = connections.where((c) => c.isIncomingRequest(myUid)).toList();
+            final outgoingRequests = connections.where((c) => c.isOutgoingRequest(myUid)).toList();
+
+            return Container(
+              height: screenHeight * 0.85,
+              decoration: const BoxDecoration(
+                color: Color(0xFF0F172A),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                border: Border(
+                  top: BorderSide(color: Colors.white24, width: 1.2),
+                ),
+              ),
+              child: Column(
+                children: [
+                  // Top Grabber
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10, bottom: 6),
+                    child: Container(
+                      width: 38,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.white30,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  // Modal Header
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(7),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF6366F1).withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.35)),
+                          ),
+                          child: const Icon(Icons.people_alt_rounded, color: Color(0xFF818CF8), size: 20),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                "Friend Requests",
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 16,
+                                ),
+                              ),
+                              Text(
+                                incomingRequests.isNotEmpty
+                                    ? "${incomingRequests.length} incoming request${incomingRequests.length > 1 ? 's' : ''} pending"
+                                    : "No pending incoming requests",
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.6),
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 20),
+                          onPressed: () => Navigator.pop(ctx),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(color: Colors.white12, height: 1),
+                  Expanded(
+                    child: FriendRequestsView(
+                      incomingRequests: incomingRequests,
+                      outgoingRequests: outgoingRequests,
+                      myUid: myUid,
+                      onAccept: (connId) async {
+                        await chatProvider.acceptConnectionRequest(connId);
+                      },
+                      onDecline: (connId) async {
+                        await chatProvider.declineConnectionRequest(connId);
+                      },
+                      onCancelSent: (connId) async {
+                        await chatProvider.declineConnectionRequest(connId);
+                      },
+                      onOpenAddFriend: () {
+                        Navigator.pop(ctx);
+                        _openQrModal(initialTabIndex: 1);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  /// Custom 3-Lines (Chota-Bada Staggered Bars) Icon
+  Widget _buildThreeLinesIcon() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1E293B),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 17,
+            height: 2.2,
+            decoration: BoxDecoration(
+              color: const Color(0xFF818CF8),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(height: 3.5),
+          Container(
+            width: 11,
+            height: 2.2,
+            decoration: BoxDecoration(
+              color: const Color(0xFF818CF8),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(height: 3.5),
+          Container(
+            width: 15,
+            height: 2.2,
+            decoration: BoxDecoration(
+              color: const Color(0xFF818CF8),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Deduplicate connections by peer user ID to ensure NO DUPLICATES anywhere in UI
   List<DirectConnectionModel> _deduplicateConnections(
     List<DirectConnectionModel> connections,
@@ -70,7 +233,14 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
         }
       }
     }
-    final list = uniqueMap.values.toList();
+    final list = uniqueMap.values.map((c) {
+      if (_selectedConnection != null &&
+          (_selectedConnection!.connectionId == c.connectionId ||
+           c.getOtherUserId(myUid) == _selectedConnection!.getOtherUserId(myUid))) {
+        return c.copyWithResetUnread(myUid);
+      }
+      return c;
+    }).toList();
     list.sort((a, b) => b.lastMessageTime.compareTo(a.lastMessageTime));
     return list;
   }
@@ -92,7 +262,6 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
     // Separate Connected Friends from Requests
     final connectedFriends = connections.where((c) => c.isConnected).toList();
     final incomingRequests = connections.where((c) => c.isIncomingRequest(myUid)).toList();
-    final outgoingRequests = connections.where((c) => c.isOutgoingRequest(myUid)).toList();
 
     // Filter connected chats based on search and category filter
     final filteredChats = connectedFriends.where((c) {
@@ -115,12 +284,24 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
 
     if (isDesktop && _selectedConnection == null && connectedFriends.isNotEmpty) {
       _selectedConnection = connectedFriends.first;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        chatProvider.openChat(
+          _selectedConnection!.connectionId,
+          isUser1: _selectedConnection!.user1Id == myUid,
+        );
+        chatProvider.markConversationAsRead(_selectedConnection!.connectionId);
+      });
     }
     if (_selectedConnection != null && connectedFriends.isNotEmpty) {
       _selectedConnection = connectedFriends.firstWhere(
         (c) => c.connectionId == _selectedConnection!.connectionId,
         orElse: () => connectedFriends.first,
       );
+      if (_selectedConnection!.getUnreadCount(myUid) > 0) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          chatProvider.markConversationAsRead(_selectedConnection!.connectionId);
+        });
+      }
     }
 
     if (isDesktop) {
@@ -138,44 +319,17 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                   incomingCount: incomingRequests.length,
                   isDesktop: true,
                 ),
-                body: Column(
-                  children: [
-                    _buildMainTabSelector(
-                      chatsCount: connectedFriends.length,
-                      requestsCount: incomingRequests.length,
-                      unreadCount: unreadCount,
-                    ),
-                    Expanded(
-                      child: _mainTabIndex == 0
-                          ? _buildChatsBody(
-                              auth: auth,
-                              myCode: myCode,
-                              chatProvider: chatProvider,
-                              connectedFriends: connectedFriends,
-                              filteredChats: filteredChats,
-                              incomingRequests: incomingRequests,
-                              onlineCount: onlineCount,
-                              unreadCount: unreadCount,
-                              myUid: myUid,
-                              isDesktop: true,
-                            )
-                          : FriendRequestsView(
-                              incomingRequests: incomingRequests,
-                              outgoingRequests: outgoingRequests,
-                              myUid: myUid,
-                              onAccept: (connId) async {
-                                await chatProvider.acceptConnectionRequest(connId);
-                              },
-                              onDecline: (connId) async {
-                                await chatProvider.declineConnectionRequest(connId);
-                              },
-                              onCancelSent: (connId) async {
-                                await chatProvider.declineConnectionRequest(connId);
-                              },
-                              onOpenAddFriend: () => _openQrModal(initialTabIndex: 1),
-                            ),
-                    ),
-                  ],
+                body: _buildChatsBody(
+                  auth: auth,
+                  myCode: myCode,
+                  chatProvider: chatProvider,
+                  connectedFriends: connectedFriends,
+                  filteredChats: filteredChats,
+                  incomingRequests: incomingRequests,
+                  onlineCount: onlineCount,
+                  unreadCount: unreadCount,
+                  myUid: myUid,
+                  isDesktop: true,
                 ),
               ),
             ),
@@ -204,47 +358,17 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
         isDesktop: false,
       ),
       body: SafeArea(
-        child: Column(
-          children: [
-            // Sleek Segmented Switcher: [ Chats ] [ Requests ]
-            _buildMainTabSelector(
-              chatsCount: connectedFriends.length,
-              requestsCount: incomingRequests.length,
-              unreadCount: unreadCount,
-            ),
-
-            // Tab View Body
-            Expanded(
-              child: _mainTabIndex == 0
-                  ? _buildChatsBody(
-                      auth: auth,
-                      myCode: myCode,
-                      chatProvider: chatProvider,
-                      connectedFriends: connectedFriends,
-                      filteredChats: filteredChats,
-                      incomingRequests: incomingRequests,
-                      onlineCount: onlineCount,
-                      unreadCount: unreadCount,
-                      myUid: myUid,
-                      isDesktop: false,
-                    )
-                  : FriendRequestsView(
-                      incomingRequests: incomingRequests,
-                      outgoingRequests: outgoingRequests,
-                      myUid: myUid,
-                      onAccept: (connId) async {
-                        await chatProvider.acceptConnectionRequest(connId);
-                      },
-                      onDecline: (connId) async {
-                        await chatProvider.declineConnectionRequest(connId);
-                      },
-                      onCancelSent: (connId) async {
-                        await chatProvider.declineConnectionRequest(connId);
-                      },
-                      onOpenAddFriend: () => _openQrModal(initialTabIndex: 1),
-                    ),
-            ),
-          ],
+        child: _buildChatsBody(
+          auth: auth,
+          myCode: myCode,
+          chatProvider: chatProvider,
+          connectedFriends: connectedFriends,
+          filteredChats: filteredChats,
+          incomingRequests: incomingRequests,
+          onlineCount: onlineCount,
+          unreadCount: unreadCount,
+          myUid: myUid,
+          isDesktop: false,
         ),
       ),
     );
@@ -314,58 +438,58 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
         ],
       ),
       actions: [
-        // Add Friend Button
-        IconButton.filledTonal(
-          style: IconButton.styleFrom(
-            backgroundColor: const Color(0xFF1E293B),
-            foregroundColor: const Color(0xFF818CF8),
-            padding: const EdgeInsets.all(8),
-          ),
-          icon: const Icon(Icons.person_add_alt_1_rounded, size: 20),
-          tooltip: "Add Friend",
-          onPressed: () => _openQrModal(initialTabIndex: 1),
-        ),
-        const SizedBox(width: 4),
-        // Consolidated QR Code Scanner Button
+        // 1. Requests Option with Live Badge
         Stack(
+          clipBehavior: Clip.none,
           children: [
-            IconButton.filledTonal(
+            IconButton(
               style: IconButton.styleFrom(
                 backgroundColor: const Color(0xFF1E293B),
                 foregroundColor: const Color(0xFF818CF8),
                 padding: const EdgeInsets.all(8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+                ),
               ),
-              icon: const Icon(Icons.qr_code_scanner_rounded, size: 20),
-              tooltip: "QR Connect & Share",
-              onPressed: () => _openQrModal(initialTabIndex: 0),
+              icon: const Icon(Icons.people_alt_rounded, size: 20),
+              tooltip: "Friend Requests",
+              onPressed: () => _openRequestsModal(context),
             ),
-            if (incomingCount > 0 && _mainTabIndex != 1)
+            if (incomingCount > 0)
               Positioned(
-                top: 6,
-                right: 6,
+                top: -2,
+                right: -2,
                 child: Container(
-                  width: 9,
-                  height: 9,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFEF4444),
-                    shape: BoxShape.circle,
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEF4444),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFF0F172A), width: 1.5),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFFEF4444).withValues(alpha: 0.5),
+                        blurRadius: 4,
+                      ),
+                    ],
+                  ),
+                  child: Text(
+                    incomingCount > 9 ? "9+" : incomingCount.toString(),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ),
           ],
         ),
-        const SizedBox(width: 4),
-        // More Options Menu (Blocked Contacts, etc.)
+        const SizedBox(width: 8),
+
+        // 2. Staggered 3-Lines (Chota-Bada) Menu Button
         PopupMenuButton<String>(
-          icon: Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: const Color(0xFF1E293B),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: const Icon(Icons.more_vert_rounded,
-                color: Color(0xFF818CF8), size: 20),
-          ),
+          icon: _buildThreeLinesIcon(),
           color: const Color(0xFF1E293B),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
@@ -373,13 +497,51 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
               color: Colors.white.withValues(alpha: 0.1),
             ),
           ),
+          offset: const Offset(0, 48),
           onSelected: (value) {
-            if (value == 'blocked') {
-              HapticFeedback.selectionClick();
+            HapticFeedback.selectionClick();
+            if (value == 'add_friend') {
+              _openQrModal(initialTabIndex: 1);
+            } else if (value == 'qr_connect') {
+              _openQrModal(initialTabIndex: 0);
+            } else if (value == 'blocked') {
               BlockedUsersScreen.show(context);
             }
           },
           itemBuilder: (ctx) => [
+            const PopupMenuItem(
+              value: 'add_friend',
+              child: Row(
+                children: [
+                  Icon(Icons.person_add_alt_1_rounded, color: Color(0xFF818CF8), size: 20),
+                  SizedBox(width: 12),
+                  Text(
+                    "Add & Connect Friend",
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const PopupMenuItem(
+              value: 'qr_connect',
+              child: Row(
+                children: [
+                  Icon(Icons.qr_code_scanner_rounded, color: Color(0xFF38BDF8), size: 20),
+                  SizedBox(width: 12),
+                  Text(
+                    "QR Connect & Share",
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const PopupMenuDivider(height: 1),
             const PopupMenuItem(
               value: 'blocked',
               child: Row(
@@ -403,174 +565,6 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
     );
   }
 
-  /// Modern Segmented Header Switcher: [ Chats ] [ Requests ]
-  Widget _buildMainTabSelector({
-    required int chatsCount,
-    required int requestsCount,
-    required int unreadCount,
-  }) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(14, 8, 14, 6),
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E293B),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-      ),
-      child: Row(
-        children: [
-          // Chats Tab
-          Expanded(
-            child: InkWell(
-              onTap: () {
-                HapticFeedback.selectionClick();
-                setState(() => _mainTabIndex = 0);
-              },
-              borderRadius: BorderRadius.circular(12),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.symmetric(vertical: 9),
-                decoration: BoxDecoration(
-                  color: _mainTabIndex == 0
-                      ? const Color(0xFF6366F1)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: _mainTabIndex == 0
-                      ? [
-                          BoxShadow(
-                            color: const Color(0xFF6366F1).withValues(alpha: 0.4),
-                            blurRadius: 10,
-                            offset: const Offset(0, 2),
-                          ),
-                        ]
-                      : null,
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.chat_bubble_rounded,
-                      size: 16,
-                      color: _mainTabIndex == 0 ? Colors.white : Colors.white60,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      "Chats",
-                      style: TextStyle(
-                        color: _mainTabIndex == 0 ? Colors.white : Colors.white70,
-                        fontSize: 13.5,
-                        fontWeight: _mainTabIndex == 0
-                            ? FontWeight.bold
-                            : FontWeight.w600,
-                      ),
-                    ),
-                    if (unreadCount > 0) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 1.5),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF10B981),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          unreadCount.toString(),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 4),
-
-          // Requests Tab
-          Expanded(
-            child: InkWell(
-              onTap: () {
-                HapticFeedback.selectionClick();
-                setState(() => _mainTabIndex = 1);
-              },
-              borderRadius: BorderRadius.circular(12),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.symmetric(vertical: 9),
-                decoration: BoxDecoration(
-                  color: _mainTabIndex == 1
-                      ? const Color(0xFF6366F1)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: _mainTabIndex == 1
-                      ? [
-                          BoxShadow(
-                            color: const Color(0xFF6366F1).withValues(alpha: 0.4),
-                            blurRadius: 10,
-                            offset: const Offset(0, 2),
-                          ),
-                        ]
-                      : null,
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.people_alt_rounded,
-                      size: 16,
-                      color: _mainTabIndex == 1 ? Colors.white : Colors.white60,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      "Requests",
-                      style: TextStyle(
-                        color: _mainTabIndex == 1 ? Colors.white : Colors.white70,
-                        fontSize: 13.5,
-                        fontWeight: _mainTabIndex == 1
-                            ? FontWeight.bold
-                            : FontWeight.w600,
-                      ),
-                    ),
-                    if (requestsCount > 0) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6.5, vertical: 1.5),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFEF4444),
-                          borderRadius: BorderRadius.circular(10),
-                          boxShadow: [
-                            BoxShadow(
-                              color:
-                                  const Color(0xFFEF4444).withValues(alpha: 0.5),
-                              blurRadius: 6,
-                            ),
-                          ],
-                        ),
-                        child: Text(
-                          requestsCount.toString(),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildChatsBody({
     required AuthProvider auth,
     required String myCode,
@@ -583,54 +577,73 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
     required String myUid,
     required bool isDesktop,
   }) {
-    final bgColor = isDesktop ? const Color(0xFF0F172A) : const Color(0xFF0B0F19);
-
-    return RefreshIndicator(
-      color: const Color(0xFF6366F1),
-      backgroundColor: const Color(0xFF1E293B),
-      onRefresh: () async {
-        await chatProvider.init(auth.userModel);
+    return NotificationListener<UserScrollNotification>(
+      onNotification: (notification) {
+        if (notification.direction == ScrollDirection.reverse) {
+          // User scrolling down -> reveal filter chips
+          if (!_showFilterChips) {
+            setState(() => _showFilterChips = true);
+          }
+        } else if (notification.direction == ScrollDirection.forward) {
+          // User scrolling up -> hide filter chips
+          if (_showFilterChips) {
+            setState(() => _showFilterChips = false);
+          }
+        }
+        if (notification.metrics.pixels <= 10) {
+          // At top of scroll -> normally hide filter chips
+          if (_showFilterChips) {
+            setState(() => _showFilterChips = false);
+          }
+        }
+        return false;
       },
-      child: CustomScrollView(
-        physics: const AlwaysScrollableScrollPhysics(
-            parent: BouncingScrollPhysics()),
-        slivers: [
-          // 1. Scrollable top sections: Requests Notice, Friends Story Carousel, Search Bar
-          SliverToBoxAdapter(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (incomingRequests.isNotEmpty)
-                  _buildIncomingRequestsNoticeBanner(incomingRequests.length),
-                _buildFriendsStoryCarousel(
-                  connectedFriends: connectedFriends,
-                  myUid: myUid,
-                  auth: auth,
-                  isDesktop: isDesktop,
-                ),
-                _buildSearchBar(),
-                const SizedBox(height: 4),
-              ],
-            ),
-          ),
-
-          // 2. Sticky Pinned Filter Chips ("All Chats", "Online", "Unread")
-          if (connectedFriends.isNotEmpty)
-            SliverPersistentHeader(
-              pinned: true,
-              delegate: _FilterChipsHeaderDelegate(
-                height: 48,
-                backgroundColor: bgColor,
-                child: _buildFilterChips(
-                  connectedFriends.length,
-                  onlineCount,
-                  unreadCount,
-                ),
+      child: RefreshIndicator(
+        color: const Color(0xFF6366F1),
+        backgroundColor: const Color(0xFF1E293B),
+        onRefresh: () async {
+          await chatProvider.init(auth.userModel);
+        },
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics()),
+          slivers: [
+            // 1. Scrollable top sections: Requests Notice, Friends Story Carousel, Search Bar, Dynamic Filter Chips
+            SliverToBoxAdapter(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (incomingRequests.isNotEmpty)
+                    _buildIncomingRequestsNoticeBanner(incomingRequests.length),
+                  _buildFriendsStoryCarousel(
+                    connectedFriends: connectedFriends,
+                    myUid: myUid,
+                    auth: auth,
+                    isDesktop: isDesktop,
+                  ),
+                  _buildSearchBar(),
+                  // Smoothly collapsible Filter Chips (All Chats, Online, Unread)
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 260),
+                    curve: Curves.easeInOutCubic,
+                    child: _showFilterChips && connectedFriends.isNotEmpty
+                        ? Padding(
+                            padding: const EdgeInsets.only(top: 8, bottom: 4),
+                            child: _buildFilterChips(
+                              connectedFriends.length,
+                              onlineCount,
+                              unreadCount,
+                            ),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                  const SizedBox(height: 6),
+                ],
               ),
             ),
 
-          // 3. Main Chats List or Empty States
-          if (filteredChats.isEmpty)
+            // 2. Main Chats List or Empty States
+            if (filteredChats.isEmpty)
             SliverFillRemaining(
               hasScrollBody: false,
               child: _searchQuery.isNotEmpty
@@ -657,7 +670,8 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                 ),
               ),
             ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -778,6 +792,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
               onTap: () {
                 if (isDesktop) {
                   setState(() => _selectedConnection = conn);
+                  context.read<DirectChatProvider>().markConversationAsRead(conn.connectionId);
                 } else {
                   Navigator.of(context).push(
                     MaterialPageRoute(
@@ -955,7 +970,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
             ),
             onPressed: () {
               HapticFeedback.selectionClick();
-              setState(() => _mainTabIndex = 1);
+              _openRequestsModal(context);
             },
             child: const Text("View",
                 style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
@@ -1124,6 +1139,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
           onTap: () {
             if (isDesktop) {
               setState(() => _selectedConnection = conn);
+              chatProvider.markConversationAsRead(conn.connectionId);
             } else {
               Navigator.of(context).push(
                 MaterialPageRoute(
@@ -1768,51 +1784,5 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
         ),
       ),
     );
-  }
-}
-
-class _FilterChipsHeaderDelegate extends SliverPersistentHeaderDelegate {
-  final Widget child;
-  final double height;
-  final Color backgroundColor;
-
-  _FilterChipsHeaderDelegate({
-    required this.child,
-    this.height = 48.0,
-    required this.backgroundColor,
-  });
-
-  @override
-  double get minExtent => height;
-
-  @override
-  double get maxExtent => height;
-
-  @override
-  Widget build(
-      BuildContext context, double shrinkOffset, bool overlapsContent) {
-    return Container(
-      height: height,
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        border: overlapsContent
-            ? Border(
-                bottom: BorderSide(
-                  color: Colors.white.withValues(alpha: 0.08),
-                  width: 1.0,
-                ),
-              )
-            : null,
-      ),
-      alignment: Alignment.centerLeft,
-      child: child,
-    );
-  }
-
-  @override
-  bool shouldRebuild(covariant _FilterChipsHeaderDelegate oldDelegate) {
-    return oldDelegate.child != child ||
-        oldDelegate.height != height ||
-        oldDelegate.backgroundColor != backgroundColor;
   }
 }

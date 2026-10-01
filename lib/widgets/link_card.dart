@@ -74,9 +74,11 @@ class _LinkCardState extends State<LinkCard> {
   bool _isAutoFetching = false;
   bool _isHovered = false;
   static final Map<String, double> _aspectRatioCache = {};
+  static final Set<String> _resolvingUrls = {};
 
   void _resolveImageAspectRatio(String url) {
-    if (url.isEmpty || _aspectRatioCache.containsKey(url)) return;
+    if (url.isEmpty || _aspectRatioCache.containsKey(url) || _resolvingUrls.contains(url)) return;
+    _resolvingUrls.add(url);
     try {
       final ImageStream stream = NetworkImage(
         url,
@@ -91,13 +93,17 @@ class _LinkCardState extends State<LinkCard> {
           _aspectRatioCache[url] = ratio;
           if (mounted) setState(() {});
         }
+        _resolvingUrls.remove(url);
         stream.removeListener(listener);
       }, onError: (dynamic err, dynamic stackTrace) {
         _aspectRatioCache[url] = 16 / 9;
+        _resolvingUrls.remove(url);
         stream.removeListener(listener);
       });
       stream.addListener(listener);
-    } catch (_) {}
+    } catch (_) {
+      _resolvingUrls.remove(url);
+    }
   }
 
   @override
@@ -378,8 +384,10 @@ class _LinkCardState extends State<LinkCard> {
         ? DomainResolverService.buildHotPicFullUrl(rawImageUrl)
         : rawImageUrl;
 
-    if (displayImageUrl.isNotEmpty) {
-      _resolveImageAspectRatio(displayImageUrl);
+    if (displayImageUrl.isNotEmpty && !_aspectRatioCache.containsKey(displayImageUrl)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _resolveImageAspectRatio(displayImageUrl);
+      });
     }
 
     final double? cachedRatio = displayImageUrl.isNotEmpty ? _aspectRatioCache[displayImageUrl] : null;
@@ -922,12 +930,19 @@ class _LinkCardState extends State<LinkCard> {
                           ),
                           child: ClipOval(
                             child: (link.userAvatar.isNotEmpty || faviconUrl.isNotEmpty)
-                                ? FastNetworkImage(
-                                    imageUrl: link.userAvatar.isNotEmpty ? link.userAvatar : faviconUrl,
+                                ? SizedBox(
                                     width: 34,
                                     height: 34,
-                                    memCacheWidth: 80,
-                                    fit: BoxFit.cover,
+                                    child: AspectRatio(
+                                      aspectRatio: 1.0,
+                                      child: FastNetworkImage(
+                                        imageUrl: link.userAvatar.isNotEmpty ? link.userAvatar : faviconUrl,
+                                        width: 34,
+                                        height: 34,
+                                        memCacheWidth: 100,
+                                        fit: BoxFit.cover,
+                                      ),
+                                    ),
                                   )
                                 : Center(
                                     child: Text(
@@ -1085,7 +1100,7 @@ class _LinkCardState extends State<LinkCard> {
             ),
             const SizedBox(height: 6),
             Text(
-              widget.link.isImage ? "Image Preview" : "LinkStream Player",
+              widget.link.isImage ? "Image Preview" : "${AppConstants.appName} Player",
               style: TextStyle(color: AppColors.textMuted, fontSize: 12),
             ),
           ],

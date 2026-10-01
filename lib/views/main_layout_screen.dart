@@ -30,11 +30,10 @@ import '../providers/direct_chat_provider.dart';
 import '../models/link_model.dart';
 import '../services/url_extractor_service.dart';
 import '../services/app_notification_service.dart';
+import '../services/app_update_service.dart';
+import '../widgets/app_update_dialog.dart';
 import 'player/video_player_screen.dart';
 import 'player/play_by_url_screen.dart';
-
-/// Global notifier — HomeFeedScreen sets this, MainLayoutScreen listens
-final scrollBarVisible = ValueNotifier<bool>(true);
 
 class MainLayoutScreen extends StatefulWidget {
   const MainLayoutScreen({super.key});
@@ -85,6 +84,21 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
       AppNotificationService.requestPermission();
       AppNotificationService.syncFCMToken(user.uid);
       _initSharingListener();
+      _checkAppUpdates();
+    });
+  }
+
+  void _checkAppUpdates() {
+    Future.delayed(const Duration(seconds: 3), () async {
+      if (!mounted) return;
+      try {
+        final update = await AppUpdateService.instance.checkForUpdate();
+        if (update != null && mounted) {
+          showAppUpdateDialog(context, update: update);
+        }
+      } catch (e) {
+        debugPrint("Auto update check error: $e");
+      }
     });
   }
 
@@ -383,7 +397,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         const Text(
-                          "LinkStream",
+                          AppConstants.appName,
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: 16.5,
@@ -607,7 +621,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        authUser.displayName.isNotEmpty ? authUser.displayName : "LinkStream User",
+                        authUser.displayName.isNotEmpty ? authUser.displayName : "EV User",
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(

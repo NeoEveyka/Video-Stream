@@ -108,6 +108,12 @@ func (h *Hub) HandleMessage(msg *WebSocketMessage) {
 		h.relayToUser(msg.TargetID, msg)
 	case EventPresenceQuery:
 		h.handlePresenceQuery(msg)
+	case EventUserProfileUpdated:
+		if msg.TargetID != "" {
+			h.relayToUser(msg.TargetID, msg)
+		} else {
+			h.broadcastToAll(msg, msg.SenderID)
+		}
 	case EventCallOffer, EventCallAnswer, EventCallCandidate, EventCallRinging, EventCallReject, EventCallEnd, EventCallBusy, EventCallMediaState:
 		h.handleCallSignal(msg)
 	case EventPartyJoin, EventPartyLeave, EventPartySyncAction, EventPartyChatMessage, EventPartyMeshSignal:
@@ -118,7 +124,12 @@ func (h *Hub) HandleMessage(msg *WebSocketMessage) {
 			Timestamp: time.Now().UnixMilli(),
 		})
 	default:
-		log.Printf("⚠️ Unknown realtime event received: %s", msg.Event)
+		// Forward any generic/custom status event (e.g. disappearing_timer, toggle_reaction, delete_message)
+		if msg.TargetID != "" {
+			h.relayToUser(msg.TargetID, msg)
+		} else {
+			h.broadcastToAll(msg, msg.SenderID)
+		}
 	}
 }
 
@@ -156,6 +167,19 @@ func (h *Hub) handleChatMessage(msg *WebSocketMessage) {
 			c.SendJSON(msg)
 		}
 		log.Printf("⚡ Encrypted Chat routed directly to online user: %s -> %s (%d sessions)", chatPayload.SenderID, recipientID, len(targetClients))
+
+		// Acknowledge to sender that it is received & sent via server (Single Tick Sent)
+		h.relayToUser(chatPayload.SenderID, &WebSocketMessage{
+			Event:     EventMessageSent,
+			SenderID:  recipientID,
+			TargetID:  chatPayload.SenderID,
+			Timestamp: time.Now().UnixMilli(),
+			Payload: map[string]interface{}{
+				"id":     chatPayload.ID,
+				"chatId": chatPayload.ChatID,
+				"status": "sent",
+			},
+		})
 	} else {
 		// User is offline: Buffer in temporary queue for later delivery
 		h.mu.Lock()
@@ -594,6 +618,23 @@ func (h *Hub) relayToUser(targetUserID string, msg *WebSocketMessage) {
 	if online && len(clientMap) > 0 {
 		for c := range clientMap {
 			targetClients = append(targetClients, c)
+		}
+	}
+	h.mu.RUnlock()
+
+	for _, c := range targetClients {
+		c.SendJSON(msg)
+	}
+}
+
+func (h *Hub) broadcastToAll(msg *WebSocketMessage, excludeUserID string) {
+	h.mu.RLock()
+	var targetClients []*Client
+	for uid, clientMap := range h.clients {
+		if uid != "" && uid != excludeUserID {
+			for c := range clientMap {
+				targetClients = append(targetClients, c)
+			}
 		}
 	}
 	h.mu.RUnlock()

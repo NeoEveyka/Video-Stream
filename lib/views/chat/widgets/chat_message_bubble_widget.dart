@@ -242,46 +242,23 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                             ),
                           ],
                         ),
+                        clipBehavior: isMediaMessage ? Clip.antiAlias : Clip.none,
                         padding: isMediaMessage
                             ? EdgeInsets.zero
                             : const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 7),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.only(
-                            topLeft: const Radius.circular(16),
-                            topRight: const Radius.circular(16),
-                            bottomLeft: Radius.circular(isMe ? 16 : 4),
-                            bottomRight: Radius.circular(isMe ? 4 : 16),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              // 👤 Sender Name Header for Received Messages
-                              if (!isMe && message.senderName.isNotEmpty)
-                                Padding(
-                                  padding: isMediaMessage
-                                      ? const EdgeInsets.fromLTRB(10, 7, 10, 4)
-                                      : const EdgeInsets.only(bottom: 3),
-                                  child: Text(
-                                    message.senderName,
-                                    style: const TextStyle(
-                                      color: Color(0xFF38BDF8),
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                      letterSpacing: 0.2,
-                                    ),
-                                  ),
-                                ),
-
-                              // 1. Quoted Reply Preview
-                              if (message.isReplying && !message.isDeleted)
-                                Padding(
-                                  padding: isMediaMessage
-                                      ? const EdgeInsets.fromLTRB(8, 8, 8, 4)
-                                      : EdgeInsets.zero,
-                                  child: _buildQuotedReplyBox(),
-                                ),
+                                horizontal: 12, vertical: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            // 1. Quoted Reply Preview
+                            if (message.isReplying && !message.isDeleted)
+                              Padding(
+                                padding: isMediaMessage
+                                    ? const EdgeInsets.fromLTRB(8, 8, 8, 6)
+                                    : const EdgeInsets.only(bottom: 6),
+                                child: _buildQuotedReplyBox(),
+                              ),
 
                               // 🚫 WhatsApp Style Deleted Message Bubble
                               if (message.isDeleted)
@@ -311,22 +288,29 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                                 _buildCallLogContent(context)
                               // 9. Plain Text Message with intrinsic wrapping (and universal fallback)
                               else
-                                Wrap(
-                                  alignment: WrapAlignment.end,
-                                  crossAxisAlignment: WrapCrossAlignment.end,
-                                  spacing: 8,
-                                  runSpacing: 2,
-                                  children: [
-                                    Text(
-                                      message.text.isNotEmpty ? message.text : " ",
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 14.5,
-                                        height: 1.3,
+                                Container(
+                                  constraints: const BoxConstraints(minWidth: 64),
+                                  child: Wrap(
+                                    alignment: WrapAlignment.end,
+                                    crossAxisAlignment: WrapCrossAlignment.end,
+                                    spacing: 12,
+                                    runSpacing: 4,
+                                    children: [
+                                      Text(
+                                        message.text.isNotEmpty ? message.text : " ",
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 14.5,
+                                          height: 1.32,
+                                          letterSpacing: 0.15,
+                                        ),
                                       ),
-                                    ),
-                                    _buildTimestampAndStatus(isMe, timeStr),
-                                  ],
+                                      Padding(
+                                        padding: const EdgeInsets.only(bottom: 1.0),
+                                        child: _buildTimestampAndStatus(isMe, timeStr),
+                                      ),
+                                    ],
+                                  ),
                                 ),
 
                               // Non-text, non-image bottom timestamp fallback
@@ -342,7 +326,6 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                             ],
                           ),
                         ),
-                      ),
 
                       // 9. Floating Emoji Reaction Badges at Bottom Corner
                       if (message.reactions.isNotEmpty)
@@ -408,17 +391,19 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     return Row(
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.end,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Text(
           timeStr,
           style: TextStyle(
-            color: isMe ? Colors.white70 : AppColors.textMuted,
-            fontSize: 10,
+            color: isMe ? Colors.white.withValues(alpha: 0.85) : Colors.white.withValues(alpha: 0.72),
+            fontSize: 10.5,
             fontWeight: FontWeight.w500,
+            letterSpacing: 0.15,
           ),
         ),
         if (isMe) ...[
-          const SizedBox(width: 3.5),
+          const SizedBox(width: 4.0),
           _buildStatusTick(widget.message.status),
         ],
       ],
@@ -431,25 +416,31 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         return const Icon(
           Icons.access_time_rounded,
           color: Colors.white60,
-          size: 11.5,
+          size: 11.0,
         );
       case MessageDeliveryStatus.sent:
+        // Single Checkmark for Sent
         return const Icon(
-          Icons.done_rounded,
-          color: Colors.white,
-          size: 13.5,
+          Icons.check_rounded,
+          color: Colors.white70,
+          size: 13.0,
         );
       case MessageDeliveryStatus.delivered:
+        // Double Checkmark for Delivered
         return const Icon(
           Icons.done_all_rounded,
           color: Colors.white70,
-          size: 14.5,
+          size: 14.0,
         );
       case MessageDeliveryStatus.read:
-        return const Icon(
-          Icons.done_all_rounded,
-          color: Colors.white,
-          size: 14.5,
+        // Cute & Tiny Eye Icon for Read / Seen
+        return Container(
+          margin: const EdgeInsets.only(left: 1.0),
+          child: const Icon(
+            Icons.remove_red_eye_rounded,
+            color: Color(0xFF38BDF8), // Cyan / Sky Blue Seen Eye
+            size: 12.5,
+          ),
         );
     }
   }
@@ -458,16 +449,26 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     final message = widget.message;
     final isMe = widget.isMe;
 
+    final senderName = message.replyToSenderName?.isNotEmpty == true
+        ? message.replyToSenderName!
+        : 'Friend';
+    final replyText = message.replyToText?.isNotEmpty == true
+        ? message.replyToText!
+        : 'Message';
+
     return Container(
-      margin: const EdgeInsets.only(bottom: 6),
+      constraints: const BoxConstraints(minWidth: 110),
+      margin: const EdgeInsets.only(bottom: 4),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.25),
-        borderRadius: BorderRadius.circular(10),
+        color: isMe
+            ? Colors.black.withValues(alpha: 0.16)
+            : Colors.black.withValues(alpha: 0.28),
+        borderRadius: BorderRadius.circular(8),
         border: Border(
           left: BorderSide(
-            color: isMe ? Colors.tealAccent : AppColors.primaryLight,
-            width: 3,
+            color: isMe ? Colors.white : const Color(0xFF38BDF8),
+            width: 3.5,
           ),
         ),
       ),
@@ -476,19 +477,28 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            message.replyToSenderName ?? 'Friend',
-            style: TextStyle(
-              color: isMe ? Colors.tealAccent : AppColors.primaryLight,
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            message.replyToText ?? '',
+            senderName,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+            style: TextStyle(
+              color: isMe ? Colors.white : const Color(0xFF38BDF8),
+              fontSize: 11.5,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 0.2,
+            ),
+          ),
+          const SizedBox(height: 2.5),
+          Text(
+            replyText,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: isMe
+                  ? Colors.white.withValues(alpha: 0.90)
+                  : Colors.white.withValues(alpha: 0.78),
+              fontSize: 12,
+              height: 1.25,
+            ),
           ),
         ],
       ),
@@ -1339,9 +1349,10 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                     const SizedBox(width: 6),
                     Text(
                       timeStr,
-                      style: const TextStyle(
-                        color: Colors.white38,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.65),
                         fontSize: 10.5,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                   ],

@@ -7,6 +7,7 @@ import '../providers/album_provider.dart';
 import '../services/r2_storage_service.dart';
 import '../services/cloudflare_db_service.dart';
 import '../services/image_compression_service.dart';
+import '../services/direct_chat_service.dart';
 import '../utils/constants.dart';
 import 'in_app_notification.dart';
 
@@ -138,7 +139,21 @@ class _EditProfileBottomSheetState extends State<EditProfileBottomSheet> {
         newAvatar: newPhoto,
       );
 
-      // 2. Sync profile update across all user's links & albums
+      // 2. Live update local connection cache & chat memory in DirectChatService
+      await DirectChatService.instance.updateMyProfileInConnections(
+        userId: userId,
+        newName: newName,
+        newPhoto: newPhoto,
+      );
+
+      // 3. Broadcast real-time profile update to all online peers via Go WebSocket Relay
+      DirectChatService.instance.broadcastProfileUpdate(
+        userId: userId,
+        newName: newName,
+        newPhoto: newPhoto,
+      );
+
+      // 4. Sync profile update across all user's links & albums
       CloudflareDbService.instance.updateUserDataAcrossApp(
         userId: userId,
         newName: newName,

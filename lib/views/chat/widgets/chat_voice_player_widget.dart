@@ -265,7 +265,7 @@ class _ChatVoicePlayerWidgetState extends State<ChatVoicePlayerWidget> {
                     Text(
                       displayDurationStr,
                       style: TextStyle(
-                        color: isMe ? Colors.white70 : AppColors.textMuted,
+                        color: isMe ? Colors.white70 : Colors.white.withValues(alpha: 0.72),
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
                       ),

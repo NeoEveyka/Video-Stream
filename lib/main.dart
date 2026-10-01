@@ -25,6 +25,7 @@ import 'services/media_notification_service.dart';
 import 'services/app_notification_service.dart';
 import 'services/domain_resolver_service.dart';
 import 'services/chat_theme_service.dart';
+import 'services/direct_chat_service.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:video_player_media_kit/video_player_media_kit.dart';
 import 'views/auth/login_screen.dart';
@@ -122,8 +123,8 @@ void main() async {
 
   // Boost image cache capacity for butter-smooth scrolling & instant rendering
   try {
-    PaintingBinding.instance.imageCache.maximumSize = 300;
-    PaintingBinding.instance.imageCache.maximumSizeBytes = 150 * 1024 * 1024;
+    PaintingBinding.instance.imageCache.maximumSize = 500;
+    PaintingBinding.instance.imageCache.maximumSizeBytes = 250 * 1024 * 1024;
   } catch (_) {}
 
   // Safe fast local startup initializations with error handling
@@ -132,6 +133,29 @@ void main() async {
     await PlaybackSettingsService.loadSettings();
     await WatchHistoryService.loadAll();
     await ChatThemeService.instance.init();
+
+    // Hook real-time live profile updates across all views & feeds
+    DirectChatService.onGlobalUserProfileUpdated = (userId, newName, newPhoto) {
+      try {
+        final navContext = appNavigatorKey.currentContext;
+        if (navContext != null && navContext.mounted) {
+          final linkProvider = navContext.read<LinkProvider>();
+          final albumProvider = navContext.read<AlbumProvider>();
+          linkProvider.updateUserProfileData(
+            userId: userId,
+            newName: newName,
+            newAvatar: newPhoto,
+          );
+          albumProvider.updateUserProfileData(
+            userId: userId,
+            newName: newName,
+            newAvatar: newPhoto,
+          );
+        }
+      } catch (e) {
+        debugPrint("onGlobalUserProfileUpdated sync error: $e");
+      }
+    };
   } catch (e) {
     debugPrint("PlaybackSettings / WatchHistory / ChatTheme / Cache error: $e");
   }

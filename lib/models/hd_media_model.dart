@@ -124,6 +124,58 @@ class HdMediaItem {
     this.qualities = const [],
   });
 
+  /// Formats raw title into clean, readable name (e.g. "The Punisher • Season 1" or "Shahid")
+  String get cleanTitle {
+    String clean = title;
+
+    // 1. Check & extract Season Info
+    String? seasonInfo;
+    final seasonRegex = RegExp(r'(?:\bSeason\s*(\d+(?:\s*[-&,]\s*\d+)?)\b|\bS0*(\d+)\b)', caseSensitive: false);
+    final seasonMatch = seasonRegex.firstMatch(clean);
+    if (seasonMatch != null) {
+      final sNum1 = seasonMatch.group(1);
+      final sNum2 = seasonMatch.group(2);
+      final sVal = sNum1 ?? sNum2 ?? '';
+      if (sVal.isNotEmpty) {
+        seasonInfo = "Season $sVal";
+      }
+    }
+
+    // 2. Strip brackets with quality/audio content
+    clean = clean.replaceAll(RegExp(r'\[.*?\]'), ' ');
+    clean = clean.replaceAll(RegExp(r'\((?!(?:19|20)\d{2}\)).*?\)', caseSensitive: false), ' ');
+
+    // 3. Remove known release group tags, technical tags, resolutions, codecs, rips
+    final noisePatterns = [
+      RegExp(r'\b(DS4K|4K\s*UHD|4K|2160p|1080p|720p|480p|360p|240p|FHD|UHD|HD)\b', caseSensitive: false),
+      RegExp(r'\b(WEB-?DL|WEBRip|HDRip|BluRay|BRRip|DVDRip|HDTC|CAMRip|PreDVD|HDCAM|DVD|BDRip|Rip)\b', caseSensitive: false),
+      RegExp(r'\b(10-?Bit|8-?Bit|HEVC|H\.?264|H\.?265|x264|x265|AVC|AAC\d*|AC3|DDP5\.1|DD5\.1|DTS|HDR10\+?|HDR|Dolby\s*Vision|DV|60FPS|Remux)\b', caseSensitive: false),
+      RegExp(r'\b(Dual\s*Audio|Multi\s*Audio|Hindi\s*Dubbed|Hindi\s*Studio\s*Dub|Hindi\s*Org|Org\s*Audio|ESub|English|Hindi|Tamil|Telugu|Kannada|Malayalam)\b', caseSensitive: false),
+      RegExp(r'\b(Complete\s*(?:Series|Season|Pack)?|All\s*Episodes|Episodes?\s*\d+(?:\s*-\s*\d+)?)\b', caseSensitive: false),
+      RegExp(r'(?:\bSeason\s*\d+(?:\s*[-&,]\s*\d+)?\b|\bS0*\d+\b)', caseSensitive: false),
+    ];
+
+    for (final pattern in noisePatterns) {
+      clean = clean.replaceAll(pattern, ' ');
+    }
+
+    // 4. Clean up special chars, repeated separators, trailing junk
+    clean = clean.replaceAll(RegExp(r'[&|+\-•_]+'), ' ');
+    clean = clean.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+    // If clean resulted in empty or too short, fallback to title
+    if (clean.isEmpty) {
+      clean = title.trim();
+    }
+
+    // 5. Attach Season Info if available
+    if (seasonInfo != null) {
+      return "$clean • $seasonInfo";
+    }
+
+    return clean;
+  }
+
   HdMediaItem copyWith({
     String? id,
     String? title,

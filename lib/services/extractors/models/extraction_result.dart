@@ -2,6 +2,7 @@ class ExtractionResult {
   final bool success;
   final String? extractedMp4Url;
   final Map<String, String>? qualities;
+  final Map<String, String>? subtitles;
   final String? title;
   final String? thumbnailUrl;
   final String? category;
@@ -15,6 +16,7 @@ class ExtractionResult {
     required this.success,
     this.extractedMp4Url,
     this.qualities,
+    this.subtitles,
     this.title,
     this.thumbnailUrl,
     this.category,
@@ -29,6 +31,7 @@ class ExtractionResult {
     bool? success,
     String? extractedMp4Url,
     Map<String, String>? qualities,
+    Map<String, String>? subtitles,
     String? title,
     String? thumbnailUrl,
     String? category,
@@ -42,6 +45,7 @@ class ExtractionResult {
       success: success ?? this.success,
       extractedMp4Url: extractedMp4Url ?? this.extractedMp4Url,
       qualities: qualities ?? this.qualities,
+      subtitles: subtitles ?? this.subtitles,
       title: title ?? this.title,
       thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
       category: category ?? this.category,
@@ -56,4 +60,5 @@ class ExtractionResult {
   bool get hasDirectStream =>
       extractedMp4Url != null && extractedMp4Url!.isNotEmpty;
   bool get hasQualities => qualities != null && qualities!.isNotEmpty;
+  bool get hasSubtitles => subtitles != null && subtitles!.isNotEmpty;
 }

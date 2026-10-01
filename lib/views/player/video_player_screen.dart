@@ -30,8 +30,12 @@ import '../../services/pip_service.dart';
 import '../../services/watch_history_service.dart';
 import '../../services/recent_stream_service.dart';
 import '../../services/cloudflare_db_service.dart';
+import '../../services/hd_movies_service.dart';
 import '../../providers/in_app_mini_player_provider.dart';
 import '../../providers/watch_party_provider.dart';
+import '../../providers/hd_movies_provider.dart';
+import '../../models/hd_media_model.dart';
+import '../hd_movies/widgets/hd_episode_quality_sheet.dart';
 import '../../widgets/edit_link_dialog.dart';
 import '../watch_party/watch_party_room_screen.dart';
 import 'fullscreen_video_player.dart';
@@ -43,6 +47,10 @@ class VideoPlayerScreen extends StatefulWidget {
   final int playlistIndex;
 
   final bool isTempPlayback;
+  final HdMediaItem? hdMediaItem;
+  final HdEpisodeItem? currentHdEpisode;
+  final Map<String, String>? initialQualities;
+  final Map<String, String>? initialSubtitles;
 
   final VideoPlayerController? existingVideoPlayerController;
   final ChewieController? existingChewieController;
@@ -55,6 +63,10 @@ class VideoPlayerScreen extends StatefulWidget {
     this.playlist,
     this.playlistIndex = 0,
     this.isTempPlayback = false,
+    this.hdMediaItem,
+    this.currentHdEpisode,
+    this.initialQualities,
+    this.initialSubtitles,
     this.existingVideoPlayerController,
     this.existingChewieController,
     this.existingYoutubeController,
@@ -67,6 +79,10 @@ class VideoPlayerScreen extends StatefulWidget {
     List<LinkModel>? playlist,
     int playlistIndex = 0,
     bool isTempPlayback = false,
+    HdMediaItem? hdMediaItem,
+    HdEpisodeItem? currentHdEpisode,
+    Map<String, String>? initialQualities,
+    Map<String, String>? initialSubtitles,
     VideoPlayerController? existingVideoPlayerController,
     ChewieController? existingChewieController,
     YoutubePlayerController? existingYoutubeController,
@@ -78,6 +94,10 @@ class VideoPlayerScreen extends StatefulWidget {
         playlist: playlist,
         playlistIndex: playlistIndex,
         isTempPlayback: isTempPlayback,
+        hdMediaItem: hdMediaItem,
+        currentHdEpisode: currentHdEpisode,
+        initialQualities: initialQualities,
+        initialSubtitles: initialSubtitles,
         existingVideoPlayerController: existingVideoPlayerController,
         existingChewieController: existingChewieController,
         existingYoutubeController: existingYoutubeController,
@@ -202,6 +222,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
   String _selectedQuality = "Auto (Adaptive)";
   final Map<String, String> _parsedQualities = {};
 
+  // Video Subtitles System
+  final Map<String, String> _parsedSubtitles = {};
+  String _selectedSubtitle = "Off";
+  List<_SubtitleCue> _loadedSubtitleCues = [];
+  String _activeSubtitleText = "";
+
+  // HD Media & Series Context
+  HdMediaItem? _currentHdMediaItem;
+  HdEpisodeItem? _currentHdEpisode;
+  bool _isLoadingHdDetails = false;
+  String _hdRelatedCategoryFilter = 'All';
+
   // Recommendation Cache — built once per player session, never reshuffled mid-session.
   // Only refreshed when a brand-new video is opened from outside the player.
   List<LinkModel> _cachedRecommendations = [];
@@ -209,6 +241,76 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
 
   bool _shouldRestoreFullScreen = false;
   final FocusNode _desktopKeyboardFocusNode = FocusNode();
+
+  List<HdQualityOption> _getAvailableHdQualities() {
+    if (_currentHdEpisode != null && _currentHdEpisode!.qualities.isNotEmpty) {
+      return _currentHdEpisode!.qualities;
+    }
+    if (_currentHdMediaItem != null && _currentHdMediaItem!.qualities.isNotEmpty) {
+      return _currentHdMediaItem!.qualities;
+    }
+    return [];
+  }
+
+  void _syncHdQualitiesToRegistry() {
+    final hdQualities = _getAvailableHdQualities();
+    for (final q in hdQualities) {
+      _parsedQualities[q.quality] = q.url;
+    }
+  }
+
+  Future<void> _initHdMediaContext() async {
+    final hdProvider = context.read<HdMoviesProvider>();
+
+    // Detect active quality from link title or description e.g. [1080p]
+    final qualityMatch = RegExp(r'\[(480p|720p|1080p|4K\s*UHD|4K|2160p)\]', caseSensitive: false)
+        .firstMatch(_currentLink.title);
+    if (qualityMatch != null) {
+      final detectedQ = qualityMatch.group(1);
+      if (detectedQ != null && detectedQ.isNotEmpty) {
+        _selectedQuality = detectedQ;
+      }
+    }
+
+    // 1. If widget didn't pass hdMediaItem, but the link is an HDHub link (id starts with 'hd_')
+    if (_currentHdMediaItem == null && _currentLink.id.startsWith("hd_")) {
+      final match = hdProvider.catalog.where((m) =>
+        _currentLink.id.contains(m.id) ||
+        _currentLink.title.toLowerCase().contains(m.title.toLowerCase())
+      ).firstOrNull;
+      if (match != null) {
+        _currentHdMediaItem = match;
+      }
+    }
+
+    _syncHdQualitiesToRegistry();
+
+    if (_currentHdMediaItem == null) return;
+
+    // 2. If it's a Series and episodes are empty, or Movie and qualities are empty, fetch full details
+    final isSeries = _currentHdMediaItem!.isSeries ||
+        _currentHdMediaItem!.episodes.isNotEmpty ||
+        _currentHdMediaItem!.category.toLowerCase().contains('series');
+    if ((isSeries && _currentHdMediaItem!.episodes.isEmpty) ||
+        (!isSeries && _currentHdMediaItem!.qualities.isEmpty)) {
+      if (mounted) setState(() => _isLoadingHdDetails = true);
+      final detailed = await hdProvider.getOrFetchMediaDetails(_currentHdMediaItem!);
+      if (mounted) {
+        setState(() {
+          _currentHdMediaItem = detailed;
+          _isLoadingHdDetails = false;
+          _syncHdQualitiesToRegistry();
+        });
+      }
+    } else {
+      _syncHdQualitiesToRegistry();
+    }
+
+    // 3. Ensure catalog is loaded for recommendations
+    if (hdProvider.catalog.isEmpty) {
+      hdProvider.loadCatalog();
+    }
+  }
 
   void _handleDesktopKeyEvent(KeyEvent event) {
     if (event is! KeyDownEvent) return;
@@ -303,7 +405,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
       setState(() => _currentLink = updatedLink);
       context.read<LinkProvider>().updateLink(updatedLink);
       context.read<AlbumProvider>().updateCachedLinkInAlbums(updatedLink);
-      CloudflareDbService.instance.updateLink(updatedLink);
+      if (!widget.isTempPlayback &&
+          !_currentLink.id.startsWith('url_play_') &&
+          !_currentLink.id.startsWith('temp_') &&
+          !_currentLink.id.startsWith('hist_') &&
+          !_currentLink.id.startsWith('auto_play_')) {
+        CloudflareDbService.instance.updateLink(updatedLink);
+      }
     } catch (e) {
       debugPrint("healLink error: $e");
     }
@@ -509,6 +617,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
         onQualityChanged: (label, url) {
           _changeQuality(label, url);
         },
+        subtitles: _parsedSubtitles,
+        selectedSubtitle: _selectedSubtitle,
+        onSubtitleChanged: (lang, url) {
+          _loadSubtitleTrack(lang, url);
+        },
+        activeSubtitleText: _activeSubtitleText,
         audioTracks: _parsedAudioTracks.map((t) => t.displayName).toList(),
         selectedAudioTrack: _selectedAudioTrack,
         onAudioTrackChanged: (trackName) {
@@ -814,8 +928,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
     PlaybackSettingsService.loadSettings();
     _setupPipListener();
     _currentLink = widget.link;
+    _currentHdMediaItem = widget.hdMediaItem;
+    _currentHdEpisode = widget.currentHdEpisode;
     _playlist = widget.playlist ?? [widget.link];
     _playlistIndex = widget.playlistIndex;
+    if (widget.initialQualities != null && widget.initialQualities!.isNotEmpty) {
+      _parsedQualities.addAll(widget.initialQualities!);
+    }
+    if (widget.initialSubtitles != null && widget.initialSubtitles!.isNotEmpty) {
+      _parsedSubtitles.addAll(widget.initialSubtitles!);
+    }
+    _initHdMediaContext();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _desktopKeyboardFocusNode.requestFocus();
     });
@@ -1257,6 +1380,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
 
     if (value.isInitialized && value.position > Duration.zero) {
       _lastKnownPosition = value.position;
+      _updateActiveSubtitle(value.position);
     }
 
     // 📐 Dynamically track true aspect ratio so video is never stretched or squished
@@ -1921,7 +2045,127 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
 
 
 
+
+  /// Deep resolve HD quality and switch playback seamlessly from the current timestamp
+  Future<void> _changeHdQuality(HdQualityOption option, {String? targetServerUrl}) async {
+    final currentPos = _videoPlayerController?.value.position ?? Duration.zero;
+
+    setState(() {
+      _selectedQuality = option.quality;
+      _isInitializing = true;
+      _errorMessage = null;
+      _statusMessage = "Switching to ${option.quality}...\nResolving high-speed stream";
+    });
+
+    _prepareForControllerSwitch();
+    _disposeControllers();
+
+    try {
+      final hdService = HdMoviesService.instance;
+      final epLabel = _currentHdEpisode != null ? " - ${_currentHdEpisode!.title}" : "";
+      final targetTitle = "${_currentHdMediaItem?.cleanTitle ?? _currentLink.title}$epLabel (${option.quality})";
+
+      final targetUrl = (targetServerUrl != null && targetServerUrl.isNotEmpty)
+          ? targetServerUrl
+          : option.url;
+
+      final resolvedUrl = await hdService.resolvePlayableStreamUrl(
+        targetUrl,
+        title: targetTitle,
+        serverUrls: option.serverUrls,
+      );
+
+      if (resolvedUrl == null || resolvedUrl.isEmpty) {
+        throw Exception("Could not resolve streaming link for ${option.quality}");
+      }
+
+      final isHlsStream = resolvedUrl.toLowerCase().contains('.m3u8') ||
+          resolvedUrl.toLowerCase().contains('hls') ||
+          resolvedUrl.toLowerCase().contains('mpegurl');
+
+      final controller = _createVideoController(resolvedUrl, forceHls: isHlsStream);
+      controller.addListener(_onVideoUpdate);
+      await controller.initialize();
+
+      _currentPlaybackSpeed = PlaybackSettingsService.preferredPlaybackSpeed;
+      if ((_currentPlaybackSpeed - 1.0).abs() > 0.01) {
+        controller.setPlaybackSpeed(_currentPlaybackSpeed);
+      }
+
+      final chewie = ChewieController(
+        videoPlayerController: controller,
+        aspectRatio: null,
+        autoPlay: true,
+        startAt: currentPos,
+        looping: false,
+        allowFullScreen: true,
+        allowedScreenSleep: false,
+        allowPlaybackSpeedChanging: true,
+        deviceOrientationsOnEnterFullScreen: const [
+          DeviceOrientation.portraitUp,
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ],
+        deviceOrientationsAfterFullScreen: const [
+          DeviceOrientation.portraitUp,
+          DeviceOrientation.portraitDown,
+        ],
+        routePageBuilder: (context, animation, secondaryAnimation, controllerProvider) {
+          return _buildFullScreenRoute(context, controller);
+        },
+        bufferingBuilder: (context) => Center(
+          child: CircularProgressIndicator(
+            strokeWidth: 3.0,
+            valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryLight),
+          ),
+        ),
+        materialProgressColors: ChewieProgressColors(
+          playedColor: AppColors.primary,
+          handleColor: AppColors.primaryLight,
+          backgroundColor: Colors.white24,
+          bufferedColor: AppColors.primaryLight.withValues(alpha: 0.4),
+        ),
+      );
+
+      if (mounted) {
+        setState(() {
+          _isYouTube = false;
+          _activePlayingDirectUrl = resolvedUrl;
+          _videoPlayerController = controller;
+          _chewieController = chewie;
+          _isInitializing = false;
+        });
+        if (controller.value.isInitialized && controller.value.duration > Duration.zero) {
+          _checkAndSyncRealDuration(controller.value.duration);
+        }
+        _showInPlayerToast("🎬 Quality set to: ${option.quality}");
+        _restoreFullScreenIfNeeded();
+      }
+    } catch (e) {
+      debugPrint("_changeHdQuality error: $e");
+      if (mounted) {
+        setState(() {
+          _isInitializing = false;
+          _errorMessage = "Failed to switch quality to ${option.quality}.";
+        });
+        _showInPlayerToast("⚠️ Failed to switch quality. Restoring playback.");
+      }
+      _initializePlayer();
+    }
+  }
+
   Future<void> _changeQuality(String label, String url) async {
+ // Intercept HDHub quality switch
+ if (_currentHdMediaItem != null || _currentLink.id.startsWith("hd_")) {
+ final availableHd = _currentHdEpisode != null && _currentHdEpisode!.qualities.isNotEmpty
+ ? _currentHdEpisode!.qualities
+ : (_currentHdMediaItem != null ? _currentHdMediaItem!.qualities : <HdQualityOption>[]);
+ final match = availableHd.where((q) => q.quality.toLowerCase() == label.toLowerCase() || q.url == url).firstOrNull;
+ if (match != null) {
+ await _changeHdQuality(match);
+ return;
+ }
+ }
     if (_selectedQuality == label) return;
 
     final currentPosition = _isYouTube
@@ -2477,6 +2721,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
 
     if (result.qualities != null && result.qualities!.isNotEmpty) {
       _parsedQualities.addAll(result.qualities!);
+    }
+    if (result.subtitles != null && result.subtitles!.isNotEmpty) {
+      _parsedSubtitles.addAll(result.subtitles!);
     }
 
     if ((result.extractedMp4Url != null && result.extractedMp4Url!.isNotEmpty) ||
@@ -3727,9 +3974,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
 
 
 
-  // Show Quality Selection Bottom Sheet
+  // Show Quality Selection Bottom Sheet (Supports HD Movies, Episodes & Standard Streams)
   void _showQualitySelector(BuildContext context) async {
-    final localCtx = context;
     if (_isYouTube && _parsedQualities.length <= 1 && !_isFetchingQualities) {
       _isFetchingQualities = true;
       final videoId = extractYouTubeId(_currentLink.originalUrl);
@@ -3753,92 +3999,159 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
       _isFetchingQualities = false;
     }
 
-    if (!mounted) return;
+    if (!mounted || !context.mounted) return;
+
+    final availableHdQualities = _getAvailableHdQualities();
+    final hasHdQualities = availableHdQualities.isNotEmpty;
+    final hasStandardQualities = _parsedQualities.length > 1;
 
     showModalBottomSheet(
-      context: localCtx, // ignore: use_build_context_synchronously
+      context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
-        final hasQualities = _parsedQualities.length > 1;
         final screenHeight = MediaQuery.of(ctx).size.height;
+        final screenWidth = MediaQuery.of(ctx).size.width;
+        final isDesktop = screenWidth > 600;
 
         return Center(
           child: Container(
             constraints: BoxConstraints(
-              maxHeight: screenHeight * 0.65,
-              maxWidth: 450,
+              maxHeight: screenHeight * 0.78,
+              maxWidth: isDesktop ? 540 : 460,
             ),
             margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
             decoration: BoxDecoration(
-              color: const Color(0xFF14141E).withValues(alpha: 0.96),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: Colors.white24, width: 1.0),
+              color: const Color(0xFF12131C).withValues(alpha: 0.97),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: Colors.white24, width: 1.2),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.6),
-                  blurRadius: 20,
-                  spreadRadius: 2,
+                  color: Colors.black.withValues(alpha: 0.75),
+                  blurRadius: 28,
+                  spreadRadius: 4,
+                  offset: const Offset(0, 8),
                 ),
               ],
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                // Top Grabber
                 Padding(
                   padding: const EdgeInsets.only(top: 10, bottom: 6),
                   child: Container(
-                    width: 36,
+                    width: 40,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: Colors.white30,
+                      color: Colors.white38,
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
                 ),
+                // Header Bar
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
                   child: Row(
                     children: [
-                      const Icon(Icons.high_quality_rounded, color: Colors.white, size: 20),
-                      const SizedBox(width: 8),
-                      const Text(
-                        "Video Playback Quality",
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
+                      Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.primary.withValues(alpha: 0.35)),
+                        ),
+                        child: Icon(
+                          hasHdQualities ? Icons.high_quality_rounded : Icons.hd_rounded,
+                          color: AppColors.primary,
+                          size: 20,
                         ),
                       ),
-                      const Spacer(),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              hasHdQualities ? "Select Video Stream Quality" : "Playback Quality",
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              hasHdQualities
+                                  ? (_currentHdEpisode != null
+                                      ? "Episode ${_currentHdEpisode!.episodeNumber} • ${_currentHdEpisode!.title}"
+                                      : (_currentHdMediaItem?.cleanTitle ?? _currentLink.title))
+                                  : "Instant high-speed stream switcher",
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.6),
+                                fontSize: 11.5,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
                       IconButton(
                         visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 18),
+                        icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 20),
                         onPressed: () => Navigator.pop(ctx),
                       ),
                     ],
                   ),
                 ),
                 const Divider(color: Colors.white12, height: 1),
-                if (!hasQualities)
+
+                // Qualities Body
+                if (hasHdQualities)
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      physics: const BouncingScrollPhysics(),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      itemCount: availableHdQualities.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (context, index) {
+                        final option = availableHdQualities[index];
+                        return _buildInPlayerHdQualityCard(ctx, option);
+                      },
+                    ),
+                  )
+                else if (!hasStandardQualities)
                   Padding(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.all(20),
                     child: Row(
-                      children: const [
-                        Icon(Icons.radio_button_checked_rounded, color: Colors.white, size: 18),
-                        SizedBox(width: 10),
-                        Expanded(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(Icons.auto_awesome_rounded, color: Colors.amberAccent, size: 22),
+                        ),
+                        const SizedBox(width: 14),
+                        const Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                "Auto (Original)",
-                                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13.5),
+                                "Auto (Original High Quality)",
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14,
+                                ),
                               ),
-                              SizedBox(height: 2),
+                              SizedBox(height: 3),
                               Text(
-                                "This direct media link does not contain multiple quality streams.",
-                                style: TextStyle(color: Colors.white60, fontSize: 11),
+                                "Playing at highest original stream quality provided by server.",
+                                style: TextStyle(color: Colors.white60, fontSize: 11.5),
                               ),
                             ],
                           ),
@@ -3848,29 +4161,40 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
                   )
                 else
                   Flexible(
-                    child: ListView.builder(
+                    child: ListView.separated(
                       shrinkWrap: true,
                       physics: const BouncingScrollPhysics(),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                       itemCount: _parsedQualities.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (context, index) {
                         final label = _parsedQualities.keys.elementAt(index);
                         final url = _parsedQualities[label]!;
                         final isSelected = _selectedQuality == label;
 
-                        String detail = "Custom Resolution Stream";
+                        String detail = "High Definition Stream";
+                        Color badgeColor = AppColors.primary;
                         if (label.contains("Auto")) {
                           detail = "Adaptive bandwidth master playlist";
+                          badgeColor = Colors.tealAccent;
+                        } else if (label.contains("4K") || label.contains("2160p")) {
+                          detail = "4K Ultra HD • Crystal Clear";
+                          badgeColor = const Color(0xFFF59E0B);
                         } else if (label.contains("1080p")) {
-                          detail = "Full HD stream • Crystal Clear";
+                          detail = "Full HD stream • 1080p";
+                          badgeColor = AppColors.secondary;
                         } else if (label.contains("720p")) {
                           detail = "HD stream • High definition";
+                          badgeColor = AppColors.primary;
                         } else if (label.contains("480p")) {
                           detail = "SD stream • Standard definition";
+                          badgeColor = const Color(0xFF10B981);
                         } else if (label.contains("360p")) {
                           detail = "Medium quality • Data saver";
+                          badgeColor = Colors.cyan;
                         } else if (label.contains("240p")) {
                           detail = "Low quality • Minimal data usage";
+                          badgeColor = Colors.grey;
                         }
 
                         return InkWell(
@@ -3878,27 +4202,39 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
                             Navigator.pop(ctx);
                             _changeQuality(label, url);
                           },
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(14),
                           child: Container(
-                            margin: const EdgeInsets.symmetric(vertical: 2.5),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                             decoration: BoxDecoration(
-                              color: isSelected ? Colors.white.withValues(alpha: 0.14) : Colors.transparent,
-                              borderRadius: BorderRadius.circular(12),
-                              border: isSelected
-                                  ? Border.all(color: Colors.white38, width: 1.0)
-                                  : Border.all(color: Colors.transparent, width: 1.0),
+                              color: isSelected ? badgeColor.withValues(alpha: 0.16) : Colors.white.withValues(alpha: 0.04),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: isSelected ? badgeColor.withValues(alpha: 0.6) : Colors.white.withValues(alpha: 0.08),
+                                width: isSelected ? 1.4 : 1.0,
+                              ),
                             ),
                             child: Row(
                               children: [
-                                Icon(
-                                  isSelected
-                                      ? Icons.check_circle_rounded
-                                      : Icons.radio_button_unchecked_rounded,
-                                  color: isSelected ? Colors.white : Colors.white38,
-                                  size: 18,
+                                Container(
+                                  width: 44,
+                                  height: 36,
+                                  decoration: BoxDecoration(
+                                    color: badgeColor.withValues(alpha: 0.18),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: badgeColor.withValues(alpha: 0.4)),
+                                  ),
+                                  child: Center(
+                                    child: Text(
+                                      label.split(" ").first,
+                                      style: TextStyle(
+                                        color: badgeColor,
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                                const SizedBox(width: 10),
+                                const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -3907,7 +4243,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
                                         label,
                                         style: TextStyle(
                                           color: isSelected ? Colors.white : Colors.white70,
-                                          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                                          fontSize: 14,
                                         ),
                                       ),
                                       const SizedBox(height: 2),
@@ -3923,18 +4260,26 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
                                 ),
                                 if (isSelected)
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                     decoration: BoxDecoration(
-                                      color: Colors.white.withValues(alpha: 0.2),
-                                      borderRadius: BorderRadius.circular(6),
+                                      color: badgeColor.withValues(alpha: 0.25),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(color: badgeColor.withValues(alpha: 0.5)),
                                     ),
-                                    child: const Text(
-                                      "Active",
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                      ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.check_circle_rounded, color: badgeColor, size: 12),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          "Active",
+                                          style: TextStyle(
+                                            color: badgeColor,
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                               ],
@@ -3944,12 +4289,309 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
                       },
                     ),
                   ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
               ],
             ),
           ),
         );
       },
+    );
+  }
+
+  /// Builds a rich, systematic card for an HD Quality Option inside the player
+  Widget _buildInPlayerHdQualityCard(BuildContext bottomSheetContext, HdQualityOption q) {
+    final raw = q.quality.trim();
+    final lower = raw.toLowerCase();
+
+    // 1. Identify primary resolution
+    String primaryRes = "720p";
+    if (lower.contains("4k") || lower.contains("2160p")) {
+      primaryRes = "4K UHD";
+    } else if (lower.contains("1080p")) {
+      primaryRes = "1080p";
+    } else if (lower.contains("720p")) {
+      primaryRes = "720p";
+    } else if (lower.contains("480p")) {
+      primaryRes = "480p";
+    } else if (lower.contains("360p")) {
+      primaryRes = "360p";
+    }
+
+    // 2. Extra Feature Tags
+    final List<String> extraTags = [];
+    if (lower.contains("10bit") || lower.contains("10-bit")) {
+      extraTags.add("10-Bit");
+    }
+    if (lower.contains("hevc") || lower.contains("h.265") || lower.contains("x265")) {
+      extraTags.add("HEVC");
+    }
+    if (lower.contains("hdr")) {
+      extraTags.add("HDR");
+    }
+    if (lower.contains("60fps")) {
+      extraTags.add("60 FPS");
+    }
+
+    final is4K = primaryRes == "4K UHD";
+    final is1080 = primaryRes == "1080p";
+    final is720 = primaryRes == "720p";
+
+    Color qualityColor = const Color(0xFF10B981); // Emerald Green for 480p / standard
+    if (is4K) {
+      qualityColor = const Color(0xFFF59E0B); // Amber / Gold for 4K
+    } else if (is1080) {
+      qualityColor = AppColors.secondary; // Violet / Cyan for 1080p
+    } else if (is720) {
+      qualityColor = AppColors.primary; // Coral / Red for 720p
+    }
+
+    // Is this quality currently playing?
+    final isSelected = _selectedQuality.toLowerCase().contains(primaryRes.toLowerCase()) ||
+        _selectedQuality.toLowerCase() == raw.toLowerCase();
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () {
+          Navigator.pop(bottomSheetContext);
+          _changeHdQuality(q);
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                qualityColor.withValues(alpha: isSelected ? 0.22 : 0.08),
+                Colors.white.withValues(alpha: isSelected ? 0.06 : 0.02),
+              ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: qualityColor.withValues(alpha: isSelected ? 0.75 : 0.28),
+              width: isSelected ? 1.6 : 1.0,
+            ),
+            boxShadow: isSelected
+                ? [
+                    BoxShadow(
+                      color: qualityColor.withValues(alpha: 0.25),
+                      blurRadius: 12,
+                      spreadRadius: 1,
+                    )
+                  ]
+                : null,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  // Resolution Pill Badge
+                  Container(
+                    width: is4K ? 64 : 52,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: qualityColor.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: qualityColor.withValues(alpha: 0.6)),
+                    ),
+                    child: Center(
+                      child: Text(
+                        primaryRes,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: qualityColor,
+                          fontWeight: FontWeight.w900,
+                          fontSize: is4K ? 11.5 : 13,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+
+                  // Title, File Size & Playing State
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                "$primaryRes Stream",
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14.5,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (isSelected)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: qualityColor.withValues(alpha: 0.25),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: qualityColor.withValues(alpha: 0.6)),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.play_circle_fill_rounded, color: qualityColor, size: 12),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      "Playing Now",
+                                      style: TextStyle(
+                                        color: qualityColor,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+
+                        // Size & Audio Format Tags
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (q.size.isNotEmpty)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  q.size,
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            if (q.audio.isNotEmpty)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Colors.cyan.withValues(alpha: 0.15),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(color: Colors.cyan.withValues(alpha: 0.3)),
+                                ),
+                                child: Text(
+                                  q.audio,
+                                  style: const TextStyle(
+                                    color: Colors.cyanAccent,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            for (final tag in extraTags)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                decoration: BoxDecoration(
+                                  color: qualityColor.withValues(alpha: 0.2),
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(color: qualityColor.withValues(alpha: 0.4)),
+                                ),
+                                child: Text(
+                                  tag,
+                                  style: TextStyle(
+                                    color: qualityColor,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+
+              // Server Mirror Switcher Chips (if multiple server mirrors exist for this quality)
+              if (q.serverUrls.isNotEmpty && q.serverUrls.length > 1) ...[
+                const SizedBox(height: 8),
+                const Divider(color: Colors.white10, height: 1),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    const Icon(Icons.cloud_queue_rounded, size: 13, color: Colors.white54),
+                    const SizedBox(width: 5),
+                    const Text(
+                      "Server Mirrors:",
+                      style: TextStyle(color: Colors.white54, fontSize: 10.5, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: q.serverUrls.map((sUrl) {
+                            String sName = "Mirror";
+                            final sLower = sUrl.toLowerCase();
+                            if (sLower.contains("drive") || sLower.contains("hubdrive")) {
+                              sName = "⚡ HubDrive";
+                            } else if (sLower.contains("instant") || sLower.contains("hubcdn")) {
+                              sName = "🚀 Instant CDN";
+                            } else if (sLower.contains("direct") || sLower.contains("hubcloud")) {
+                              sName = "☁️ Direct Fast";
+                            } else {
+                              sName = "Server ${q.serverUrls.indexOf(sUrl) + 1}";
+                            }
+
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: InkWell(
+                                onTap: () {
+                                  Navigator.pop(bottomSheetContext);
+                                  _changeHdQuality(q, targetServerUrl: sUrl);
+                                },
+                                borderRadius: BorderRadius.circular(6),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.08),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+                                  ),
+                                  child: Text(
+                                    sName,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -4056,6 +4698,248 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
     );
   }
 
+  void _showSubtitleSelector(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final options = <String, String>{
+          'Off': '',
+          ..._parsedSubtitles,
+        };
+
+        return Container(
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+            border: Border(top: BorderSide(color: AppColors.glassBorder, width: 1.5)),
+          ),
+          padding: EdgeInsets.only(
+            left: 16,
+            right: 16,
+            top: 14,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.textMuted.withValues(alpha: 0.4),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Row(
+                children: [
+                  Icon(Icons.subtitles_rounded, color: Colors.amberAccent, size: 20),
+                  SizedBox(width: 8),
+                  Text(
+                    "Subtitles / Captions (CC)",
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              ListView.separated(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: options.length,
+                separatorBuilder: (_, ix) => Divider(color: AppColors.glassBorder, height: 1),
+                itemBuilder: (context, index) {
+                  final label = options.keys.elementAt(index);
+                  final url = options[label]!;
+                  final isSelected = _selectedSubtitle == label;
+
+                  return ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
+                    dense: true,
+                    leading: Icon(
+                      isSelected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                      color: isSelected ? Colors.amberAccent : AppColors.textMuted,
+                      size: 18,
+                    ),
+                    title: Text(
+                      label,
+                      style: TextStyle(
+                        color: isSelected ? Colors.amberAccent : AppColors.textPrimary,
+                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                    subtitle: label == 'Off'
+                        ? const Text('Disable closed captions', style: TextStyle(color: Colors.white38, fontSize: 11))
+                        : const Text('WebVTT / SRT Subtitle Track', style: TextStyle(color: Colors.white38, fontSize: 11)),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _loadSubtitleTrack(label, url);
+                    },
+                  );
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _loadSubtitleTrack(String label, String url) async {
+    if (label == 'Off' || url.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _selectedSubtitle = 'Off';
+          _loadedSubtitleCues = [];
+          _activeSubtitleText = '';
+        });
+        _showInPlayerToast('Subtitles turned off');
+      }
+      return;
+    }
+
+    if (mounted) {
+      setState(() {
+        _selectedSubtitle = label;
+      });
+      _showInPlayerToast('Loading $label subtitles...');
+    }
+
+    try {
+      final res = await http.get(
+        Uri.parse(url),
+        headers: {
+          'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Accept': '*/*',
+        },
+      ).timeout(const Duration(seconds: 10));
+
+      if (res.statusCode == 200) {
+        final content = utf8.decode(res.bodyBytes, allowMalformed: true);
+        final cues = _parseSubtitleContent(content);
+        if (mounted) {
+          setState(() {
+            _loadedSubtitleCues = cues;
+          });
+          _showInPlayerToast('CC: $label enabled (${cues.length} lines)');
+        }
+      } else {
+        if (mounted) {
+          _showInPlayerToast('Failed to load subtitle track ($label)');
+        }
+      }
+    } catch (e) {
+      debugPrint('Subtitle load error: $e');
+      if (mounted) {
+        _showInPlayerToast('Error loading subtitle ($label)');
+      }
+    }
+  }
+
+  List<_SubtitleCue> _parseSubtitleContent(String content) {
+    final List<_SubtitleCue> cues = [];
+    final lines = content.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');
+    final timeRegex = RegExp(r'((?:\d{1,2}:)?\d{2}:\d{2}[\.,]\d{3})\s*-->\s*((?:\d{1,2}:)?\d{2}:\d{2}[\.,]\d{3})');
+
+    Duration? currentStart;
+    Duration? currentEnd;
+    final List<String> currentTextLines = [];
+
+    for (var line in lines) {
+      final trimmed = line.trim();
+      final match = timeRegex.firstMatch(trimmed);
+
+      if (match != null) {
+        if (currentStart != null && currentEnd != null && currentTextLines.isNotEmpty) {
+          cues.add(_SubtitleCue(
+            start: currentStart,
+            end: currentEnd,
+            text: currentTextLines.join('\n').replaceAll(RegExp(r'<[^>]*>'), '').trim(),
+          ));
+          currentTextLines.clear();
+        }
+        currentStart = _parseSubtitleTimestamp(match.group(1)!);
+        currentEnd = _parseSubtitleTimestamp(match.group(2)!);
+      } else if (trimmed.isNotEmpty && currentStart != null) {
+        if (!RegExp(r'^\d+$').hasMatch(trimmed) && !trimmed.startsWith('WEBVTT') && !trimmed.startsWith('NOTE')) {
+          currentTextLines.add(trimmed);
+        }
+      } else if (trimmed.isEmpty && currentStart != null && currentEnd != null) {
+        if (currentTextLines.isNotEmpty) {
+          cues.add(_SubtitleCue(
+            start: currentStart,
+            end: currentEnd,
+            text: currentTextLines.join('\n').replaceAll(RegExp(r'<[^>]*>'), '').trim(),
+          ));
+          currentTextLines.clear();
+        }
+        currentStart = null;
+        currentEnd = null;
+      }
+    }
+
+    if (currentStart != null && currentEnd != null && currentTextLines.isNotEmpty) {
+      cues.add(_SubtitleCue(
+        start: currentStart,
+        end: currentEnd,
+        text: currentTextLines.join('\n').replaceAll(RegExp(r'<[^>]*>'), '').trim(),
+      ));
+    }
+
+    return cues;
+  }
+
+  Duration _parseSubtitleTimestamp(String ts) {
+    try {
+      final clean = ts.replaceAll(',', '.').trim();
+      final parts = clean.split(':');
+      if (parts.length == 3) {
+        final hours = int.parse(parts[0]);
+        final mins = int.parse(parts[1]);
+        final secParts = parts[2].split('.');
+        final secs = int.parse(secParts[0]);
+        final millis = secParts.length > 1 ? int.parse(secParts[1].padRight(3, '0').substring(0, 3)) : 0;
+        return Duration(hours: hours, minutes: mins, seconds: secs, milliseconds: millis);
+      } else if (parts.length == 2) {
+        final mins = int.parse(parts[0]);
+        final secParts = parts[1].split('.');
+        final secs = int.parse(secParts[0]);
+        final millis = secParts.length > 1 ? int.parse(secParts[1].padRight(3, '0').substring(0, 3)) : 0;
+        return Duration(minutes: mins, seconds: secs, milliseconds: millis);
+      }
+    } catch (_) {}
+    return Duration.zero;
+  }
+
+  void _updateActiveSubtitle(Duration position) {
+    if (_selectedSubtitle == 'Off' || _loadedSubtitleCues.isEmpty) {
+      if (_activeSubtitleText.isNotEmpty && mounted) {
+        setState(() => _activeSubtitleText = '');
+      }
+      return;
+    }
+
+    final activeCue = _loadedSubtitleCues.firstWhere(
+      (c) => position >= c.start && position <= c.end,
+      orElse: () => _SubtitleCue(start: Duration.zero, end: Duration.zero, text: ''),
+    );
+
+    if (_activeSubtitleText != activeCue.text && mounted) {
+      setState(() {
+        _activeSubtitleText = activeCue.text;
+      });
+    }
+  }
+
   // ── HLS Audio Track Fetching & Parsing ────────────────────────────────────
   static String _formatLanguageName(String rawName, String langCode) {
     final lang = langCode.toLowerCase().trim();
@@ -4131,6 +5015,25 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
                 uri: trackUri,
                 isDefault: isDef,
               ));
+            }
+          } else if (line.contains('#EXT-X-MEDIA') && line.contains('TYPE=SUBTITLES')) {
+            final nameMatch = RegExp(r'NAME="([^"]+)"', caseSensitive: false).firstMatch(line);
+            final langMatch = RegExp(r'LANGUAGE="([^"]+)"', caseSensitive: false).firstMatch(line);
+            final uriMatch = RegExp(r'URI="([^"]+)"', caseSensitive: false).firstMatch(line);
+
+            if (uriMatch != null) {
+              String trackUri = uriMatch.group(1)!;
+              if (!trackUri.startsWith('http://') && !trackUri.startsWith('https://')) {
+                final masterUri = Uri.parse(m3u8Url);
+                final pathSegments = List<String>.from(masterUri.pathSegments);
+                if (pathSegments.isNotEmpty) pathSegments.removeLast();
+                pathSegments.add(trackUri);
+                trackUri = masterUri.replace(pathSegments: pathSegments).toString();
+              }
+              final rawName = nameMatch?.group(1) ?? '';
+              final lang = langMatch?.group(1) ?? '';
+              final displayName = _formatLanguageName(rawName, lang);
+              _parsedSubtitles[displayName] = trackUri;
             }
           }
         }
@@ -4535,6 +5438,35 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
           alignment: Alignment.center,
           children: [
             playerWidget,
+            if (_activeSubtitleText.isNotEmpty)
+              Positioned(
+                bottom: 36,
+                left: 16,
+                right: 16,
+                child: IgnorePointer(
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.78),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        _activeSubtitleText,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          shadows: [
+                            Shadow(offset: Offset(0, 1), blurRadius: 4, color: Colors.black),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             if (_isLongPressBoosting)
           Positioned(
             top: 14,
@@ -6067,6 +6999,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
                   onTap: () => _showAudioLanguageSelector(context),
                 ),
                 const SizedBox(width: 8),
+                _buildActionButton(
+                  icon: Icons.subtitles_rounded,
+                  label: _selectedSubtitle == "Off" ? "Subtitles (CC)" : "CC: $_selectedSubtitle",
+                  onTap: () => _showSubtitleSelector(context),
+                ),
+                const SizedBox(width: 8),
                 if (_currentLink.userId == userId)
                   _buildActionButton(
                     icon: Icons.edit_note_rounded,
@@ -6160,25 +7098,39 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
           ),
           const SizedBox(height: 8),
 
-          // 6. Recommended Videos Section (80/20 category recommendation feed)
-          _buildRecommendedVideosSection(context, linkProvider),
+          // 6. Recommended Videos Section (Only rendered on mobile here; on desktop it lives in right sidebar)
+          if (!ResponsiveUtil.isDesktop(context))
+            _buildRecommendedVideosSection(context, linkProvider),
         ],
       ),
     );
   }
 
-  /// YouTube-style recommended videos feed
+  /// Dynamic recommendation system:
+  /// - If HD Web Series: Shows episode playlist, "Up Next" episode, and recommended series
+  /// - If HD Movie: Shows related movies and recommendations by category/rating
+  /// - Otherwise: Standard YouTube-style link recommendations
   Widget _buildRecommendedVideosSection(BuildContext context, LinkProvider linkProvider) {
-    // ── Stable Recommendation Cache ──────────────────────────────────────────
-    // Build the list exactly once per player session (seeded by the first video
-    // that opened this player screen). Clicking a recommended video inside the
-    // player does NOT reset the cache — recommendations stay frozen so the user
-    // never sees them jump around mid-session.
-    final sessionKey = widget.link.id; // always the ORIGINAL opening video
+    final hdProvider = context.watch<HdMoviesProvider>();
+
+    if (_currentHdMediaItem != null) {
+      final isHdSeries = _currentHdMediaItem!.isSeries ||
+          _currentHdMediaItem!.episodes.isNotEmpty ||
+          _currentHdMediaItem!.category.toLowerCase().contains('series');
+
+      if (isHdSeries) {
+        return _buildHdSeriesRecommendations(context, hdProvider);
+      } else {
+        return _buildHdMovieRecommendations(context, hdProvider);
+      }
+    }
+
+    // ── Regular Links YouTube-style recommendation feed ─────────────────────────
+    final sessionKey = widget.link.id;
     if (_cachedRecommendations.isEmpty || _recommendationSessionKey != sessionKey) {
       _recommendationSessionKey = sessionKey;
 
-      final currentCat = widget.link.category.trim(); // base category on opening video
+      final currentCat = widget.link.category.trim();
       final allOtherVideos = linkProvider.allRawLinks
           .where((l) => l.id != widget.link.id)
           .fold<List<LinkModel>>([], (list, item) {
@@ -6197,7 +7149,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
         final otherCatVideos = allOtherVideos.where((l) {
           if (currentCat.isEmpty || currentCat.toLowerCase() == 'all') return false;
           return l.category.trim().toLowerCase() != currentCat.toLowerCase();
-        }).toList()..shuffle(); // shuffle only once, never again
+        }).toList()..shuffle();
 
         List<LinkModel> recList = [];
         int sameIndex = 0;
@@ -6229,7 +7181,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 18),
-        // YouTube Filter Chips Row ("All", Category, "Related")
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           physics: const BouncingScrollPhysics(),
@@ -6291,7 +7242,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
         ),
         const SizedBox(height: 14),
 
-        // YouTube style compact video cards (Horizontal card: Thumbnail left, Details right)
         ListView.separated(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
@@ -6308,7 +7258,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // 16:9 Thumbnail with rounded corners & Category badge
                     ClipRRect(
                       borderRadius: BorderRadius.circular(10),
                       child: SizedBox(
@@ -6336,7 +7285,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
                                           color: Colors.white38, size: 28),
                                     ),
                                   ),
-                            // Duration / HD pill badge (bottom right)
                             if (!isPlaying)
                               Positioned(
                                 bottom: 4,
@@ -6385,7 +7333,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
                       ),
                     ),
                     const SizedBox(width: 12),
-                    // Video Metadata (Title, Channel, Info)
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -6447,7 +7394,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
                         ],
                       ),
                     ),
-                    // Action button
                     IconButton(
                       icon: const Icon(Icons.more_vert_rounded, size: 16, color: Colors.white38),
                       padding: EdgeInsets.zero,
@@ -6461,6 +7407,625 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
           },
         ),
       ],
+    );
+  }
+
+  /// 🎬 Web Series Recommendation Widget:
+  /// Displays Episode Playlist, "Up Next" Episode shortcut, and other recommended Web Series
+  Widget _buildHdSeriesRecommendations(BuildContext context, HdMoviesProvider hdProvider) {
+    final episodes = _currentHdMediaItem!.episodes;
+    final currentEpNum = _currentHdEpisode?.episodeNumber ?? 1;
+
+    // Find next episode
+    final nextEpIndex = episodes.indexWhere((e) => e.episodeNumber == currentEpNum);
+    final HdEpisodeItem? nextEp = (nextEpIndex != -1 && nextEpIndex + 1 < episodes.length)
+        ? episodes[nextEpIndex + 1]
+        : null;
+
+    final otherSeries = hdProvider.catalog
+        .where((m) => m.id != _currentHdMediaItem!.id && (m.isSeries || m.category.toLowerCase().contains('series')))
+        .take(8)
+        .toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 18),
+
+        // 1. Header: Episodes Playlist
+        Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.2),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(Icons.playlist_play_rounded, color: AppColors.primaryLight, size: 18),
+            ),
+            const SizedBox(width: 8),
+            const Text(
+              "Series Episodes",
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const Spacer(),
+            if (_isLoadingHdDetails)
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.cyanAccent),
+              )
+            else if (episodes.isNotEmpty)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: Colors.white12),
+                ),
+                child: Text(
+                  "${episodes.length} Episodes",
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+
+        // 2. Up Next Banner (if next episode exists)
+        if (nextEp != null) ...[
+          InkWell(
+            onTap: () => HdEpisodeQualitySheet.show(
+              context,
+              _currentHdMediaItem!,
+              initialEpisode: nextEp,
+            ),
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    AppColors.primary.withValues(alpha: 0.25),
+                    const Color(0xFF1E293B),
+                  ],
+                ),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.primary.withValues(alpha: 0.4)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: AppColors.primary,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(Icons.skip_next_rounded, color: Colors.white, size: 22),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              "UP NEXT",
+                              style: TextStyle(
+                                color: AppColors.primaryLight,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              "• Episode ${nextEp.episodeNumber}",
+                              style: const TextStyle(color: Colors.white54, fontSize: 10.5),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          nextEp.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.white24),
+                    ),
+                    child: const Text(
+                      "Play Next",
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+
+        // 3. Episodes List
+        if (episodes.isEmpty && _isLoadingHdDetails)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 24),
+            child: Center(
+              child: CircularProgressIndicator(color: Colors.cyanAccent),
+            ),
+          )
+        else if (episodes.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Text(
+              "No episodes found for this series.",
+              style: TextStyle(color: Colors.white54, fontSize: 12),
+              textAlign: TextAlign.center,
+            ),
+          )
+        else
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: episodes.length,
+            separatorBuilder: (ctx, ix) => const SizedBox(height: 8),
+            itemBuilder: (context, index) {
+              final ep = episodes[index];
+              final isCurrentPlaying = (ep.episodeNumber == currentEpNum);
+
+              return InkWell(
+                onTap: () {
+                  HdEpisodeQualitySheet.show(
+                    context,
+                    _currentHdMediaItem!,
+                    initialEpisode: ep,
+                  );
+                },
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: isCurrentPlaying
+                        ? AppColors.primary.withValues(alpha: 0.18)
+                        : Colors.white.withValues(alpha: 0.04),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: isCurrentPlaying
+                          ? AppColors.primaryLight
+                          : Colors.white.withValues(alpha: 0.07),
+                      width: isCurrentPlaying ? 1.5 : 1.0,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      // Episode Number Box
+                      Container(
+                        width: 44,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: isCurrentPlaying
+                              ? AppColors.primary
+                              : Colors.white.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Center(
+                          child: Text(
+                            "EP ${ep.episodeNumber}",
+                            style: TextStyle(
+                              color: isCurrentPlaying ? Colors.white : Colors.white70,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              ep.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: isCurrentPlaying ? AppColors.primaryLight : Colors.white,
+                                fontWeight: isCurrentPlaying ? FontWeight.bold : FontWeight.w600,
+                                fontSize: 13,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              isCurrentPlaying ? "Currently Playing" : "Tap to select quality",
+                              style: TextStyle(
+                                color: isCurrentPlaying
+                                    ? Colors.cyanAccent.shade100
+                                    : Colors.white.withValues(alpha: 0.45),
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (isCurrentPlaying)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: AppColors.primaryLight.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.equalizer_rounded, size: 14, color: AppColors.primaryLight),
+                              const SizedBox(width: 4),
+                              Text(
+                                "PLAYING",
+                                style: TextStyle(
+                                  color: AppColors.primaryLight,
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        Icon(
+                          Icons.play_circle_outline_rounded,
+                          size: 22,
+                          color: Colors.white.withValues(alpha: 0.6),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+
+        const SizedBox(height: 24),
+
+        // 4. More Web Series Section
+        if (otherSeries.isNotEmpty) ...[
+          const Row(
+            children: [
+              Icon(Icons.tv_rounded, color: Colors.purpleAccent, size: 18),
+              SizedBox(width: 8),
+              Text(
+                "More Web Series",
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: otherSeries.length,
+            separatorBuilder: (ctx, ix) => const SizedBox(height: 10),
+            itemBuilder: (context, index) {
+              final series = otherSeries[index];
+              return _buildHdMediaCard(context, series);
+            },
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// 🍿 Movie Recommendation Widget:
+  /// Displays Related Movies & Category filter recommendations from HDHub
+  Widget _buildHdMovieRecommendations(BuildContext context, HdMoviesProvider hdProvider) {
+    final relatedMedia = hdProvider.getRelatedMedia(_currentHdMediaItem!);
+    final category = _currentHdMediaItem!.category;
+
+    List<HdMediaItem> filteredMedia = relatedMedia;
+    if (_hdRelatedCategoryFilter != 'All') {
+      if (_hdRelatedCategoryFilter == 'Same Category') {
+        filteredMedia = relatedMedia
+            .where((m) => m.category.trim().toLowerCase() == category.trim().toLowerCase())
+            .toList();
+      } else if (_hdRelatedCategoryFilter == '4K UHD') {
+        filteredMedia = relatedMedia
+            .where((m) => m.category.toLowerCase().contains('4k') || m.title.toLowerCase().contains('4k'))
+            .toList();
+      }
+      if (filteredMedia.isEmpty) filteredMedia = relatedMedia;
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 18),
+
+        // 1. Header Row
+        const Row(
+          children: [
+            Icon(Icons.movie_filter_rounded, color: Colors.amberAccent, size: 18),
+            SizedBox(width: 8),
+            Text(
+              "Related Movies",
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+
+        // 2. Filter chips
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          physics: const BouncingScrollPhysics(),
+          child: Row(
+            children: [
+              _buildHdFilterChip("All", _hdRelatedCategoryFilter == 'All', () {
+                setState(() => _hdRelatedCategoryFilter = 'All');
+              }),
+              const SizedBox(width: 8),
+              if (category.isNotEmpty && category != 'General') ...[
+                _buildHdFilterChip("Same Category", _hdRelatedCategoryFilter == 'Same Category', () {
+                  setState(() => _hdRelatedCategoryFilter = 'Same Category');
+                }),
+                const SizedBox(width: 8),
+              ],
+              _buildHdFilterChip("4K UHD", _hdRelatedCategoryFilter == '4K UHD', () {
+                setState(() => _hdRelatedCategoryFilter = '4K UHD');
+              }),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // 3. Movies List
+        if (filteredMedia.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Text(
+              "No related movies found.",
+              style: TextStyle(color: Colors.white54, fontSize: 12),
+              textAlign: TextAlign.center,
+            ),
+          )
+        else
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: filteredMedia.length,
+            separatorBuilder: (ctx, ix) => const SizedBox(height: 10),
+            itemBuilder: (context, index) {
+              final movie = filteredMedia[index];
+              return _buildHdMediaCard(context, movie);
+            },
+          ),
+      ],
+    );
+  }
+
+  Widget _buildHdFilterChip(String label, bool isSelected, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: isSelected ? Colors.white : Colors.white.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: isSelected ? Colors.transparent : Colors.white12),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: isSelected ? Colors.black : Colors.white,
+            fontSize: 12,
+            fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHdMediaCard(BuildContext context, HdMediaItem item) {
+    return InkWell(
+      onTap: () {
+        HdEpisodeQualitySheet.show(context, item);
+      },
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.04),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Poster thumbnail
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: SizedBox(
+                width: 80,
+                height: 105,
+                child: item.posterUrl.isNotEmpty
+                    ? Image.network(
+                        item.posterUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (ctx, err, stack) => Container(
+                          color: const Color(0xFF222222),
+                          child: const Icon(Icons.movie_creation_outlined, color: Colors.white24, size: 28),
+                        ),
+                      )
+                    : Container(
+                        color: const Color(0xFF222222),
+                        child: const Icon(Icons.movie_creation_outlined, color: Colors.white24, size: 28),
+                      ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      height: 1.25,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      // Rating badge
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.star_rounded, color: Colors.amber, size: 12),
+                            const SizedBox(width: 2),
+                            Text(
+                              item.rating.isNotEmpty ? item.rating : "8.5",
+                              style: const TextStyle(
+                                color: Colors.amber,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      // Year
+                      Text(
+                        item.year.isNotEmpty ? item.year : "2026",
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.5),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      // Category tag
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            item.category,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  // Audio / Watch button
+                  Row(
+                    children: [
+                      if (item.audioLanguage.isNotEmpty)
+                        Text(
+                          item.audioLanguage,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.cyanAccent.shade100,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      const Spacer(),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: AppColors.primary.withValues(alpha: 0.4)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.play_arrow_rounded, size: 13, color: AppColors.primaryLight),
+                            const SizedBox(width: 2),
+                            Text(
+                              item.isSeries ? "Episodes" : "Watch",
+                              style: TextStyle(
+                                color: AppColors.primaryLight,
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -6542,5 +8107,17 @@ class HlsAudioTrack {
     required this.language,
     required this.uri,
     this.isDefault = false,
+  });
+}
+
+class _SubtitleCue {
+  final Duration start;
+  final Duration end;
+  final String text;
+
+  _SubtitleCue({
+    required this.start,
+    required this.end,
+    required this.text,
   });
 }

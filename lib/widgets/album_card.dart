@@ -463,21 +463,32 @@ class _AlbumCardState extends State<AlbumCard> {
                     },
                     child: Row(
                       children: [
-                        CircleAvatar(
-                          radius: 7.5,
-                          backgroundColor: AppColors.primaryLight,
-                          backgroundImage: widget.album.userAvatar.isNotEmpty
-                              ? NetworkImage(widget.album.userAvatar)
-                              : null,
-                          child: widget.album.userAvatar.isEmpty
-                              ? Text(
-                                  widget.album.userName.isNotEmpty
-                                      ? widget.album.userName[0].toUpperCase()
-                                      : 'U',
-                                  style: const TextStyle(
-                                      color: Colors.white, fontSize: 7.5),
-                                )
-                              : null,
+                        Container(
+                          width: 16,
+                          height: 16,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: AppColors.primaryLight,
+                          ),
+                          child: ClipOval(
+                            child: widget.album.userAvatar.isNotEmpty
+                                ? FastNetworkImage(
+                                    imageUrl: widget.album.userAvatar,
+                                    width: 16,
+                                    height: 16,
+                                    memCacheWidth: 60,
+                                    fit: BoxFit.cover,
+                                  )
+                                : Center(
+                                    child: Text(
+                                      widget.album.userName.isNotEmpty
+                                          ? widget.album.userName[0].toUpperCase()
+                                          : 'U',
+                                      style: const TextStyle(
+                                          color: Colors.white, fontSize: 7.5, fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                          ),
                         ),
                         const SizedBox(width: 5),
                         Expanded(
@@ -625,21 +636,32 @@ class _AlbumCardState extends State<AlbumCard> {
                   const SizedBox(height: 4),
                   Row(
                     children: [
-                      CircleAvatar(
-                        radius: 7,
-                        backgroundColor: AppColors.primaryLight,
-                        backgroundImage: widget.album.userAvatar.isNotEmpty
-                            ? NetworkImage(widget.album.userAvatar)
-                            : null,
-                        child: widget.album.userAvatar.isEmpty
-                            ? Text(
-                                widget.album.userName.isNotEmpty
-                                    ? widget.album.userName[0].toUpperCase()
-                                    : 'U',
-                                style: const TextStyle(
-                                    color: Colors.white, fontSize: 7),
-                              )
-                            : null,
+                      Container(
+                        width: 15,
+                        height: 15,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: AppColors.primaryLight,
+                        ),
+                        child: ClipOval(
+                          child: widget.album.userAvatar.isNotEmpty
+                              ? FastNetworkImage(
+                                  imageUrl: widget.album.userAvatar,
+                                  width: 15,
+                                  height: 15,
+                                  memCacheWidth: 60,
+                                  fit: BoxFit.cover,
+                                )
+                              : Center(
+                                  child: Text(
+                                    widget.album.userName.isNotEmpty
+                                        ? widget.album.userName[0].toUpperCase()
+                                        : 'U',
+                                    style: const TextStyle(
+                                        color: Colors.white, fontSize: 7, fontWeight: FontWeight.bold),
+                                  ),
+                                ),
+                        ),
                       ),
                       const SizedBox(width: 5),
                       Expanded(
@@ -826,23 +848,38 @@ class _AlbumCardState extends State<AlbumCard> {
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   // Avatar
-                  CircleAvatar(
-                    radius: 18,
-                    backgroundColor: AppColors.primaryLight,
-                    backgroundImage: widget.album.userAvatar.isNotEmpty
-                        ? NetworkImage(widget.album.userAvatar)
-                        : null,
-                    child: widget.album.userAvatar.isEmpty
-                        ? Text(
-                            widget.album.userName.isNotEmpty
-                                ? widget.album.userName[0].toUpperCase()
-                                : 'U',
-                            style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold),
-                          )
-                        : null,
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: AppColors.primaryLight.withValues(alpha: 0.2),
+                      border: Border.all(
+                        color: AppColors.primaryLight.withValues(alpha: 0.5),
+                        width: 1,
+                      ),
+                    ),
+                    child: ClipOval(
+                      child: widget.album.userAvatar.isNotEmpty
+                          ? FastNetworkImage(
+                              imageUrl: widget.album.userAvatar,
+                              width: 36,
+                              height: 36,
+                              memCacheWidth: 100,
+                              fit: BoxFit.cover,
+                            )
+                          : Center(
+                              child: Text(
+                                widget.album.userName.isNotEmpty
+                                    ? widget.album.userName[0].toUpperCase()
+                                    : 'U',
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                    ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(

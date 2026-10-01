@@ -29,9 +29,7 @@ import '../profile/sub_screens/extracted_links_screen.dart';
 import '../player/video_player_screen.dart';
 import '../watch_party/watch_party_lobby_screen.dart';
 import '../chat/direct_chat_list_screen.dart';
-import '../profile/profile_screen.dart';
 import '../hd_movies/hd_movies_screen.dart';
-import '../main_layout_screen.dart' show scrollBarVisible;
 import 'history_screen.dart';
 
 class HomeFeedScreen extends StatefulWidget {
@@ -50,7 +48,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
   double _lastScrollOffset = 0;
   Timer? _scrollStopTimer;
 
-  // ── Public Feed Pinning ──────────────────────────────────────────────────
+  // â”€â”€ Public Feed Pinning â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   final CloudflareDbService _dbService = CloudflareDbService.instance;
   List<String> _pinnedFeedIds = [];
   StreamSubscription<List<String>>? _pinnedSub;
@@ -94,7 +92,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
     final provider = context.read<LinkProvider>();
     InAppNotification.show(
       context,
-      title: "Extracting Stream ⚡",
+      title: "Extracting Stream",
       message: "Extracting direct MP4 stream URL...",
       type: NotificationType.info,
     );
@@ -102,7 +100,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
     if (context.mounted) {
       InAppNotification.show(
         context,
-        title: result.success ? "Extraction Complete 🎬" : "Extraction Failed ❌",
+        title: result.success ? "Extraction Complete" : "Extraction Failed",
         message: result.message,
         type: result.success ? NotificationType.success : NotificationType.error,
       );
@@ -215,7 +213,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
         body: SafeArea(
           child: Stack(
           children: [
-            // ── Scrollable Feed ──────────────────────────────────────────
+            // â”€â”€ Scrollable Feed â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             NotificationListener<ScrollNotification>(
               onNotification: (scrollNotification) {
                 if (scrollNotification is ScrollEndNotification) {
@@ -236,7 +234,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                 // Spacer for floating header on mobile, or compact top spacing on desktop
                 SliverToBoxAdapter(child: SizedBox(height: isDesktop ? 14 : (_isSearching ? 75 : 115))),
 
-                // ── Stationary Desktop Category Pills Bar ─────────────────────
+                // â”€â”€ Stationary Desktop Category Pills Bar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
                 if (isDesktop && !isSearchActive)
                   SliverToBoxAdapter(
                     child: Padding(
@@ -286,13 +284,13 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                     ),
                   ),
 
-                // ── Instagram-Style Story Bar (YouTube & Live TV Channels) ──
+                // â”€â”€ Instagram-Style Story Bar (YouTube & Live TV Channels) â”€â”€
                 if (!isSearchActive)
                   const SliverToBoxAdapter(
                     child: _InstagramStoryBar(),
                   ),
 
-                // ── Quick Feature Navigation Grid (Albums & My Recent Added) ──
+                // â”€â”€ Quick Feature Navigation Grid (Albums & My Recent Added) â”€â”€
                 if (!isSearchActive) ...[
                   SliverToBoxAdapter(
                     child: _HomeNavigationGrid(onSelectTab: widget.onSelectTab),
@@ -300,7 +298,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                   const SliverToBoxAdapter(child: SizedBox(height: 4)),
                 ],
 
-                // ── Favourite Channels Section ─────────────────────────────────
+                // â”€â”€ Favourite Channels Section â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
                 if (!isSearchActive && favouriteChannels.isNotEmpty) ...[
                   SliverToBoxAdapter(
                     child: _SectionHeader(
@@ -330,7 +328,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                   const SliverToBoxAdapter(child: SizedBox(height: 6)),
                 ],
 
-                // ── History Section ──────────────────────────────────────
+                // â”€â”€ History Section â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
                 if (!isSearchActive && history.isNotEmpty) ...[
                   SliverToBoxAdapter(
                     child: _SectionHeader(
@@ -366,14 +364,14 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                   const SliverToBoxAdapter(child: SizedBox(height: 6)),
                 ],
 
-                // ── All Links / Search Results Section Header ─────────────────
+                // â”€â”€ All Links / Search Results Section Header â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
                 SliverToBoxAdapter(
                   child: _SectionHeader(
                     icon: isSearchActive ? Icons.search_rounded : Icons.public_rounded,
                     title: isSearchActive ? "Search Results" : "Public Feed",
                     subtitle: isSearchActive
                         ? "Showing ${publicLinks.length} items matching '${linkProvider.searchQuery}'"
-                        : "${publicLinks.length} items • Random Mix",
+                        : "${publicLinks.length} items â€¢ Random Mix",
                     color: AppColors.primary,
                     actionLabel: isSearchActive ? null : "Shuffle",
                     actionIcon: isSearchActive ? null : Icons.shuffle_rounded,
@@ -383,7 +381,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                             context.read<LinkProvider>().shufflePublicFeed();
                             InAppNotification.show(
                               context,
-                              title: "Randomized Feed 🎲",
+                              title: "Randomized Feed",
                               message: "Public Feed shuffled with fresh random links!",
                               type: NotificationType.info,
                             );
@@ -391,7 +389,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                   ),
                 ),
 
-                // ── Public Feed List (Video Links + Public Albums Interspersed) ──
+                // â”€â”€ Public Feed List (Video Links + Public Albums Interspersed) â”€â”€
                 Builder(
                   builder: (context) {
                     final isAdmin = context.watch<AuthProvider>().isAdmin;
@@ -430,7 +428,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                       );
                     }
 
-                    // ── Sort: Pinned items bubble to TOP ──────────────────
+                    // â”€â”€ Sort: Pinned items bubble to TOP â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
                     final sortedLinks = [...publicLinks];
                     sortedLinks.sort((a, b) {
                       final aPinned = _pinnedFeedIds.contains(a.id);
@@ -548,6 +546,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                                         label: const Text("HD Movies", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
                                         onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HdMoviesScreen())),
                                       ),
+                                      
                                       ElevatedButton.icon(
                                         style: ElevatedButton.styleFrom(
                                           backgroundColor: const Color(0xFFFF8C00),
@@ -701,7 +700,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
             ),
           ),
 
-            // ── Floating Glassmorphic Dynamic Island Header (Mobile Only) ──
+            // â”€â”€ Floating Glassmorphic Dynamic Island Header (Mobile Only) â”€â”€
             if (!isDesktop)
               ValueListenableBuilder<bool>(
                 valueListenable: _headerVisibleNotifier,
@@ -885,7 +884,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                                         ),
                                       ),
                                       const Spacer(),
-                                      // Search Button 🔍 (Icon only)
+                                      // Search Button (Icon only)
                                       GestureDetector(
                                         onTap: () => setState(() => _isSearching = true),
                                         child: Container(
@@ -909,7 +908,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                                           ),
                                         ),
                                       ),
-                                      // Direct Chat Button 💬 (Icon only)
+                                      // Direct Chat Button (Icon only)
                                       GestureDetector(
                                         onTap: () {
                                           Navigator.of(context).push(
@@ -936,48 +935,6 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                                           ),
                                         ),
                                       ),
-                                       const SizedBox(width: 8),
-                                       // User Profile Avatar Shortcut
-                                       GestureDetector(
-                                         onTap: () {
-                                           if (widget.onSelectTab != null) {
-                                             widget.onSelectTab!(4);
-                                           } else {
-                                             Navigator.of(context).push(
-                                               MaterialPageRoute(builder: (_) => const ProfileScreen()),
-                                             );
-                                           }
-                                         },
-                                         child: Container(
-                                           padding: const EdgeInsets.all(1.5),
-                                           decoration: BoxDecoration(
-                                             shape: BoxShape.circle,
-                                             border: Border.all(
-                                               color: const Color(0xFF2AABEE),
-                                               width: 1.2,
-                                             ),
-                                           ),
-                                           child: CircleAvatar(
-                                             radius: 13,
-                                             backgroundColor: const Color(0xFF0E1621),
-                                             backgroundImage: authUser.photoUrl.isNotEmpty
-                                                 ? NetworkImage(authUser.photoUrl)
-                                                 : null,
-                                             child: authUser.photoUrl.isEmpty
-                                                 ? Text(
-                                                     authUser.displayName.isNotEmpty
-                                                         ? authUser.displayName[0].toUpperCase()
-                                                         : "U",
-                                                     style: const TextStyle(
-                                                       color: Color(0xFF2AABEE),
-                                                       fontSize: 11.5,
-                                                       fontWeight: FontWeight.bold,
-                                                     ),
-                                                   )
-                                                 : null,
-                                           ),
-                                         ),
-                                       ),
                                     ],
                                   ),
                                 ),
@@ -1077,14 +1034,14 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
   }
 }
 
-// ── Feed Entry Data Class ────────────────────────────────────────────────────
+// â”€â”€ Feed Entry Data Class â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _FeedEntry {
   final LinkModel? link;
   final AlbumModel? album;
   _FeedEntry({this.link, this.album}) : assert(link != null || album != null);
 }
 
-// ── Staggered Fade+Slide Animation Wrapper ───────────────────────────────────
+// â”€â”€ Staggered Fade+Slide Animation Wrapper â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _FeedItemAnimator extends StatefulWidget {
   final int index;
   final Widget child;
@@ -1096,45 +1053,53 @@ class _FeedItemAnimator extends StatefulWidget {
 
 class _FeedItemAnimatorState extends State<_FeedItemAnimator>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-  late final Animation<double> _opacity;
-  late final Animation<Offset> _slide;
+  AnimationController? _ctrl;
+  Animation<double>? _opacity;
+  Animation<Offset>? _slide;
 
   @override
   void initState() {
     super.initState();
-    final delay = Duration(milliseconds: (widget.index * 55).clamp(0, 400));
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 420),
-    );
-    _opacity = CurvedAnimation(parent: _ctrl, curve: Curves.easeOut);
-    _slide = Tween<Offset>(begin: const Offset(0, 0.06), end: Offset.zero)
-        .animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic));
-    Future.delayed(delay, () {
-      if (mounted) _ctrl.forward();
-    });
+    // Only animate the first 6 items on initial mount to ensure butter-smooth 60/120fps scrolling
+    if (widget.index < 6) {
+      final delay = Duration(milliseconds: widget.index * 35);
+      _ctrl = AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 240),
+      );
+      _opacity = CurvedAnimation(parent: _ctrl!, curve: Curves.easeOut);
+      _slide = Tween<Offset>(begin: const Offset(0, 0.04), end: Offset.zero)
+          .animate(CurvedAnimation(parent: _ctrl!, curve: Curves.easeOutQuad));
+      Future.delayed(delay, () {
+        if (mounted && _ctrl != null) _ctrl!.forward();
+      });
+    }
   }
 
   @override
   void dispose() {
-    _ctrl.dispose();
+    _ctrl?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return FadeTransition(
-      opacity: _opacity,
-      child: SlideTransition(
-        position: _slide,
-        child: widget.child,
+    if (_ctrl == null || _opacity == null || _slide == null) {
+      return RepaintBoundary(child: widget.child);
+    }
+    return RepaintBoundary(
+      child: FadeTransition(
+        opacity: _opacity!,
+        child: SlideTransition(
+          position: _slide!,
+          child: widget.child,
+        ),
       ),
     );
   }
 }
 
-// ── Section Header Widget (Telegram Style) ───────────────────────────────────
+// â”€â”€ Section Header Widget (Telegram Style) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _SectionHeader extends StatelessWidget {
   final IconData icon;
   final String title;
@@ -1240,7 +1205,7 @@ class _SectionHeader extends StatelessWidget {
   }
 }
 
-// ── Horizontal Scroll Card Widget (Telegram Card Style) ──────────────────────
+// â”€â”€ Horizontal Scroll Card Widget (Telegram Card Style) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _HorizontalCard extends StatelessWidget {
   final LinkModel link;
   final String badge;
@@ -1385,7 +1350,7 @@ class _HorizontalCard extends StatelessWidget {
   }
 }
 
-// ── Placeholder Thumbnail ────────────────────────────────────────────────────
+// â”€â”€ Placeholder Thumbnail â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _PlaceholderThumb extends StatelessWidget {
   final Color color;
   const _PlaceholderThumb({required this.color});
@@ -1407,7 +1372,7 @@ class _PlaceholderThumb extends StatelessWidget {
   }
 }
 
-// ── Favourite Channel Card (Telegram Style) ──────────────────────────────────
+// â”€â”€ Favourite Channel Card (Telegram Style) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _FavChannelCard extends StatelessWidget {
   final ChannelModel channel;
   final VoidCallback onTap;
@@ -1509,7 +1474,7 @@ class _FavChannelCard extends StatelessWidget {
   }
 }
 
-// ── Quick Feature Navigation Grid Widget (Telegram Systematic Style) ──────────
+// â”€â”€ Quick Feature Navigation Grid Widget (Telegram Systematic Style) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _HomeNavigationGrid extends StatelessWidget {
   final Function(int)? onSelectTab;
   const _HomeNavigationGrid({this.onSelectTab});
@@ -1534,6 +1499,7 @@ class _HomeNavigationGrid extends StatelessWidget {
     if (isDesktop) {
       final int cols = width >= 1450 ? 6 : 3;
       final features = [
+
         _BigFeatureCard(
           title: "HD Movies & Shows",
           subtitle: "1080p & 4K Direct Streams",
@@ -1557,7 +1523,7 @@ class _HomeNavigationGrid extends StatelessWidget {
           ),
         ),
         _BigFeatureCard(
-          title: "Watch Party 🎬",
+          title: "Watch Party",
           subtitle: "Synchronized Video Lobby",
           icon: Icons.groups_rounded,
           badgeText: "Party Room",
@@ -1596,7 +1562,7 @@ class _HomeNavigationGrid extends StatelessWidget {
           },
         ),
         _BigFeatureCard(
-          title: "Direct Chats 💬",
+          title: "Direct Chats",
           subtitle: "E2EE Encrypted Messaging",
           icon: Icons.chat_rounded,
           badgeText: "Chat & Call",
@@ -1742,7 +1708,7 @@ class _HomeNavigationGrid extends StatelessWidget {
               // 3. Direct Chats & Calling Card
               Expanded(
                 child: _BigFeatureCard(
-                  title: "Direct Chats 💬",
+                  title: "Direct Chats",
                   subtitle: "E2EE Encrypted",
                   icon: Icons.chat_rounded,
                   badgeText: "Chat & Call",
@@ -1761,7 +1727,7 @@ class _HomeNavigationGrid extends StatelessWidget {
               // 4. Watch Party Card
               Expanded(
                 child: _BigFeatureCard(
-                  title: "Watch Party 🎬",
+                  title: "Watch Party",
                   subtitle: "Live Stream Sync",
                   icon: Icons.video_camera_front_rounded,
                   badgeText: "Party Room",
@@ -1821,7 +1787,7 @@ class _BigFeatureCardState extends State<_BigFeatureCard> {
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOutCubic,
           transform: _isHovered
-              ? (Matrix4.identity()..translate(0.0, -3.0, 0.0))
+              ? Matrix4.translationValues(0.0, -3.0, 0.0)
               : Matrix4.identity(),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           decoration: BoxDecoration(
@@ -1923,7 +1889,7 @@ class _BigFeatureCardState extends State<_BigFeatureCard> {
   }
 }
 
-// ── Instagram-Style Story Bar Component ─────────────────────────────────────
+// â”€â”€ Instagram-Style Story Bar Component â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _InstagramStoryBar extends StatefulWidget {
   const _InstagramStoryBar();
 
@@ -2072,7 +2038,7 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
           _SectionHeader(
             icon: Icons.live_tv_rounded,
             title: "Featured Live TV Channels",
-            subtitle: "${_storyChannels.length} Channels • Instant Live Stream",
+            subtitle: "${_storyChannels.length} Channels â€¢ Instant Live Stream",
             color: const Color(0xFFFF8C00),
             onViewAll: () async {
               await Navigator.push(
@@ -2129,7 +2095,7 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         children: [
-          // 1. 🎬 Watch Party Story Avatar
+          // 1. Watch Party Story Avatar
           _StoryAvatar(
             title: "Party",
             icon: Icons.groups_rounded,
@@ -2145,7 +2111,7 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
             },
           ),
 
-          // 2. 📺 Live TV All Channels Story Avatar
+          // 2. Live TV Story Avatar
           _StoryAvatar(
             title: "Live TV",
             icon: Icons.live_tv_rounded,
@@ -2161,7 +2127,7 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
             },
           ),
 
-          // 3. 🎬 HD Movies Story Avatar
+          // 3. HD Movies Story Avatar
           _StoryAvatar(
             title: "HD Movies",
             icon: Icons.movie_filter_rounded,
@@ -2176,7 +2142,8 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
             },
           ),
 
-          // 4..N 📡 Channels Story Avatars
+
+          // 4..N Channels Story Avatars
           if (_isLoading)
             ...List.generate(
               5,
@@ -2224,7 +2191,7 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
   }
 }
 
-// ── Instagram Story Avatar Item Widget ──────────────────────────────────────
+// â”€â”€ Instagram Story Avatar Item Widget â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _StoryAvatar extends StatefulWidget {
   final String title;
   final IconData? icon;
@@ -2349,6 +2316,7 @@ class _StoryAvatarState extends State<_StoryAvatar> with SingleTickerProviderSta
                                   ),
                                 ),
                               )
+                            
                             : isLiveTvAll
                                 ? ClipOval(
                                     child: Container(

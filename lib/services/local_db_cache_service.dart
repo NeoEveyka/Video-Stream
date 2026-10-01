@@ -47,12 +47,21 @@ class LocalDbCacheService {
       if (await file.exists()) {
         final content = await file.readAsString();
         final List<dynamic> jsonList = jsonDecode(content);
-        final list = jsonList
+        var list = jsonList
             .map((item) => LinkModel.fromMap(
                   Map<String, dynamic>.from(item),
                   item['id']?.toString() ?? '',
                 ))
             .toList();
+        if (key == 'public') {
+          list = list.where((l) =>
+              l.isPublic &&
+              !l.id.startsWith('url_play_') &&
+              !l.id.startsWith('temp_') &&
+              !l.id.startsWith('hist_') &&
+              !l.id.startsWith('auto_play_') &&
+              !l.id.startsWith('search_play_')).toList();
+        }
         _memoryLinksCache[key] = list;
         return list;
       }
@@ -63,11 +72,20 @@ class LocalDbCacheService {
   }
 
   Future<void> saveLinks(String key, List<LinkModel> links) async {
-    _memoryLinksCache[key] = links;
+    final toSave = (key == 'public')
+        ? links.where((l) =>
+            l.isPublic &&
+            !l.id.startsWith('url_play_') &&
+            !l.id.startsWith('temp_') &&
+            !l.id.startsWith('hist_') &&
+            !l.id.startsWith('auto_play_') &&
+            !l.id.startsWith('search_play_')).toList()
+        : links;
+    _memoryLinksCache[key] = toSave;
     try {
       final dir = await _getCacheDirectory();
       final file = File(p.join(dir.path, 'links_$key.json'));
-      final jsonList = links.map((l) => l.toMap()).toList();
+      final jsonList = toSave.map((l) => l.toMap()).toList();
       await file.writeAsString(jsonEncode(jsonList));
     } catch (e) {
       debugPrint("Save cached links error ($key): $e");

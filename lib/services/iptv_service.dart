@@ -9,7 +9,16 @@ class IptvService {
 
 
 
-  // Free-TV IPTV Live Master Playlist (updated continuously on GitHub)
+  /// Primary Master Live TV Playlists (Indian Channels & YuppTV Network)
+  static const List<String> _masterPlaylists = [
+    'https://iptv-org.github.io/iptv/countries/in.m3u',
+    'https://raw.githubusercontent.com/iptv-org/iptv/master/streams/in.m3u',
+    'https://iptv-org.github.io/iptv/languages/hin.m3u',
+  ];
+
+  static const String _keyCachedLiveChannels = 'iptv_cached_live_channels_json';
+  static const String _keyCachedTimestamp = 'iptv_cached_live_channels_timestamp';
+
   // In-Memory Cache for Instant Zero-Delay Load
   static List<ChannelModel>? _cachedChannels;
 
@@ -343,15 +352,161 @@ class IptvService {
     return false;
   }
 
-  /// Fetches only the channels curated and added by Admin from Firestore & local storage
+  /// Parse raw M3U / M3U8 playlist content into structured ChannelModel list
+  static List<ChannelModel> parseM3uPlaylist(String content) {
+    final List<ChannelModel> channels = [];
+    final lines = content.split('\n');
+    String? currentName;
+    String? currentLogo;
+    String? currentGroup;
+    String? currentTvgId;
+    String? currentQuality;
+
+    for (int i = 0; i < lines.length; i++) {
+      final line = lines[i].trim();
+      if (line.isEmpty) continue;
+
+      if (line.startsWith('#EXTINF:')) {
+        final tvgIdMatch = RegExp(r'tvg-id="([^"]*)"', caseSensitive: false).firstMatch(line);
+        final logoMatch = RegExp(r'tvg-logo="([^"]*)"', caseSensitive: false).firstMatch(line);
+        final groupMatch = RegExp(r'group-title="([^"]*)"', caseSensitive: false).firstMatch(line);
+
+        final commaIdx = line.lastIndexOf(',');
+        final rawName = commaIdx != -1 ? line.substring(commaIdx + 1).trim() : 'Live Channel';
+
+        final qualMatch = RegExp(
+          r'\((?:1080p|720p|576p|480p|360p|hd|fhd|4k|uhd)\)',
+          caseSensitive: false,
+        ).firstMatch(rawName);
+        final quality = qualMatch != null
+            ? qualMatch.group(0)!.replaceAll(RegExp(r'[()]'), '').toUpperCase()
+            : 'HD';
+
+        currentName = rawName;
+        currentTvgId = tvgIdMatch?.group(1) ?? '';
+        currentLogo = logoMatch?.group(1) ?? '';
+        currentGroup = groupMatch?.group(1) ?? 'General';
+        currentQuality = quality;
+      } else if (!line.startsWith('#') && currentName != null) {
+        final streamUrl = line.trim();
+        if (streamUrl.startsWith('http') && !_deadStreamUrls.contains(streamUrl)) {
+          channels.add(
+            ChannelModel(
+              name: currentName,
+              logoUrl: currentLogo ?? '',
+              streamUrl: streamUrl,
+              country: 'IN',
+              groupTitle: currentGroup ?? 'General',
+              tvgId: currentTvgId ?? '',
+              language: 'Hindi',
+              quality: currentQuality ?? 'HD',
+              isYouTube: streamUrl.contains('youtube.com') || streamUrl.contains('youtu.be'),
+            ),
+          );
+        }
+        currentName = null;
+        currentLogo = null;
+        currentGroup = null;
+        currentTvgId = null;
+        currentQuality = null;
+      }
+    }
+    return channels;
+  }
+
+  /// Fetches the complete Live TV channels (Master Indian playlist + Custom Admin channels)
+  /// with offline local disk caching and real-time live extraction.
   static Future<List<ChannelModel>> fetchChannels({bool forceRefresh = false}) async {
+    await loadDeadUrls();
+
     if (!forceRefresh && _cachedChannels != null && _cachedChannels!.isNotEmpty) {
       return _cachedChannels!;
     }
 
+    final prefs = await SharedPreferences.getInstance();
     final customChannels = await loadCustomChannels();
-    _cachedChannels = customChannels;
-    return customChannels;
+
+    // 1. Try loading cached playlist from disk first (Instant 0ms UI load)
+    if (!forceRefresh) {
+      final cachedJson = prefs.getString(_keyCachedLiveChannels);
+      if (cachedJson != null && cachedJson.isNotEmpty) {
+        try {
+          final List<dynamic> decoded = jsonDecode(cachedJson);
+          final diskChannels = decoded.map((e) => ChannelModel.fromJson(e as Map<String, dynamic>)).toList();
+          if (diskChannels.isNotEmpty) {
+            _cachedChannels = _mergeChannels(customChannels, diskChannels);
+            // If cache timestamp is older than 24 hours, refresh in background
+            final lastTimestamp = prefs.getInt(_keyCachedTimestamp) ?? 0;
+            final now = DateTime.now().millisecondsSinceEpoch;
+            if (now - lastTimestamp > 24 * 60 * 60 * 1000) {
+              _syncChannelsFromNetwork(customChannels);
+            }
+            return _cachedChannels!;
+          }
+        } catch (_) {}
+      }
+    }
+
+    // 2. Fetch live master playlist from network
+    return await _syncChannelsFromNetwork(customChannels);
+  }
+
+  /// Merges custom channels with base playlist while deduplicating
+  static List<ChannelModel> _mergeChannels(List<ChannelModel> custom, List<ChannelModel> base) {
+    final List<ChannelModel> merged = [...custom];
+    final Set<String> seenUrls = custom.map((c) => c.streamUrl.trim().toLowerCase()).toSet();
+    final Set<String> seenKeys = custom.map((c) => normalizeChannelKey(c.name)).toSet();
+
+    for (final ch in base) {
+      final u = ch.streamUrl.trim().toLowerCase();
+      final k = normalizeChannelKey(ch.name);
+      if (u.isNotEmpty && !seenUrls.contains(u)) {
+        if (k.isEmpty || !seenKeys.contains(k)) {
+          seenUrls.add(u);
+          if (k.isNotEmpty) seenKeys.add(k);
+          merged.add(ch);
+        }
+      }
+    }
+    return merged;
+  }
+
+  /// Downloads and parses live channel catalog from remote mirror endpoints
+  static Future<List<ChannelModel>> _syncChannelsFromNetwork(List<ChannelModel> customChannels) async {
+    List<ChannelModel> fetchedChannels = [];
+
+    for (final endpoint in _masterPlaylists) {
+      try {
+        final response = await http.get(
+          Uri.parse(endpoint),
+          headers: {
+            'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          },
+        ).timeout(const Duration(seconds: 10));
+
+        if (response.statusCode == 200 && response.body.isNotEmpty) {
+          final parsed = parseM3uPlaylist(response.body);
+          if (parsed.isNotEmpty) {
+            fetchedChannels = parsed;
+            // Save to disk cache
+            try {
+              final prefs = await SharedPreferences.getInstance();
+              final encoded = jsonEncode(parsed.map((c) => c.toJson()).toList());
+              await prefs.setString(_keyCachedLiveChannels, encoded);
+              await prefs.setInt(_keyCachedTimestamp, DateTime.now().millisecondsSinceEpoch);
+            } catch (_) {}
+            break;
+          }
+        }
+      } catch (e) {
+        debugPrint('IPTV sync error for $endpoint: $e');
+      }
+    }
+
+    final merged = _mergeChannels(customChannels, fetchedChannels);
+    _cachedChannels = merged;
+    return merged;
   }
 
   /// Reports a playback failure on a stream URL for debugging and fallback handling.

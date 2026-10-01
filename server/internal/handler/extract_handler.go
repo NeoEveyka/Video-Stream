@@ -129,6 +129,22 @@ func (h *ExtractHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
+		if resp.Subtitles != nil {
+			for k, subURL := range resp.Subtitles {
+				if strings.HasPrefix(subURL, "/") {
+					resp.Subtitles[k] = fmt.Sprintf("%s://%s%s", scheme, r.Host, subURL)
+				}
+			}
+		}
+
+		if resp.Qualities != nil {
+			for k, qURL := range resp.Qualities {
+				if strings.HasPrefix(qURL, "/") {
+					resp.Qualities[k] = fmt.Sprintf("%s://%s%s", scheme, r.Host, qURL)
+				}
+			}
+		}
+
 		h.cache.Set(targetURL, resp)
 		if shared {
 			w.Header().Set("X-Cache", "COALESCED")

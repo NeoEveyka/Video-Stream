@@ -2,6 +2,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import '../../../services/chat_theme_service.dart';
 
+/// Ultra-Premium Structured Chat Wallpaper Background
+/// Features smooth ambient depth, soft vignette lighting, and a refined architectural micro-grid pattern.
 class ChatBackgroundWallpaper extends StatelessWidget {
   final Widget child;
 
@@ -21,7 +23,7 @@ class ChatBackgroundWallpaper extends StatelessWidget {
 
         return Stack(
           children: [
-            // 1. Isolate Heavy Background & Doodle Painter inside RepaintBoundary to eliminate scroll lag
+            // 1. Isolate Heavy Background & Pattern Painter inside RepaintBoundary to eliminate scroll lag
             RepaintBoundary(
               child: Stack(
                 fit: StackFit.expand,
@@ -42,62 +44,63 @@ class ChatBackgroundWallpaper extends StatelessWidget {
                       ),
                     ),
                   ] else ...[
+                    // Primary Structured Gradient Foundation
                     Container(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
                           colors: currentTheme.gradientColors,
                         ),
                       ),
                     ),
 
-                    // Dynamic Primary & Secondary Radial Glow Orbs
-                    Positioned(
-                      top: -60,
-                      right: -40,
+                    // Atmospheric Ambient Glow (Smoothly blended, no harsh circle edges)
+                    Positioned.fill(
                       child: Container(
-                        width: 260,
-                        height: 260,
                         decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: currentTheme.primaryGlow.withValues(alpha: 0.09),
-                          boxShadow: [
-                            BoxShadow(
-                              color: currentTheme.primaryGlow.withValues(alpha: 0.15),
-                              blurRadius: 110,
-                              spreadRadius: 40,
-                            ),
-                          ],
+                          gradient: RadialGradient(
+                            center: const Alignment(0.0, -0.4),
+                            radius: 1.1,
+                            colors: [
+                              currentTheme.primaryGlow.withValues(alpha: 0.10),
+                              currentTheme.secondaryGlow.withValues(alpha: 0.04),
+                              Colors.transparent,
+                            ],
+                            stops: const [0.0, 0.55, 1.0],
+                          ),
                         ),
                       ),
                     ),
-                    Positioned(
-                      bottom: 90,
-                      left: -40,
+
+                    // Soft Ambient Vignette for Header and Footer Contrast
+                    Positioned.fill(
                       child: Container(
-                        width: 230,
-                        height: 230,
                         decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: currentTheme.secondaryGlow.withValues(alpha: 0.07),
-                          boxShadow: [
-                            BoxShadow(
-                              color: currentTheme.secondaryGlow.withValues(alpha: 0.12),
-                              blurRadius: 100,
-                              spreadRadius: 35,
-                            ),
-                          ],
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.black.withValues(alpha: 0.28),
+                              Colors.transparent,
+                              Colors.transparent,
+                              Colors.black.withValues(alpha: 0.35),
+                            ],
+                            stops: const [0.0, 0.15, 0.82, 1.0],
+                          ),
                         ),
                       ),
                     ),
                   ],
 
-                  // Custom Telegram/WhatsApp Geometric Doodle Painter Overlay
+                  // Structured Architectural Grid & Micro-Matrix Pattern Overlay
                   if (themeService.isDoodleEnabled)
                     Positioned.fill(
                       child: CustomPaint(
-                        painter: _ChatDoodlePainter(opacity: themeService.doodleOpacity),
+                        painter: _StructuredChatPatternPainter(
+                          opacity: themeService.doodleOpacity,
+                          accentColor: currentTheme.accentColor,
+                        ),
                         isComplex: true,
                         willChange: false,
                       ),
@@ -115,234 +118,91 @@ class ChatBackgroundWallpaper extends StatelessWidget {
   }
 }
 
-class _ChatDoodlePainter extends CustomPainter {
+/// Structured Luxury Geometric Micro-Grid & Dot-Matrix Pattern Painter
+class _StructuredChatPatternPainter extends CustomPainter {
   final double opacity;
-  _ChatDoodlePainter({this.opacity = 0.04});
+  final Color accentColor;
+
+  _StructuredChatPatternPainter({
+    this.opacity = 0.035,
+    this.accentColor = Colors.white,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.white.withValues(alpha: opacity)
+    final effectiveOpacity = opacity.clamp(0.015, 0.08);
+
+    // Subtle grid lines
+    final linePaint = Paint()
+      ..color = Colors.white.withValues(alpha: effectiveOpacity * 0.45)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.15;
+      ..strokeWidth = 0.6;
 
-    const spacing = 72.0;
-    for (double x = 16; x < size.width + spacing; x += spacing) {
-      for (double y = 16; y < size.height + spacing; y += spacing) {
-        final patternIndex = (((x / spacing).floor() * 7) + (y / spacing).floor()) % 14;
-        canvas.save();
-        canvas.translate(x, y);
+    // Crosshairs & node points
+    final crossPaint = Paint()
+      ..color = Colors.white.withValues(alpha: effectiveOpacity * 1.2)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8;
 
-        switch (patternIndex) {
-          case 0:
-            // Cat face with ears and eyes
-            final catPath = Path()
-              ..moveTo(-9, -2)
-              ..lineTo(-11, -11)
-              ..lineTo(-3, -7)
-              ..quadraticBezierTo(0, -8, 3, -7)
-              ..lineTo(11, -11)
-              ..lineTo(9, -2)
-              ..quadraticBezierTo(10, 8, 0, 8)
-              ..quadraticBezierTo(-10, 8, -9, -2);
-            canvas.drawPath(catPath, paint);
-            canvas.drawCircle(const Offset(-4, 0), 1.2, paint);
-            canvas.drawCircle(const Offset(4, 0), 1.2, paint);
-            break;
+    // Dot matrix paint
+    final dotPaint = Paint()
+      ..color = Colors.white.withValues(alpha: effectiveOpacity * 0.9)
+      ..style = PaintingStyle.fill;
 
-          case 1:
-            // Saturn Planet with Ring
-            canvas.drawCircle(Offset.zero, 6.5, paint);
-            final ringPath = Path()
-              ..addOval(Rect.fromCenter(center: Offset.zero, width: 22, height: 7));
-            canvas.save();
-            canvas.rotate(-0.35);
-            canvas.drawPath(ringPath, paint);
-            canvas.restore();
-            break;
+    // Subtle accent diamond nodes
+    final accentDiamondPaint = Paint()
+      ..color = accentColor.withValues(alpha: effectiveOpacity * 1.5)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.75;
 
-          case 2:
-            // Gamepad Controller
-            final pad = Path()
-              ..addRRect(RRect.fromRectAndRadius(
-                Rect.fromCenter(center: Offset.zero, width: 18, height: 11),
-                const Radius.circular(5),
-              ));
-            canvas.drawPath(pad, paint);
-            // D-Pad cross
-            canvas.drawLine(const Offset(-5, -2), const Offset(-5, 2), paint);
-            canvas.drawLine(const Offset(-7, 0), const Offset(-3, 0), paint);
-            // Buttons
-            canvas.drawCircle(const Offset(5, -1), 1, paint);
-            canvas.drawCircle(const Offset(3, 1), 1, paint);
-            break;
+    const spacing = 44.0;
+    const crossSize = 3.0;
 
-          case 3:
-            // Paper Airplane
-            final plane = Path()
-              ..moveTo(-8, 6)
-              ..lineTo(8, -6)
-              ..lineTo(2, 8)
-              ..lineTo(0, 2)
-              ..close()
-              ..moveTo(8, -6)
-              ..lineTo(0, 2);
-            canvas.drawPath(plane, paint);
-            break;
+    // Draw structured horizontal & vertical subtle guide matrix
+    for (double x = 0; x <= size.width + spacing; x += spacing) {
+      for (double y = 0; y <= size.height + spacing; y += spacing) {
+        final col = (x / spacing).round();
+        final row = (y / spacing).round();
 
-          case 4:
-            // Coffee / Tea Mug with Steam
-            final cup = Path()
-              ..moveTo(-6, -4)
-              ..lineTo(-5, 5)
-              ..quadraticBezierTo(0, 7, 5, 5)
-              ..lineTo(6, -4)
+        // 1. Grid Intersection Crosshairs
+        canvas.drawLine(
+          Offset(x - crossSize, y),
+          Offset(x + crossSize, y),
+          crossPaint,
+        );
+        canvas.drawLine(
+          Offset(x, y - crossSize),
+          Offset(x, y + crossSize),
+          crossPaint,
+        );
+
+        // 2. Center Matrix Dots between grid cells
+        final centerX = x + (spacing / 2);
+        final centerY = y + (spacing / 2);
+        if (centerX < size.width && centerY < size.height) {
+          if ((col + row) % 3 == 0) {
+            // Elegant micro diamond
+            final dPath = Path()
+              ..moveTo(centerX, centerY - 2.5)
+              ..lineTo(centerX + 2.5, centerY)
+              ..lineTo(centerX, centerY + 2.5)
+              ..lineTo(centerX - 2.5, centerY)
               ..close();
-            canvas.drawPath(cup, paint);
-            // Handle
-            final handle = Path()
-              ..moveTo(6, -2)
-              ..quadraticBezierTo(9, -2, 9, 1.5)
-              ..quadraticBezierTo(9, 4, 5.5, 4);
-            canvas.drawPath(handle, paint);
-            // Steam
-            canvas.drawLine(const Offset(-2, -6), const Offset(-2, -8), paint);
-            canvas.drawLine(const Offset(2, -6), const Offset(2, -8), paint);
-            break;
-
-          case 5:
-            // Rocket with Fins
-            final rocket = Path()
-              ..moveTo(0, -9)
-              ..quadraticBezierTo(5, -2, 5, 4)
-              ..lineTo(-5, 4)
-              ..quadraticBezierTo(-5, -2, 0, -9)
-              ..close();
-            canvas.drawPath(rocket, paint);
-            // Fins
-            canvas.drawLine(const Offset(-5, 4), const Offset(-8, 7), paint);
-            canvas.drawLine(const Offset(5, 4), const Offset(8, 7), paint);
-            canvas.drawCircle(const Offset(0, -1), 2, paint);
-            break;
-
-          case 6:
-            // Musical Double Note
-            final music = Path()
-              ..addOval(Rect.fromCenter(center: const Offset(-4, 4), width: 4.5, height: 3.5))
-              ..addOval(Rect.fromCenter(center: const Offset(4, 1), width: 4.5, height: 3.5));
-            canvas.drawPath(music, paint);
-            canvas.drawLine(const Offset(-2, 4), const Offset(-2, -6), paint);
-            canvas.drawLine(const Offset(6, 1), const Offset(6, -9), paint);
-            canvas.drawLine(const Offset(-2, -6), const Offset(6, -9), paint);
-            break;
-
-          case 7:
-            // Cute Cloud with Droplets
-            final cloud = Path()
-              ..moveTo(-7, 2)
-              ..quadraticBezierTo(-9, 2, -9, 0)
-              ..quadraticBezierTo(-9, -3, -6, -3)
-              ..quadraticBezierTo(-4, -7, 0, -6)
-              ..quadraticBezierTo(5, -7, 7, -3)
-              ..quadraticBezierTo(9, -2, 9, 1)
-              ..quadraticBezierTo(9, 3, 7, 3)
-              ..lineTo(-7, 3)
-              ..close();
-            canvas.drawPath(cloud, paint);
-            canvas.drawLine(const Offset(-3, 6), const Offset(-4, 8), paint);
-            canvas.drawLine(const Offset(3, 6), const Offset(2, 8), paint);
-            break;
-
-          case 8:
-            // Crescent Moon and Tiny Star
-            final moon = Path()
-              ..moveTo(0, -7)
-              ..cubicTo(-6, -7, -8, -1, -5, 6)
-              ..cubicTo(-2, 8, 4, 7, 6, 3)
-              ..cubicTo(2, 3, 0, 1, 0, -7)
-              ..close();
-            canvas.drawPath(moon, paint);
-            // Star
-            canvas.drawLine(const Offset(5, -4), const Offset(5, -2), paint);
-            canvas.drawLine(const Offset(4, -3), const Offset(6, -3), paint);
-            break;
-
-          case 9:
-            // Heart with Sparkle
-            final heart = Path()
-              ..moveTo(0, 2)
-              ..cubicTo(-5, -3, -7, -7, -2, -7)
-              ..cubicTo(0, -7, 0, -4, 0, -4)
-              ..cubicTo(0, -4, 0, -7, 2, -7)
-              ..cubicTo(7, -7, 5, -3, 0, 2)
-              ..close();
-            canvas.drawPath(heart, paint);
-            break;
-
-          case 10:
-            // Ice Cream Cone
-            final scoop = Path()
-              ..addArc(Rect.fromCenter(center: const Offset(0, -3), width: 10, height: 10), 3.14, 3.14);
-            canvas.drawPath(scoop, paint);
-            final cone = Path()
-              ..moveTo(-5, -3)
-              ..lineTo(5, -3)
-              ..lineTo(0, 8)
-              ..close();
-            canvas.drawPath(cone, paint);
-            break;
-
-          case 11:
-            // Boat on Waves
-            final hull = Path()
-              ..moveTo(-8, 0)
-              ..lineTo(8, 0)
-              ..lineTo(5, 5)
-              ..lineTo(-5, 5)
-              ..close();
-            canvas.drawPath(hull, paint);
-            // Sail
-            canvas.drawLine(const Offset(0, 0), const Offset(0, -8), paint);
-            final sail = Path()
-              ..moveTo(0, -7)
-              ..lineTo(6, -2)
-              ..lineTo(0, -2)
-              ..close();
-            canvas.drawPath(sail, paint);
-            break;
-
-          case 12:
-            // Camera
-            final cam = Path()
-              ..addRRect(RRect.fromRectAndRadius(
-                Rect.fromCenter(center: const Offset(0, 1), width: 16, height: 11),
-                const Radius.circular(3),
-              ));
-            canvas.drawPath(cam, paint);
-            canvas.drawCircle(const Offset(0, 1), 3, paint);
-            final flash = Path()..moveTo(-3, -4.5)..lineTo(3, -4.5)..lineTo(2, -6)..lineTo(-2, -6)..close();
-            canvas.drawPath(flash, paint);
-            break;
-
-          case 13:
-          default:
-            // Headphones
-            final band = Path()
-              ..addArc(Rect.fromCenter(center: const Offset(0, -1), width: 14, height: 14), 3.14, 3.14);
-            canvas.drawPath(band, paint);
-            canvas.drawRRect(RRect.fromRectAndRadius(
-              Rect.fromCenter(center: const Offset(-7, 2), width: 4, height: 7),
-              const Radius.circular(2),
-            ), paint);
-            canvas.drawRRect(RRect.fromRectAndRadius(
-              Rect.fromCenter(center: const Offset(7, 2), width: 4, height: 7),
-              const Radius.circular(2),
-            ), paint);
-            break;
+            canvas.drawPath(dPath, accentDiamondPaint);
+          } else {
+            // Crisp micro dot
+            canvas.drawCircle(Offset(centerX, centerY), 0.9, dotPaint);
+          }
         }
-
-        canvas.restore();
       }
+    }
+
+    // Draw ultra-light subtle structured line grid in background
+    for (double x = 0; x <= size.width; x += spacing) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), linePaint);
+    }
+    for (double y = 0; y <= size.height; y += spacing) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
     }
   }
 

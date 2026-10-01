@@ -59,7 +59,17 @@ class CloudflareDbService {
     return _linksCache[userId] ?? [];
   }
 
+  static bool _isTempId(String id) {
+    return id.startsWith('url_play_') ||
+        id.startsWith('temp_') ||
+        id.startsWith('hist_') ||
+        id.startsWith('auto_play_') ||
+        id.startsWith('search_play_');
+  }
+
   Future<void> addLink(LinkModel link) async {
+    if (_isTempId(link.id)) return;
+
     final curList = <LinkModel>[link, ...(_linksCache[link.userId] ?? [])];
     _linksCache[link.userId] = curList;
     await _localCache.saveLinks(link.userId, curList);
@@ -95,6 +105,8 @@ class CloudflareDbService {
   }
 
   Future<void> updateLink(LinkModel link) async {
+    if (_isTempId(link.id)) return;
+
     final list = _linksCache[link.userId] ?? [];
     final idx = list.indexWhere((l) => l.id == link.id);
     if (idx != -1) {
@@ -162,12 +174,16 @@ class CloudflareDbService {
 
   /// 0ms Light-Speed Stream: Emits local cached links instantly, then emits fresh from server
   Stream<List<LinkModel>> getPublicLinksStream() async* {
-    final cached = _linksCache['public'] ?? await _localCache.loadLinks('public');
+    final cached = (_linksCache['public'] ?? await _localCache.loadLinks('public'))
+        .where((l) => l.isPublic && !_isTempId(l.id))
+        .toList();
     if (cached.isNotEmpty) {
       _linksCache['public'] = cached;
       yield cached;
     }
-    final fresh = await getLinks('public');
+    final fresh = (await getLinks('public'))
+        .where((l) => l.isPublic && !_isTempId(l.id))
+        .toList();
     yield fresh;
   }
 

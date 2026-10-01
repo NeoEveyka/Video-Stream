@@ -5,6 +5,14 @@ class AppConstants {
   static const String appName = "EV";
   static const String appVersion = "1.0.0";
 
+  // ── GitHub Public Releases & In-App Auto-Update ────────────────────────
+  static const String githubOwner = "Rohanbania009";
+  static const String githubRepo = "EV-Public";
+  static const String githubReleasesApiUrl =
+      "https://api.github.com/repos/$githubOwner/$githubRepo/releases/latest";
+  static const String githubReleasesWebUrl =
+      "https://github.com/$githubOwner/$githubRepo/releases";
+
   // Go High-Speed Video Engine Endpoint (Live Cloud Server)
   static const String goBackendUrl = "https://go-video-stream-server.onrender.com";
   // For local USB adb reverse debugging use: "http://localhost:8080"
@@ -177,3 +185,7 @@ class AppColors {
     ),
   ];
 }
+
+/// Global notifier — HomeFeedScreen controls visibility, MainLayoutScreen listens
+final ValueNotifier<bool> scrollBarVisible = ValueNotifier<bool>(true);
+

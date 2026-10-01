@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:ui';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -23,6 +24,10 @@ class FullScreenVideoPlayer extends StatefulWidget {
   final Map<String, String> qualities;
   final String selectedQuality;
   final Function(String label, String url)? onQualityChanged;
+  final Map<String, String> subtitles;
+  final String selectedSubtitle;
+  final Function(String lang, String url)? onSubtitleChanged;
+  final String activeSubtitleText;
   final List<String> audioTracks;
   final String selectedAudioTrack;
   final Function(String track)? onAudioTrackChanged;
@@ -39,6 +44,10 @@ class FullScreenVideoPlayer extends StatefulWidget {
     this.qualities = const {},
     this.selectedQuality = 'Auto (Adaptive)',
     this.onQualityChanged,
+    this.subtitles = const {},
+    this.selectedSubtitle = 'Off',
+    this.onSubtitleChanged,
+    this.activeSubtitleText = '',
     this.audioTracks = const [],
     this.selectedAudioTrack = 'Default',
     this.onAudioTrackChanged,
@@ -57,10 +66,19 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
       MethodChannel('video.play.in.link_saver/media_scanner');
 
   late final TransformationController _transformationController;
+  late final FocusNode _focusNode;
+
+  bool get _isDesktop =>
+      !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
 
   bool _showControls = true;
   double _zoomScale = 1.0;
   BoxFit _videoFit = BoxFit.contain;
+
+  // Desktop Mouse Cursor Auto-Hide
+  bool _isMouseCursorHidden = false;
+  Timer? _mouseHideTimer;
+  double _lastUnmutedVolume = 0.5;
 
   // Screen Lock State
   bool _isLocked = false;
@@ -103,6 +121,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
   double _currentPlaybackSpeed = 1.0;
   bool _isLongPressBoosting = false;
   late String _activeQuality;
+  late String _activeSubtitle;
   late String _activeAudioTrack;
   late FullScreenOrientationMode _orientationMode;
 
@@ -119,6 +138,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
 
   void _applyOrientation(FullScreenOrientationMode mode) {
     _orientationMode = mode;
+    if (_isDesktop) return; // Desktop window size is managed by OS windowing
     switch (mode) {
       case FullScreenOrientationMode.sensor:
         SystemChrome.setPreferredOrientations([
@@ -145,6 +165,291 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
         ]);
         break;
     }
+  }
+
+  void _zoomByStep(double delta) {
+    if (_isLocked) return;
+    final newScale = (_zoomScale + delta).clamp(1.0, 5.0);
+    if ((newScale - _zoomScale).abs() < 0.01) return;
+
+    setState(() {
+      _zoomScale = newScale;
+      if (_zoomScale <= 1.0) {
+        _transformationController.value = Matrix4.identity();
+        _showToast("Zoom: 1.0x (Original)", Icons.zoom_out_rounded);
+      } else {
+        _transformationController.value = Matrix4.diagonal3Values(_zoomScale, _zoomScale, 1.0);
+        _showToast("Zoom: ${_zoomScale.toStringAsFixed(1)}x", Icons.zoom_in_rounded);
+      }
+    });
+  }
+
+  void _resetZoom() {
+    if (_isLocked) return;
+    setState(() {
+      _zoomScale = 1.0;
+      _transformationController.value = Matrix4.identity();
+      _showToast("Zoom: 1.0x (Reset)", Icons.zoom_out_rounded);
+    });
+  }
+
+  void _adjustVolumeDesktop(double delta) {
+    if (_isLocked) return;
+    final newVol = (_volume + delta).clamp(0.0, 1.0);
+    _volume = newVol;
+    widget.controller.setVolume(_volume);
+    _verticalHUDTimer?.cancel();
+    setState(() {
+      _showVolumeHUD = true;
+      _showBrightnessHUD = false;
+    });
+    _verticalHUDTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted) {
+        setState(() {
+          _showVolumeHUD = false;
+        });
+      }
+    });
+  }
+
+  void _toggleMuteDesktop() {
+    if (_isLocked) return;
+    if (_volume > 0) {
+      _lastUnmutedVolume = _volume;
+      _volume = 0.0;
+      widget.controller.setVolume(0.0);
+      _showToast("Muted", Icons.volume_off_rounded);
+    } else {
+      _volume = _lastUnmutedVolume > 0 ? _lastUnmutedVolume : 0.5;
+      widget.controller.setVolume(_volume);
+      _showToast("Unmuted (${(_volume * 100).toInt()}%)", Icons.volume_up_rounded);
+    }
+    _verticalHUDTimer?.cancel();
+    setState(() {
+      _showVolumeHUD = true;
+      _showBrightnessHUD = false;
+    });
+    _verticalHUDTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted) {
+        setState(() {
+          _showVolumeHUD = false;
+        });
+      }
+    });
+  }
+
+  void _seekRelative(int seconds) {
+    if (_isLocked) return;
+    final val = widget.controller.value;
+    if (!val.isInitialized) return;
+    final pos = val.position;
+    final dur = val.duration;
+    final target = pos + Duration(seconds: seconds);
+    final clamped = target < Duration.zero
+        ? Duration.zero
+        : (dur > Duration.zero && target > dur ? dur : target);
+    widget.controller.seekTo(clamped);
+
+    _doubleTapTimer?.cancel();
+    if (seconds < 0) {
+      setState(() {
+        _showDoubleTapLeft = true;
+        _showDoubleTapRight = false;
+      });
+    } else {
+      setState(() {
+        _showDoubleTapRight = true;
+        _showDoubleTapLeft = false;
+      });
+    }
+    _doubleTapTimer = Timer(const Duration(milliseconds: 650), () {
+      if (mounted) {
+        setState(() {
+          _showDoubleTapLeft = false;
+          _showDoubleTapRight = false;
+        });
+      }
+    });
+  }
+
+  KeyEventResult _handleDesktopKeyEvent(KeyDownEvent event) {
+    final key = event.logicalKey;
+
+    // If locked, only allow 'L' or 'Escape' to unlock
+    if (_isLocked) {
+      if (key == LogicalKeyboardKey.keyL || key == LogicalKeyboardKey.escape) {
+        _toggleLock();
+        return KeyEventResult.handled;
+      }
+      _showToast("Screen is locked. Press 'L' to unlock.", Icons.lock_outline_rounded);
+      return KeyEventResult.handled;
+    }
+
+    if (key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.keyK) {
+      _togglePlay();
+      return KeyEventResult.handled;
+    } else if (key == LogicalKeyboardKey.keyF || key == LogicalKeyboardKey.f11) {
+      _exitFullScreen(context);
+      return KeyEventResult.handled;
+    } else if (key == LogicalKeyboardKey.escape) {
+      _exitFullScreen(context);
+      return KeyEventResult.handled;
+    } else if (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.keyJ) {
+      _seekRelative(-10);
+      return KeyEventResult.handled;
+    } else if (key == LogicalKeyboardKey.arrowRight) {
+      _seekRelative(10);
+      return KeyEventResult.handled;
+    } else if (key == LogicalKeyboardKey.arrowUp) {
+      _adjustVolumeDesktop(0.05);
+      return KeyEventResult.handled;
+    } else if (key == LogicalKeyboardKey.arrowDown) {
+      _adjustVolumeDesktop(-0.05);
+      return KeyEventResult.handled;
+    } else if (key == LogicalKeyboardKey.keyM) {
+      _toggleMuteDesktop();
+      return KeyEventResult.handled;
+    } else if (key == LogicalKeyboardKey.keyL) {
+      _toggleLock();
+      return KeyEventResult.handled;
+    } else if (key == LogicalKeyboardKey.keyC || key == LogicalKeyboardKey.keyZ) {
+      _cycleFitMode();
+      return KeyEventResult.handled;
+    } else if (key == LogicalKeyboardKey.equal ||
+        key == LogicalKeyboardKey.numpadAdd ||
+        key == LogicalKeyboardKey.add) {
+      _zoomByStep(0.25);
+      return KeyEventResult.handled;
+    } else if (key == LogicalKeyboardKey.minus ||
+        key == LogicalKeyboardKey.numpadSubtract) {
+      _zoomByStep(-0.25);
+      return KeyEventResult.handled;
+    } else if (key == LogicalKeyboardKey.digit0 ||
+        key == LogicalKeyboardKey.numpad0) {
+      _resetZoom();
+      return KeyEventResult.handled;
+    } else if (key == LogicalKeyboardKey.keyN && widget.hasNext) {
+      widget.onNext?.call();
+      return KeyEventResult.handled;
+    } else if (key == LogicalKeyboardKey.keyP && widget.hasPrevious) {
+      widget.onPrevious?.call();
+      return KeyEventResult.handled;
+    } else if (key == LogicalKeyboardKey.slash ||
+        key == LogicalKeyboardKey.keyH) {
+      _showShortcutsDialog();
+      return KeyEventResult.handled;
+    }
+
+    return KeyEventResult.ignored;
+  }
+
+  void _onMouseMove() {
+    if (_isMouseCursorHidden || !_showControls) {
+      setState(() {
+        _isMouseCursorHidden = false;
+        _showControls = true;
+      });
+    }
+    _resetMouseHideTimer();
+  }
+
+  void _resetMouseHideTimer() {
+    _mouseHideTimer?.cancel();
+    if (widget.controller.value.isPlaying && !_isLocked) {
+      _mouseHideTimer = Timer(const Duration(milliseconds: 2800), () {
+        if (mounted && widget.controller.value.isPlaying && !_isLocked) {
+          setState(() {
+            _showControls = false;
+            _isMouseCursorHidden = true;
+          });
+        }
+      });
+    }
+  }
+
+  void _showShortcutsDialog() {
+    showDialog(
+      context: context,
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+        child: AlertDialog(
+          backgroundColor: const Color(0xFF1E1E2E).withValues(alpha: 0.95),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: Colors.white.withValues(alpha: 0.15)),
+          ),
+          title: Row(
+            children: const [
+              Icon(Icons.keyboard_rounded, color: Colors.tealAccent, size: 24),
+              SizedBox(width: 10),
+              Text(
+                "Keyboard Shortcuts (PC)",
+                style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _buildShortcutRow("Space / K", "Play / Pause"),
+                  _buildShortcutRow("F / F11", "Toggle Fullscreen"),
+                  _buildShortcutRow("Esc", "Exit Fullscreen / Unlock"),
+                  _buildShortcutRow("L", "Lock / Unlock Controls"),
+                  _buildShortcutRow("← / → (or J / L)", "Seek -10s / +10s"),
+                  _buildShortcutRow("↑ / ↓", "Volume Up / Down (5%)"),
+                  _buildShortcutRow("M", "Mute / Unmute"),
+                  _buildShortcutRow("Ctrl + Scroll / (+ / -)", "Zoom In / Out (Pinch)"),
+                  _buildShortcutRow("0", "Reset Zoom (1.0x)"),
+                  _buildShortcutRow("C / Z", "Cycle Fit Mode (Fit/Stretch/Fill)"),
+                  _buildShortcutRow("N / P", "Next / Previous Video"),
+                  _buildShortcutRow("Double Click", "Toggle Fullscreen"),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text("Got It", style: TextStyle(color: Colors.tealAccent, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildShortcutRow(String keyCombo, String description) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4.5),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
+            ),
+            child: Text(
+              keyCombo,
+              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600, fontFamily: 'monospace'),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              description,
+              textAlign: TextAlign.right,
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 13),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   void _onControllerInitCheck() {
@@ -244,25 +549,31 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
   @override
   void initState() {
     super.initState();
+    _focusNode = FocusNode();
     try {
       WakelockPlus.enable();
     } catch (_) {}
     _activeQuality = widget.selectedQuality;
+    _activeSubtitle = widget.selectedSubtitle;
     _activeAudioTrack = widget.selectedAudioTrack;
     _transformationController = TransformationController();
 
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-      systemNavigationBarColor: Colors.transparent,
-      systemNavigationBarDividerColor: Colors.transparent,
-    ));
+    if (!_isDesktop) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarDividerColor: Colors.transparent,
+      ));
 
-    _orientationMode = widget.isPortrait
-        ? FullScreenOrientationMode.portrait
-        : FullScreenOrientationMode.landscapeLeft;
-    _applyOrientation(_orientationMode);
+      _orientationMode = widget.isPortrait
+          ? FullScreenOrientationMode.portrait
+          : FullScreenOrientationMode.landscapeLeft;
+      _applyOrientation(_orientationMode);
+    } else {
+      _orientationMode = FullScreenOrientationMode.landscapeLeft;
+    }
 
     // Apply persisted preferred playback speed
     _currentPlaybackSpeed = PlaybackSettingsService.preferredPlaybackSpeed;
@@ -274,6 +585,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _initSystemLevels();
+        _resetMouseHideTimer();
       }
     });
   }
@@ -298,18 +610,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     }
   }
 
-  @override
-  void dispose() {
-    try {
-      widget.controller.removeListener(_onControllerInitCheck);
-    } catch (_) {}
-    _transformationController.dispose();
-    _swipeHUDTimer?.cancel();
-    _verticalHUDTimer?.cancel();
-    _lockOverlayTimer?.cancel();
-    _toastHUDTimer?.cancel();
-    _doubleTapTimer?.cancel();
-
+  void _restoreNormalScreenSystemUi() {
     try {
       WakelockPlus.disable();
     } catch (_) {}
@@ -318,7 +619,6 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
         _platformChannel.invokeMethod('resetBrightness').catchError((_) => null);
       }
     } catch (_) {}
-
     try {
       if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -326,8 +626,42 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
           DeviceOrientation.portraitUp,
           DeviceOrientation.portraitDown,
         ]);
+        SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: Brightness.light,
+          systemNavigationBarColor: Colors.black,
+          systemNavigationBarIconBrightness: Brightness.light,
+        ));
       }
     } catch (_) {}
+  }
+
+  void _exitFullScreen(BuildContext context) {
+    if (_isLocked) {
+      _showToast("Screen is locked. Press 'L' to unlock.", Icons.lock_outline_rounded);
+      return;
+    }
+    _restoreNormalScreenSystemUi();
+    if (Navigator.canPop(context)) {
+      Navigator.pop(context);
+    }
+  }
+
+  @override
+  void dispose() {
+    try {
+      widget.controller.removeListener(_onControllerInitCheck);
+    } catch (_) {}
+    _focusNode.dispose();
+    _transformationController.dispose();
+    _mouseHideTimer?.cancel();
+    _swipeHUDTimer?.cancel();
+    _verticalHUDTimer?.cancel();
+    _lockOverlayTimer?.cancel();
+    _toastHUDTimer?.cancel();
+    _doubleTapTimer?.cancel();
+
+    _restoreNormalScreenSystemUi();
     super.dispose();
   }
 
@@ -951,110 +1285,274 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     );
   }
 
+  void _showSubtitleSelector(BuildContext context) {
+    if (widget.subtitles.isEmpty) {
+      _showToast("No Subtitles Available", Icons.closed_caption_disabled_rounded);
+      return;
+    }
+
+    final isLandscape = MediaQuery.of(context).orientation == Orientation.landscape;
+    final screenHeight = MediaQuery.of(context).size.height;
+
+    final allSubs = <String, String>{
+      'Off': '',
+      ...widget.subtitles,
+    };
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return Center(
+          child: Container(
+            constraints: BoxConstraints(
+              maxHeight: isLandscape ? screenHeight * 0.75 : screenHeight * 0.55,
+              maxWidth: 420,
+            ),
+            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFF14141E).withValues(alpha: 0.96),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: Colors.white24, width: 1.0),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.6),
+                  blurRadius: 20,
+                  spreadRadius: 2,
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 10, bottom: 6),
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.white30,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.closed_caption_rounded, color: Colors.white, size: 20),
+                      const SizedBox(width: 8),
+                      const Text(
+                        "Subtitles / Closed Captions",
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 18),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(color: Colors.white12, height: 1),
+                Flexible(
+                  child: SingleChildScrollView(
+                    physics: const BouncingScrollPhysics(),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: allSubs.entries.map((entry) {
+                        final isSelected = _activeSubtitle.toLowerCase() == entry.key.toLowerCase();
+                        return InkWell(
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            setState(() => _activeSubtitle = entry.key);
+                            widget.onSubtitleChanged?.call(entry.key, entry.value);
+                            _showToast(entry.key == 'Off' ? "Subtitles: Off" : "Subtitles: ${entry.key}", Icons.closed_caption_rounded);
+                          },
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            margin: const EdgeInsets.symmetric(vertical: 2.5),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                            decoration: BoxDecoration(
+                              color: isSelected ? Colors.white.withValues(alpha: 0.14) : Colors.transparent,
+                              borderRadius: BorderRadius.circular(12),
+                              border: isSelected
+                                  ? Border.all(color: Colors.white38, width: 1.0)
+                                  : Border.all(color: Colors.transparent, width: 1.0),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  isSelected
+                                      ? Icons.check_circle_rounded
+                                      : Icons.radio_button_unchecked_rounded,
+                                  color: isSelected ? Colors.redAccent : Colors.white38,
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    entry.key,
+                                    style: TextStyle(
+                                      color: isSelected ? Colors.white : Colors.white70,
+                                      fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                ),
+                                if (isSelected && entry.key != 'Off')
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.redAccent.withValues(alpha: 0.3),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: const Text(
+                                      "Active",
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final screenSize = MediaQuery.of(context).size;
 
-    return Theme(
-      data: ThemeData.dark(useMaterial3: true).copyWith(
-        scaffoldBackgroundColor: Colors.black,
-        canvasColor: Colors.black,
-      ),
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        body: Container(
-          color: Colors.black,
-          child: GestureDetector(
-            onTap: _onScreenTap,
-            onLongPressStart: _onLongPressStart,
-            onLongPressEnd: _onLongPressEnd,
-            onDoubleTapDown: (details) => _onDoubleTapDown(details, screenSize.width),
-            onHorizontalDragStart: _onHorizontalDragStart,
-            onHorizontalDragUpdate: _onHorizontalDragUpdate,
-            onHorizontalDragEnd: _onHorizontalDragEnd,
-            onVerticalDragStart: (details) => _onVerticalDragStart(details, screenSize.width),
-            onVerticalDragUpdate: (details) => _onVerticalDragUpdate(details, screenSize.height),
-            onVerticalDragEnd: _onVerticalDragEnd,
-            child: Stack(
-              children: [
-                // ── Video Stream Surface ─────────────────────────────────────────
-                Center(
-                  child: Container(
-                    color: Colors.black,
-                    child: SizedBox.expand(
-                      child: InteractiveViewer(
-                        transformationController: _transformationController,
-                        clipBehavior: Clip.none,
-                        minScale: 1.0,
-                        maxScale: 5.0,
-                        panEnabled: !_isLocked,
-                        scaleEnabled: !_isLocked,
-                        onInteractionUpdate: (details) {
-                          if (!_isLocked) {
-                            final currentScale = _transformationController.value.getMaxScaleOnAxis();
-                            if ((currentScale - _zoomScale).abs() > 0.08) {
-                              _zoomScale = currentScale;
-                              if (_zoomScale > 1.08) {
-                                _showToast("Zoom ${_zoomScale.toStringAsFixed(1)}x", Icons.zoom_in_rounded);
-                              } else if ((_zoomScale - 1.0).abs() <= 0.05) {
-                                _showToast("Original Size (1.0x)", Icons.zoom_out_rounded);
+    return PopScope(
+      canPop: !_isLocked,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && _isLocked) {
+          _showToast("Screen is locked. Press 'L' to unlock.", Icons.lock_outline_rounded);
+          return;
+        }
+        if (didPop) {
+          _restoreNormalScreenSystemUi();
+        }
+      },
+      child: Focus(
+        autofocus: true,
+        focusNode: _focusNode,
+        onKeyEvent: (node, event) {
+          if (event is KeyDownEvent) {
+            return _handleDesktopKeyEvent(event);
+          }
+          return KeyEventResult.ignored;
+        },
+        child: MouseRegion(
+          cursor: (_isDesktop && _isMouseCursorHidden && !_showControls)
+              ? SystemMouseCursors.none
+              : SystemMouseCursors.basic,
+          onHover: (_) => _onMouseMove(),
+          child: Listener(
+            onPointerSignal: (pointerSignal) {
+              if (pointerSignal is PointerScrollEvent) {
+                if (HardwareKeyboard.instance.isControlPressed) {
+                  // Ctrl + Mouse Wheel = Smooth Zoom In / Out
+                  if (pointerSignal.scrollDelta.dy < 0) {
+                    _zoomByStep(0.25);
+                  } else if (pointerSignal.scrollDelta.dy > 0) {
+                    _zoomByStep(-0.25);
+                  }
+                } else {
+                  // Regular Mouse Wheel = Volume Up / Down
+                  if (pointerSignal.scrollDelta.dy < 0) {
+                    _adjustVolumeDesktop(0.05);
+                  } else if (pointerSignal.scrollDelta.dy > 0) {
+                    _adjustVolumeDesktop(-0.05);
+                  }
+                }
+              }
+            },
+            child: Theme(
+              data: ThemeData.dark(useMaterial3: true).copyWith(
+                scaffoldBackgroundColor: Colors.black,
+                canvasColor: Colors.black,
+              ),
+              child: Scaffold(
+                backgroundColor: Colors.black,
+                body: Container(
+                  color: Colors.black,
+                  child: GestureDetector(
+                    onTap: _onScreenTap,
+                    onDoubleTap: () {
+                      if (_isDesktop) {
+                        _exitFullScreen(context);
+                      }
+                    },
+                    onLongPressStart: _onLongPressStart,
+                    onLongPressEnd: _onLongPressEnd,
+                    onDoubleTapDown: (details) {
+                      if (!_isDesktop) {
+                        _onDoubleTapDown(details, screenSize.width);
+                      }
+                    },
+                    onHorizontalDragStart: _onHorizontalDragStart,
+                    onHorizontalDragUpdate: _onHorizontalDragUpdate,
+                    onHorizontalDragEnd: _onHorizontalDragEnd,
+                    onVerticalDragStart: (details) => _onVerticalDragStart(details, screenSize.width),
+                    onVerticalDragUpdate: (details) => _onVerticalDragUpdate(details, screenSize.height),
+                    onVerticalDragEnd: _onVerticalDragEnd,
+                    child: Stack(
+                      children: [
+                  // ── Video Stream Surface ─────────────────────────────────────────
+                  Center(
+                    child: Container(
+                      color: Colors.black,
+                      child: SizedBox.expand(
+                        child: InteractiveViewer(
+                          transformationController: _transformationController,
+                          clipBehavior: Clip.none,
+                          minScale: 1.0,
+                          maxScale: 5.0,
+                          panEnabled: !_isLocked,
+                          scaleEnabled: !_isLocked,
+                          onInteractionUpdate: (details) {
+                            if (!_isLocked) {
+                              final currentScale = _transformationController.value.getMaxScaleOnAxis();
+                              if ((currentScale - _zoomScale).abs() > 0.08) {
+                                _zoomScale = currentScale;
+                                if (_zoomScale > 1.08) {
+                                  _showToast("Zoom ${_zoomScale.toStringAsFixed(1)}x", Icons.zoom_in_rounded);
+                                } else if ((_zoomScale - 1.0).abs() <= 0.05) {
+                                  _showToast("Original Size (1.0x)", Icons.zoom_out_rounded);
+                                }
                               }
                             }
-                          }
-                        },
-                        child: ValueListenableBuilder<VideoPlayerValue>(
-                          valueListenable: widget.controller,
-                          child: RepaintBoundary(
-                            child: VideoPlayer(widget.controller),
-                          ),
-                          builder: (context, value, videoWidget) {
-                            if (!value.isInitialized || value.hasError) {
-                              return Container(
-                                color: Colors.black,
-                                alignment: Alignment.center,
-                                child: const CircularProgressIndicator(
-                                  strokeWidth: 2.5,
-                                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                                ),
-                              );
-                            }
-
-                            final double aspectRatio = value.aspectRatio > 0
-                                ? value.aspectRatio
-                                : (value.size.width > 0 && value.size.height > 0
-                                    ? value.size.width / value.size.height
-                                    : 16 / 9);
-
-                            final double width = value.size.width > 0 ? value.size.width : 1280.0;
-                            final double height = value.size.height > 0
-                                ? value.size.height
-                                : (width / (aspectRatio > 0 ? aspectRatio : 1.777));
-
-                            return Container(
-                              color: Colors.black,
-                              child: Center(
-                                child: SizedBox.expand(
-                                  child: FittedBox(
-                                    fit: _videoFit,
-                                    clipBehavior: Clip.none,
-                                    child: SizedBox(
-                                      width: width,
-                                      height: height,
-                                      child: AspectRatio(
-                                        aspectRatio: aspectRatio,
-                                        child: videoWidget ?? VideoPlayer(widget.controller),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            );
                           },
+                          child: _FullscreenVideoRenderer(
+                            controller: widget.controller,
+                            fit: _videoFit,
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
 
                 // ── 🚀 2X Fast Forward Glowing Badge (On Long Press) ─────────
                 if (_isLongPressBoosting)
@@ -1448,6 +1946,37 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                     ),
                   ),
 
+                // ── 💬 Subtitle / Closed Caption Overlay ─────────────────────────
+                if (widget.activeSubtitleText.isNotEmpty && _activeSubtitle != "Off")
+                  Positioned(
+                    bottom: _showControls ? 95 : 36,
+                    left: 32,
+                    right: 32,
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.78),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.white12, width: 0.5),
+                        ),
+                        child: Text(
+                          widget.activeSubtitleText,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16.0,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.3,
+                            shadows: [
+                              Shadow(color: Colors.black, blurRadius: 4, offset: Offset(1, 1)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
                 // ── Floating Unlock Button (Visible when locked and screen tapped)
                 if (_isLocked && _showLockOverlay)
                   Positioned(
@@ -1532,7 +2061,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                               IconButton(
                                 visualDensity: VisualDensity.compact,
                                 icon: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 24),
-                                onPressed: () => Navigator.pop(context),
+                                onPressed: () => _exitFullScreen(context),
                                 tooltip: "Back",
                               ),
                               const SizedBox(width: 4),
@@ -1636,6 +2165,48 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                                 ),
                                 const SizedBox(width: 6),
 
+                                // 2b. Subtitles / CC Selector Chip
+                                if (widget.subtitles.isNotEmpty) ...[
+                                  InkWell(
+                                    onTap: () => _showSubtitleSelector(context),
+                                    borderRadius: BorderRadius.circular(16),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                      decoration: BoxDecoration(
+                                        color: _activeSubtitle != "Off"
+                                            ? Colors.redAccent.withValues(alpha: 0.35)
+                                            : Colors.white.withValues(alpha: 0.18),
+                                        borderRadius: BorderRadius.circular(16),
+                                        border: Border.all(
+                                          color: _activeSubtitle != "Off" ? Colors.redAccent : Colors.white24,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            _activeSubtitle != "Off"
+                                                ? Icons.closed_caption_rounded
+                                                : Icons.closed_caption_outlined,
+                                            color: Colors.white,
+                                            size: 15,
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            _activeSubtitle != "Off" ? _activeSubtitle : "CC",
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
+
                                 // 3. Playback Speed Selector
                                 InkWell(
                                   onTap: () => _showSpeedSelector(context),
@@ -1730,6 +2301,77 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                                     ),
                                   ),
                                 ),
+
+                                const SizedBox(width: 6),
+
+                                // 6. Interactive Zoom Controls (Pinch to Zoom & Clickable Levels)
+                                GestureDetector(
+                                  onTap: () {
+                                    if (_zoomScale > 1.05) {
+                                      _resetZoom();
+                                    } else {
+                                      _zoomByStep(0.5);
+                                    }
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                    decoration: BoxDecoration(
+                                      color: _zoomScale > 1.05
+                                          ? Colors.deepOrangeAccent.withValues(alpha: 0.35)
+                                          : Colors.white.withValues(alpha: 0.18),
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(
+                                        color: _zoomScale > 1.05 ? Colors.deepOrangeAccent : Colors.white24,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          _zoomScale > 1.05 ? Icons.zoom_out_map_rounded : Icons.zoom_in_rounded,
+                                          color: Colors.white,
+                                          size: 14,
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          "${_zoomScale.toStringAsFixed(1)}x",
+                                          style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.bold),
+                                        ),
+                                        if (_zoomScale > 1.05) ...[
+                                          const SizedBox(width: 4),
+                                          GestureDetector(
+                                            onTap: _resetZoom,
+                                            child: const Icon(Icons.close_rounded, color: Colors.white70, size: 13),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ),
+
+                                // 7. PC Shortcuts Guide Chip
+                                if (_isDesktop) ...[
+                                  const SizedBox(width: 6),
+                                  GestureDetector(
+                                    onTap: _showShortcutsDialog,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withValues(alpha: 0.18),
+                                        borderRadius: BorderRadius.circular(16),
+                                        border: Border.all(color: Colors.white24),
+                                      ),
+                                      child: const Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.keyboard_rounded, color: Colors.white, size: 14),
+                                          SizedBox(width: 5),
+                                          Text("KEYS", style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.bold)),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -1951,13 +2593,142 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                         const SizedBox(width: 8),
                         IconButton(
                           icon: const Icon(Icons.fullscreen_exit_rounded, color: Colors.white, size: 24),
-                          onPressed: () => Navigator.pop(context),
+                          onPressed: () => _exitFullScreen(context),
                         ),
                       ],
                     ),
                   ),
                 ],
               ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  ),
+  ),
+  ),
+);
+}
+}
+
+/// 🚀 Isolated high-performance video surface for fullscreen rendering.
+/// Only rebuilds when initialization status, aspect ratio, or error changes,
+/// eliminating all 60fps frame-tick rebuild overhead during smooth playback.
+class _FullscreenVideoRenderer extends StatefulWidget {
+  final VideoPlayerController controller;
+  final BoxFit fit;
+
+  const _FullscreenVideoRenderer({
+    required this.controller,
+    required this.fit,
+  });
+
+  @override
+  State<_FullscreenVideoRenderer> createState() => _FullscreenVideoRendererState();
+}
+
+class _FullscreenVideoRendererState extends State<_FullscreenVideoRenderer> {
+  bool _isInitialized = false;
+  bool _hasError = false;
+  double _aspectRatio = 16 / 9;
+  Size _size = Size.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncState();
+    widget.controller.addListener(_checkStateChanges);
+  }
+
+  @override
+  void didUpdateWidget(covariant _FullscreenVideoRenderer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_checkStateChanges);
+      _syncState();
+      widget.controller.addListener(_checkStateChanges);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_checkStateChanges);
+    super.dispose();
+  }
+
+  void _syncState() {
+    final val = widget.controller.value;
+    _isInitialized = val.isInitialized;
+    _hasError = val.hasError;
+    _size = val.size;
+    _aspectRatio = val.aspectRatio > 0
+        ? val.aspectRatio
+        : (val.size.width > 0 && val.size.height > 0
+            ? val.size.width / val.size.height
+            : 16 / 9);
+  }
+
+  void _checkStateChanges() {
+    final val = widget.controller.value;
+    final newInit = val.isInitialized;
+    final newError = val.hasError;
+    final newSize = val.size;
+    final newAspect = val.aspectRatio > 0
+        ? val.aspectRatio
+        : (val.size.width > 0 && val.size.height > 0
+            ? val.size.width / val.size.height
+            : 16 / 9);
+
+    if (newInit != _isInitialized ||
+        newError != _hasError ||
+        (newAspect - _aspectRatio).abs() > 0.01 ||
+        newSize != _size) {
+      if (mounted) {
+        setState(() {
+          _isInitialized = newInit;
+          _hasError = newError;
+          _size = newSize;
+          _aspectRatio = newAspect;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_isInitialized || _hasError) {
+      return Container(
+        color: Colors.black,
+        alignment: Alignment.center,
+        child: const CircularProgressIndicator(
+          strokeWidth: 2.5,
+          valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+        ),
+      );
+    }
+
+    final double width = _size.width > 0 ? _size.width : 1280.0;
+    final double height = _size.height > 0
+        ? _size.height
+        : (width / (_aspectRatio > 0 ? _aspectRatio : 1.777));
+
+    return Container(
+      color: Colors.black,
+      child: Center(
+        child: SizedBox.expand(
+          child: FittedBox(
+            fit: widget.fit,
+            clipBehavior: Clip.none,
+            child: SizedBox(
+              width: width,
+              height: height,
+              child: AspectRatio(
+                aspectRatio: _aspectRatio,
+                child: RepaintBoundary(
+                  child: VideoPlayer(widget.controller),
+                ),
+              ),
             ),
           ),
         ),

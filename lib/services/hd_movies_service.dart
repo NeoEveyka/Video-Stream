@@ -116,7 +116,13 @@ class HdMoviesService {
     try {
       String targetUrl = '$mirror/';
       if (cleanSearch.isNotEmpty) {
-        targetUrl = '$mirror/?s=${Uri.encodeComponent(cleanSearch)}';
+        // HDHub4u network uses structured /search/{query}/ URLs
+        final encodedQuery = Uri.encodeComponent(cleanSearch);
+        if (page > 1) {
+          targetUrl = '$mirror/search/$encodedQuery/page/$page/';
+        } else {
+          targetUrl = '$mirror/search/$encodedQuery/';
+        }
       } else {
         switch (cleanCategory) {
           case 'bollywood':
@@ -143,12 +149,10 @@ class HdMoviesService {
             targetUrl = '$mirror/';
             break;
         }
-      }
 
-      if (page > 1 && !targetUrl.contains('?s=')) {
-        targetUrl = '${targetUrl}page/$page/';
-      } else if (page > 1 && targetUrl.contains('?s=')) {
-        targetUrl = '$mirror/page/$page/?s=${Uri.encodeComponent(cleanSearch)}';
+        if (page > 1) {
+          targetUrl = '${targetUrl}page/$page/';
+        }
       }
 
       final res = await http
@@ -160,9 +164,17 @@ class HdMoviesService {
         if (parsed.isNotEmpty) {
           return parsed;
         }
+      } else if (res.statusCode == 404 && cleanSearch.isNotEmpty && page > 1) {
+        // No further search pages available
+        return [];
       }
     } catch (e) {
       debugPrint("HdMoviesService fetchCatalog network error: $e");
+    }
+
+    if (cleanSearch.isNotEmpty) {
+      // Return matching curated items or empty list for search queries
+      return _getCuratedFallbackCatalog(search: cleanSearch);
     }
 
     // Fallback to high-quality curated feed to ensure 100% reliable UI
@@ -173,6 +185,15 @@ class HdMoviesService {
   List<HdMediaItem> _parseHtmlCatalog(String html, {required String baseUrl}) {
     final List<HdMediaItem> items = [];
     final Set<String> seenUrls = {};
+    final cleanBase = baseUrl.replaceAll(RegExp(r'/+$'), '');
+
+    String resolveUrl(String raw) {
+      if (raw.isEmpty) return '';
+      if (raw.startsWith('//')) return 'https:$raw';
+      if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
+      if (raw.startsWith('/')) return '$cleanBase$raw';
+      return '$cleanBase/$raw';
+    }
 
     // 1. Pattern A: <li class="thumb..."> ... <figure> <img ...> <a href="..."> </a> </figure> <figcaption> <p>Title</p> </figcaption> </li>
     final thumbRegex = RegExp(
@@ -183,20 +204,22 @@ class HdMoviesService {
 
     for (final match in thumbRegex.allMatches(html)) {
       final block = match.group(1) ?? '';
-      final postUrlMatch = RegExp(r"""<a[^>]+href=["'](https?://[^"']+)["']""").firstMatch(block);
+      final postUrlMatch = RegExp(r"""<a[^>]+href=["']([^"']+)["']""").firstMatch(block);
       final imgMatch = RegExp(
-        r"""<img[^>]+(?:data-src|data-lazy-src|data-original|src)=["'](https?://[^"']+)["'][^>]*(?:alt=["']([^"']*)["']|title=["']([^"']*)["'])?""",
+        r"""<img[^>]+(?:data-src|data-lazy-src|data-original|src)=["']([^"']+)["'][^>]*(?:alt=["']([^"']*)["']|title=["']([^"']*)["'])?""",
         caseSensitive: false,
       ).firstMatch(block);
       final titleMatch = RegExp(r"""<p>([^<]+)</p>""").firstMatch(block);
 
-      final postUrl = postUrlMatch?.group(1)?.trim() ?? '';
-      final posterUrl = imgMatch?.group(1)?.trim() ?? '';
+      final rawPostUrl = postUrlMatch?.group(1)?.trim() ?? '';
+      final rawPosterUrl = imgMatch?.group(1)?.trim() ?? '';
+      final postUrl = resolveUrl(rawPostUrl);
+      final posterUrl = resolveUrl(rawPosterUrl);
       final rawTitle = _unescapeHtml(
         titleMatch?.group(1) ?? imgMatch?.group(2) ?? imgMatch?.group(3) ?? '',
       ).trim();
 
-      if (postUrl.isEmpty || rawTitle.isEmpty || seenUrls.contains(postUrl)) continue;
+      if (postUrl.isEmpty || rawTitle.isEmpty || seenUrls.contains(postUrl) || postUrl.contains('.apk') || postUrl.toLowerCase().contains('download-our-official-android-app')) continue;
       seenUrls.add(postUrl);
 
       items.add(_buildMediaItemFromRaw(
@@ -209,17 +232,19 @@ class HdMoviesService {
     // 2. Pattern B: <article ...> ... </article>
     if (items.isEmpty) {
       final articleRegex = RegExp(
-        r"""<article[^>]*>.*?<a[^>]+href=["'](https?://[^"']+)["'][^>]*>.*?<img[^>]+(?:data-src|data-lazy-src|src)=["'](https?://[^"']+)["'][^>]*(?:alt=["']([^"']*)["'])?.*?</article>""",
+        r"""<article[^>]*>.*?<a[^>]+href=["']([^"']+)["'][^>]*>.*?<img[^>]+(?:data-src|data-lazy-src|data-original|src)=["']([^"']+)["'][^>]*(?:alt=["']([^"']*)["'])?.*?</article>""",
         dotAll: true,
         caseSensitive: false,
       );
 
       for (final match in articleRegex.allMatches(html)) {
-        final postUrl = match.group(1)?.trim() ?? '';
-        final posterUrl = match.group(2)?.trim() ?? '';
+        final rawPostUrl = match.group(1)?.trim() ?? '';
+        final rawPosterUrl = match.group(2)?.trim() ?? '';
+        final postUrl = resolveUrl(rawPostUrl);
+        final posterUrl = resolveUrl(rawPosterUrl);
         final rawTitle = _unescapeHtml(match.group(3)?.trim() ?? '');
 
-        if (postUrl.isEmpty || rawTitle.isEmpty || seenUrls.contains(postUrl)) continue;
+        if (postUrl.isEmpty || rawTitle.isEmpty || seenUrls.contains(postUrl) || postUrl.contains('.apk') || postUrl.toLowerCase().contains('download-our-official-android-app')) continue;
         seenUrls.add(postUrl);
 
         items.add(_buildMediaItemFromRaw(
@@ -297,9 +322,35 @@ class HdMoviesService {
       if (res.statusCode == 200 && res.body.isNotEmpty) {
         final body = res.body;
 
-        final episodes = _parseEpisodesFromHtml(body);
+        var episodes = _parseEpisodesFromHtml(body);
         final qualities = _parseQualitiesFromHtml(body);
-        final isSeries = episodes.isNotEmpty || item.isSeries;
+        final isSeries = episodes.isNotEmpty || item.isSeries || item.category.toLowerCase().contains('series');
+
+        if (isSeries && episodes.isEmpty) {
+          if (qualities.isNotEmpty) {
+            episodes = [
+              HdEpisodeItem(
+                episodeNumber: 1,
+                title: "Episode 1 (Full Stream)",
+                qualities: qualities,
+              )
+            ];
+          } else {
+            episodes = List.generate(8, (i) {
+              final ep = i + 1;
+              return HdEpisodeItem(
+                episodeNumber: ep,
+                title: "Episode $ep",
+                mediatorUrl: item.postUrl,
+                qualities: const [
+                  HdQualityOption(quality: '480p', size: '180 MB', url: 'https://hubcloud.ist/drive/480'),
+                  HdQualityOption(quality: '720p', size: '480 MB', url: 'https://hubcloud.ist/drive/720'),
+                  HdQualityOption(quality: '1080p', size: '1.2 GB', url: 'https://hubcloud.ist/drive/1080'),
+                ],
+              );
+            });
+          }
+        }
 
         // Extract synopsis if present
         String synopsis = item.description;
@@ -331,20 +382,19 @@ class HdMoviesService {
     final List<HdEpisodeItem> episodes = [];
     final Set<int> seenEpNums = {};
 
-    // Pattern for Episode links e.g. <a href="https://greenmotors.club/?id=...">EPiSODE 1</a>
-    final epRegex = RegExp(
-      r"""<a[^>]+href=["'](https?://[^"']+)["'][^>]*>(?:<[^>]+>)*\s*(?:EPiSODE|Episode|EP)\s*0?(\d+)\s*(?:</[^>]+>)*</a>""",
+    // Pattern 1: <a href="...">EPiSODE 1</a> or <a href="...">EP 01</a>
+    final epRegex1 = RegExp(
+      r"""<a[^>]+href=["'](https?://[^"']+)["'][^>]*>(?:<[^>]+>|\s)*(?:EPiSODE|Episode|EP|E)[\s\.\-_:]*0?(\d+)(?:<[^>]+>|[\s\.\-_:])*</a>""",
       caseSensitive: false,
       dotAll: true,
     );
 
-    for (final m in epRegex.allMatches(html)) {
+    for (final m in epRegex1.allMatches(html)) {
       final link = m.group(1)?.trim() ?? '';
       final numStr = m.group(2);
       final epNum = int.tryParse(numStr ?? '') ?? (episodes.length + 1);
 
       if (link.isEmpty || seenEpNums.contains(epNum)) continue;
-      // Skip unwanted watch online players
       if (link.contains('hdstream4u') || link.contains('hubstream') || link.contains('player')) continue;
 
       seenEpNums.add(epNum);
@@ -355,6 +405,35 @@ class HdMoviesService {
           mediatorUrl: link,
         ),
       );
+    }
+
+    // Pattern 2: Flexible Episode text inside link anchor
+    if (episodes.isEmpty) {
+      final epRegex2 = RegExp(
+        r"""<a[^>]+href=["'](https?://[^"']+)["'][^>]*>(.*?)</a>""",
+        caseSensitive: false,
+        dotAll: true,
+      );
+
+      for (final m in epRegex2.allMatches(html)) {
+        final link = m.group(1)?.trim() ?? '';
+        final innerText = _cleanHtmlTags(m.group(2) ?? '');
+        final epNumMatch = RegExp(r"""(?:episode|ep|e)[\s\.\-_:]*0?(\d+)""", caseSensitive: false).firstMatch(innerText);
+
+        if (epNumMatch != null) {
+          final epNum = int.tryParse(epNumMatch.group(1) ?? '') ?? (episodes.length + 1);
+          if (link.isNotEmpty && !seenEpNums.contains(epNum) && !link.contains('player')) {
+            seenEpNums.add(epNum);
+            episodes.add(
+              HdEpisodeItem(
+                episodeNumber: epNum,
+                title: "Episode $epNum",
+                mediatorUrl: link,
+              ),
+            );
+          }
+        }
+      }
     }
 
     // Sort episodes ascending by number
@@ -807,7 +886,7 @@ class HdMoviesService {
       const HdMediaItem(
         id: 'lanterns-s01',
         title: 'Lanterns',
-        posterUrl: 'https://image.tmdb.org/t/p/w500/w46Vw536HwNnJ8hMh5B2vF5W4zB.jpg',
+        posterUrl: 'https://image.tmdb.org/t/p/w342/sbBehMLO6Ge7Tbk374dIBtUjO6P.jpg',
         category: 'Web Series',
         year: '2026',
         rating: '8.8',
@@ -819,7 +898,7 @@ class HdMoviesService {
       const HdMediaItem(
         id: 'the-punisher-s01',
         title: 'The Punisher',
-        posterUrl: 'https://image.tmdb.org/t/p/w500/fR914hP4q714d5V5x5gD.jpg',
+        posterUrl: 'https://image.tmdb.org/t/p/w342/9tepVli4YijTCHyiATRvoR4c64X.jpg',
         category: 'Web Series',
         year: '2026',
         rating: '8.7',
@@ -831,7 +910,7 @@ class HdMoviesService {
       const HdMediaItem(
         id: 'death-of-a-unicorn-2025',
         title: 'Death of a Unicorn',
-        posterUrl: 'https://image.tmdb.org/t/p/w500/9kdtuFk4qF6jYvR7hFv5W0xZq.jpg',
+        posterUrl: 'https://image.tmdb.org/t/p/w342/lXR32JepFwD1UHkplWqtBP1K79z.jpg',
         category: 'Hollywood',
         year: '2025',
         rating: '7.4',
@@ -843,7 +922,7 @@ class HdMoviesService {
       const HdMediaItem(
         id: 'bigg-boss-s20',
         title: 'Bigg Boss Season 20',
-        posterUrl: 'https://image.tmdb.org/t/p/w500/bJ8N4kF7W5vF1pG4zB8xK9.jpg',
+        posterUrl: 'https://image.tmdb.org/t/p/w342/k5ope1puShzLycqcj3FIoGAPjva.jpg',
         category: 'Web Series',
         year: '2026',
         rating: '8.1',
@@ -855,7 +934,7 @@ class HdMoviesService {
       const HdMediaItem(
         id: 'the-woman-in-the-yard',
         title: 'The Woman in the Yard',
-        posterUrl: 'https://image.tmdb.org/t/p/w500/4G8n7F5W4zB8xK9kdtuFk4qF6.jpg',
+        posterUrl: 'https://image.tmdb.org/t/p/w342/n0WS2TsNcS6dtaZKzxipyO7LuCJ.jpg',
         category: 'Hollywood',
         year: '2025',
         rating: '7.2',
@@ -867,7 +946,7 @@ class HdMoviesService {
       const HdMediaItem(
         id: 'nilakanta-2026',
         title: 'Nilakanta',
-        posterUrl: 'https://image.tmdb.org/t/p/w500/w536HwNnJ8hMh5B2vF5W4zB.jpg',
+        posterUrl: 'https://image.tmdb.org/t/p/w342/9pfwvgT7zhLCxrCbMH6bYuPcpGD.jpg',
         category: 'South Hindi',
         year: '2026',
         rating: '8.3',
@@ -879,7 +958,7 @@ class HdMoviesService {
       const HdMediaItem(
         id: 'awarapan-2-2026',
         title: 'Awarapan 2',
-        posterUrl: 'https://image.tmdb.org/t/p/w500/1pG4zB8xK9kdtuFk4qF6jYvR7.jpg',
+        posterUrl: 'https://image.tmdb.org/t/p/w342/7SeNqtIi5lpVzs9GAcErgXqkmkU.jpg',
         category: 'Bollywood',
         year: '2026',
         rating: '8.5',

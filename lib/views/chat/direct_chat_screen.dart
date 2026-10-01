@@ -25,6 +25,7 @@ import 'widgets/chat_typing_indicator_widget.dart';
 import 'widgets/chat_input_bar_widget.dart';
 import 'widgets/chat_reaction_bar_widget.dart';
 import '../../services/chat_theme_service.dart';
+import '../../services/direct_chat_service.dart';
 
 class DirectChatScreen extends StatefulWidget {
   final DirectConnectionModel connection;
@@ -54,6 +55,9 @@ class _DirectChatScreenState extends State<DirectChatScreen>
   final Set<String> _animatedMessageIds = {};
   bool _isFirstLoad = true;
 
+  DirectChatProvider? _chatProvider;
+  AuthProvider? _authProvider;
+
   List<DirectChatMessageModel>? _lastProcessedMessages;
   List<_ChatDisplayGroup> _cachedReversedGroups = [];
 
@@ -69,21 +73,31 @@ class _DirectChatScreenState extends State<DirectChatScreen>
       final msg = messages[i];
       final albumId = msg.extraData?['albumId'];
 
-      if (msg.type == DirectMessageType.image && albumId != null) {
+      if (msg.type == DirectMessageType.image) {
         final List<DirectChatMessageModel> albumList = [msg];
         int j = i + 1;
         while (j < messages.length &&
             messages[j].type == DirectMessageType.image &&
-            messages[j].extraData?['albumId'] == albumId &&
-            messages[j].senderId == msg.senderId) {
+            messages[j].senderId == msg.senderId &&
+            ((albumId != null && messages[j].extraData?['albumId'] == albumId) ||
+             (albumId == null && messages[j].extraData?['albumId'] == null &&
+              messages[j].timestamp.difference(messages[j - 1].timestamp).abs().inSeconds <= 90)) &&
+            albumList.length < 10) {
           albumList.add(messages[j]);
           j++;
         }
-        displayGroups.add(_ChatDisplayGroup(
-          primaryMessage: albumList.last,
-          albumMessages: albumList,
-        ));
-        i = j;
+        if (albumList.length > 1) {
+          displayGroups.add(_ChatDisplayGroup(
+            primaryMessage: albumList.last,
+            albumMessages: albumList,
+          ));
+          i = j;
+        } else {
+          displayGroups.add(_ChatDisplayGroup(
+            primaryMessage: msg,
+          ));
+          i++;
+        }
       } else {
         displayGroups.add(_ChatDisplayGroup(
           primaryMessage: msg,
@@ -102,6 +116,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final auth = context.read<AuthProvider>();
       final isUser1 = widget.connection.user1Id == auth.userModel.uid;
       context.read<DirectChatProvider>().openChat(
@@ -125,6 +140,27 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     });
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _chatProvider = context.read<DirectChatProvider>();
+    _authProvider = context.read<AuthProvider>();
+  }
+
+  @override
+  void didUpdateWidget(covariant DirectChatScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.connection.connectionId != widget.connection.connectionId) {
+      final auth = context.read<AuthProvider>();
+      final isUser1 = widget.connection.user1Id == auth.userModel.uid;
+      context.read<DirectChatProvider>().openChat(
+            widget.connection.connectionId,
+            isUser1: isUser1,
+            user: auth.userModel,
+          );
+    }
+  }
+
   void _onScroll() {
     if (!_scrollController.hasClients) return;
     final shouldShow = _scrollController.offset > 240;
@@ -138,8 +174,8 @@ class _DirectChatScreenState extends State<DirectChatScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!mounted) return;
-    final chatProvider = context.read<DirectChatProvider>();
-    final auth = context.read<AuthProvider>();
+    final chatProvider = _chatProvider ?? context.read<DirectChatProvider>();
+    final auth = _authProvider ?? context.read<AuthProvider>();
     final isUser1 = widget.connection.user1Id == auth.userModel.uid;
     if (state == AppLifecycleState.resumed) {
       chatProvider.setUserOnline(widget.connection.connectionId, true, isUser1: isUser1);
@@ -151,13 +187,24 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     }
   }
 
+  void _cleanupChatSession() {
+    try {
+      _chatProvider?.closeChat();
+    } catch (_) {}
+    DirectChatService.instance.setActiveChat(null);
+  }
+
+  @override
+  void deactivate() {
+    _cleanupChatSession();
+    super.deactivate();
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.removeListener(_onScroll);
-    try {
-      context.read<DirectChatProvider>().closeChat();
-    } catch (_) {}
+    _cleanupChatSession();
     _textController.dispose();
     _scrollController.dispose();
     _searchController.dispose();
@@ -719,11 +766,18 @@ class _DirectChatScreenState extends State<DirectChatScreen>
       }).toList();
     }
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      extendBodyBehindAppBar: true,
-      extendBody: true,
-      body: ChatBackgroundWallpaper(
+    return PopScope(
+      canPop: true,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) {
+          _cleanupChatSession();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        extendBodyBehindAppBar: true,
+        extendBody: true,
+        body: ChatBackgroundWallpaper(
         child: Stack(
           children: [
             // 1. Full Screen Messages List (Scrolls completely behind top header island and bottom input island!)
@@ -1046,6 +1100,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
           ],
         ),
       ),
+    ),
     );
   }
 

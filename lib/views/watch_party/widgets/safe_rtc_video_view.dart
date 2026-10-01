@@ -40,6 +40,7 @@ class SafeRTCVideoView extends StatelessWidget {
         try {
           return RTCVideoView(
             renderer,
+            key: ValueKey('safe_rtc_view_${renderer.textureId}'),
             mirror: mirror,
             objectFit: objectFit,
           );

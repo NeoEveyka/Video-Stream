@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/link_provider.dart';
 import '../auth/login_screen.dart';
+import '../../utils/constants.dart';
 
 // Sub-screen Imports
 import '../../widgets/edit_profile_dialog.dart';
@@ -23,6 +24,8 @@ import '../admin/admin_panel_screen.dart';
 import '../wallet/wallet_screen.dart';
 import '../../providers/wallet_provider.dart';
 import '../../services/playback_settings_service.dart';
+import '../../services/app_update_service.dart';
+import '../../widgets/app_update_dialog.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -181,6 +184,65 @@ class _ProfileScreenState extends State<ProfileScreen> {
         reverseTransitionDuration: const Duration(milliseconds: 120),
       ),
     );
+  }
+
+  Future<void> _checkForUpdatesManually(BuildContext context) async {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Row(
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+            ),
+            SizedBox(width: 12),
+            Text("Checking for updates..."),
+          ],
+        ),
+        duration: Duration(seconds: 2),
+        backgroundColor: Color(0xFF17212B),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+
+    try {
+      final update = await AppUpdateService.instance.checkForUpdate(force: true);
+      if (!context.mounted) return;
+
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+
+      if (update != null) {
+        showAppUpdateDialog(context, update: update);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 20),
+                const SizedBox(width: 10),
+                Text(
+                  "You're using the latest version (v${AppConstants.appVersion})!",
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+            backgroundColor: const Color(0xFF17212B),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text("Failed to check for updates: $e"),
+          backgroundColor: const Color(0xFFEF4444),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   @override
@@ -598,9 +660,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         onTap: () => _navigateTo(context, const FeedbackScreen()),
                       ),
                       _TelegramTile(
+                        iconWidget: _buildTgIcon(Icons.system_update_rounded, const Color(0xFF6366F1)),
+                        title: "Check for Updates",
+                        subtitle: "Current version: v${AppConstants.appVersion}",
+                        onTap: () => _checkForUpdatesManually(context),
+                      ),
+                      _TelegramTile(
                         iconWidget: _buildTgIcon(Icons.info_outline_rounded, const Color(0xFF10B981)),
-                        title: "About LinkStream Play",
-                        subtitle: "App v1.0.0, Cloudflare R2 & terms",
+                        title: "About ${AppConstants.appName}",
+                        subtitle: "App v${AppConstants.appVersion}, Cloudflare R2 & terms",
                         isLast: true,
                         onTap: () => _navigateTo(context, const AboutAppScreen()),
                       ),
@@ -636,19 +704,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const SizedBox(height: 20),
 
                   // 7. 🏷️ FOOTER APP VERSION
-                  const Center(
+                  Center(
                     child: Column(
                       children: [
                         Text(
-                          "URL Video Stream v1.0.0",
-                          style: TextStyle(
+                          "${AppConstants.appName} v${AppConstants.appVersion}",
+                          style: const TextStyle(
                             color: Color(0xFF6C7883),
                             fontSize: 11.5,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
-                        SizedBox(height: 2),
-                        Text(
+                        const SizedBox(height: 2),
+                        const Text(
                           "Cloudflare R2 & P2P Stream Engine",
                           style: TextStyle(
                             color: Color(0xFF53606C),

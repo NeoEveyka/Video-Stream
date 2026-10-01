@@ -160,7 +160,7 @@ class _SplashScreenState extends State<SplashScreen>
                             ],
                           ).createShader(bounds),
                           child: const Text(
-                            "LinkStream",
+                            AppConstants.appName,
                             style: TextStyle(
                               fontSize: 34,
                               fontWeight: FontWeight.bold,

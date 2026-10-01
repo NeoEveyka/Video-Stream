@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -35,16 +36,37 @@ class _HdMoviesScreenState extends State<HdMoviesScreen> {
     }
   }
 
+  Timer? _searchDebounce;
+
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
     _scrollController.dispose();
     _heroPageController.dispose();
     super.dispose();
   }
 
+  void _onSearchChanged(String query) {
+    setState(() {});
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 500), () {
+      if (mounted) {
+        context.read<HdMoviesProvider>().search(query.trim());
+      }
+    });
+  }
+
   void _onSearchSubmitted(String val) {
-    context.read<HdMoviesProvider>().search(val);
+    _searchDebounce?.cancel();
+    context.read<HdMoviesProvider>().search(val.trim());
+  }
+
+  void _onSearchCleared() {
+    _searchDebounce?.cancel();
+    _searchController.clear();
+    context.read<HdMoviesProvider>().search('');
+    setState(() {});
   }
 
   int _getCrossAxisCount(double width) {
@@ -127,7 +149,7 @@ class _HdMoviesScreenState extends State<HdMoviesScreen> {
                   child: Container(
                     height: 38,
                     decoration: BoxDecoration(
-                      color: isDark ? Colors.white.withOpacity(0.06) : Colors.grey.shade200,
+                      color: isDark ? Colors.white.withValues(alpha: 0.06) : Colors.grey.shade200,
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(
                         color: isDark ? Colors.white12 : Colors.grey.shade300,
@@ -144,17 +166,13 @@ class _HdMoviesScreenState extends State<HdMoviesScreen> {
                         suffixIcon: _searchController.text.isNotEmpty
                             ? IconButton(
                                 icon: const Icon(Icons.clear_rounded, size: 16),
-                                onPressed: () {
-                                  _searchController.clear();
-                                  provider.search('');
-                                  setState(() {});
-                                },
+                                onPressed: _onSearchCleared,
                               )
                             : null,
                         border: InputBorder.none,
                         contentPadding: const EdgeInsets.symmetric(vertical: 9),
                       ),
-                      onChanged: (_) => setState(() {}),
+                      onChanged: _onSearchChanged,
                       onSubmitted: _onSearchSubmitted,
                     ),
                   ),
@@ -169,7 +187,14 @@ class _HdMoviesScreenState extends State<HdMoviesScreen> {
                       hintText: "Search Movies & Web Series...",
                       hintStyle: TextStyle(color: isDark ? Colors.white54 : Colors.black45),
                       border: InputBorder.none,
+                      suffixIcon: _searchController.text.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.clear_rounded, size: 18),
+                              onPressed: _onSearchCleared,
+                            )
+                          : null,
                     ),
+                    onChanged: _onSearchChanged,
                     onSubmitted: _onSearchSubmitted,
                   )
                 : Row(
@@ -238,81 +263,68 @@ class _HdMoviesScreenState extends State<HdMoviesScreen> {
                 SliverToBoxAdapter(
                   child: Center(
                     child: ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: isDesktop ? 1040 : double.infinity),
+                      constraints: BoxConstraints(maxWidth: isDesktop ? 1080 : double.infinity),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          SizedBox(
-                            height: isDesktop ? 220 : 175,
-                            child: Stack(
-                              children: [
-                                PageView.builder(
-                                  controller: _heroPageController,
-                                  itemCount: provider.trending.length,
-                                  onPageChanged: (idx) {
-                                    setState(() => _heroCurrentIndex = idx);
-                                  },
-                                  itemBuilder: (context, index) {
-                                    final item = provider.trending[index];
-                                    return _buildHeroCard(item, isDesktop);
-                                  },
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              // Left Carousel Button (Only for PC / Desktop)
+                              if (isDesktop && provider.trending.length > 1) ...[
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 6.0),
+                                  child: _HeroNavArrowButton(
+                                    icon: Icons.arrow_back_ios_new_rounded,
+                                    tooltip: "Previous",
+                                    onTap: () {
+                                      _heroPageController.previousPage(
+                                        duration: const Duration(milliseconds: 350),
+                                        curve: Curves.easeOutCubic,
+                                      );
+                                    },
+                                  ),
                                 ),
-                                if (isDesktop && provider.trending.length > 1) ...[
-                                  // Left Carousel Button
-                                  Positioned(
-                                    left: 20,
-                                    top: 0,
-                                    bottom: 0,
-                                    child: Center(
-                                      child: Material(
-                                        color: const Color(0xFF0F172A).withOpacity(0.85),
-                                        shape: const CircleBorder(),
-                                        elevation: 4,
-                                        child: InkWell(
-                                          customBorder: const CircleBorder(),
-                                          onTap: () {
-                                            _heroPageController.previousPage(
-                                              duration: const Duration(milliseconds: 350),
-                                              curve: Curves.easeOutCubic,
-                                            );
-                                          },
-                                          child: const Padding(
-                                            padding: EdgeInsets.all(8.0),
-                                            child: Icon(Icons.chevron_left_rounded, color: Colors.white, size: 22),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  // Right Carousel Button
-                                  Positioned(
-                                    right: 20,
-                                    top: 0,
-                                    bottom: 0,
-                                    child: Center(
-                                      child: Material(
-                                        color: const Color(0xFF0F172A).withOpacity(0.85),
-                                        shape: const CircleBorder(),
-                                        elevation: 4,
-                                        child: InkWell(
-                                          customBorder: const CircleBorder(),
-                                          onTap: () {
-                                            _heroPageController.nextPage(
-                                              duration: const Duration(milliseconds: 350),
-                                              curve: Curves.easeOutCubic,
-                                            );
-                                          },
-                                          child: const Padding(
-                                            padding: EdgeInsets.all(8.0),
-                                            child: Icon(Icons.chevron_right_rounded, color: Colors.white, size: 22),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                                const SizedBox(width: 8),
                               ],
-                            ),
+
+                              // Hero Card PageView
+                              Expanded(
+                                child: SizedBox(
+                                  height: isDesktop ? 220 : 175,
+                                  child: PageView.builder(
+                                    controller: _heroPageController,
+                                    itemCount: provider.trending.length,
+                                    onPageChanged: (idx) {
+                                      setState(() => _heroCurrentIndex = idx);
+                                    },
+                                    itemBuilder: (context, index) {
+                                      final item = provider.trending[index];
+                                      return _buildHeroCard(item, isDesktop);
+                                    },
+                                  ),
+                                ),
+                              ),
+
+                              // Right Carousel Button (Only for PC / Desktop)
+                              if (isDesktop && provider.trending.length > 1) ...[
+                                const SizedBox(width: 8),
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 6.0),
+                                  child: _HeroNavArrowButton(
+                                    icon: Icons.arrow_forward_ios_rounded,
+                                    tooltip: "Next",
+                                    onTap: () {
+                                      _heroPageController.nextPage(
+                                        duration: const Duration(milliseconds: 350),
+                                        curve: Curves.easeOutCubic,
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                           _buildHeroIndicators(
                             provider.trending.length > 8 ? 8 : provider.trending.length,
@@ -348,7 +360,7 @@ class _HdMoviesScreenState extends State<HdMoviesScreen> {
                           fontSize: 13,
                         ),
                         selectedColor: AppColors.primary,
-                        backgroundColor: isDark ? Colors.white.withOpacity(0.06) : Colors.grey.shade200,
+                        backgroundColor: isDark ? Colors.white.withValues(alpha: 0.06) : Colors.grey.shade200,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(20),
                           side: BorderSide(
@@ -425,25 +437,51 @@ class _HdMoviesScreenState extends State<HdMoviesScreen> {
                 SliverFillRemaining(
                   hasScrollBody: false,
                   child: Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.movie_filter_outlined, size: 56, color: Colors.grey),
-                        const SizedBox(height: 12),
-                        Text(
-                          "No titles found",
-                          style: TextStyle(
-                            color: isDark ? Colors.white70 : Colors.black87,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
+                    child: Padding(
+                      padding: const EdgeInsets.all(24.0),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            provider.searchQuery.isNotEmpty ? Icons.search_off_rounded : Icons.movie_filter_outlined,
+                            size: 64,
+                            color: Colors.grey.withValues(alpha: 0.6),
                           ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          "Try searching for something else or refresh",
-                          style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
-                        ),
-                      ],
+                          const SizedBox(height: 16),
+                          Text(
+                            provider.searchQuery.isNotEmpty
+                                ? "No movies found for '${provider.searchQuery}'"
+                                : "No titles found",
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: isDark ? Colors.white : Colors.black87,
+                              fontSize: 17,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            provider.searchQuery.isNotEmpty
+                                ? "Check spelling or try searching with another keyword"
+                                : "Try switching category or refresh catalog",
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: AppColors.textSecondary, fontSize: 13.5),
+                          ),
+                          if (provider.searchQuery.isNotEmpty) ...[
+                            const SizedBox(height: 20),
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.primary,
+                                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              ),
+                              icon: const Icon(Icons.clear_rounded, color: Colors.white, size: 18),
+                              label: const Text("Clear Search", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                              onPressed: _onSearchCleared,
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
                   ),
                 )
@@ -520,7 +558,7 @@ class _HdMoviesScreenState extends State<HdMoviesScreen> {
           if (provider.isResolvingStream)
             Positioned.fill(
               child: Container(
-                color: Colors.black.withOpacity(0.75),
+                color: Colors.black.withValues(alpha: 0.75),
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
                   child: Center(
@@ -531,10 +569,10 @@ class _HdMoviesScreenState extends State<HdMoviesScreen> {
                       decoration: BoxDecoration(
                         color: const Color(0xFF141824),
                         borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: AppColors.primary.withOpacity(0.5)),
+                        border: Border.all(color: AppColors.primary.withValues(alpha: 0.5)),
                         boxShadow: [
                           BoxShadow(
-                            color: AppColors.primary.withOpacity(0.3),
+                            color: AppColors.primary.withValues(alpha: 0.3),
                             blurRadius: 24,
                             spreadRadius: 2,
                           ),
@@ -576,7 +614,7 @@ class _HdMoviesScreenState extends State<HdMoviesScreen> {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                             decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.06),
+                              color: Colors.white.withValues(alpha: 0.06),
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: const Row(
@@ -619,7 +657,7 @@ class _HdMoviesScreenState extends State<HdMoviesScreen> {
             decoration: BoxDecoration(
               color: isSelected
                   ? const Color(0xFFE50914)
-                  : Colors.white.withOpacity(0.2),
+                  : Colors.white.withValues(alpha: 0.2),
               borderRadius: BorderRadius.circular(3),
             ),
           );
@@ -636,12 +674,12 @@ class _HdMoviesScreenState extends State<HdMoviesScreen> {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: Colors.white.withOpacity(0.12),
+            color: Colors.white.withValues(alpha: 0.12),
             width: 1.0,
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.4),
+              color: Colors.black.withValues(alpha: 0.4),
               blurRadius: 20,
               offset: const Offset(0, 8),
             ),
@@ -663,8 +701,8 @@ class _HdMoviesScreenState extends State<HdMoviesScreen> {
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       colors: [
-                        const Color(0xFF0B0F19).withOpacity(0.85),
-                        const Color(0xFF0F172A).withOpacity(0.95),
+                        const Color(0xFF0B0F19).withValues(alpha: 0.85),
+                        const Color(0xFF0F172A).withValues(alpha: 0.95),
                       ],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
@@ -685,12 +723,12 @@ class _HdMoviesScreenState extends State<HdMoviesScreen> {
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(
-                            color: Colors.white.withOpacity(0.2),
+                            color: Colors.white.withValues(alpha: 0.2),
                             width: 1.0,
                           ),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black.withOpacity(0.55),
+                              color: Colors.black.withValues(alpha: 0.55),
                               blurRadius: 14,
                               offset: const Offset(0, 4),
                             ),
@@ -750,10 +788,10 @@ class _HdMoviesScreenState extends State<HdMoviesScreen> {
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 7, vertical: 3),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF6366F1).withOpacity(0.25),
+                                  color: const Color(0xFF6366F1).withValues(alpha: 0.25),
                                   borderRadius: BorderRadius.circular(6),
                                   border: Border.all(
-                                    color: const Color(0xFF818CF8).withOpacity(0.4),
+                                    color: const Color(0xFF818CF8).withValues(alpha: 0.4),
                                     width: 0.8,
                                   ),
                                 ),
@@ -772,10 +810,10 @@ class _HdMoviesScreenState extends State<HdMoviesScreen> {
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 6, vertical: 2.5),
                                   decoration: BoxDecoration(
-                                    color: Colors.black.withOpacity(0.5),
+                                    color: Colors.black.withValues(alpha: 0.5),
                                     borderRadius: BorderRadius.circular(6),
                                     border: Border.all(
-                                      color: Colors.amber.withOpacity(0.5),
+                                      color: Colors.amber.withValues(alpha: 0.5),
                                       width: 0.8,
                                     ),
                                   ),
@@ -802,7 +840,7 @@ class _HdMoviesScreenState extends State<HdMoviesScreen> {
 
                           // Title
                           Text(
-                            item.title,
+                            item.cleanTitle,
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: isDesktop ? 16.5 : 13.5,
@@ -841,7 +879,7 @@ class _HdMoviesScreenState extends State<HdMoviesScreen> {
                               borderRadius: BorderRadius.circular(20),
                               boxShadow: [
                                 BoxShadow(
-                                  color: const Color(0xFFE50914).withOpacity(0.4),
+                                  color: const Color(0xFFE50914).withValues(alpha: 0.4),
                                   blurRadius: 10,
                                   offset: const Offset(0, 3),
                                 ),
@@ -906,12 +944,12 @@ class _HdMoviesScreenState extends State<HdMoviesScreen> {
         color: isDark ? const Color(0xFF141824) : Colors.white,
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
-          color: isDark ? Colors.white.withOpacity(0.08) : Colors.grey.shade300,
+          color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.grey.shade300,
           width: 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.08),
+            color: Colors.black.withValues(alpha: 0.08),
             blurRadius: 12,
             offset: const Offset(0, 4),
           ),
@@ -1028,18 +1066,18 @@ class _HdMoviesScreenState extends State<HdMoviesScreen> {
               : null,
           color: isSelected
               ? null
-              : (isDark ? Colors.white.withOpacity(0.06) : Colors.grey.shade100),
+              : (isDark ? Colors.white.withValues(alpha: 0.06) : Colors.grey.shade100),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: isSelected
                 ? Colors.transparent
-                : (isDark ? Colors.white.withOpacity(0.08) : Colors.grey.shade300),
+                : (isDark ? Colors.white.withValues(alpha: 0.08) : Colors.grey.shade300),
             width: 1,
           ),
           boxShadow: isSelected
               ? [
                   BoxShadow(
-                    color: const Color(0xFFE50914).withOpacity(0.4),
+                    color: const Color(0xFFE50914).withValues(alpha: 0.4),
                     blurRadius: 8,
                     offset: const Offset(0, 3),
                   ),
@@ -1094,22 +1132,22 @@ class _HdMovieCardState extends State<_HdMovieCard> {
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOutCubic,
           transform: _isHovered
-              ? (Matrix4.identity()..translate(0.0, -4.0, 0.0))
+              ? Matrix4.translationValues(0.0, -4.0, 0.0)
               : Matrix4.identity(),
           decoration: BoxDecoration(
             color: isDark ? const Color(0xFF141824) : Colors.white,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
               color: _isHovered
-                  ? AppColors.primary.withOpacity(0.8)
+                  ? AppColors.primary.withValues(alpha: 0.8)
                   : (isDark ? AppColors.glassBorder : Colors.grey.shade200),
               width: _isHovered ? 1.5 : 1,
             ),
             boxShadow: [
               BoxShadow(
                 color: _isHovered
-                    ? AppColors.primary.withOpacity(0.25)
-                    : Colors.black.withOpacity(0.12),
+                    ? AppColors.primary.withValues(alpha: 0.25)
+                    : Colors.black.withValues(alpha: 0.12),
                 blurRadius: _isHovered ? 16 : 8,
                 offset: _isHovered ? const Offset(0, 8) : const Offset(0, 4),
               ),
@@ -1137,8 +1175,8 @@ class _HdMovieCardState extends State<_HdMovieCard> {
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
                               colors: [
-                                Colors.black.withOpacity(0.2),
-                                Colors.black.withOpacity(0.65),
+                                Colors.black.withValues(alpha: 0.2),
+                                Colors.black.withValues(alpha: 0.65),
                               ],
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
@@ -1152,7 +1190,7 @@ class _HdMovieCardState extends State<_HdMovieCard> {
                                 color: AppColors.primary,
                                 boxShadow: [
                                   BoxShadow(
-                                    color: AppColors.primary.withOpacity(0.5),
+                                    color: AppColors.primary.withValues(alpha: 0.5),
                                     blurRadius: 12,
                                     spreadRadius: 2,
                                   ),
@@ -1174,7 +1212,7 @@ class _HdMovieCardState extends State<_HdMovieCard> {
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
-                            color: Colors.black.withOpacity(0.75),
+                            color: Colors.black.withValues(alpha: 0.75),
                             borderRadius: BorderRadius.circular(6),
                             border: Border.all(color: Colors.white24, width: 0.6),
                           ),
@@ -1195,7 +1233,7 @@ class _HdMovieCardState extends State<_HdMovieCard> {
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                             decoration: BoxDecoration(
-                              color: Colors.black.withOpacity(0.75),
+                              color: Colors.black.withValues(alpha: 0.75),
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Row(
@@ -1225,7 +1263,7 @@ class _HdMovieCardState extends State<_HdMovieCard> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        item.title,
+                        item.cleanTitle,
                         style: TextStyle(
                           color: _isHovered
                               ? AppColors.primary
@@ -1258,3 +1296,75 @@ class _HdMovieCardState extends State<_HdMovieCard> {
     );
   }
 }
+
+class _HeroNavArrowButton extends StatefulWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+  final String tooltip;
+
+  const _HeroNavArrowButton({
+    required this.icon,
+    required this.onTap,
+    required this.tooltip,
+  });
+
+  @override
+  State<_HeroNavArrowButton> createState() => _HeroNavArrowButtonState();
+}
+
+class _HeroNavArrowButtonState extends State<_HeroNavArrowButton> {
+  bool _isHovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: widget.tooltip,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _isHovered = true),
+        onExit: (_) => setState(() => _isHovered = false),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            transform: _isHovered
+                ? Matrix4.translationValues(0.0, -2.0, 0.0)
+                : Matrix4.identity(),
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: _isHovered
+                  ? const Color(0xFF1E293B)
+                  : const Color(0xFF0F172A).withValues(alpha: 0.9),
+              border: Border.all(
+                color: _isHovered
+                    ? AppColors.primary
+                    : Colors.white.withValues(alpha: 0.18),
+                width: 1.2,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: _isHovered
+                      ? AppColors.primary.withValues(alpha: 0.4)
+                      : Colors.black.withValues(alpha: 0.4),
+                  blurRadius: _isHovered ? 12 : 6,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Center(
+              child: Icon(
+                widget.icon,
+                color: _isHovered ? Colors.white : Colors.white70,
+                size: 20,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+

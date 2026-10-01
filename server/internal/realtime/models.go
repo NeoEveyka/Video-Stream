@@ -13,6 +13,7 @@ const (
 	EventUserTyping          = "user_typing"
 	EventUserPresence        = "user_presence"
 	EventPresenceQuery       = "presence_query"
+	EventUserProfileUpdated   = "user_profile_updated"
 
 	// Call events (WebRTC 1-on-1 Audio & Video)
 	EventCallOffer           = "call_offer"

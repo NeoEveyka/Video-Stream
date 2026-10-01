@@ -391,6 +391,18 @@ class DirectChatProvider extends ChangeNotifier {
     }
   }
 
+  /// Manually trigger mark conversation as read
+  Future<void> markConversationAsRead(String connectionId) async {
+    if (_currentUser != null) {
+      await _chatService.markAsRead(
+        connectionId,
+        _currentUser!.uid,
+        isUser1: _isActiveChatIsUser1,
+      );
+      notifyListeners();
+    }
+  }
+
   /// Close Active Chat
   void closeChat() {
     _typingDebounceTimer?.cancel();

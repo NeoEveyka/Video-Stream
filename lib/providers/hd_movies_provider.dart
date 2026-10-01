@@ -181,6 +181,26 @@ class HdMoviesProvider extends ChangeNotifier {
     return await _service.fetchEpisodeQualitiesViaHubLinks(episode);
   }
 
+  /// Get related movies or series for recommendations
+  List<HdMediaItem> getRelatedMedia(HdMediaItem currentItem) {
+    final isSeries = currentItem.isSeries || currentItem.category.toLowerCase().contains('series');
+    if (isSeries) {
+      return _catalog
+          .where((m) => m.id != currentItem.id && (m.isSeries || m.category.toLowerCase().contains('series')))
+          .take(12)
+          .toList();
+    } else {
+      final currentCategoryLower = currentItem.category.trim().toLowerCase();
+      final sameCat = _catalog
+          .where((m) => m.id != currentItem.id && !m.isSeries && !m.category.toLowerCase().contains('series') && m.category.trim().toLowerCase() == currentCategoryLower)
+          .toList();
+      final otherCat = _catalog
+          .where((m) => m.id != currentItem.id && !m.isSeries && !m.category.toLowerCase().contains('series') && m.category.trim().toLowerCase() != currentCategoryLower)
+          .toList();
+      return [...sameCat, ...otherCat].take(16).toList();
+    }
+  }
+
   /// Resolve HubCloud / Direct URL into playable MP4 stream and launch VideoPlayerScreen
   Future<bool> resolveAndPlayStream(
     BuildContext context, {
@@ -204,7 +224,6 @@ class HdMoviesProvider extends ChangeNotifier {
 
       _isResolvingStream = false;
       notifyListeners();
-
 
       if (resolvedUrl == null || resolvedUrl.isEmpty) {
         if (context.mounted) {
@@ -233,6 +252,14 @@ class HdMoviesProvider extends ChangeNotifier {
         createdAt: DateTime.now(),
       );
 
+      final initialQualitiesMap = <String, String>{};
+      final qualitiesList = episode != null && episode.qualities.isNotEmpty
+          ? episode.qualities
+          : mediaItem.qualities;
+      for (final q in qualitiesList) {
+        initialQualitiesMap[q.quality] = q.url;
+      }
+
       // 3. Launch VideoPlayerScreen
       if (context.mounted) {
         Navigator.push(
@@ -240,6 +267,9 @@ class HdMoviesProvider extends ChangeNotifier {
           VideoPlayerScreen.route(
             link: linkModel,
             isTempPlayback: true,
+            hdMediaItem: mediaItem,
+            currentHdEpisode: episode,
+            initialQualities: initialQualitiesMap.isNotEmpty ? initialQualitiesMap : null,
           ),
         );
       }

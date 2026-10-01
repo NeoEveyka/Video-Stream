@@ -39,7 +39,7 @@ class LinkModel {
     this.extractedMp4Url,
     this.thumbnailUrl = '',
     this.category = 'Other',
-    this.isPublic = true,
+    this.isPublic = false,
     this.views = 0,
     this.likes = 0,
     this.savedByUsers = const [],
@@ -120,6 +120,18 @@ class LinkModel {
       savedList = rawSaved.map((e) => e.toString()).toList();
     }
 
+    final rawIsPublic = map['isPublic'] ?? map['is_public'];
+    final bool isPublicVal;
+    if (rawIsPublic is bool) {
+      isPublicVal = rawIsPublic;
+    } else if (rawIsPublic is num) {
+      isPublicVal = rawIsPublic == 1;
+    } else if (rawIsPublic is String) {
+      isPublicVal = rawIsPublic.toLowerCase() == 'true' || rawIsPublic == '1';
+    } else {
+      isPublicVal = false;
+    }
+
     return LinkModel(
       id: docId,
       userId: map['userId'] ?? '',
@@ -131,7 +143,7 @@ class LinkModel {
       extractedMp4Url: map['extractedMp4Url'],
       thumbnailUrl: map['thumbnailUrl'] ?? '',
       category: map['category'] ?? 'Other',
-      isPublic: map['isPublic'] ?? true,
+      isPublic: isPublicVal,
       views: (map['views'] as num?)?.toInt() ?? 0,
       likes: (map['likes'] as num?)?.toInt() ?? 0,
       savedByUsers: savedList,

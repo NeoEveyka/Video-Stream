@@ -48,10 +48,18 @@ class LinkProvider extends ChangeNotifier {
     _loadInitialCache();
   }
 
+  static bool _isTempLink(LinkModel link) {
+    return link.id.startsWith('url_play_') ||
+        link.id.startsWith('temp_') ||
+        link.id.startsWith('hist_') ||
+        link.id.startsWith('auto_play_') ||
+        link.id.startsWith('search_play_');
+  }
+
   void _loadInitialCache() {
     final cached = _dbService.getMemoryLinks('public');
     if (cached != null && cached.isNotEmpty) {
-      _publicLinks = List.from(cached);
+      _publicLinks = cached.where((l) => l.isPublic && !_isTempLink(l)).toList();
     }
     _loadInitialWatchHistory();
   }
@@ -95,7 +103,9 @@ class LinkProvider extends ChangeNotifier {
     _watchHistorySub?.cancel();
 
     _publicLinksSub = _dbService.getPublicLinksStream().listen((firestoreLinks) {
-      final List<LinkModel> newList = List<LinkModel>.from(firestoreLinks);
+      final List<LinkModel> newList = firestoreLinks
+          .where((l) => l.isPublic && !_isTempLink(l))
+          .toList();
 
       // Deduplicate by normalized URL
       final List<LinkModel> uniqueList = [];
@@ -203,6 +213,9 @@ class LinkProvider extends ChangeNotifier {
   // Filtered Public Feed Links
   List<LinkModel> get filteredPublicLinks {
     return _publicLinks.where((link) {
+      if (!link.isPublic || _isTempLink(link)) {
+        return false;
+      }
       if (!ContentFilterUtil.isLinkVisible(link, isPublicContext: true, currentUserId: _currentUserId)) {
         return false;
       }
@@ -401,7 +414,7 @@ class LinkProvider extends ChangeNotifier {
           title: (link.title.isNotEmpty && link.title != 'Saved Video Link' && link.title != 'Untitled Link') ? link.title : existing.title,
           extractedMp4Url: (link.extractedMp4Url != null && link.extractedMp4Url!.isNotEmpty) ? link.extractedMp4Url : existing.extractedMp4Url,
           thumbnailUrl: link.thumbnailUrl.isNotEmpty ? link.thumbnailUrl : existing.thumbnailUrl,
-          isPublic: link.isPublic || existing.isPublic,
+          isPublic: link.isPublic,
         );
         await updateLink(updated);
         _isLoading = false;
@@ -410,7 +423,7 @@ class LinkProvider extends ChangeNotifier {
       }
 
       _uploadedLinks.insert(0, link);
-      if (link.isPublic) {
+      if (link.isPublic && !_isTempLink(link)) {
         _publicLinks.insert(0, link);
       }
 
@@ -497,7 +510,13 @@ class LinkProvider extends ChangeNotifier {
       if (sIdx != -1) _savedLinks[sIdx] = updatedLink;
 
       final pIdx = _publicLinks.indexWhere((item) => item.id == link.id);
-      if (pIdx != -1) _publicLinks[pIdx] = updatedLink;
+      if (pIdx != -1) {
+        if (updatedLink.isPublic && !_isTempLink(updatedLink)) {
+          _publicLinks[pIdx] = updatedLink;
+        } else {
+          _publicLinks.removeAt(pIdx);
+        }
+      }
 
       final wIdx = _watchHistoryLinks.indexWhere((item) => item.id == link.id);
       if (wIdx != -1) _watchHistoryLinks[wIdx] = updatedLink;
@@ -506,7 +525,9 @@ class LinkProvider extends ChangeNotifier {
       notifyListeners();
 
       WatchHistoryService.updateEntryLink(updatedLink);
-      _dbService.updateLink(updatedLink);
+      if (!_isTempLink(updatedLink)) {
+        _dbService.updateLink(updatedLink);
+      }
     } else {
       _isLoading = false;
       notifyListeners();
@@ -517,6 +538,8 @@ class LinkProvider extends ChangeNotifier {
 
   // Update Link (Instant Optimistic Update across all feeds & watch history)
   Future<bool> updateLink(LinkModel updatedLink) async {
+    final bool isTemp = _isTempLink(updatedLink);
+
     final uIdx = _uploadedLinks.indexWhere((item) => item.id == updatedLink.id);
     if (uIdx != -1) _uploadedLinks[uIdx] = updatedLink;
 
@@ -525,12 +548,13 @@ class LinkProvider extends ChangeNotifier {
 
     final pIdx = _publicLinks.indexWhere((item) => item.id == updatedLink.id);
     if (pIdx != -1) {
-      if (updatedLink.isPublic) {
+      if (updatedLink.isPublic && !isTemp) {
         _publicLinks[pIdx] = updatedLink;
       } else {
         _publicLinks.removeAt(pIdx);
       }
-    } else if (updatedLink.isPublic) {
+    } else if (updatedLink.isPublic && !isTemp && uIdx != -1) {
+      // Only insert into public links if it's a user uploaded link marked public
       _publicLinks.insert(0, updatedLink);
     }
 
@@ -542,16 +566,19 @@ class LinkProvider extends ChangeNotifier {
 
     // Persist metadata update to local watch history & Firestore
     WatchHistoryService.updateEntryLink(updatedLink);
-    if (_currentUserId.isNotEmpty) {
+    if (_currentUserId.isNotEmpty && !isTemp) {
       _dbService.saveWatchHistoryToFirestore(_currentUserId, updatedLink);
     }
 
-    try {
-      await _dbService.updateLink(updatedLink);
-      return true;
-    } catch (e) {
-      return false;
+    if (!isTemp) {
+      try {
+        await _dbService.updateLink(updatedLink);
+        return true;
+      } catch (e) {
+        return false;
+      }
     }
+    return true;
   }
 
   /// Live update real video duration from player across all cached link lists, watch history, and Firestore

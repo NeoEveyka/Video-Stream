@@ -18,6 +18,7 @@ import 'go_relay_service.dart';
 /// 4. All chats, history, and media are saved permanently in phone local storage
 class DirectChatService {
   static final DirectChatService instance = DirectChatService();
+  static void Function(String userId, String? newName, String? newPhoto)? onGlobalUserProfileUpdated;
 
   final GoRelayService _relay = GoRelayService.instance;
 
@@ -234,6 +235,11 @@ class DirectChatService {
           matchingChatIds.add("${myUid}_$peerId");
           matchingChatIds.add("${peerId}_$myUid");
         }
+        matchingChatIds.addAll(_chatMemoryCache.keys);
+        for (final c in _connectionsCache) {
+          matchingChatIds.add(c.connectionId);
+        }
+
         for (final cId in matchingChatIds) {
           final messages = await _getOrLoadMessages(cId);
           final idx = messages.indexWhere((m) => m.id == msgId);
@@ -249,7 +255,80 @@ class DirectChatService {
               messages: messages,
             );
             _getChatController(cId).add(List.from(messages));
+
+            // Update connection preview if this was the last message
+            await _ensureConnectionsLoaded();
+            final connIdx = _connectionsCache.indexWhere((c) =>
+                c.connectionId == cId ||
+                DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id) == cId ||
+                (peerId.isNotEmpty && c.getOtherUserId(myUid) == peerId));
+            if (connIdx >= 0) {
+              if (messages.isNotEmpty && messages.last.id == msgId) {
+                _connectionsCache[connIdx] = _connectionsCache[connIdx].copyWith(
+                  lastMessage: "🚫 This message was deleted",
+                );
+                await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
+                _connectionsStreamController.add(List.from(_connectionsCache));
+              }
+            }
           }
+        }
+        return;
+      }
+
+      // ── Handle Real-Time User Profile Updated Event ─────────────────────
+      if (event == 'user_profile_updated' ||
+          (statusMap.containsKey('displayName') && statusMap.containsKey('userId')) ||
+          (statusMap.containsKey('photoUrl') && statusMap.containsKey('userId'))) {
+        final targetUserId = statusMap['userId']?.toString() ?? peerId;
+        final newName = statusMap['displayName']?.toString() ?? statusMap['name']?.toString();
+        final newPhoto = statusMap['photoUrl']?.toString() ?? statusMap['avatar']?.toString();
+
+        if (targetUserId.isNotEmpty && (newName != null || newPhoto != null)) {
+          await _ensureConnectionsLoaded();
+          bool changed = false;
+
+          for (int i = 0; i < _connectionsCache.length; i++) {
+            final c = _connectionsCache[i];
+            if (c.user1Id == targetUserId) {
+              _connectionsCache[i] = c.copyWith(
+                user1Name: (newName != null && newName.isNotEmpty) ? newName : c.user1Name,
+                user1Photo: (newPhoto != null && newPhoto.isNotEmpty) ? newPhoto : c.user1Photo,
+              );
+              changed = true;
+            } else if (c.user2Id == targetUserId) {
+              _connectionsCache[i] = c.copyWith(
+                user2Name: (newName != null && newName.isNotEmpty) ? newName : c.user2Name,
+                user2Photo: (newPhoto != null && newPhoto.isNotEmpty) ? newPhoto : c.user2Photo,
+              );
+              changed = true;
+            }
+          }
+
+          if (changed) {
+            await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
+            _connectionsStreamController.add(List.from(_connectionsCache));
+          }
+
+          // Update in-memory chat message sender photo/name if active
+          for (final entry in _chatMemoryCache.entries) {
+            bool msgChanged = false;
+            final msgs = entry.value;
+            for (int i = 0; i < msgs.length; i++) {
+              if (msgs[i].senderId == targetUserId) {
+                msgs[i] = msgs[i].copyWith(
+                  senderName: (newName != null && newName.isNotEmpty) ? newName : msgs[i].senderName,
+                  senderPhoto: (newPhoto != null && newPhoto.isNotEmpty) ? newPhoto : msgs[i].senderPhoto,
+                );
+                msgChanged = true;
+              }
+            }
+            if (msgChanged) {
+              _getChatController(entry.key).add(List.from(msgs));
+            }
+          }
+
+          onGlobalUserProfileUpdated?.call(targetUserId, newName, newPhoto);
         }
         return;
       }
@@ -475,18 +554,35 @@ class DirectChatService {
           final key = DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id);
           merged[key] = c;
         }
-        // 2. Merge local connections with latest activity
+        // 2. Merge local connections with latest activity and preserve read state
         for (final c in _connectionsCache) {
           final key = DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id);
           if (!merged.containsKey(key)) {
             merged[key] = c;
           } else {
             final existing = merged[key]!;
-            if (c.isConnected && !existing.isConnected) {
-              merged[key] = c;
-            } else if (c.lastMessageTime.isAfter(existing.lastMessageTime)) {
-              merged[key] = c;
-            }
+            final isChatActive = _activeChatId != null &&
+                (_activeChatId == c.connectionId || _activeChatId == key);
+
+            // If chat is active or local unread is 0, keep 0
+            final unread1 = (c.unreadCountUser1 == 0 || (isChatActive && c.user1Id == userId))
+                ? 0
+                : (c.lastMessageTime.isAfter(existing.lastMessageTime) ? c.unreadCountUser1 : existing.unreadCountUser1);
+            final unread2 = (c.unreadCountUser2 == 0 || (isChatActive && c.user2Id == userId))
+                ? 0
+                : (c.lastMessageTime.isAfter(existing.lastMessageTime) ? c.unreadCountUser2 : existing.unreadCountUser2);
+
+            final useLocalMsg = c.lastMessageTime.isAfter(existing.lastMessageTime) || c.lastMessageTime.isAtSameMomentAs(existing.lastMessageTime);
+
+            merged[key] = existing.copyWith(
+              status: (c.isConnected && !existing.isConnected) ? c.status : existing.status,
+              lastMessage: useLocalMsg ? c.lastMessage : existing.lastMessage,
+              lastMessageType: useLocalMsg ? c.lastMessageType : existing.lastMessageType,
+              lastMessageSenderId: useLocalMsg ? c.lastMessageSenderId : existing.lastMessageSenderId,
+              lastMessageTime: useLocalMsg ? c.lastMessageTime : existing.lastMessageTime,
+              unreadCountUser1: unread1,
+              unreadCountUser2: unread2,
+            );
           }
         }
 
@@ -547,6 +643,15 @@ class DirectChatService {
           ? 'connected'
           : (newStatus != 'connected' || msg.type == DirectMessageType.connectionAccepted ? newStatus : oldConn.status);
 
+      final isChatActive = _activeChatId != null &&
+          (_activeChatId == canonicalId ||
+           _activeChatId == connectionId ||
+           _activeChatId == oldConn.connectionId ||
+           _activeChatId == oldConn.getOtherUserId(myUid) ||
+           DirectConnectionModel.getCanonicalId(oldConn.user1Id, oldConn.user2Id) == _activeChatId);
+
+      final shouldIncrementUnread = isFromOther && !isChatActive;
+
       final updated = oldConn.copyWith(
         status: statusToUse,
         requestedBy: newRequestedBy.isNotEmpty ? newRequestedBy : oldConn.requestedBy,
@@ -554,12 +659,12 @@ class DirectChatService {
         lastMessageType: msg.type.name,
         lastMessageSenderId: msg.senderId,
         lastMessageTime: msg.createdAt,
-        unreadCountUser1: (isFromOther && isUser1)
+        unreadCountUser1: (shouldIncrementUnread && isUser1)
             ? oldConn.unreadCountUser1 + 1
-            : oldConn.unreadCountUser1,
-        unreadCountUser2: (isFromOther && !isUser1)
+            : (isUser1 && isChatActive ? 0 : oldConn.unreadCountUser1),
+        unreadCountUser2: (shouldIncrementUnread && !isUser1)
             ? oldConn.unreadCountUser2 + 1
-            : oldConn.unreadCountUser2,
+            : (!isUser1 && isChatActive ? 0 : oldConn.unreadCountUser2),
       );
       _connectionsCache[idx] = updated;
       _connectionsCache.sort(
@@ -1022,16 +1127,8 @@ class DirectChatService {
         // Transmit via Go Server WebSocket Relay
         _relay.sendChatMessage(outgoingWireMsg);
 
-        // Update local status from sending -> sent in memory
+        // Save initial sending state to local phone storage
         final curList = _chatMemoryCache[connectionId] ?? [];
-        final idx = curList.indexWhere((m) => m.id == msgId);
-        if (idx >= 0 && curList[idx].status == MessageDeliveryStatus.sending) {
-          curList[idx] = curList[idx].copyWith(status: MessageDeliveryStatus.sent);
-          _chatMemoryCache[connectionId] = curList;
-          _getChatController(connectionId).add(List.from(curList));
-        }
-
-        // Save updated list to phone storage
         await ChatLocalStorageService.cacheMessagesLocally(
           chatId: connectionId,
           messages: curList,
@@ -1196,7 +1293,7 @@ class DirectChatService {
       localFilePath: localFilePath,
       fileSizeBytes: fileSizeBytes,
       expiresAt: expiresAt ?? existing.expiresAt,
-      status: MessageDeliveryStatus.sent,
+      status: MessageDeliveryStatus.sending,
       extraData: updatedExtra,
     );
 
@@ -1212,7 +1309,10 @@ class DirectChatService {
       final encryptedText =
           ChatEncryptionService.encryptText(finalizedMsg.text, connectionId);
 
-      final outgoingWireMsg = finalizedMsg.copyWith(text: encryptedText);
+      final outgoingWireMsg = finalizedMsg.copyWith(
+        text: encryptedText,
+        status: MessageDeliveryStatus.sent,
+      );
       _relay.sendChatMessage(outgoingWireMsg);
 
       // Save to local cache
@@ -1389,17 +1489,22 @@ class DirectChatService {
   Future<void> markAsRead(String connectionId, String currentUserId,
       {bool? isUser1}) async {
     await _ensureConnectionsLoaded();
-    final idx =
-        _connectionsCache.indexWhere((c) => c.connectionId == connectionId);
+    final idx = _connectionsCache.indexWhere((c) =>
+        c.connectionId == connectionId ||
+        DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id) == connectionId ||
+        c.user1Id == connectionId ||
+        c.user2Id == connectionId ||
+        c.getOtherUserId(currentUserId) == connectionId);
     if (idx >= 0) {
       final conn = _connectionsCache[idx];
+      final targetConnId = conn.connectionId;
       final updatedConn = conn.copyWithResetUnread(currentUserId);
       _connectionsCache[idx] = updatedConn;
       await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
       _connectionsStreamController.add(List.from(_connectionsCache));
 
       // Mark all incoming messages as read in chat memory & local cache
-      final messages = await _getOrLoadMessages(connectionId);
+      final messages = await _getOrLoadMessages(targetConnId);
       bool msgChanged = false;
       for (int i = 0; i < messages.length; i++) {
         if (messages[i].receiverId == currentUserId &&
@@ -1409,23 +1514,27 @@ class DirectChatService {
         }
       }
       if (msgChanged) {
-        _chatMemoryCache[connectionId] = messages;
+        _chatMemoryCache[targetConnId] = messages;
         await ChatLocalStorageService.cacheMessagesLocally(
-          chatId: connectionId,
+          chatId: targetConnId,
           messages: messages,
         );
-        _getChatController(connectionId).add(List.from(messages));
+        _getChatController(targetConnId).add(List.from(messages));
       }
 
       // Notify peer over WebSocket that all messages in this chat are read
       final otherUserId = conn.getOtherUserId(currentUserId);
       if (otherUserId.isNotEmpty) {
         _relay.sendMessageStatus('message_read', {
-          'chatId': connectionId,
-          'connectionId': connectionId,
+          'chatId': targetConnId,
+          'connectionId': targetConnId,
           'readBy': currentUserId,
           'status': 'read',
         }, targetId: otherUserId);
+      }
+
+      if (currentUserId.isNotEmpty) {
+        unawaited(_backupConnectionsToCloud(currentUserId));
       }
     }
   }
@@ -1527,9 +1636,14 @@ class DirectChatService {
       _getChatController(connectionId).add(List.from(messages));
 
       // Update connection preview if this was the last message
+      await _ensureConnectionsLoaded();
+      final myUid = _relay.currentUser?.uid ?? '';
       final connIdx = _connectionsCache.indexWhere((c) =>
           c.connectionId == connectionId ||
-          DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id) == connectionId);
+          DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id) == connectionId ||
+          c.getOtherUserId(myUid) == msg.recipientId ||
+          c.getOtherUserId(myUid) == msg.receiverId);
+
       if (connIdx >= 0) {
         if (messages.isNotEmpty && messages.last.id == messageId) {
           _connectionsCache[connIdx] = _connectionsCache[connIdx].copyWith(
@@ -1540,16 +1654,33 @@ class DirectChatService {
         }
 
         // Broadcast delete to peer over Go WebSocket
-        final myUid = _relay.currentUser?.uid ?? '';
         final otherUserId = _connectionsCache[connIdx].getOtherUserId(myUid);
-        if (otherUserId.isNotEmpty) {
+        final targetPeer = otherUserId.isNotEmpty
+            ? otherUserId
+            : (msg.recipientId.isNotEmpty && msg.recipientId != myUid
+                ? msg.recipientId
+                : msg.receiverId);
+        if (targetPeer.isNotEmpty) {
           _relay.sendMessageStatus('delete_message', {
             'connectionId': connectionId,
             'chatId': connectionId,
             'messageId': messageId,
             'senderId': myUid,
             'deleteType': 'everyone',
-          }, targetId: otherUserId);
+          }, targetId: targetPeer);
+        }
+      } else {
+        final targetPeer = (msg.recipientId.isNotEmpty && msg.recipientId != myUid)
+            ? msg.recipientId
+            : msg.receiverId;
+        if (targetPeer.isNotEmpty) {
+          _relay.sendMessageStatus('delete_message', {
+            'connectionId': connectionId,
+            'chatId': connectionId,
+            'messageId': messageId,
+            'senderId': myUid,
+            'deleteType': 'everyone',
+          }, targetId: targetPeer);
         }
       }
     }
@@ -1795,6 +1926,52 @@ class DirectChatService {
     } finally {
       _isSyncingOutbox = false;
     }
+  }
+
+  /// Update current user's profile across all local cached connections and notify streams
+  Future<void> updateMyProfileInConnections({
+    required String userId,
+    String? newName,
+    String? newPhoto,
+  }) async {
+    if (userId.isEmpty) return;
+    await _ensureConnectionsLoaded();
+    bool changed = false;
+
+    for (int i = 0; i < _connectionsCache.length; i++) {
+      final c = _connectionsCache[i];
+      if (c.user1Id == userId) {
+        _connectionsCache[i] = c.copyWith(
+          user1Name: (newName != null && newName.isNotEmpty) ? newName : c.user1Name,
+          user1Photo: (newPhoto != null && newPhoto.isNotEmpty) ? newPhoto : c.user1Photo,
+        );
+        changed = true;
+      } else if (c.user2Id == userId) {
+        _connectionsCache[i] = c.copyWith(
+          user2Name: (newName != null && newName.isNotEmpty) ? newName : c.user2Name,
+          user2Photo: (newPhoto != null && newPhoto.isNotEmpty) ? newPhoto : c.user2Photo,
+        );
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
+      _connectionsStreamController.add(List.from(_connectionsCache));
+    }
+  }
+
+  /// Broadcast profile update to all connected clients over WebSocket
+  void broadcastProfileUpdate({
+    required String userId,
+    String? newName,
+    String? newPhoto,
+  }) {
+    _relay.broadcastProfileUpdate(
+      userId: userId,
+      displayName: newName,
+      photoUrl: newPhoto,
+    );
   }
 
   void dispose() {

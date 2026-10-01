@@ -118,6 +118,13 @@ class BackendExtractorService {
               );
             }
 
+            Map<String, String>? subtitles;
+            if (data['subtitles'] is Map) {
+              subtitles = (data['subtitles'] as Map).map(
+                (k, v) => MapEntry(k.toString(), sanitizeBackendUrl(v.toString(), _activeBaseUrl)),
+              );
+            }
+
             Map<String, String>? headers;
             if (data['headers'] is Map) {
               headers = (data['headers'] as Map).map(
@@ -133,6 +140,7 @@ class BackendExtractorService {
               category: data['category']?.toString() ?? 'Other',
               duration: data['duration']?.toString() ?? '',
               qualities: qualities,
+              subtitles: subtitles,
               headers: headers,
               needsProxy: needsProxy,
               message: data['message']?.toString() ?? "Extracted via Go Engine",

@@ -197,6 +197,12 @@ class GoRelayService {
           case 'message_delivered':
           case 'message_read':
           case 'user_typing':
+          case 'delete_message':
+          case 'toggle_reaction':
+          case 'disappearing_timer':
+          case 'user_blocked':
+          case 'user_unblocked':
+          case 'user_profile_updated':
             if (payload is Map) {
               final statusData = Map<String, dynamic>.from(payload);
               statusData['event'] = event;
@@ -306,6 +312,21 @@ class GoRelayService {
         'userId': _currentUser?.uid,
         'isOnline': isOnline,
         'lastSeen': (lastSeen ?? DateTime.now()).millisecondsSinceEpoch,
+      },
+    };
+    _sendEnvelope(envelope);
+  }
+
+  /// Broadcast profile updates (Display Name / Photo URL) over WebSocket to all peers
+  void broadcastProfileUpdate({required String userId, String? displayName, String? photoUrl}) {
+    final envelope = {
+      'event': 'user_profile_updated',
+      'senderId': userId,
+      'timestamp': DateTime.now().millisecondsSinceEpoch,
+      'payload': {
+        'userId': userId,
+        'displayName': displayName,
+        'photoUrl': photoUrl,
       },
     };
     _sendEnvelope(envelope);

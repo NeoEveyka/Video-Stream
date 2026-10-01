@@ -15,6 +15,7 @@ class WatchEntry {
   final int positionMs;
   final int totalDurationMs;
   final bool isTemp;
+  final bool isPublic;
 
   WatchEntry({
     required this.linkId,
@@ -28,6 +29,7 @@ class WatchEntry {
     this.positionMs = 0,
     this.totalDurationMs = 0,
     this.isTemp = false,
+    this.isPublic = false,
   });
 
   double get watchProgressPercentage {
@@ -47,6 +49,7 @@ class WatchEntry {
         'positionMs': positionMs,
         'totalDurationMs': totalDurationMs,
         'isTemp': isTemp,
+        'isPublic': isPublic,
       };
 
   factory WatchEntry.fromJson(Map<String, dynamic> json) => WatchEntry(
@@ -63,6 +66,7 @@ class WatchEntry {
         positionMs: json['positionMs'] as int? ?? 0,
         totalDurationMs: json['totalDurationMs'] as int? ?? 0,
         isTemp: json['isTemp'] as bool? ?? false,
+        isPublic: json['isPublic'] == true || json['is_public'] == 1,
       );
 
   LinkModel toLinkModel() {
@@ -75,6 +79,7 @@ class WatchEntry {
       thumbnailUrl: thumbnailUrl,
       category: category.isNotEmpty ? category : 'General',
       isPortrait: isPortrait,
+      isPublic: isPublic,
       createdAt: watchedAt,
     );
   }
@@ -138,6 +143,7 @@ class WatchHistoryService {
     final finalCategory = (link?.category.isNotEmpty == true) ? link!.category : (cached?.category ?? 'General');
     final finalDuration = totalDurationMs > 0 ? totalDurationMs : (cached?.totalDurationMs ?? 0);
     final finalPortrait = link?.isPortrait ?? cached?.isPortrait ?? false;
+    final finalIsPublic = link?.isPublic ?? cached?.isPublic ?? false;
 
     final quickEntry = WatchEntry(
       linkId: effectiveId.isNotEmpty ? effectiveId : (cached?.linkId ?? ''),
@@ -151,6 +157,7 @@ class WatchHistoryService {
       positionMs: positionMs,
       totalDurationMs: finalDuration,
       isTemp: isTemp,
+      isPublic: finalIsPublic,
     );
     _updateCache(quickEntry);
 
@@ -202,6 +209,7 @@ class WatchHistoryService {
         : (cached?.extractedMp4Url ?? '');
     final finalCategory = (link?.category.isNotEmpty == true) ? link!.category : (cached?.category ?? 'General');
     final finalPortrait = link?.isPortrait ?? cached?.isPortrait ?? false;
+    final finalIsPublic = link?.isPublic ?? cached?.isPublic ?? false;
     final finalPos = cached?.positionMs ?? 0;
     final finalDur = cached?.totalDurationMs ?? 0;
 
@@ -217,6 +225,7 @@ class WatchHistoryService {
       positionMs: finalPos,
       totalDurationMs: finalDur,
       isTemp: isTemp,
+      isPublic: finalIsPublic,
     );
 
     _updateCache(entry);
@@ -323,6 +332,8 @@ class WatchHistoryService {
       isPortrait: updatedLink.isPortrait,
       positionMs: cached?.positionMs ?? 0,
       totalDurationMs: cached?.totalDurationMs ?? 0,
+      isTemp: cached?.isTemp ?? false,
+      isPublic: updatedLink.isPublic,
     );
     _updateCache(updatedEntry);
 

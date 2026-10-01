@@ -15,9 +15,12 @@ class DirectCallService {
   MediaStream? _localStream;
   MediaStream? _remoteStream;
 
-  RTCVideoRenderer localRenderer = RTCVideoRenderer();
-  RTCVideoRenderer remoteRenderer = RTCVideoRenderer();
+  final RTCVideoRenderer _localRenderer = RTCVideoRenderer();
+  final RTCVideoRenderer _remoteRenderer = RTCVideoRenderer();
+  RTCVideoRenderer get localRenderer => _localRenderer;
+  RTCVideoRenderer get remoteRenderer => _remoteRenderer;
   bool _isRenderersInitialized = false;
+  bool _isInitializingMedia = false;
 
   bool _isAudioMuted = false;
   bool _isVideoOff = false;
@@ -111,11 +114,7 @@ class DirectCallService {
                 _hasRemoteDescription = true;
                 await _flushQueuedCandidates();
 
-                final answerOptions = <String, dynamic>{
-                  'offerToReceiveAudio': 1,
-                  'offerToReceiveVideo': 1,
-                };
-                final answer = await _peerConnection!.createAnswer(answerOptions);
+                final answer = await _peerConnection!.createAnswer({});
                 await _peerConnection!.setLocalDescription(answer);
 
                 _relay.sendCallSignal('call_answer', {
@@ -266,180 +265,142 @@ class DirectCallService {
   Future<void> initRenderers() async {
     try {
       if (!_isRenderersInitialized) {
-        await localRenderer.initialize();
-        await remoteRenderer.initialize();
+        await _localRenderer.initialize();
+        await _remoteRenderer.initialize();
         _isRenderersInitialized = true;
       }
     } catch (e) {
-      debugPrint("Re-initializing renderers: $e");
-      localRenderer = RTCVideoRenderer();
-      remoteRenderer = RTCVideoRenderer();
-      await localRenderer.initialize();
-      await remoteRenderer.initialize();
+      debugPrint("RTCVideoRenderer init note: $e");
       _isRenderersInitialized = true;
     }
   }
 
   /// Initialize local audio and video media stream safely (Phone & PC Desktop Compatible)
   Future<void> initMedia({bool video = true, bool audio = true}) async {
-    // 1. Cleanup any previous leftover stream to avoid camera lock / DirectShow crash
-    if (_localStream != null) {
-      try {
-        _localStream!.getTracks().forEach((track) => track.stop());
-        await _localStream!.dispose();
-      } catch (_) {}
-      _localStream = null;
-    }
-    localRenderer.srcObject = null;
+    if (_localStream != null) return;
+    if (_isInitializingMedia) return;
+    _isInitializingMedia = true;
 
     await initRenderers();
     final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
     final isWindows = !kIsWeb && Platform.isWindows;
 
-    // 2. Hardware device discovery probe (crucial on Windows PC)
-    bool hasCam = true;
-    bool hasMic = true;
     try {
-      final devices = await navigator.mediaDevices.enumerateDevices();
-      if (devices.isNotEmpty) {
-        hasCam = devices.any((d) => d.kind == 'videoinput');
-        hasMic = devices.any((d) => d.kind == 'audioinput');
-      }
-    } catch (devErr) {
-      debugPrint("enumerateDevices note: $devErr");
-    }
-
-    final wantVideo = video && hasCam;
-    final wantAudio = audio && hasMic;
-
-    if (!wantVideo && !wantAudio) {
-      localRenderer.srcObject = null;
-      _isAudioMuted = true;
-      _isVideoOff = true;
-      return;
-    }
-
-    // 3. Windows-Specific Isolated Media Acquisition (Prevents DirectShow + WASAPI C++ thread crash)
-    if (isWindows && wantVideo && wantAudio) {
+      // 1. Hardware device discovery probe (crucial on Windows PC)
+      bool hasCam = true;
+      bool hasMic = true;
       try {
-        final audioStream = await navigator.mediaDevices.getUserMedia({'audio': true, 'video': false});
-        final videoStream = await navigator.mediaDevices.getUserMedia({
-          'audio': false,
-          'video': {
-            'mandatory': {
-              'minWidth': '640',
-              'minHeight': '480',
-              'maxWidth': '1280',
-              'maxHeight': '720',
-              'minFrameRate': '15',
-              'maxFrameRate': '30',
-            },
-            'optional': [],
-          },
-        });
+        final devices = await navigator.mediaDevices.enumerateDevices();
+        if (devices.isNotEmpty) {
+          hasCam = devices.any((d) => d.kind == 'videoinput');
+          hasMic = devices.any((d) => d.kind == 'audioinput');
+        }
+      } catch (devErr) {
+        debugPrint("enumerateDevices note: $devErr");
+      }
 
-        final combined = await createLocalMediaStream('local_stream_${DateTime.now().millisecondsSinceEpoch}');
-        for (final t in audioStream.getAudioTracks()) {
-          combined.addTrack(t);
-        }
-        for (final t in videoStream.getVideoTracks()) {
-          combined.addTrack(t);
-        }
-        _localStream = combined;
-        _isAudioMuted = false;
-        _isVideoOff = false;
-        await Future.delayed(const Duration(milliseconds: 60));
-        localRenderer.srcObject = _localStream;
+      final wantVideo = video && hasCam;
+      final wantAudio = audio && hasMic;
+
+      if (!wantVideo && !wantAudio) {
+        _localRenderer.srcObject = null;
+        _isAudioMuted = true;
+        _isVideoOff = true;
         return;
-      } catch (winErr) {
-        debugPrint("DirectCallService Windows isolated stream error: $winErr. Trying unified fallback...");
       }
-    }
 
-    // 4. Primary Safe Constraints (Mobile & Standard Platforms)
-    final Map<String, dynamic> mediaConstraints = {
-      'audio': wantAudio
-          ? (isMobile
-              ? {
-                  'echoCancellation': true,
-                  'noiseSuppression': true,
-                  'autoGainControl': true,
-                }
-              : true)
-          : false,
-      'video': wantVideo
-          ? (isMobile
-              ? {
-                  'mandatory': {
-                    'minWidth': '640',
-                    'minHeight': '480',
-                    'minFrameRate': '30',
-                  },
-                  'facingMode': 'user',
-                  'optional': [],
-                }
-              : isWindows
-                  ? {
-                      'mandatory': {
-                        'minWidth': '640',
-                        'minHeight': '480',
-                        'maxWidth': '1280',
-                        'maxHeight': '720',
-                        'minFrameRate': '15',
-                        'maxFrameRate': '30',
-                      },
-                      'optional': [],
-                    }
-                  : true)
-          : false,
-    };
+      // 2. Primary Safe Constraints (Desktop & Mobile Compatible)
+      final Map<String, dynamic> mediaConstraints = {
+        'audio': wantAudio
+            ? (isMobile
+                ? {
+                    'echoCancellation': true,
+                    'noiseSuppression': true,
+                    'autoGainControl': true,
+                  }
+                : true)
+            : false,
+        'video': wantVideo
+            ? (isMobile
+                ? {
+                    'mandatory': {
+                      'minWidth': '640',
+                      'minHeight': '480',
+                      'minFrameRate': '30',
+                    },
+                    'facingMode': 'user',
+                    'optional': [],
+                  }
+                : isWindows
+                    ? {
+                        'width': {'ideal': 640},
+                        'height': {'ideal': 480},
+                      }
+                    : true)
+            : false,
+      };
 
-    try {
-      _localStream = await navigator.mediaDevices.getUserMedia(mediaConstraints);
-      localRenderer.srcObject = wantVideo ? _localStream : null;
-      _isAudioMuted = !wantAudio;
-      _isVideoOff = !wantVideo;
-      return;
-    } catch (primaryErr) {
-      debugPrint("DirectCallService primary getUserMedia failed on PC: $primaryErr");
-
-      // 5. Fallback 1: Generic audio + video constraints
-      if (wantVideo) {
-        try {
-          _localStream = await navigator.mediaDevices.getUserMedia({
-            'audio': wantAudio,
-            'video': true,
-          });
-          localRenderer.srcObject = _localStream;
-          _isAudioMuted = !wantAudio;
-          _isVideoOff = false;
-          return;
-        } catch (fbErr1) {
-          debugPrint("Fallback generic video failed: $fbErr1. Falling back to audio-only...");
+      try {
+        _localStream = await navigator.mediaDevices.getUserMedia(mediaConstraints);
+        // ⚠️ DO NOT assign _localRenderer.srcObject here.
+        // Assigning srcObject creates a VideoSinkAdapter on the RTCVideoSourceImpl.
+        // addTrack() in the PC also creates one. When createOffer() re-structures
+        // Unified Plan transceivers, the source refcount hits zero → dtor → crash.
+        // srcObject is assigned after setLocalDescription in makeCall/answerCall.
+        if (_localStream != null && _localStream!.getAudioTracks().isNotEmpty) {
+          _localStream!.getAudioTracks()[0].enabled = !_isAudioMuted;
         }
-      }
+        _isAudioMuted = !wantAudio;
+        _isVideoOff = !wantVideo;
+        return;
+      } catch (primaryErr) {
+        debugPrint("DirectCallService primary getUserMedia failed: $primaryErr");
 
-      // 6. Fallback 2: Audio Only (if camera DirectShow fails / missing)
-      if (wantAudio) {
-        try {
-          _localStream = await navigator.mediaDevices.getUserMedia({
-            'audio': true,
-            'video': false,
-          });
-          localRenderer.srcObject = null;
-          _isAudioMuted = false;
-          _isVideoOff = true;
-          return;
-        } catch (fbErr2) {
-          debugPrint("Audio-only fallback failed: $fbErr2");
+        // 3. Fallback 1: Generic audio + video constraints
+        if (wantVideo) {
+          try {
+            _localStream = await navigator.mediaDevices.getUserMedia({
+              'audio': wantAudio,
+              'video': true,
+            });
+            // srcObject assigned after setLocalDescription — see makeCall/answerCall
+            if (_localStream != null && _localStream!.getAudioTracks().isNotEmpty) {
+              _localStream!.getAudioTracks()[0].enabled = !_isAudioMuted;
+            }
+            _isAudioMuted = !wantAudio;
+            _isVideoOff = false;
+            return;
+          } catch (fbErr1) {
+            debugPrint("Fallback generic video failed: $fbErr1. Falling back to audio-only...");
+          }
         }
-      }
 
-      // 7. Receive-only mode
-      _localStream = null;
-      localRenderer.srcObject = null;
-      _isAudioMuted = true;
-      _isVideoOff = true;
+        // 4. Fallback 2: Audio Only (if camera DirectShow fails / missing)
+        if (wantAudio) {
+          try {
+            _localStream = await navigator.mediaDevices.getUserMedia({
+              'audio': true,
+              'video': false,
+            });
+            if (_localStream != null && _localStream!.getAudioTracks().isNotEmpty) {
+              _localStream!.getAudioTracks()[0].enabled = !_isAudioMuted;
+            }
+            _isAudioMuted = false;
+            _isVideoOff = true;
+            return;
+          } catch (fbErr2) {
+            debugPrint("Audio-only fallback failed: $fbErr2");
+          }
+        }
+
+        // 5. Receive-only mode
+        _localStream = null;
+        _localRenderer.srcObject = null;
+        _isAudioMuted = true;
+        _isVideoOff = true;
+      }
+    } finally {
+      _isInitializingMedia = false;
     }
   }
 
@@ -549,19 +510,30 @@ class DirectCallService {
 
     if (_localStream != null) {
       for (var track in _localStream!.getTracks()) {
-        await _peerConnection!.addTrack(track, _localStream!);
+        try {
+          await _peerConnection!.addTrack(track, _localStream!);
+        } catch (trackErr) {
+          debugPrint("DirectCallService addTrack note: $trackErr");
+        }
       }
     }
 
-    // Standard Offer options ensuring audio and video negotiation
-    final offerOptions = <String, dynamic>{
-      'offerToReceiveAudio': 1,
-      'offerToReceiveVideo': callType == DirectCallType.video ? 1 : 0,
-    };
+    // Windows: give libwebrtc a tick to finalise native track/source refcounts
+    // BEFORE creating the offer. This prevents the VideoSinkAdapter from firing
+    // AddRenderer on an RTCVideoSourceImpl that has already been dtor'd during
+    // Unified Plan transceiver setup.
+    if (!kIsWeb && Platform.isWindows) {
+      await Future.delayed(const Duration(milliseconds: 150));
+    }
 
-    // Create SDP Offer
-    final offer = await _peerConnection!.createOffer(offerOptions);
+    // In Unified Plan, createOffer() automatically derives m-lines from added tracks
+    final offer = await _peerConnection!.createOffer({});
     await _peerConnection!.setLocalDescription(offer);
+
+    // ✅ Safe to attach renderer NOW — libwebrtc source tree is stable post-SDP
+    if (!_isVideoOff && _localStream != null) {
+      _localRenderer.srcObject = _localStream;
+    }
 
     final callSession = CallSessionModel(
       callId: callId,
@@ -684,8 +656,18 @@ class DirectCallService {
 
     if (_localStream != null) {
       for (var track in _localStream!.getTracks()) {
-        await _peerConnection!.addTrack(track, _localStream!);
+        try {
+          await _peerConnection!.addTrack(track, _localStream!);
+        } catch (trackErr) {
+          debugPrint("DirectCallService answerCall addTrack note: $trackErr");
+        }
       }
+    }
+
+    // Windows: give libwebrtc a tick to finalise native track/source refcounts
+    // BEFORE creating the answer, for the same reason as in makeCall.
+    if (!kIsWeb && Platform.isWindows) {
+      await Future.delayed(const Duration(milliseconds: 150));
     }
 
     // 1. Mandatory WebRTC Step: Set remote description with the offer SDP FIRST
@@ -702,13 +684,14 @@ class DirectCallService {
       debugPrint("⚠️ WARNING: answerCall has no pending offer SDP!");
     }
 
-    // 2. Create answer with standard options
-    final answerOptions = <String, dynamic>{
-      'offerToReceiveAudio': 1,
-      'offerToReceiveVideo': callType == DirectCallType.video ? 1 : 0,
-    };
-    final answer = await _peerConnection!.createAnswer(answerOptions);
+    // 2. Create answer using Unified Plan standards
+    final answer = await _peerConnection!.createAnswer({});
     await _peerConnection!.setLocalDescription(answer);
+
+    // ✅ Safe to attach renderer NOW — libwebrtc source tree is stable post-SDP
+    if (!_isVideoOff && _localStream != null) {
+      _localRenderer.srcObject = _localStream;
+    }
 
     // 3. Transmit answer to caller over Go WebSocket
     if (_currentRemoteUserId != null) {
@@ -802,6 +785,9 @@ class DirectCallService {
     _isRemoteVideoOff = false;
     _isFrontCamera = true;
     try {
+      _localRenderer.srcObject = null;
+      _remoteRenderer.srcObject = null;
+
       _localStream?.getTracks().forEach((track) {
         track.stop();
       });
@@ -817,9 +803,6 @@ class DirectCallService {
       await _peerConnection?.close();
       await _peerConnection?.dispose();
       _peerConnection = null;
-
-      localRenderer.srcObject = null;
-      remoteRenderer.srcObject = null;
     } catch (e) {
       debugPrint("CleanUp error: $e");
     }
@@ -919,11 +902,7 @@ class DirectCallService {
   Future<void> _renegotiate() async {
     if (_peerConnection == null || _currentRemoteUserId == null || _activeCall == null) return;
     try {
-      final offerOptions = <String, dynamic>{
-        'offerToReceiveAudio': 1,
-        'offerToReceiveVideo': 1,
-      };
-      final offer = await _peerConnection!.createOffer(offerOptions);
+      final offer = await _peerConnection!.createOffer({});
       await _peerConnection!.setLocalDescription(offer);
 
       _relay.sendCallSignal('call_offer', {

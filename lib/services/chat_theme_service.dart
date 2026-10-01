@@ -75,7 +75,7 @@ class ChatThemeService extends ChangeNotifier {
       secondaryGlow: Color(0xFF5288C1),
       accentColor: Color(0xFF2AABEE),
       bubbleColorMe: Color(0xFF2AABEE),
-      bubbleColorOther: Color(0xFF182533),
+      bubbleColorOther: Color(0xFF232E3C),
       icon: Icons.nightlight_round,
     ),
     const ChatThemeModel(
@@ -91,7 +91,7 @@ class ChatThemeService extends ChangeNotifier {
       secondaryGlow: Color(0xFF14B8A6),
       accentColor: Color(0xFF10B981),
       bubbleColorMe: Color(0xFF059669),
-      bubbleColorOther: Color(0xFF0F382A),
+      bubbleColorOther: Color(0xFF163E32),
       icon: Icons.eco_rounded,
     ),
     const ChatThemeModel(
@@ -107,7 +107,7 @@ class ChatThemeService extends ChangeNotifier {
       secondaryGlow: Color(0xFFEC4899),
       accentColor: Color(0xFFA855F7),
       bubbleColorMe: Color(0xFF9333EA),
-      bubbleColorOther: Color(0xFF2B1647),
+      bubbleColorOther: Color(0xFF381F59),
       icon: Icons.bolt_rounded,
     ),
     const ChatThemeModel(
@@ -123,7 +123,7 @@ class ChatThemeService extends ChangeNotifier {
       secondaryGlow: Color(0xFFFB923C),
       accentColor: Color(0xFFF43F5E),
       bubbleColorMe: Color(0xFFE11D48),
-      bubbleColorOther: Color(0xFF3B1527),
+      bubbleColorOther: Color(0xFF4A1C34),
       icon: Icons.wb_sunny_rounded,
     ),
     const ChatThemeModel(
@@ -139,7 +139,7 @@ class ChatThemeService extends ChangeNotifier {
       secondaryGlow: Color(0xFF3B82F6),
       accentColor: Color(0xFF818CF8),
       bubbleColorMe: Color(0xFF4338CA),
-      bubbleColorOther: Color(0xFF18181B),
+      bubbleColorOther: Color(0xFF27272A),
       icon: Icons.dark_mode_rounded,
     ),
     const ChatThemeModel(
@@ -155,7 +155,7 @@ class ChatThemeService extends ChangeNotifier {
       secondaryGlow: Color(0xFF60A5FA),
       accentColor: Color(0xFF38BDF8),
       bubbleColorMe: Color(0xFF0284C7),
-      bubbleColorOther: Color(0xFF13274D),
+      bubbleColorOther: Color(0xFF1E3A6B),
       icon: Icons.water_drop_rounded,
     ),
     const ChatThemeModel(
@@ -171,7 +171,7 @@ class ChatThemeService extends ChangeNotifier {
       secondaryGlow: Color(0xFFD97706),
       accentColor: Color(0xFFF59E0B),
       bubbleColorMe: Color(0xFFB45309),
-      bubbleColorOther: Color(0xFF38261C),
+      bubbleColorOther: Color(0xFF4A3428),
       icon: Icons.coffee_rounded,
     ),
   ];

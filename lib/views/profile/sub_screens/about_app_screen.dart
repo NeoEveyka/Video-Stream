@@ -1,8 +1,69 @@
 import 'package:flutter/material.dart';
 import '../../../utils/constants.dart';
+import '../../../services/app_update_service.dart';
+import '../../../widgets/app_update_dialog.dart';
 
 class AboutAppScreen extends StatelessWidget {
   const AboutAppScreen({super.key});
+
+  void _checkForUpdates(BuildContext context) async {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Row(
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+            ),
+            SizedBox(width: 12),
+            Text("Checking for latest release on GitHub..."),
+          ],
+        ),
+        duration: Duration(seconds: 2),
+        backgroundColor: Color(0xFF17212B),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+
+    try {
+      final update = await AppUpdateService.instance.checkForUpdate(force: true);
+      if (!context.mounted) return;
+
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+
+      if (update != null) {
+        showAppUpdateDialog(context, update: update);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 20),
+                const SizedBox(width: 10),
+                Text(
+                  "You have the latest version (v${AppConstants.appVersion})!",
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+            backgroundColor: const Color(0xFF17212B),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text("Error checking update: $e"),
+          backgroundColor: const Color(0xFFEF4444),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
 
   void _showPolicyDialog(BuildContext context, String title, String content) {
     showDialog(
@@ -72,7 +133,7 @@ class AboutAppScreen extends StatelessWidget {
       backgroundColor: const Color(0xFF0E1621),
       appBar: AppBar(
         title: const Text(
-          "About LinkStream Play",
+          "About ${AppConstants.appName}",
           style: TextStyle(
             color: Colors.white,
             fontSize: 18,
@@ -198,6 +259,25 @@ class AboutAppScreen extends StatelessWidget {
                         color: Color(0xFF8E9BA7),
                         fontSize: 12.5,
                         height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    OutlinedButton.icon(
+                      onPressed: () => _checkForUpdates(context),
+                      icon: const Icon(Icons.system_update_rounded, size: 16, color: Color(0xFF2AABEE)),
+                      label: const Text(
+                        "Check for Updates",
+                        style: TextStyle(
+                          color: Color(0xFF2AABEE),
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        side: BorderSide(color: const Color(0xFF2AABEE).withValues(alpha: 0.6), width: 1.2),
+                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                        backgroundColor: const Color(0xFF2AABEE).withValues(alpha: 0.08),
                       ),
                     ),
                   ],
@@ -347,11 +427,11 @@ class AboutAppScreen extends StatelessWidget {
                         _showPolicyDialog(
                           context,
                           "Terms of Service",
-                          "WELCOME TO LINKSTREAM PLAY\n\n"
+                          "WELCOME TO EV\n\n"
                           "1. ACCEPTANCE OF TERMS\n"
-                          "By using LinkStream Play, you agree to these Terms of Service.\n\n"
+                          "By using EV, you agree to these Terms of Service.\n\n"
                           "2. CONTENT OWNERSHIP\n"
-                          "Users retain ownership of submitted URLs. LinkStream Play does not host copyrighted media.\n\n"
+                          "Users retain ownership of submitted URLs. EV does not host copyrighted media.\n\n"
                           "3. ACCEPTABLE USE\n"
                           "Users must comply with all local laws and respect copyright regulations.",
                         );
@@ -402,7 +482,7 @@ class AboutAppScreen extends StatelessWidget {
                           context,
                           "DMCA & Copyright Policy",
                           "DMCA & COPYRIGHT POLICY\n\n"
-                          "LinkStream Play is a link management client tool and does not host videos.\n"
+                          "EV is a link management client tool and does not host videos.\n"
                           "To submit a takedown request, contact our team through the Feedback screen.",
                         );
                       },

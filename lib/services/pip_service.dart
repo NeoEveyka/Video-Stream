@@ -36,17 +36,29 @@ class PipService {
     }
   }
 
+  static bool? _lastSentEnabled;
+  static bool? _lastSentIsPlaying;
+  static double? _lastSentAspectRatio;
+
   /// Inform native Android whether PiP is enabled in settings and if video is actively playing
   static Future<void> setPipEnabled({
     required bool enabled,
     required bool isPlaying,
     double? aspectRatio,
   }) async {
+    if (_lastSentEnabled == enabled &&
+        _lastSentIsPlaying == isPlaying &&
+        _lastSentAspectRatio == aspectRatio) {
+      return;
+    }
+    _lastSentEnabled = enabled;
+    _lastSentIsPlaying = isPlaying;
+    _lastSentAspectRatio = aspectRatio;
     try {
       await _channel.invokeMethod('setPipEnabled', {
         'enabled': enabled,
         'isPlaying': isPlaying,
-        'aspectRatio': ?aspectRatio,
+        if (aspectRatio != null) 'aspectRatio': aspectRatio,
       });
     } catch (_) {}
   }
