@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -929,8 +930,21 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     final hasLocal = message.localFilePath != null &&
         File(message.localFilePath!).existsSync();
     final hasCloud = message.mediaUrl != null && message.mediaUrl!.isNotEmpty;
+    final thumbBase64 = message.extraData?['thumb'] as String?;
+    final hasThumb = thumbBase64 != null && thumbBase64.isNotEmpty;
 
     if (!hasLocal && !hasCloud) {
+      if (hasThumb) {
+        try {
+          final thumbBytes = base64Decode(thumbBase64);
+          return Image.memory(
+            thumbBytes,
+            fit: BoxFit.cover,
+            width: double.infinity,
+            height: height,
+          );
+        } catch (_) {}
+      }
       return Container(
         height: height ?? 100,
         alignment: Alignment.center,
@@ -981,17 +995,30 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         memCacheHeight: height != null ? (height * 2).toInt() : 600,
         maxWidthDiskCache: 1000,
         maxHeightDiskCache: 1000,
-        placeholder: (context, url) => Container(
-          color: const Color(0xFF1E293B),
-          child: const Center(
-            child: SizedBox(
-              width: 22,
-              height: 22,
-              child: CircularProgressIndicator(
-                  strokeWidth: 2, color: Colors.white54),
+        placeholder: (context, url) {
+          if (hasThumb) {
+            try {
+              final thumbBytes = base64Decode(thumbBase64);
+              return Image.memory(
+                thumbBytes,
+                fit: BoxFit.cover,
+                width: double.infinity,
+                height: height,
+              );
+            } catch (_) {}
+          }
+          return Container(
+            color: const Color(0xFF1E293B),
+            child: const Center(
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(
+                    strokeWidth: 2, color: Colors.white54),
+              ),
             ),
-          ),
-        ),
+          );
+        },
         errorWidget: (context, url, error) => Container(
           color: const Color(0xFF1E293B),
           child: const Center(
