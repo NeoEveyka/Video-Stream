@@ -433,7 +433,7 @@ class DirectChatProvider extends ChangeNotifier {
     _messagesSubscription = null;
     _activeChatId = null;
     _isActiveChatIsUser1 = null;
-    _activeMessages = [];
+    // Keep _activeMessages intact during pop transition so the screen never flashes empty
     _replyingToMessage = null;
   }
 

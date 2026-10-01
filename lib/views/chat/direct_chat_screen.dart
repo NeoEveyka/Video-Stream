@@ -204,12 +204,6 @@ class _DirectChatScreenState extends State<DirectChatScreen>
   }
 
   @override
-  void deactivate() {
-    _cleanupChatSession();
-    super.deactivate();
-  }
-
-  @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.removeListener(_onScroll);
