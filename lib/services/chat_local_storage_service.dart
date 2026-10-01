@@ -95,15 +95,27 @@ class ChatLocalStorageService {
     return null;
   }
 
+  static final Map<String, Completer<void>?> _chatWriteLocks = {};
+
   /// Save messages list for a chat to local phone JSON storage with atomic write and deduplication
   static Future<void> cacheMessagesLocally({
     required String chatId,
     required List<DirectChatMessageModel> messages,
   }) async {
+    // Wait for any ongoing write for this chatId to finish (prevent concurrent write race conditions)
+    while (_chatWriteLocks[chatId] != null) {
+      try {
+        await _chatWriteLocks[chatId]!.future;
+      } catch (_) {}
+    }
+
+    final completer = Completer<void>();
+    _chatWriteLocks[chatId] = completer;
+
     try {
       final cacheDir = await _messagesCacheDir;
       final file = File(p.join(cacheDir.path, 'chat_$chatId.json'));
-      final tmpFile = File(p.join(cacheDir.path, 'chat_$chatId.tmp'));
+      final tmpFile = File(p.join(cacheDir.path, 'chat_${chatId}_${DateTime.now().microsecondsSinceEpoch}.tmp'));
 
       // Deduplicate messages by id preserving the most updated instance
       final Map<String, DirectChatMessageModel> uniqueMap = {};
@@ -119,23 +131,31 @@ class ChatLocalStorageService {
       final jsonList = sorted.map((m) => m.toMap()).toList();
       final jsonString = jsonEncode(jsonList);
 
-      // Safe atomic write: write to temp file first then rename
+      // Safe atomic write: write to unique temp file first then rename
       await tmpFile.writeAsString(jsonString, flush: true);
       if (await tmpFile.exists()) {
-        if (await file.exists()) {
-          await file.delete();
-        }
+        try {
+          if (await file.exists()) {
+            await file.delete();
+          }
+        } catch (_) {}
         await tmpFile.rename(file.path);
       }
     } catch (e) {
-      debugPrint("Cache messages locally error: $e");
-      // Fallback direct write
+      // Direct write fallback
       try {
         final cacheDir = await _messagesCacheDir;
         final file = File(p.join(cacheDir.path, 'chat_$chatId.json'));
         final jsonList = messages.map((m) => m.toMap()).toList();
-        await file.writeAsString(jsonEncode(jsonList));
-      } catch (_) {}
+        await file.writeAsString(jsonEncode(jsonList), flush: true);
+      } catch (innerErr) {
+        debugPrint("Cache messages locally fallback error: $innerErr");
+      }
+    } finally {
+      _chatWriteLocks.remove(chatId);
+      if (!completer.isCompleted) {
+        completer.complete();
+      }
     }
   }
 
