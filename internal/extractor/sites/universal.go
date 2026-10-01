@@ -38,6 +38,16 @@ var (
 	uDeanWordRe      = regexp.MustCompile(`\b\w+\b`)
 	uDeanExtractRe   = regexp.MustCompile(`(?:file|source|src|url)\s*:\s*["']([^"']+\.(?:mp4|m3u8)[^"']*)["']`)
 	uDeanAnyStreamRe = regexp.MustCompile(`https?://[^\s"'<>]+\.(?:mp4|m3u8)[^\s"'<>]*`)
+
+	// Subtitles & Multi-Quality Regexes
+	uTrackSimpleRe   = regexp.MustCompile(`(?i)<track\s+[^>]*src=["']([^"']+)["'][^>]*>`)
+	uTrackLabelRe    = regexp.MustCompile(`(?i)label=["']([^"']+)["']`)
+	uTrackLangRe     = regexp.MustCompile(`(?i)srclang=["']([^"']+)["']`)
+	uJsTrackRe       = regexp.MustCompile(`(?i)(?:file|src)\s*:\s*["']([^"']+\.(?:vtt|srt)[^"']*)["'][^}]*?(?:label|title|language|srclang)\s*:\s*["']([^"']+)["']`)
+	uJsTrackRe2      = regexp.MustCompile(`(?i)(?:label|title|language|srclang)\s*:\s*["']([^"']+)["'][^}]*?(?:file|src)\s*:\s*["']([^"']+\.(?:vtt|srt)[^"']*)["']`)
+	uHlsStreamInfRe  = regexp.MustCompile(`(?i)#EXT-X-STREAM-INF:[^\n]*?RESOLUTION=\d+x(\d+)[^\n]*\n\s*([^\s#]+)`)
+	uHlsSubMediaRe1  = regexp.MustCompile(`(?i)#EXT-X-MEDIA:TYPE=SUBTITLES[^\n]*?NAME="([^"]+)"[^\n]*?URI="([^"]+)"`)
+	uHlsSubMediaRe2  = regexp.MustCompile(`(?i)#EXT-X-MEDIA:TYPE=SUBTITLES[^\n]*?URI="([^"]+)"[^\n]*?NAME="([^"]+)"`)
 )
 
 type UniversalExtractor struct{}
@@ -139,16 +149,48 @@ func (e *UniversalExtractor) Extract(ctx context.Context, rawURL string) (*model
 		"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
 	}
 
+	// 4. Subtitle and Multi-Quality parsing from HTML/JS
+	qualities, subtitles := e.extractTracksAndQualities(body, parsed)
+
+	// If HLS Master Playlist, inspect renditions and subtitle tracks
+	if format == "m3u8" {
+		hlsQuals, hlsSubs := parseHlsManifest(ctx, streamURL, reqHeaders)
+		for k, v := range hlsQuals {
+			if qualities[k] == "" {
+				qualities[k] = v
+			}
+		}
+		for k, v := range hlsSubs {
+			if subtitles[k] == "" {
+				subtitles[k] = v
+			}
+		}
+	}
+
+	// Build SubtitleTracks structured list
+	var subTracks []models.SubtitleTrack
+	for lang, subUrl := range subtitles {
+		subTracks = append(subTracks, models.SubtitleTrack{
+			Language: lang,
+			URL:      subUrl,
+			Label:    lang,
+			Format:   "vtt",
+		})
+	}
+
 	return &models.ExtractResponse{
-		Success:      true,
-		OriginalURL:  rawURL,
-		PlayableURL:  streamURL,
-		Format:       format,
-		Title:        title,
-		ThumbnailURL: thumb,
-		Category:     "General",
-		Headers:      reqHeaders,
-		Message:      "Universal media stream resolved in hyper-speed 🚀",
+		Success:        true,
+		OriginalURL:    rawURL,
+		PlayableURL:    streamURL,
+		Format:         format,
+		Title:          title,
+		ThumbnailURL:   thumb,
+		Category:       "General",
+		Qualities:      qualities,
+		Subtitles:      subtitles,
+		SubtitleTracks: subTracks,
+		Headers:        reqHeaders,
+		Message:        "Universal media stream resolved in hyper-speed 🚀",
 	}, nil
 }
 
@@ -423,4 +465,125 @@ func cleanStreamUrl(u string, base *url.URL) string {
 		return fmt.Sprintf("%s://%s%s", base.Scheme, base.Host, cleaned)
 	}
 	return cleaned
+}
+
+func (e *UniversalExtractor) extractTracksAndQualities(body string, base *url.URL) (map[string]string, map[string]string) {
+	subtitles := make(map[string]string)
+	qualities := make(map[string]string)
+
+	// 1. HTML <track> tags
+	for _, match := range uTrackSimpleRe.FindAllStringSubmatch(body, -1) {
+		fullTag := match[0]
+		src := match[1]
+		label := "Subtitle"
+		if lMatch := uTrackLabelRe.FindStringSubmatch(fullTag); len(lMatch) > 1 {
+			label = lMatch[1]
+		} else if langMatch := uTrackLangRe.FindStringSubmatch(fullTag); len(langMatch) > 1 {
+			label = strings.ToUpper(langMatch[1])
+		}
+		cleanSrc := cleanStreamUrl(src, base)
+		if cleanSrc != "" {
+			subtitles[label] = cleanSrc
+		}
+	}
+
+	// 2. JS Player Subtitle configs
+	for _, match := range uJsTrackRe.FindAllStringSubmatch(body, -1) {
+		src := cleanStreamUrl(match[1], base)
+		label := strings.TrimSpace(match[2])
+		if src != "" && label != "" {
+			subtitles[label] = src
+		}
+	}
+	for _, match := range uJsTrackRe2.FindAllStringSubmatch(body, -1) {
+		label := strings.TrimSpace(match[1])
+		src := cleanStreamUrl(match[2], base)
+		if src != "" && label != "" {
+			subtitles[label] = src
+		}
+	}
+
+	// 3. HTML <source> with quality labels
+	srcQualRe := regexp.MustCompile(`(?i)<source[^>]+src=["']([^"']+)["'][^>]+(?:label|res|size|title)=["']([^"']+)["']`)
+	for _, match := range srcQualRe.FindAllStringSubmatch(body, -1) {
+		src := cleanStreamUrl(match[1], base)
+		res := strings.TrimSpace(match[2])
+		if !strings.HasSuffix(strings.ToLower(res), "p") && len(res) <= 4 {
+			res = res + "p"
+		}
+		if src != "" && res != "" {
+			qualities[res] = src
+		}
+	}
+
+	return qualities, subtitles
+}
+
+func parseHlsManifest(ctx context.Context, masterUrl string, baseHeaders map[string]string) (map[string]string, map[string]string) {
+	qualities := make(map[string]string)
+	subtitles := make(map[string]string)
+
+	parsedBase, err := url.Parse(masterUrl)
+	if err != nil {
+		return qualities, subtitles
+	}
+
+	bodyBytes, code, err := httpx.DefaultClient.FastGet(ctx, masterUrl, baseHeaders, 64*1024)
+	if err != nil || code >= 400 {
+		return qualities, subtitles
+	}
+	body := string(bodyBytes)
+	if !strings.Contains(body, "#EXTM3U") {
+		return qualities, subtitles
+	}
+
+	for _, match := range uHlsStreamInfRe.FindAllStringSubmatch(body, -1) {
+		if len(match) > 2 {
+			height := match[1] + "p"
+			streamURI := match[2]
+			fullURI := resolveHlsUri(parsedBase, streamURI)
+			if fullURI != "" {
+				qualities[height] = fullURI
+			}
+		}
+	}
+
+	for _, match := range uHlsSubMediaRe1.FindAllStringSubmatch(body, -1) {
+		if len(match) > 2 {
+			name := match[1]
+			subURI := match[2]
+			fullSubURI := resolveHlsUri(parsedBase, subURI)
+			if fullSubURI != "" {
+				subtitles[name] = fullSubURI
+			}
+		}
+	}
+
+	for _, match := range uHlsSubMediaRe2.FindAllStringSubmatch(body, -1) {
+		if len(match) > 2 {
+			subURI := match[1]
+			name := match[2]
+			fullSubURI := resolveHlsUri(parsedBase, subURI)
+			if fullSubURI != "" && subtitles[name] == "" {
+				subtitles[name] = fullSubURI
+			}
+		}
+	}
+
+	return qualities, subtitles
+}
+
+func resolveHlsUri(base *url.URL, ref string) string {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return ""
+	}
+	if strings.HasPrefix(ref, "http://") || strings.HasPrefix(ref, "https://") {
+		return ref
+	}
+	refURL, err := url.Parse(ref)
+	if err != nil {
+		return ""
+	}
+	return base.ResolveReference(refURL).String()
 }

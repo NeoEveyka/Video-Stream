@@ -1,0 +1,14 @@
+name = "2ndbackendterastrem"
+main = "worker.js"
+compatibility_date = "2024-09-23"
+
+# Cloudflare D1 Database Binding
+[[d1_databases]]
+binding = "DB"
+database_name = "terastream-db"
+database_id = "terastream-db"
+
+# Cloudflare R2 Storage Bucket Binding
+[[r2_buckets]]
+binding = "R2_BUCKET"
+bucket_name = "terastream-media"

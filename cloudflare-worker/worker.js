@@ -2490,6 +2490,30 @@ export default {
           await env.DB.prepare(
             "UPDATE users SET display_name = COALESCE(?, display_name), photo_url = COALESCE(?, photo_url), updated_at = ? WHERE id = ?"
           ).bind(displayName || null, photoUrl || null, now, userId).run();
+
+          // Cascade name & avatar changes to links & albums tables
+          try {
+            if (displayName && photoUrl) {
+              await env.DB.prepare("UPDATE links SET user_name = ?, user_avatar = ? WHERE user_id = ?").bind(displayName, photoUrl, userId).run();
+              await env.DB.prepare("UPDATE albums SET user_name = ?, user_avatar = ? WHERE user_id = ?").bind(displayName, photoUrl, userId).run();
+            } else if (displayName) {
+              await env.DB.prepare("UPDATE links SET user_name = ? WHERE user_id = ?").bind(displayName, userId).run();
+              await env.DB.prepare("UPDATE albums SET user_name = ? WHERE user_id = ?").bind(displayName, userId).run();
+            } else if (photoUrl) {
+              await env.DB.prepare("UPDATE links SET user_avatar = ? WHERE user_id = ?").bind(photoUrl, userId).run();
+              await env.DB.prepare("UPDATE albums SET user_avatar = ? WHERE user_id = ?").bind(photoUrl, userId).run();
+            }
+          } catch (cascadeErr) {
+            console.warn("Cascade profile update to links/albums warning:", cascadeErr);
+          }
+        }
+
+        // Also update in-memory fallback store
+        if (memoryDB?.users && memoryDB.users.has(userId)) {
+          const u = memoryDB.users.get(userId);
+          if (displayName) u.display_name = displayName;
+          if (photoUrl) u.photo_url = photoUrl;
+          u.updated_at = now;
         }
 
         return jsonResponse({ success: true, message: "Profile updated successfully." });
