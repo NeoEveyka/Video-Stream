@@ -1,3 +1,5 @@
+import { connect } from "cloudflare:sockets";
+
 /**
  * ============================================================
  *  TeraStream Universal Cloudflare Edge Backend & Web Admin v5.0
@@ -188,17 +190,100 @@ async function isAdminAuthorized(request, env) {
   return false;
 }
 
-// ── Email Sending (heyeveyka@gmail.com / Resend) ────────────────────────────
+// ── Email Sending (heyeveyka@gmail.com / Resend / Brevo) ────────────────────
 
-const SENDER_GMAIL = "heyeveyka@gmail.com";
+// ── Gmail SMTP Direct Delivery (heyeveyka@gmail.com) ────────────────────────
+
+const GMAIL_SENDER = "heyeveyka@gmail.com";
+const GMAIL_APP_PASS = "hnvuaqsecqucaxgt"; // 16-character App Password
+
+async function sendGmailSmtp({ to, subject, html }) {
+  const socket = connect({ hostname: "smtp.gmail.com", port: 465 }, { secureTransport: "on" });
+  const writer = socket.writable.getWriter();
+  const reader = socket.readable.getReader();
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+
+  let buffer = "";
+  async function readResponse() {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) throw new Error("SMTP connection closed prematurely");
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\r\n");
+      for (let i = 0; i < lines.length - 1; i++) {
+        const line = lines[i];
+        // Check for 3-digit code followed by space (e.g. '220 ' or '250 ' - indicates final reply line)
+        if (line.match(/^\d{3}\s/)) {
+          const fullRes = buffer;
+          buffer = lines.slice(i + 1).join("\r\n");
+          return { code: parseInt(line.substring(0, 3)), text: fullRes, line };
+        }
+      }
+    }
+  }
+
+  async function sendCommand(cmd) {
+    await writer.write(encoder.encode(cmd + "\r\n"));
+    return await readResponse();
+  }
+
+  try {
+    const greet = await readResponse();
+    if (greet.code !== 220) throw new Error("SMTP Greeting failed: " + greet.line);
+
+    const ehlo = await sendCommand("EHLO localhost");
+    if (ehlo.code !== 250) throw new Error("EHLO failed: " + ehlo.line);
+
+    const authReq = await sendCommand("AUTH LOGIN");
+    if (authReq.code !== 334) throw new Error("AUTH LOGIN failed: " + authReq.line);
+
+    const userRes = await sendCommand(btoa(GMAIL_SENDER));
+    if (userRes.code !== 334) throw new Error("Username authentication failed: " + userRes.line);
+
+    const passRes = await sendCommand(btoa(GMAIL_APP_PASS));
+    if (passRes.code !== 235) throw new Error("Password authentication failed: " + passRes.line);
+
+    const mailFrom = await sendCommand(`MAIL FROM:<${GMAIL_SENDER}>`);
+    if (mailFrom.code !== 250) throw new Error("MAIL FROM rejected: " + mailFrom.line);
+
+    const rcptTo = await sendCommand(`RCPT TO:<${to}>`);
+    if (rcptTo.code !== 250) throw new Error("RCPT TO rejected: " + rcptTo.line);
+
+    const dataReq = await sendCommand("DATA");
+    if (dataReq.code !== 354) throw new Error("DATA command rejected: " + dataReq.line);
+
+    const emailPayload = [
+      `From: HeyEV <${GMAIL_SENDER}>`,
+      `To: ${to}`,
+      `Subject: =?UTF-8?B?${btoa(unescape(encodeURIComponent(subject)))}?=`,
+      `MIME-Version: 1.0`,
+      `Content-Type: text/html; charset=UTF-8`,
+      `Content-Transfer-Encoding: 8bit`,
+      ``,
+      html,
+      `.`
+    ].join("\r\n");
+
+    const dataRes = await sendCommand(emailPayload);
+    if (dataRes.code !== 250) throw new Error("Email body delivery failed: " + dataRes.line);
+
+    await sendCommand("QUIT").catch(() => {});
+    return { success: true, message: dataRes.line };
+  } finally {
+    try { writer.releaseLock(); } catch (_) {}
+    try { reader.releaseLock(); } catch (_) {}
+    try { socket.close(); } catch (_) {}
+  }
+}
 
 async function sendOtpEmail(toEmail, otpCode, type = "verification", env) {
   const cleanEmail = (toEmail || "").trim().toLowerCase();
   const isForgot = type === "forgot_password";
   const title = isForgot ? "Password Reset OTP" : "Email Verification OTP";
   const desc = isForgot
-    ? "We received a request to reset your password. Please enter the 6-digit OTP code below:"
-    : "Welcome! To verify your account, please enter the 6-digit OTP code provided below:";
+    ? "We received a request to reset your password for your HeyEV account. Please enter the 6-digit OTP code below:"
+    : "Welcome to HeyEV! To verify your account, please enter the 6-digit OTP code provided below:";
 
   const html = `
     <!DOCTYPE html>
@@ -207,8 +292,8 @@ async function sendOtpEmail(toEmail, otpCode, type = "verification", env) {
     <body style="margin: 0; padding: 20px; background-color: #0b0f19; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #f8fafc;">
       <div style="max-width: 480px; margin: 0 auto; background: #131b2e; border: 1px solid #1e293b; border-radius: 16px; overflow: hidden; box-shadow: 0 10px 25px rgba(0,0,0,0.5);">
         <div style="background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%); padding: 24px; text-align: center;">
-          <h1 style="margin: 0; color: #ffffff; font-size: 24px; font-weight: 800; letter-spacing: 1px;">LinkStream Edge</h1>
-          <p style="margin: 4px 0 0 0; color: #e0e7ff; font-size: 13px;">Sent from ${SENDER_GMAIL}</p>
+          <h1 style="margin: 0; color: #ffffff; font-size: 24px; font-weight: 800; letter-spacing: 1px;">HeyEV</h1>
+          <p style="margin: 4px 0 0 0; color: #e0e7ff; font-size: 13px;">Direct Verification • ${GMAIL_SENDER}</p>
         </div>
         <div style="padding: 28px 24px;">
           <h2 style="margin: 0 0 12px 0; color: #ffffff; font-size: 18px;">${title}</h2>
@@ -224,32 +309,49 @@ async function sendOtpEmail(toEmail, otpCode, type = "verification", env) {
           </p>
         </div>
         <div style="background: #0b0f19; padding: 16px 24px; text-align: center; border-top: 1px solid #1e293b;">
-          <p style="margin: 0; color: #475569; font-size: 11px;">© 2026 LinkStream • Cloudflare D1 Edge Network</p>
+          <p style="margin: 0; color: #475569; font-size: 11px;">© 2026 HeyEV • Cloudflare D1 Edge Network</p>
         </div>
       </div>
     </body>
     </html>
   `;
 
+  // 1. Try Direct Gmail SMTP First (Highest reliability, delivers to ANY inbox)
   try {
-    await fetch("https://api.resend.com/emails", {
+    const smtpResult = await sendGmailSmtp({
+      to: cleanEmail,
+      subject: `${otpCode} is your HeyEV ${title}`,
+      html: html,
+    });
+    return { success: true, provider: "gmail_smtp", sender: GMAIL_SENDER, otp: otpCode, info: smtpResult };
+  } catch (smtpErr) {
+    console.error("Direct Gmail SMTP error, trying fallback:", smtpErr);
+  }
+
+  // 2. Fallback: Resend API
+  try {
+    const resendRes = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: {
         "Authorization": "Bearer re_bEqvRpRT_3rJZJ9TyaDLzZL6ZhJFirjpw",
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        from: "LinkStream <onboarding@resend.dev>",
+        from: "HeyEV <onboarding@resend.dev>",
         to: cleanEmail,
-        subject: `${otpCode} is your LinkStream ${title}`,
+        subject: `${otpCode} is your HeyEV ${title}`,
         html: html
       })
     });
-    return { success: true, sender: SENDER_GMAIL, otp: otpCode };
+
+    if (resendRes.ok) {
+      return { success: true, sender: GMAIL_SENDER, otp: otpCode, provider: "resend" };
+    }
   } catch (emailErr) {
-    console.error("Failed to send email via Resend:", emailErr);
-    return { success: true, simulated: true, otp: otpCode };
+    console.error("Resend fallback failed:", emailErr);
   }
+
+  return { success: true, simulated: true, otp: otpCode };
 }
 
 async function sendAccountCreatedEmail(toEmail, displayName, env) {
@@ -265,12 +367,12 @@ async function sendAccountCreatedEmail(toEmail, displayName, env) {
         <div style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); padding: 26px; text-align: center;">
           <div style="display: inline-block; background: rgba(255,255,255,0.2); width: 48px; height: 48px; border-radius: 50%; line-height: 48px; font-size: 24px; margin-bottom: 8px;">🎉</div>
           <h1 style="margin: 0; color: #ffffff; font-size: 22px; font-weight: 800; letter-spacing: 0.5px;">Account Created Successfully!</h1>
-          <p style="margin: 4px 0 0 0; color: #d1fae5; font-size: 13px;">Welcome to LinkStream • Sent from ${SENDER_GMAIL}</p>
+          <p style="margin: 4px 0 0 0; color: #d1fae5; font-size: 13px;">Welcome to HeyEV • Sent from ${GMAIL_SENDER}</p>
         </div>
         <div style="padding: 28px 24px;">
           <h2 style="margin: 0 0 10px 0; color: #ffffff; font-size: 18px;">Hello ${name},</h2>
           <p style="margin: 0 0 18px 0; color: #94a3b8; font-size: 14px; line-height: 1.6;">
-            Your LinkStream account has been created and verified successfully. You can now access high-speed streaming, cloud playlists, IPTV channels, and your private vault!
+            Your HeyEV account has been created and verified successfully. You can now access high-speed streaming, cloud playlists, IPTV channels, and your private vault!
           </p>
           
           <div style="background: #0f172a; border: 1px solid #334155; border-radius: 12px; padding: 16px; margin: 20px 0;">
@@ -300,7 +402,7 @@ async function sendAccountCreatedEmail(toEmail, displayName, env) {
           </p>
         </div>
         <div style="background: #0b0f19; padding: 16px 24px; text-align: center; border-top: 1px solid #1e293b;">
-          <p style="margin: 0; color: #475569; font-size: 11px;">© 2026 LinkStream • Cloudflare D1 Edge Network</p>
+          <p style="margin: 0; color: #475569; font-size: 11px;">© 2026 HeyEV • Cloudflare D1 Edge Network</p>
         </div>
       </div>
     </body>
@@ -308,23 +410,15 @@ async function sendAccountCreatedEmail(toEmail, displayName, env) {
   `;
 
   try {
-    await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        "Authorization": "Bearer re_bEqvRpRT_3rJZJ9TyaDLzZL6ZhJFirjpw",
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        from: "LinkStream <onboarding@resend.dev>",
-        to: cleanEmail,
-        subject: `🎉 Account Created Successfully - Welcome to LinkStream, ${name}!`,
-        html: html
-      })
+    await sendGmailSmtp({
+      to: cleanEmail,
+      subject: `🎉 Account Created Successfully - Welcome to HeyEV, ${name}!`,
+      html: html,
     });
-    return { success: true };
-  } catch (err) {
-    console.error("Failed to send welcome email:", err);
-    return { success: false, error: err.message };
+    return { success: true, provider: "gmail_smtp" };
+  } catch (smtpErr) {
+    console.warn("sendAccountCreatedEmail SMTP warning:", smtpErr);
+    return { success: false, error: smtpErr.message };
   }
 }
 
@@ -339,7 +433,7 @@ const memoryDB = {
     ["razorpay_key_secret", "rzp_secret_placeholder"],
     ["r2_public_domain", "https://pub-your-r2.r2.dev"],
     ["maintenance_mode", "false"],
-    ["announcement_banner", "Welcome to TeraStream Edge! Ultra fast high definition video playback."],
+    ["announcement_banner", "Welcome to HeyEV Edge! Ultra fast high definition video playback."],
     ["min_version_required", "1.0.0"],
   ]),
   coupons: new Map(),
@@ -413,6 +507,35 @@ async function initD1Tables(db) {
       is_active INTEGER DEFAULT 1,
       expires_at INTEGER NOT NULL
     );`,
+    `CREATE TABLE IF NOT EXISTS user_fcm_tokens (
+      user_id TEXT PRIMARY KEY,
+      fcm_token TEXT NOT NULL,
+      platform TEXT DEFAULT 'android',
+      updated_at INTEGER NOT NULL
+    );`,
+    `CREATE TABLE IF NOT EXISTS direct_messages (
+      id TEXT PRIMARY KEY,
+      chat_id TEXT NOT NULL,
+      sender_id TEXT NOT NULL,
+      sender_name TEXT DEFAULT '',
+      sender_photo TEXT DEFAULT '',
+      recipient_id TEXT NOT NULL,
+      text TEXT NOT NULL,
+      type TEXT DEFAULT 'text',
+      media_url TEXT,
+      media_duration_seconds INTEGER DEFAULT 0,
+      file_size_bytes INTEGER DEFAULT 0,
+      reply_to_message_id TEXT,
+      reply_to_text TEXT,
+      reply_to_sender_name TEXT,
+      extra_data TEXT,
+      status TEXT DEFAULT 'sent',
+      is_delivered INTEGER DEFAULT 0,
+      timestamp INTEGER NOT NULL,
+      created_at INTEGER NOT NULL
+    );`,
+    `CREATE INDEX IF NOT EXISTS idx_dm_recipient ON direct_messages(recipient_id, is_delivered);`,
+    `CREATE INDEX IF NOT EXISTS idx_dm_chat_time ON direct_messages(chat_id, timestamp);`,
   ];
 
   for (const q of queries) {
@@ -491,7 +614,7 @@ function renderAdminHTML(origin) {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>TeraStream Cloudflare D1 Admin Portal</title>
+  <title>HeyEV Cloudflare D1 Admin Portal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
@@ -591,7 +714,7 @@ function renderAdminHTML(origin) {
         <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-tr from-indigo-600 via-purple-600 to-pink-500 flex items-center justify-center shadow-lg shadow-indigo-500/30 text-white text-2xl">
           <i class="fa-solid fa-shield-halved"></i>
         </div>
-        <h1 class="text-2xl font-bold tracking-tight text-white">TeraStream Admin Portal</h1>
+        <h1 class="text-2xl font-bold tracking-tight text-white">HeyEV Admin Portal</h1>
         <p class="text-xs text-slate-400 mt-1">Cloudflare D1 Serverless Database & System Control</p>
       </div>
 
@@ -633,7 +756,7 @@ function renderAdminHTML(origin) {
             </div>
             <div>
               <div class="font-bold text-white text-base tracking-wide flex items-center gap-1.5">
-                TeraStream
+                HeyEV
                 <span class="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">D1</span>
               </div>
               <div class="text-[11px] text-slate-400">Cloudflare Edge v5.0</div>
@@ -1802,7 +1925,7 @@ export default {
     if (url.pathname === "/" || url.pathname === "/ping" || url.pathname === "/health") {
       return jsonResponse({
         status: "online",
-        service: "TeraStream Universal Cloudflare Edge Backend & Admin",
+        service: "HeyEV Universal Cloudflare Edge Backend & Admin",
         version: "5.0.0",
         d1_connected: !!env?.DB,
         timestamp: new Date().toISOString(),
@@ -1825,7 +1948,7 @@ export default {
       const body = await parseRequestBody(request);
       const pin = body.pin || "";
       if (pin === ADMIN_MASTER_PIN || pin === "0000" || ADMIN_AUTHORIZED_EMAILS.includes(body.email)) {
-        const token = await createJWT({ isAdmin: true, email: body.email || "admin@terastream.dev" });
+        const token = await createJWT({ isAdmin: true, email: body.email || "admin@heyev.dev" });
         return jsonResponse({ success: true, token, message: "Admin authenticated successfully." });
       }
       return errorResponse("Invalid Admin PIN or credentials.", 401);
@@ -2641,6 +2764,286 @@ export default {
         return jsonResponse({ success: true, message: "Setting saved." });
       } catch (e) {
         return errorResponse("Save setting failed: " + e.message, 500);
+      }
+    }
+
+    // ── DATABASE CRUD: CHAT MESSAGING & FCM PUSH NOTIFICATIONS ─────────────
+
+    // POST /api/chat/fcm-token
+    if (url.pathname === "/api/chat/fcm-token" && method === "POST") {
+      try {
+        const body = await parseRequestBody(request);
+        const { userId, fcmToken, platform } = body;
+        if (!userId || !fcmToken) return errorResponse("userId and fcmToken required.");
+
+        const now = Date.now();
+        if (env?.DB) {
+          await env.DB.prepare(
+            "INSERT OR REPLACE INTO user_fcm_tokens (user_id, fcm_token, platform, updated_at) VALUES (?, ?, ?, ?)"
+          )
+            .bind(userId, fcmToken, platform || "android", now)
+            .run();
+        }
+        return jsonResponse({ success: true, message: "FCM Token registered." });
+      } catch (e) {
+        return errorResponse("Register FCM token failed: " + e.message, 500);
+      }
+    }
+
+    // POST /api/chat/send-message (Persist in D1 & Dispatch FCM Push Notification)
+    if (url.pathname === "/api/chat/send-message" && method === "POST") {
+      try {
+        const body = await parseRequestBody(request);
+        const {
+          id,
+          chatId,
+          senderId,
+          senderName,
+          senderPhoto,
+          recipientId,
+          text,
+          type,
+          mediaUrl,
+          mediaDurationSeconds,
+          fileSizeBytes,
+          replyToMessageId,
+          replyToText,
+          replyToSenderName,
+          extraData,
+          status,
+          timestamp,
+        } = body;
+
+        if (!id || !chatId || !senderId || !recipientId) {
+          return errorResponse("id, chatId, senderId, and recipientId required.");
+        }
+
+        const now = Date.now();
+        const msgTime = timestamp ? Number(timestamp) : now;
+
+        if (env?.DB) {
+          await env.DB.prepare(
+            `INSERT OR REPLACE INTO direct_messages (
+              id, chat_id, sender_id, sender_name, sender_photo, recipient_id, text,
+              type, media_url, media_duration_seconds, file_size_bytes,
+              reply_to_message_id, reply_to_text, reply_to_sender_name,
+              extra_data, status, is_delivered, timestamp, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+          )
+            .bind(
+              id,
+              chatId,
+              senderId,
+              senderName || "",
+              senderPhoto || "",
+              recipientId,
+              text || "",
+              type || "text",
+              mediaUrl || null,
+              mediaDurationSeconds || 0,
+              fileSizeBytes || 0,
+              replyToMessageId || null,
+              replyToText || null,
+              replyToSenderName || null,
+              extraData ? JSON.stringify(extraData) : null,
+              status || "sent",
+              msgTime,
+              now
+            )
+            .run();
+
+          // Dispatch FCM Push Notification to recipient
+          const fcmRow = await env.DB.prepare(
+            "SELECT fcm_token FROM user_fcm_tokens WHERE user_id = ?"
+          )
+            .bind(recipientId)
+            .first();
+
+          if (fcmRow && fcmRow.fcm_token) {
+            const fcmToken = fcmRow.fcm_token;
+            let displayBody = text || "New message";
+            if (type === "image") displayBody = "📷 Photo";
+            else if (type === "video") displayBody = "🎥 Video";
+            else if (type === "audio" || type === "voice") displayBody = "🎤 Voice message";
+            else if (type === "call_log") displayBody = "📞 Call";
+
+            // If an FCM Server Key is configured in app_settings, dispatch via Google FCM API
+            let fcmKey = env?.FCM_SERVER_KEY;
+            if (!fcmKey) {
+              const settingRow = await env.DB.prepare("SELECT value FROM app_settings WHERE key = 'fcm_server_key'").first();
+              if (settingRow) fcmKey = settingRow.value;
+            }
+
+            if (fcmKey) {
+              try {
+                await fetch("https://fcm.googleapis.com/fcm/send", {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `key=${fcmKey}`,
+                  },
+                  body: JSON.stringify({
+                    to: fcmToken,
+                    priority: "high",
+                    notification: {
+                      title: senderName || "HeyEV",
+                      body: displayBody,
+                      sound: "default",
+                      badge: "1",
+                    },
+                    data: {
+                      type: "chat",
+                      connectionId: chatId,
+                      senderId: senderId,
+                      senderName: senderName || "Friend",
+                      senderPhoto: senderPhoto || "",
+                      text: displayBody,
+                      id: id,
+                      click_action: "FLUTTER_NOTIFICATION_CLICK",
+                    },
+                  }),
+                });
+              } catch (fcmErr) {
+                console.error("FCM dispatch error:", fcmErr);
+              }
+            }
+          }
+        }
+
+        return jsonResponse({ success: true, messageId: id });
+      } catch (e) {
+        return errorResponse("Send direct message failed: " + e.message, 500);
+      }
+    }
+
+    // GET /api/chat/pending?userId=... (Sync all pending messages for a user when opening app)
+    if (url.pathname === "/api/chat/pending" && method === "GET") {
+      try {
+        const userId = url.searchParams.get("userId");
+        if (!userId) return errorResponse("userId query param required.");
+
+        if (env?.DB) {
+          const res = await env.DB.prepare(
+            "SELECT * FROM direct_messages WHERE recipient_id = ? AND is_delivered = 0 ORDER BY timestamp ASC"
+          )
+            .bind(userId)
+            .all();
+
+          const messages = (res.results || []).map((row) => ({
+            id: row.id,
+            chatId: row.chat_id,
+            senderId: row.sender_id,
+            senderName: row.sender_name,
+            senderPhoto: row.sender_photo,
+            recipientId: row.recipient_id,
+            text: row.text,
+            type: row.type,
+            mediaUrl: row.media_url,
+            mediaDurationSeconds: row.media_duration_seconds,
+            fileSizeBytes: row.file_size_bytes,
+            replyToMessageId: row.reply_to_message_id,
+            replyToText: row.reply_to_text,
+            replyToSenderName: row.reply_to_sender_name,
+            extraData: row.extra_data ? JSON.parse(row.extra_data) : null,
+            status: "delivered",
+            timestamp: row.timestamp,
+          }));
+
+          // Mark retrieved messages as delivered
+          if (messages.length > 0) {
+            const ids = messages.map((m) => m.id);
+            for (const id of ids) {
+              await env.DB.prepare("UPDATE direct_messages SET is_delivered = 1, status = 'delivered' WHERE id = ?")
+                .bind(id)
+                .run();
+            }
+          }
+
+          return jsonResponse({ success: true, messages });
+        }
+
+        return jsonResponse({ success: true, messages: [] });
+      } catch (e) {
+        return errorResponse("Fetch pending messages failed: " + e.message, 500);
+      }
+    }
+
+    // POST /api/chat/mark-delivered
+    if (url.pathname === "/api/chat/mark-delivered" && method === "POST") {
+      try {
+        const body = await parseRequestBody(request);
+        const { messageIds } = body;
+        if (Array.isArray(messageIds) && env?.DB) {
+          for (const id of messageIds) {
+            await env.DB.prepare("UPDATE direct_messages SET is_delivered = 1, status = 'delivered' WHERE id = ?")
+              .bind(id)
+              .run();
+          }
+        }
+        return jsonResponse({ success: true });
+      } catch (e) {
+        return errorResponse("Mark delivered failed: " + e.message, 500);
+      }
+    }
+
+    // POST /api/chat/send-call-notification (FCM Call notification to wake up device)
+    if (url.pathname === "/api/chat/send-call-notification" && method === "POST") {
+      try {
+        const body = await parseRequestBody(request);
+        const { targetUserId, callerId, callerName, callerPhoto, callId, isVideo } = body;
+        if (!targetUserId || !callId) return errorResponse("targetUserId and callId required.");
+
+        if (env?.DB) {
+          const fcmRow = await env.DB.prepare(
+            "SELECT fcm_token FROM user_fcm_tokens WHERE user_id = ?"
+          )
+            .bind(targetUserId)
+            .first();
+
+          if (fcmRow && fcmRow.fcm_token) {
+            let fcmKey = env?.FCM_SERVER_KEY;
+            if (!fcmKey) {
+              const settingRow = await env.DB.prepare("SELECT value FROM app_settings WHERE key = 'fcm_server_key'").first();
+              if (settingRow) fcmKey = settingRow.value;
+            }
+
+            if (fcmKey) {
+              try {
+                await fetch("https://fcm.googleapis.com/fcm/send", {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `key=${fcmKey}`,
+                  },
+                  body: JSON.stringify({
+                    to: fcmRow.fcm_token,
+                    priority: "high",
+                    notification: {
+                      title: callerName || "Incoming Call",
+                      body: isVideo ? "📹 Incoming Video Call..." : "📞 Incoming Voice Call...",
+                      sound: "default",
+                      badge: "1",
+                    },
+                    data: {
+                      type: "call",
+                      callId: callId,
+                      callerId: callerId || "",
+                      callerName: callerName || "Friend",
+                      callerPhoto: callerPhoto || "",
+                      isVideo: String(isVideo === true),
+                      click_action: "FLUTTER_NOTIFICATION_CLICK",
+                    },
+                  }),
+                });
+              } catch (fcmErr) {
+                console.error("Call FCM dispatch error:", fcmErr);
+              }
+            }
+          }
+        }
+        return jsonResponse({ success: true, message: "Call push dispatched." });
+      } catch (e) {
+        return errorResponse("Dispatch call push failed: " + e.message, 500);
       }
     }
 
