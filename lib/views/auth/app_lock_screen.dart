@@ -166,7 +166,7 @@ class _AppLockScreenState extends State<AppLockScreen> with SingleTickerProvider
       case AppLockMode.unlock:
         return lockProvider.isBiometricEnabled
             ? "Enter 4-digit PIN or scan fingerprint to unlock"
-            : "Enter your 4-digit PIN to access LinkStream";
+            : "Enter your 4-digit PIN to access HeyEV";
       case AppLockMode.setup:
         return "Set a secure PIN to protect your links";
       case AppLockMode.confirm:

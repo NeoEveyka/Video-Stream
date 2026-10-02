@@ -1675,7 +1675,7 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                               const SizedBox(width: 10),
                               Switch.adaptive(
                                 activeTrackColor: const Color(0xFF2AABEE),
-                                activeColor: Colors.white,
+                                activeThumbColor: Colors.white,
                                 value: _isPublic,
                                 onChanged: (val) => setState(() => _isPublic = val),
                               ),

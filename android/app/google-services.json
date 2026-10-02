@@ -1,0 +1,55 @@
+{
+  "project_info": {
+    "project_number": "969318669050",
+    "project_id": "video-play-1c59f",
+    "storage_bucket": "video-play-1c59f.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:969318669050:android:4b1897953171cbb5be4743",
+        "android_client_info": {
+          "package_name": "video.play.in"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "969318669050-f1f2najuhrs3goanuof8afl3ifql5clg.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "video.play.in",
+            "certificate_hash": "36ca2581362cce7378ed09bb923d513a34ff5634"
+          }
+        },
+        {
+          "client_id": "969318669050-goeilv8cp5lpneefrj34n2gv7eqjs46a.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "video.play.in",
+            "certificate_hash": "45518234d3d02d391eb82f13a78276aa87a1ecf2"
+          }
+        },
+        {
+          "client_id": "969318669050-rbal6hvb3v1qlpmkb9u9atmdr9isbe87.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDdC7gTrGMx3vhU4F6lQVqQIFwtDaGS3iE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "969318669050-rbal6hvb3v1qlpmkb9u9atmdr9isbe87.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

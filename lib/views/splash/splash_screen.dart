@@ -27,7 +27,7 @@ class _SplashScreenState extends State<SplashScreen>
 
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1200),
+      duration: const Duration(milliseconds: 700),
     );
 
     _scaleAnimation = Tween<double>(begin: 0.7, end: 1.0).animate(
@@ -40,8 +40,8 @@ class _SplashScreenState extends State<SplashScreen>
 
     _controller.forward();
 
-    // Navigate to AuthWrapper destination after splash delay
-    _navigationTimer = Timer(const Duration(milliseconds: 1800), () {
+    // Navigate to AuthWrapper destination after quick splash reveal
+    _navigationTimer = Timer(const Duration(milliseconds: 800), () {
       _checkAndNavigate();
     });
   }

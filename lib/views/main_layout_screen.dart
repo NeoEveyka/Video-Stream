@@ -62,14 +62,14 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
           });
         },
       ),
-      const ExtractedLinksScreen(),
+      const DirectChatListScreen(),
       const AddLinkScreen(),
       const MyLinksScreen(initialTab: 0),
       const ProfileScreen(),
       const LiveTvScreen(),
       const WatchPartyLobbyScreen(),
       const AlbumsScreen(),
-      const DirectChatListScreen(),
+      const ExtractedLinksScreen(),
       const WalletScreen(),
     ];
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -220,7 +220,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
         userName: userName,
         userAvatar: userAvatar,
         title: title,
-        description: "Shared via LinkStream Play share sheet.",
+        description: "Shared via HeyEV share sheet.",
         originalUrl: url,
         extractedMp4Url: extractedUrl,
         thumbnailUrl: thumbnailUrl,
@@ -520,7 +520,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
               const SizedBox(height: 12),
               _buildSidebarCategoryHeader("LIBRARY"),
               _buildSidebarItem(
-                index: 1,
+                index: 8,
                 icon: Icons.flash_on_outlined,
                 activeIcon: Icons.flash_on_rounded,
                 label: "Recent & Extracted",
@@ -544,11 +544,12 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
               const SizedBox(height: 12),
               _buildSidebarCategoryHeader("CREATOR & COMMUNITY"),
               _buildSidebarItem(
-                index: 8,
+                index: 1,
                 icon: Icons.chat_bubble_outline_rounded,
                 activeIcon: Icons.chat_bubble_rounded,
                 label: "Direct Messages",
                 activeColor: Colors.tealAccent,
+                badgeCount: context.watch<DirectChatProvider>().getTotalUnreadCount(authUser.uid),
               ),
               _buildSidebarItem(
                 index: 9,
@@ -686,6 +687,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
     required IconData activeIcon,
     required String label,
     required Color activeColor,
+    int badgeCount = 0,
   }) {
     final isSelected = _currentIndex == index;
 
@@ -720,10 +722,39 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                 ? MainAxisAlignment.center
                 : MainAxisAlignment.start,
             children: [
-              Icon(
-                isSelected ? activeIcon : icon,
-                color: isSelected ? activeColor : AppColors.textMuted,
-                size: 20,
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(
+                    isSelected ? activeIcon : icon,
+                    color: isSelected ? activeColor : AppColors.textMuted,
+                    size: 20,
+                  ),
+                  if (badgeCount > 0)
+                    Positioned(
+                      top: -4,
+                      right: -6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEF4444),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFF0F172A), width: 1),
+                        ),
+                        constraints: const BoxConstraints(minWidth: 14, minHeight: 14),
+                        alignment: Alignment.center,
+                        child: Text(
+                          badgeCount > 99 ? '99+' : '$badgeCount',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 8.5,
+                            fontWeight: FontWeight.w800,
+                            height: 1.1,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
               if (!_isSidebarCollapsed) ...[
                 const SizedBox(width: 12),
@@ -739,6 +770,23 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                     ),
                   ),
                 ),
+                if (badgeCount > 0)
+                  Container(
+                    margin: const EdgeInsets.only(right: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEF4444),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      badgeCount > 99 ? '99+' : '$badgeCount',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
                 if (isSelected)
                   Container(
                     width: 5,
@@ -853,12 +901,44 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
               setState(() => _currentIndex = 5);
             },
           ),
-          IconButton(
-            icon: const Icon(Icons.chat_bubble_outline_rounded, color: Colors.tealAccent, size: 20),
-            tooltip: "Direct Chat",
-            onPressed: () {
-              setState(() => _currentIndex = 8);
-            },
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              IconButton(
+                icon: const Icon(Icons.chat_bubble_outline_rounded, color: Colors.tealAccent, size: 20),
+                tooltip: "Direct Chat",
+                onPressed: () {
+                  setState(() => _currentIndex = 1);
+                },
+              ),
+              Builder(
+                builder: (ctx) {
+                  final unread = ctx.watch<DirectChatProvider>().getTotalUnreadCount(authUser.uid);
+                  if (unread <= 0) return const SizedBox.shrink();
+                  return Positioned(
+                    top: 6,
+                    right: 6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEF4444),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      constraints: const BoxConstraints(minWidth: 14, minHeight: 14),
+                      alignment: Alignment.center,
+                      child: Text(
+                        unread > 99 ? '99+' : '$unread',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 8.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
           ),
 
           const SizedBox(width: 8),
@@ -963,10 +1043,11 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                     ),
                     _buildNavItem(
                       index: 1,
-                      icon: Icons.flash_on_outlined,
-                      activeIcon: Icons.flash_on_rounded,
-                      label: "Recent",
-                      activeColor: AppColors.success,
+                      icon: Icons.chat_bubble_outline_rounded,
+                      activeIcon: Icons.chat_bubble_rounded,
+                      label: "Chats",
+                      activeColor: const Color(0xFF38BDF8),
+                      badgeCount: context.watch<DirectChatProvider>().getTotalUnreadCount(authUser.uid),
                     ),
                     _buildNavItem(
                       index: 2,
@@ -1066,6 +1147,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
     required Color activeColor,
     bool isCenter = false,
     Widget? customAvatar,
+    int badgeCount = 0,
   }) {
     final isSelected = _currentIndex == index;
 
@@ -1094,25 +1176,54 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            AnimatedScale(
-              duration: const Duration(milliseconds: 200),
-              scale: isSelected ? 1.12 : 1.0,
-              child: customAvatar != null
-                  ? Container(
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                AnimatedScale(
+                  duration: const Duration(milliseconds: 200),
+                  scale: isSelected ? 1.12 : 1.0,
+                  child: customAvatar != null
+                      ? Container(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: isSelected ? activeColor : Colors.transparent,
+                              width: 1.5,
+                            ),
+                          ),
+                          child: customAvatar,
+                        )
+                      : Icon(
+                          isSelected ? activeIcon : icon,
+                          size: isCenter ? 22 : 19,
+                          color: isSelected ? activeColor : AppColors.textMuted,
+                        ),
+                ),
+                if (badgeCount > 0)
+                  Positioned(
+                    top: -4,
+                    right: -6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
                       decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: isSelected ? activeColor : Colors.transparent,
-                          width: 1.5,
+                        color: const Color(0xFFEF4444),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFF0F172A), width: 1.2),
+                      ),
+                      constraints: const BoxConstraints(minWidth: 14, minHeight: 14),
+                      alignment: Alignment.center,
+                      child: Text(
+                        badgeCount > 99 ? '99+' : '$badgeCount',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 8.5,
+                          fontWeight: FontWeight.w800,
+                          height: 1.1,
                         ),
                       ),
-                      child: customAvatar,
-                    )
-                  : Icon(
-                      isSelected ? activeIcon : icon,
-                      size: isCenter ? 22 : 19,
-                      color: isSelected ? activeColor : AppColors.textMuted,
                     ),
+                  ),
+              ],
             ),
             if (isSelected) ...[
               const SizedBox(width: 6),

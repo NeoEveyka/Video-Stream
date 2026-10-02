@@ -27,6 +27,7 @@ type Hub struct {
 	mu           sync.RWMutex
 	clients      map[string]map[*Client]bool        // Key: UserID -> Set of active device connections
 	offlineQueue map[string][]*QueuedOfflineMessage // Key: Recipient UserID
+	pendingCalls map[string]*PendingCall            // Key: Target UserID -> Active incoming call offer
 	rooms        map[string]*PartyRoom              // Key: RoomID
 	connectCodes map[string]*ConnectCodeData        // Key: 6-digit code
 	userCodes    map[string]string                  // Key: UserID -> 6-digit code
@@ -41,6 +42,7 @@ func NewHub() *Hub {
 	h := &Hub{
 		clients:      make(map[string]map[*Client]bool),
 		offlineQueue: make(map[string][]*QueuedOfflineMessage),
+		pendingCalls: make(map[string]*PendingCall),
 		rooms:        make(map[string]*PartyRoom),
 		connectCodes: make(map[string]*ConnectCodeData),
 		userCodes:    make(map[string]string),
@@ -70,8 +72,9 @@ func (h *Hub) Run() {
 
 			log.Printf("👤 User connected to Realtime Hub: %s (%s) [Active sessions: %d]", client.UserName, client.UserID, totalActive)
 
-			// Deliver any buffered offline messages
+			// Deliver any buffered offline messages & pending call offers
 			go h.deliverOfflineMessages(client)
+			go h.deliverPendingCalls(client)
 
 		case client := <-h.Unregister:
 			h.mu.Lock()
@@ -239,7 +242,7 @@ func (h *Hub) deliverOfflineMessages(client *Client) {
 	}
 }
 
-// startOfflineQueueCleaner removes expired messages every interval
+// startOfflineQueueCleaner removes expired messages and calls every interval
 func (h *Hub) startOfflineQueueCleaner(interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	for range ticker.C {
@@ -261,11 +264,38 @@ func (h *Hub) startOfflineQueueCleaner(interval time.Duration) {
 				h.offlineQueue[userID] = valid
 			}
 		}
+
+		// Clean expired pending call offers
+		for userID, pending := range h.pendingCalls {
+			if now.After(pending.ExpiresAt) {
+				delete(h.pendingCalls, userID)
+			}
+		}
 		h.mu.Unlock()
 		if totalExpired > 0 {
 			log.Printf("🧹 Cleaned %d expired offline messages from memory", totalExpired)
 		}
 	}
+}
+
+// deliverPendingCalls delivers any buffered call offer when callee connects via push
+func (h *Hub) deliverPendingCalls(client *Client) {
+	h.mu.Lock()
+	pending, exists := h.pendingCalls[client.UserID]
+	if !exists {
+		h.mu.Unlock()
+		return
+	}
+	if time.Now().After(pending.ExpiresAt) {
+		delete(h.pendingCalls, client.UserID)
+		h.mu.Unlock()
+		return
+	}
+	delete(h.pendingCalls, client.UserID)
+	h.mu.Unlock()
+
+	log.Printf("📞 Delivering buffered call offer to newly connected user %s (caller: %s)", client.UserID, pending.OfferMessage.SenderID)
+	client.SendJSON(pending.OfferMessage)
 }
 
 // handlePresenceQuery checks if target user is currently connected and responds immediately
@@ -311,19 +341,29 @@ func (h *Hub) handleCallSignal(msg *WebSocketMessage) {
 	h.mu.RUnlock()
 
 	if len(targetClients) == 0 {
-		// Target user is offline, notify caller
+		// Target user is offline: buffer call offer so when target's device connects via FCM push, call is delivered
 		if msg.Event == EventCallOffer {
-			h.relayToUser(msg.SenderID, &WebSocketMessage{
-				Event:     EventCallReject,
-				SenderID:  targetID,
-				TargetID:  msg.SenderID,
-				Timestamp: time.Now().UnixMilli(),
-				Payload: map[string]string{
-					"reason": "user_offline",
-				},
-			})
+			h.mu.Lock()
+			if h.pendingCalls == nil {
+				h.pendingCalls = make(map[string]*PendingCall)
+			}
+			h.pendingCalls[targetID] = &PendingCall{
+				OfferMessage: msg,
+				CreatedAt:    time.Now(),
+				ExpiresAt:    time.Now().Add(45 * time.Second),
+			}
+			h.mu.Unlock()
+			log.Printf("📞 Call offer from %s to offline user %s buffered (waiting for client connection via push)", msg.SenderID, targetID)
 		}
 		return
+	}
+
+	// If call was ended or rejected, remove any pending call buffer for this user
+	if msg.Event == EventCallEnd || msg.Event == EventCallReject {
+		h.mu.Lock()
+		delete(h.pendingCalls, targetID)
+		delete(h.pendingCalls, msg.SenderID)
+		h.mu.Unlock()
 	}
 
 	// Relay signal directly to all active sockets of target user

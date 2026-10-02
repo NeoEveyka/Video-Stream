@@ -15,6 +15,14 @@ import 'chat_media_viewer_dialog.dart';
 import 'chat_reaction_bar_widget.dart';
 import 'chat_voice_player_widget.dart';
 import '../../../models/call_session_model.dart';
+import '../../../models/link_model.dart';
+import '../../../models/album_model.dart';
+import '../../../models/channel_model.dart';
+import '../../../widgets/fast_network_image.dart';
+import '../../player/video_player_screen.dart';
+import '../../albums/album_detail_screen.dart';
+import '../../live_tv/live_tv_player_screen.dart';
+import '../../../providers/album_provider.dart';
 import '../../../providers/direct_call_provider.dart';
 import '../sub_screens/direct_call_screen.dart';
 
@@ -436,14 +444,11 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
           size: 14.0,
         );
       case MessageDeliveryStatus.read:
-        // Cute & Tiny Eye Icon for Read / Seen
-        return Container(
-          margin: const EdgeInsets.only(left: 1.0),
-          child: const Icon(
-            Icons.remove_red_eye_rounded,
-            color: Color(0xFF38BDF8), // Cyan / Sky Blue Seen Eye
-            size: 12.5,
-          ),
+        // Orange Double Tick for Read / Seen
+        return const Icon(
+          Icons.done_all_rounded,
+          color: Color(0xFFFF8A00), // Vibrant Orange Seen Double Tick
+          size: 14.0,
         );
     }
   }
@@ -1217,47 +1222,614 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
   Widget _buildLinkShareContent(BuildContext context) {
     final message = widget.message;
     final extra = message.extraData ?? {};
-    final linkTitle = extra['title']?.toString() ?? message.text;
-    final linkUrl = extra['url']?.toString() ?? '';
+    final shareType = extra['shareType']?.toString().toLowerCase() ?? 'video';
+    final title = extra['title']?.toString() ?? extra['linkTitle']?.toString() ?? message.text.replaceFirst(RegExp(r'^[🔗🎬📁📺🖼️]\s*'), '');
+    final url = extra['url']?.toString() ?? extra['linkUrl']?.toString() ?? '';
+    final thumbnailUrl = extra['thumbnailUrl']?.toString() ?? '';
+    final caption = extra['caption']?.toString() ?? '';
+    final duration = extra['duration']?.toString() ?? '';
+    final quality = extra['quality']?.toString() ?? '';
+    final albumId = extra['albumId']?.toString() ?? '';
+    final channelName = extra['channelName']?.toString() ?? '';
+    final channelLogo = extra['channelLogo']?.toString() ?? '';
+    final streamUrl = extra['streamUrl']?.toString() ?? '';
+    final price = extra['price'] != null ? double.tryParse(extra['price'].toString()) : null;
+    final itemCount = extra['itemCount'] != null ? int.tryParse(extra['itemCount'].toString()) : null;
 
+    if (shareType == 'album') {
+      return _buildAlbumShareCard(
+        context,
+        albumId: albumId,
+        title: title,
+        coverUrl: thumbnailUrl.isNotEmpty ? thumbnailUrl : url,
+        caption: caption,
+        price: price,
+        itemCount: itemCount,
+        extra: extra,
+      );
+    } else if (shareType == 'livetv') {
+      return _buildLiveTvShareCard(
+        context,
+        channelName: channelName.isNotEmpty ? channelName : title,
+        logoUrl: channelLogo.isNotEmpty ? channelLogo : thumbnailUrl,
+        streamUrl: streamUrl.isNotEmpty ? streamUrl : url,
+        quality: quality,
+        caption: caption,
+        extra: extra,
+      );
+    } else {
+      // Default: Video / Movie / Extracted Link / Image
+      return _buildVideoShareCard(
+        context,
+        title: title,
+        url: url,
+        thumbnailUrl: thumbnailUrl,
+        caption: caption,
+        duration: duration,
+        quality: quality,
+        streamUrl: streamUrl,
+        isImage: shareType == 'image',
+        extra: extra,
+      );
+    }
+  }
+
+  /// 🎬 Rich Video / Movie Share Card
+  Widget _buildVideoShareCard(
+    BuildContext context, {
+    required String title,
+    required String url,
+    required String thumbnailUrl,
+    required String caption,
+    required String duration,
+    required String quality,
+    required String streamUrl,
+    required bool isImage,
+    required Map<String, dynamic> extra,
+  }) {
     return Container(
-      padding: const EdgeInsets.all(10),
+      constraints: const BoxConstraints(maxWidth: 320),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.25),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white12),
+        color: Colors.black.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.link_rounded,
-                  color: Color(0xFF2AABEE), size: 16),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  linkTitle,
-                  style: const TextStyle(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Video / Image Preview Area (Tap to Play)
+            InkWell(
+              onTap: () {
+                final linkModel = LinkModel(
+                  id: extra['linkId']?.toString() ?? 'msg_${widget.message.id}',
+                  userId: '',
+                  userName: 'HeyEV',
+                  title: title,
+                  originalUrl: extra['originalUrl']?.toString() ?? url,
+                  extractedMp4Url: streamUrl.isNotEmpty ? streamUrl : (extra['extractedMp4Url']?.toString() ?? (url.isNotEmpty ? url : null)),
+                  thumbnailUrl: thumbnailUrl,
+                  duration: duration.isNotEmpty ? duration : null,
+                  createdAt: DateTime.now(),
+                  isImage: isImage,
+                );
+
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => VideoPlayerScreen(link: linkModel),
+                  ),
+                );
+              },
+              child: Stack(
+                children: [
+                  AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: Container(
+                      color: const Color(0xFF1E212B),
+                      child: thumbnailUrl.isNotEmpty
+                          ? FastNetworkImage(
+                              imageUrl: thumbnailUrl,
+                              fit: BoxFit.cover,
+                              memCacheWidth: 480,
+                            )
+                          : Center(
+                              child: Icon(
+                                isImage ? Icons.image_rounded : Icons.movie_creation_rounded,
+                                color: const Color(0xFF2AABEE),
+                                size: 42,
+                              ),
+                            ),
+                    ),
+                  ),
+                  // Dark Vignette Gradient
+                  Positioned.fill(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            Colors.black.withValues(alpha: 0.2),
+                            Colors.transparent,
+                            Colors.black.withValues(alpha: 0.8),
+                          ],
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          stops: const [0.0, 0.4, 1.0],
+                        ),
+                      ),
+                    ),
+                  ),
+                  // Center Play Button Circle
+                  if (!isImage)
+                    Positioned.fill(
+                      child: Center(
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.65),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: const Color(0xFF2AABEE), width: 1.5),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFF2AABEE).withValues(alpha: 0.4),
+                                blurRadius: 14,
+                                spreadRadius: 2,
+                              ),
+                            ],
+                          ),
+                          child: const Icon(
+                            Icons.play_arrow_rounded,
+                            color: Colors.white,
+                            size: 28,
+                          ),
+                        ),
+                      ),
+                    ),
+                  // Top Type Badge
+                  Positioned(
+                    top: 8,
+                    left: 8,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF2AABEE),
+                        borderRadius: BorderRadius.circular(4),
+                        boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 4)],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(isImage ? Icons.image_rounded : Icons.play_circle_filled_rounded, color: Colors.white, size: 10),
+                          const SizedBox(width: 3),
+                          Text(
+                            isImage ? "IMAGE" : "VIDEO",
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  // Bottom Right Duration / Quality Tag
+                  if (duration.isNotEmpty || quality.isNotEmpty)
+                    Positioned(
+                      bottom: 8,
+                      right: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.8),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          duration.isNotEmpty ? duration : quality,
+                          style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+
+            // Video Title & Meta Area
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.bold,
-                      fontSize: 13),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                      fontSize: 13,
+                      height: 1.25,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (caption.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        caption,
+                        style: const TextStyle(color: Colors.white70, fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ],
               ),
-            ],
-          ),
-          if (linkUrl.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              linkUrl,
-              style: const TextStyle(color: Colors.tealAccent, fontSize: 11),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
             ),
           ],
-        ],
+        ),
+      ),
+    );
+  }
+
+  /// 📁 Rich Album Share Card
+  Widget _buildAlbumShareCard(
+    BuildContext context, {
+    required String albumId,
+    required String title,
+    required String coverUrl,
+    required String caption,
+    required double? price,
+    required int? itemCount,
+    required Map<String, dynamic> extra,
+  }) {
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 320),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            const Color(0xFFA855F7).withValues(alpha: 0.25),
+            Colors.black.withValues(alpha: 0.4),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFA855F7).withValues(alpha: 0.4), width: 1),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InkWell(
+              onTap: () {
+                final albumProvider = context.read<AlbumProvider>();
+                AlbumModel? foundAlbum;
+                for (final a in [...albumProvider.userAlbums, ...albumProvider.publicAlbums, ...albumProvider.purchasedAlbums]) {
+                  if (a.id == albumId) {
+                    foundAlbum = a;
+                    break;
+                  }
+                }
+
+                final album = foundAlbum ??
+                    AlbumModel(
+                      id: albumId.isNotEmpty ? albumId : 'album_${widget.message.id}',
+                      userId: extra['userId']?.toString() ?? '',
+                      userName: extra['userName']?.toString() ?? 'HeyEV',
+                      title: title,
+                      description: extra['description']?.toString() ?? '',
+                      isPublic: true,
+                      createdAt: DateTime.now(),
+                      coverUrl: coverUrl,
+                      linkIds: const [],
+                      isPaid: price != null && price > 0,
+                      price: price ?? 0.0,
+                      saleType: 'lifetime',
+                      subscriptionDuration: 'lifetime',
+                      tierPrices: const {},
+                      purchaseTypes: const {},
+                      purchaseExpiries: const {},
+                      purchasedUserIds: const [],
+                      demoLinkIds: const [],
+                      demoLinkId: '',
+                      demoLinkTitle: '',
+                      demoLinkUrl: '',
+                      savedByUsers: const [],
+                      sortOrder: 0,
+                      subAlbumIds: const [],
+                      videoCount: itemCount ?? (int.tryParse(extra['videoCount']?.toString() ?? '0') ?? 0),
+                      photoCount: int.tryParse(extra['photoCount']?.toString() ?? '0') ?? 0,
+                      subAlbumCount: int.tryParse(extra['subAlbumCount']?.toString() ?? '0') ?? 0,
+                      thumbnailIsPortrait: false,
+                    );
+
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => AlbumDetailScreen(album: album),
+                  ),
+                );
+              },
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: Row(
+                  children: [
+                    // Album Cover Image
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        width: 64,
+                        height: 64,
+                        color: const Color(0xFF1E162E),
+                        child: coverUrl.isNotEmpty
+                            ? FastNetworkImage(
+                                imageUrl: coverUrl,
+                                fit: BoxFit.cover,
+                                memCacheWidth: 140,
+                              )
+                            : const Center(
+                                child: Icon(
+                                  Icons.folder_special_rounded,
+                                  color: Color(0xFFA855F7),
+                                  size: 32,
+                                ),
+                              ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    // Album Details
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFA855F7).withValues(alpha: 0.3),
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(color: const Color(0xFFA855F7), width: 0.8),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.folder_special_rounded, color: Color(0xFFA855F7), size: 10),
+                                    SizedBox(width: 3),
+                                    Text(
+                                      "ALBUM",
+                                      style: TextStyle(
+                                        color: Color(0xFFA855F7),
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (price != null) ...[
+                                const SizedBox(width: 6),
+                                Text(
+                                  price > 0 ? "₹${price.toStringAsFixed(0)}" : "FREE",
+                                  style: TextStyle(
+                                    color: price > 0 ? const Color(0xFF22C55E) : Colors.amber,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            title,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              height: 1.2,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            "${itemCount ?? 0} Videos • Tap to View",
+                            style: const TextStyle(color: Colors.white60, fontSize: 11),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white38, size: 14),
+                  ],
+                ),
+              ),
+            ),
+            if (caption.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    caption,
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 📺 Rich Live TV Share Card
+  Widget _buildLiveTvShareCard(
+    BuildContext context, {
+    required String channelName,
+    required String logoUrl,
+    required String streamUrl,
+    required String quality,
+    required String caption,
+    required Map<String, dynamic> extra,
+  }) {
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 320),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            const Color(0xFFFF334B).withValues(alpha: 0.2),
+            Colors.black.withValues(alpha: 0.45),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFFF334B).withValues(alpha: 0.4), width: 1),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InkWell(
+              onTap: () {
+                final channel = ChannelModel(
+                  name: channelName,
+                  logoUrl: logoUrl,
+                  streamUrl: streamUrl,
+                  country: extra['country']?.toString() ?? 'IN',
+                  groupTitle: extra['groupTitle']?.toString() ?? extra['category']?.toString() ?? 'Live',
+                  tvgId: extra['tvgId']?.toString() ?? '',
+                  language: extra['language']?.toString() ?? 'Hindi',
+                  quality: quality.isNotEmpty ? quality : 'HD',
+                  isYouTube: extra['isYouTube'] == true,
+                  isTwitch: extra['isTwitch'] == true,
+                );
+
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => LiveTvPlayerScreen(channel: channel),
+                  ),
+                );
+              },
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: Row(
+                  children: [
+                    // Channel Logo
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        width: 54,
+                        height: 54,
+                        color: const Color(0xFF1F1A24),
+                        child: logoUrl.isNotEmpty
+                            ? FastNetworkImage(
+                                imageUrl: logoUrl,
+                                fit: BoxFit.contain,
+                                memCacheWidth: 120,
+                              )
+                            : const Center(
+                                child: Icon(
+                                  Icons.live_tv_rounded,
+                                  color: Color(0xFFFF334B),
+                                  size: 28,
+                                ),
+                              ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    // Channel Info
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFF334B),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.circle, color: Colors.white, size: 6),
+                                    SizedBox(width: 3),
+                                    Text(
+                                      "LIVE",
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (quality.isNotEmpty) ...[
+                                const SizedBox(width: 6),
+                                Text(
+                                  quality.toUpperCase(),
+                                  style: const TextStyle(color: Colors.white70, fontSize: 10, fontWeight: FontWeight.bold),
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            channelName,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              height: 1.2,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          const Text(
+                            "Tap to Watch Live TV 📺",
+                            style: TextStyle(color: Colors.white60, fontSize: 11),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.play_circle_fill_rounded, color: Color(0xFFFF334B), size: 28),
+                  ],
+                ),
+              ),
+            ),
+            if (caption.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    caption,
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

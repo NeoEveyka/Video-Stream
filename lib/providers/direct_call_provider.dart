@@ -8,6 +8,7 @@ import '../models/user_model.dart';
 import '../services/direct_call_service.dart';
 import '../services/direct_chat_service.dart';
 import '../services/app_notification_service.dart';
+import '../services/cloudflare_db_service.dart';
 
 class DirectCallProvider extends ChangeNotifier {
   final DirectCallService callService = DirectCallService();
@@ -140,6 +141,16 @@ class DirectCallProvider extends ChangeNotifier {
       _callDurationSeconds = 0;
       notifyListeners();
 
+      // Dispatch Cloud Call Push Notification (Wakes receiver device if app is killed/closed)
+      unawaited(CloudflareDbService.instance.sendCallPushNotification(
+        targetUserId: receiverId,
+        callerId: _currentUser!.uid,
+        callerName: _currentUser!.displayName,
+        callerPhoto: _currentUser!.photoUrl,
+        callId: _currentCall!.callId,
+        isVideo: callType == DirectCallType.video,
+      ));
+
       _listenToCallSession(_currentCall!.callId);
       return _currentCall;
     } catch (e) {
@@ -234,6 +245,7 @@ class DirectCallProvider extends ChangeNotifier {
 
     final callId = _currentCall?.callId;
     _currentCall = null;
+    _incomingCall = null;
     _isInCall = false;
     _isPipActive = false;
     _callDurationSeconds = 0;
@@ -242,7 +254,7 @@ class DirectCallProvider extends ChangeNotifier {
     if (callId != null && callId.isNotEmpty) {
       await callService.endCall(callId, reason);
     } else {
-      await callService.disposeCall();
+      await callService.cleanUp();
     }
   }
 
@@ -292,8 +304,8 @@ class DirectCallProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  void toggleCamera() {
-    callService.toggleCamera();
+  Future<void> toggleCamera() async {
+    await callService.toggleCamera();
     notifyListeners();
   }
 
@@ -323,6 +335,8 @@ class DirectCallProvider extends ChangeNotifier {
     _durationTimer?.cancel();
     _incomingCallSubscription?.cancel();
     _callSessionSubscription?.cancel();
+    // disposeCall() is async — fire-and-forget is acceptable here since
+    // Flutter's ChangeNotifier dispose runs synchronously on widget teardown.
     callService.disposeCall();
     super.dispose();
   }

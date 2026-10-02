@@ -25,6 +25,8 @@ class GoRelayService {
   Timer? _reconnectTimer;
   Timer? _heartbeatTimer;
 
+  int _reconnectBackoffSeconds = 5;
+
   final ValueNotifier<bool> isConnectedNotifier = ValueNotifier<bool>(false);
   bool get isConnected => isConnectedNotifier.value;
   UserModel? get currentUser => _currentUser;
@@ -48,6 +50,7 @@ class GoRelayService {
   Future<void> connect(UserModel user) async {
     _currentUser = user;
     _isDisposed = false;
+    _reconnectBackoffSeconds = 5;
     await _establishSocketConnection();
   }
 
@@ -69,18 +72,15 @@ class GoRelayService {
       _socket?.close();
       _socket = null;
 
-      // Prioritize production cloud backend first for zero-latency connection on real devices
-      final candidateBases = <String>{
+      // Candidate WebSocket endpoints
+      final candidateBases = <String>[
         AppConstants.goBackendUrl,
-        if (kDebugMode) ...[
-          "http://10.0.2.2:8080",
-          "http://192.168.1.100:8080",
-        ],
-      }.toList();
+      ];
 
       for (final rawBase in candidateBases) {
         try {
           String base = rawBase.trim();
+          if (base.isEmpty) continue;
           if (base.startsWith("http://")) {
             base = base.replaceFirst("http://", "ws://");
           } else if (base.startsWith("https://")) {
@@ -90,25 +90,24 @@ class GoRelayService {
           }
 
           final uri = Uri.parse("$base/ws?userId=${_currentUser!.uid}&userName=${Uri.encodeComponent(_currentUser!.displayName)}");
-          debugPrint("🚀 Connecting to Go Realtime Server at: $uri");
 
-          final isCloud = base.contains('onrender.com') || base.startsWith('wss://');
           _socket = await WebSocket.connect(
             uri.toString(),
-          ).timeout(Duration(seconds: isCloud ? 10 : 3));
+          ).timeout(const Duration(seconds: 4));
 
           isConnectedNotifier.value = true;
           _isConnecting = false;
-          debugPrint("✅ Connected to Go Realtime Server successfully at $base!");
+          _reconnectBackoffSeconds = 5;
+          debugPrint("✅ Connected to Go Realtime Server at $base");
           _flushOutbox();
           break;
-        } catch (err) {
-          debugPrint("Go WebSocket candidate $rawBase note: $err");
+        } catch (_) {
+          // Graceful silent fallback to cloud Firebase channels
         }
       }
 
       if (_socket == null) {
-        throw Exception("All Go Realtime Server candidate endpoints failed");
+        throw Exception("Go Realtime Server unavailable. Falling back to Cloud Services.");
       }
 
       _startHeartbeat();
@@ -117,15 +116,13 @@ class GoRelayService {
         _onMessageReceived,
         onDone: _onSocketClosed,
         onError: (err) {
-          debugPrint("Go WebSocket error: $err");
           _onSocketClosed();
         },
         cancelOnError: true,
       );
-    } catch (e) {
+    } catch (_) {
       _isConnecting = false;
       isConnectedNotifier.value = false;
-      debugPrint("Go WebSocket connection attempt note: $e");
       _scheduleReconnect();
     }
   }
@@ -156,8 +153,13 @@ class GoRelayService {
   void _scheduleReconnect() {
     _reconnectTimer?.cancel();
     if (_isDisposed) return;
-    _reconnectTimer = Timer(const Duration(seconds: 4), () {
-      _establishSocketConnection();
+    final delay = _reconnectBackoffSeconds;
+    // Exponential backoff up to 60s
+    _reconnectBackoffSeconds = (_reconnectBackoffSeconds * 2).clamp(5, 60);
+    _reconnectTimer = Timer(Duration(seconds: delay), () {
+      if (!_isDisposed) {
+        _establishSocketConnection();
+      }
     });
   }
 
@@ -187,6 +189,33 @@ class GoRelayService {
             if (payload is List) {
               final list = payload.map((item) {
                 final m = Map<String, dynamic>.from(item as Map);
+
+                // Normalize field aliases (Go server may serialize with different key names)
+                if (m['text'] == null || m['text'].toString().isEmpty) {
+                  m['text'] = m['content'] ?? m['message'] ??
+                      m['encrypted_text'] ?? m['encryptedText'] ?? '';
+                }
+                if (m['timestamp'] == null) {
+                  m['timestamp'] = m['createdAt'] ?? m['created_at'] ??
+                      m['sent_at'] ?? m['sentAt'] ??
+                      DateTime.now().millisecondsSinceEpoch;
+                }
+                if (m['chatId'] == null || m['chatId'].toString().isEmpty) {
+                  m['chatId'] = m['chat_id'] ?? m['connectionId'] ??
+                      m['connection_id'] ?? '';
+                }
+                if ((m['chatId'] == null || m['chatId'].toString().isEmpty)) {
+                  final sid = m['senderId']?.toString() ?? m['sender_id']?.toString() ?? '';
+                  final rid = m['receiverId']?.toString() ?? m['recipient_id']?.toString() ?? m['receiver_id']?.toString() ?? '';
+                  if (sid.isNotEmpty && rid.isNotEmpty) {
+                    final ids = [sid, rid]..sort();
+                    m['chatId'] = '${ids[0]}_${ids[1]}';
+                  }
+                }
+                if (m['receiverId'] == null || m['receiverId'].toString().isEmpty) {
+                  m['receiverId'] = m['recipient_id'] ?? m['receiver_id'] ?? m['recipientId'] ?? '';
+                }
+
                 return DirectChatMessageModel.fromMap(m, m['id']?.toString() ?? '');
               }).toList();
               _offlineDeliveredController.add(list);

@@ -18,6 +18,7 @@ import 'providers/direct_chat_provider.dart';
 import 'providers/direct_call_provider.dart';
 import 'providers/hd_movies_provider.dart';
 import 'models/direct_connection_model.dart';
+import 'models/call_session_model.dart';
 import 'services/local_db_cache_service.dart';
 import 'services/playback_settings_service.dart';
 import 'services/watch_history_service.dart';
@@ -39,6 +40,10 @@ import 'providers/app_lock_provider.dart';
 import 'views/auth/app_lock_screen.dart';
 import 'widgets/in_app_mini_player_bar.dart';
 import 'utils/constants.dart';
+
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 class _MyHttpOverrides extends HttpOverrides {
   @override
@@ -88,6 +93,32 @@ void _handleNotificationPayload(String payload) async {
               builder: (_) => DirectCallScreen(call: incoming),
             ),
           );
+        } else {
+          final callId = data['callId']?.toString() ?? '';
+          final callerId = data['callerId']?.toString() ?? '';
+          final callerName = data['callerName']?.toString() ?? 'Friend';
+          final callerPhoto = data['callerPhoto']?.toString() ?? '';
+          final isVideo = data['isVideo']?.toString().toLowerCase() == 'true';
+
+          if (callId.isNotEmpty) {
+            final reconstructed = CallSessionModel(
+              callId: callId,
+              callerId: callerId,
+              callerName: callerName,
+              callerPhoto: callerPhoto,
+              receiverId: callProvider.currentUser?.uid ?? '',
+              receiverName: callProvider.currentUser?.displayName ?? 'Me',
+              callType: isVideo ? DirectCallType.video : DirectCallType.audio,
+              status: DirectCallStatus.calling,
+              createdAt: DateTime.now(),
+            );
+            await callProvider.answerCall(reconstructed);
+            appNavigatorKey.currentState?.push(
+              MaterialPageRoute(
+                builder: (_) => DirectCallScreen(call: reconstructed),
+              ),
+            );
+          }
         }
       }
     }
@@ -96,8 +127,29 @@ void _handleNotificationPayload(String payload) async {
   }
 }
 
+Future<void> requestMediaPermissions() async {
+  try {
+    await Permission.camera.request();
+    await Permission.microphone.request();
+  } catch (e) {
+    debugPrint("Media permission request note: $e");
+  }
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  PaintingBinding.instance.imageCache.maximumSize = 1000;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 150 << 20; // 150 MB
+
+  // Initialize Firebase & FCM Background Handler on mobile platforms
+  if (!kIsWeb && (Platform.isAndroid || Platform.isIOS || Platform.isMacOS)) {
+    try {
+      await Firebase.initializeApp();
+      FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+    } catch (e) {
+      debugPrint("Firebase.initializeApp in main error: $e");
+    }
+  }
 
   // Enable high-performance, hardware-accelerated video playback powered by libmpv (MediaKit)
   // This solves MKV seeking (EOF Cues index), 10-bit HEVC x265, dual audio, and smooth skipping
@@ -162,6 +214,10 @@ void main() async {
 
   // Non-blocking background initializations so Windows PC & Mobile render UI instantly
   Future.microtask(() async {
+    try {
+      await requestMediaPermissions();
+    } catch (_) {}
+
     try {
       await MediaNotificationService.init();
     } catch (e) {
@@ -260,7 +316,7 @@ class LinkSaverApp extends StatelessWidget {
         builder: (context, themeProvider, _) {
           return MaterialApp(
             navigatorKey: appNavigatorKey,
-            title: 'EV',
+            title: 'HeyEV',
             debugShowCheckedModeBanner: false,
             theme: themeProvider.themeData,
             scrollBehavior: const _AppScrollBehavior(),
@@ -315,6 +371,7 @@ class _AppLockLifecycleWrapperState extends State<AppLockLifecycleWrapper> with 
 
     // Only lock when app is truly sent to background / paused, not on transient system dialogs (inactive)
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      DirectChatService.instance.setAppInForeground(false);
       if (!_isBackgrounded) {
         setState(() {
           _isBackgrounded = true;
@@ -332,6 +389,7 @@ class _AppLockLifecycleWrapperState extends State<AppLockLifecycleWrapper> with 
         }
       } catch (_) {}
     } else if (state == AppLifecycleState.resumed) {
+      DirectChatService.instance.setAppInForeground(true);
       if (_isBackgrounded) {
         setState(() {
           _isBackgrounded = false;

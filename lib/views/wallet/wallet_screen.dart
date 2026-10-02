@@ -143,22 +143,24 @@ class _WalletScreenState extends State<WalletScreen> {
                         if (ctx.mounted) {
                           Navigator.of(ctx).pop();
                         }
-                        if (!mounted) return;
-                        InAppNotification.show(
-                          context,
-                          title: "Wallet Top-up Success! 💰",
-                          message: "₹${amt.toStringAsFixed(2)} added to your wallet balance!",
-                          type: NotificationType.success,
-                        );
+                        if (mounted && context.mounted) {
+                          InAppNotification.show(
+                            context,
+                            title: "Wallet Top-up Success! 💰",
+                            message: "₹${amt.toStringAsFixed(2)} added to your wallet balance!",
+                            type: NotificationType.success,
+                          );
+                        }
                       } else if (!checkoutResult.success &&
                           checkoutResult.message != "Payment cancelled by user.") {
-                        if (!mounted) return;
-                        InAppNotification.show(
-                          context,
-                          title: "Top-up Failed",
-                          message: checkoutResult.message,
-                          type: NotificationType.error,
-                        );
+                        if (mounted && context.mounted) {
+                          InAppNotification.show(
+                            context,
+                            title: "Top-up Failed",
+                            message: checkoutResult.message,
+                            type: NotificationType.error,
+                          );
+                        }
                       }
                     },
                   ),

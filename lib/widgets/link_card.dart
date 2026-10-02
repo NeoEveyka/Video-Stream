@@ -17,6 +17,7 @@ import 'fast_network_image.dart';
 import 'in_app_notification.dart';
 import '../utils/responsive_util.dart';
 import '../views/profile/public_profile_screen.dart';
+import '../views/chat/widgets/direct_media_share_sheet.dart';
 
 class LinkCard extends StatefulWidget {
   final LinkModel link;
@@ -586,10 +587,34 @@ class _LinkCardState extends State<LinkCard> {
                           ),
                         ),
 
-                        // Top-Right Action Buttons (Bookmark / Save + 3-Dots Menu)
+                        // Top-Right Action Buttons (Share + Bookmark + 3-Dots Menu)
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            // Direct Share to Chat Button (Instagram Style)
+                            GestureDetector(
+                              onTap: () {
+                                DirectMediaShareSheet.showForLink(context, link);
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.all(5.5),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.65),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: const Color(0xFF2AABEE).withValues(alpha: 0.6),
+                                    width: 0.8,
+                                  ),
+                                  boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 4)],
+                                ),
+                                child: const Icon(
+                                  Icons.send_rounded,
+                                  color: Color(0xFF2AABEE),
+                                  size: 15,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
                             GestureDetector(
                               onTap: () {
                                 context.read<LinkProvider>().toggleBookmarkLink(currentUserId, link);
@@ -630,7 +655,9 @@ class _LinkCardState extends State<LinkCard> {
                                   side: BorderSide(color: AppColors.glassBorder),
                                 ),
                                 onSelected: (value) {
-                                  if (value == 'party') {
+                                  if (value == 'share') {
+                                    DirectMediaShareSheet.showForLink(context, link);
+                                  } else if (value == 'party') {
                                     final playable = (link.extractedMp4Url != null && link.extractedMp4Url!.isNotEmpty)
                                         ? link.extractedMp4Url!
                                         : link.originalUrl;
@@ -660,6 +687,16 @@ class _LinkCardState extends State<LinkCard> {
                                   }
                                 },
                                 itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+                                  const PopupMenuItem<String>(
+                                    value: 'share',
+                                    child: Row(
+                                      children: [
+                                        Icon(Icons.send_rounded, color: Color(0xFF2AABEE), size: 18),
+                                        SizedBox(width: 10),
+                                        Text('Share to Chat 🚀', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
+                                      ],
+                                    ),
+                                  ),
                                   if (!link.isImage)
                                     const PopupMenuItem<String>(
                                       value: 'party',

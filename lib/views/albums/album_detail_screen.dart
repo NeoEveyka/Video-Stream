@@ -1542,7 +1542,7 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
                                 } else {
                                   // Razorpay flow
                                   final config = await RazorpayService.getConfig();
-                                  if (!mounted) return;
+                                  if (!mounted || !context.mounted) return;
                                   if (!config.isEnabled || !config.isValid) {
                                     InAppNotification.show(
                                       context,
@@ -1560,7 +1560,7 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
                                     description: "Album Unlock: ${targetAlbum.title}",
                                   );
 
-                                  if (!mounted) return;
+                                  if (!mounted || !context.mounted) return;
 
                                   if (checkoutResult.success) {
                                     setModalState(() => isProcessing = true);
@@ -1571,7 +1571,7 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
                                       selectedPrice: currentPrice,
                                       selectedPlanKey: selectedPlanKey,
                                     );
-                                    if (!mounted) return;
+                                    if (!mounted || !context.mounted) return;
                                     if (ok) {
                                       if (appliedCoupon != null) {
                                         await couponProvider.incrementCouponUses(appliedCoupon!.code);
@@ -1582,7 +1582,7 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
                                           purchasedUserIds: [..._currentAlbum.purchasedUserIds, user.uid],
                                         );
                                       });
-                                      if (!mounted) return;
+                                      if (!mounted || !context.mounted) return;
                                       InAppNotification.show(
                                         context,
                                         title: "Payment Successful! 🎉",
@@ -1591,7 +1591,7 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
                                       );
                                     }
                                   } else if (!checkoutResult.success && checkoutResult.message != "Payment cancelled by user.") {
-                                    if (!mounted) return;
+                                    if (!mounted || !context.mounted) return;
                                     InAppNotification.show(
                                       context,
                                       title: "Payment Error",
@@ -2394,7 +2394,7 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
                             rawUrl,
                           );
 
-                          if (!mounted) return;
+                          if (!mounted || !context.mounted) return;
 
                           if (duplicateMatch != null) {
                             final proceed = await DuplicateVideoDialog.show(
@@ -2402,7 +2402,7 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
                               match: duplicateMatch,
                               inputUrl: rawUrl,
                             );
-                            if (!mounted) return;
+                            if (!mounted || !context.mounted) return;
                             if (!proceed) {
                               setModalState(() => isExtracting = false);
                               return;
@@ -2421,7 +2421,7 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
                             if (ctx.mounted) {
                               Navigator.pop(ctx);
                             }
-                            if (!mounted) return;
+                            if (!mounted || !context.mounted) return;
                             final bulkResult = UrlExtractorService.createBulkResultFromUrls(
                               parsedUrls,
                               defaultTitle: _currentAlbum.title,
@@ -2448,7 +2448,7 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
                             if (ctx.mounted) {
                               Navigator.pop(ctx);
                             }
-                            if (mounted) {
+                            if (mounted && context.mounted) {
                               await BulkExtractDialog.show(
                                 context,
                                 result: bulkResult,
@@ -3481,7 +3481,7 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
               onPressed: () async {
                 final subAlbums = await _subAlbumsFuture;
                 final links = await _fetchLinksFuture;
-                if (!mounted) return;
+                if (!mounted || !context.mounted) return;
                 ReorderAlbumItemsSheet.show(
                   context,
                   album: _currentAlbum,

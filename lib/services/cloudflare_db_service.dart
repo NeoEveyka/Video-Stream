@@ -478,6 +478,90 @@ class CloudflareDbService {
     }
   }
 
+  // ── Chat & FCM Messaging Cloud Service ────────────────────────────────────
+
+  /// Register User's FCM Token in Cloudflare D1
+  Future<void> registerFcmToken(String userId, String fcmToken, {String platform = 'android'}) async {
+    if (userId.isEmpty || fcmToken.isEmpty) return;
+    final uri = Uri.parse("$_baseUrl/api/chat/fcm-token");
+    try {
+      await http.post(
+        uri,
+        headers: _headers,
+        body: jsonEncode({
+          'userId': userId,
+          'fcmToken': fcmToken,
+          'platform': platform,
+        }),
+      ).timeout(const Duration(seconds: 6));
+    } catch (e) {
+      debugPrint("CloudflareDbService registerFcmToken error: $e");
+    }
+  }
+
+  /// Persist outgoing direct chat message to Cloudflare D1 & trigger FCM push notification
+  Future<bool> sendDirectMessageCloud(Map<String, dynamic> msgMap) async {
+    final uri = Uri.parse("$_baseUrl/api/chat/send-message");
+    try {
+      final res = await http.post(
+        uri,
+        headers: _headers,
+        body: jsonEncode(msgMap),
+      ).timeout(const Duration(seconds: 8));
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (e) {
+      debugPrint("CloudflareDbService sendDirectMessageCloud error: $e");
+      return false;
+    }
+  }
+
+  /// Fetch all pending undelivered messages from Cloudflare D1 (When app was closed/offline)
+  Future<List<Map<String, dynamic>>> fetchPendingMessages(String userId) async {
+    if (userId.isEmpty) return [];
+    final uri = Uri.parse("$_baseUrl/api/chat/pending?userId=${Uri.encodeComponent(userId)}");
+    try {
+      final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 8));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        final list = (data['messages'] as List? ?? [])
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList();
+        return list;
+      }
+    } catch (e) {
+      debugPrint("CloudflareDbService fetchPendingMessages error: $e");
+    }
+    return [];
+  }
+
+  /// Dispatch FCM Call Notification via Cloudflare Worker
+  Future<void> sendCallPushNotification({
+    required String targetUserId,
+    String? callerId,
+    required String callerName,
+    String? callerPhoto,
+    required String callId,
+    required bool isVideo,
+  }) async {
+    final uri = Uri.parse("$_baseUrl/api/chat/send-call-notification");
+    try {
+      await http.post(
+        uri,
+        headers: _headers,
+        body: jsonEncode({
+          'targetUserId': targetUserId,
+          'callerId': callerId ?? '',
+          'callerName': callerName,
+          'callerPhoto': callerPhoto ?? '',
+          'callId': callId,
+          'isVideo': isVideo,
+        }),
+      ).timeout(const Duration(seconds: 6));
+    } catch (e) {
+      debugPrint("CloudflareDbService sendCallPushNotification error: $e");
+    }
+  }
+
   LinkModel _mapToLinkModel(Map<String, dynamic> row) {
     return LinkModel(
       id: row['id'] ?? '',

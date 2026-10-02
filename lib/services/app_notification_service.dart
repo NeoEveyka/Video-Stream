@@ -4,6 +4,8 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../main.dart' show appNavigatorKey;
@@ -11,6 +13,7 @@ import '../providers/direct_call_provider.dart';
 import '../services/direct_call_service.dart';
 import '../services/direct_chat_service.dart';
 import '../services/go_relay_service.dart';
+import '../services/cloudflare_db_service.dart';
 
 /// Top-level background entrypoint for Android notification actions (Reply, Mark Read, Call)
 @pragma('vm:entry-point')
@@ -19,7 +22,17 @@ void notificationTapBackground(NotificationResponse notificationResponse) {
   AppNotificationService.handleNotificationAction(notificationResponse);
 }
 
-/// Systematic Notification System with Android Inline Quick Reply & Cloud Messaging Framework (CMF)
+/// Top-level background entrypoint for FCM push messages received while app is killed/background
+@pragma('vm:entry-point')
+Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await Firebase.initializeApp();
+  } catch (_) {}
+  await AppNotificationService.handleRemoteMessage(message);
+}
+
+/// Systematic Notification System with Android Inline Quick Reply & Cloud Messaging Framework (CMF/FCM)
 class AppNotificationService {
   static final FlutterLocalNotificationsPlugin _notificationsPlugin =
       FlutterLocalNotificationsPlugin();
@@ -51,7 +64,7 @@ class AppNotificationService {
 
   static const int callNotificationId = 777;
 
-  /// Initialize Local Notification Plugin with Foreground & Background action handlers
+  /// Initialize Local Notification Plugin & Firebase Cloud Messaging with Foreground & Background action handlers
   static Future<void> init({void Function(String payload)? onTapped}) async {
     if (onTapped != null) {
       onNotificationTapped = onTapped;
@@ -133,11 +146,117 @@ class AppNotificationService {
           ),
         );
       }
+
+      // 3. Initialize Firebase Cloud Messaging listeners
+      try {
+        final messaging = FirebaseMessaging.instance;
+        await messaging.requestPermission(
+          alert: true,
+          badge: true,
+          sound: true,
+          provisional: false,
+        );
+
+        await messaging.setForegroundNotificationPresentationOptions(
+          alert: true,
+          badge: true,
+          sound: true,
+        );
+
+        // Listen for foreground FCM messages
+        FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+          handleRemoteMessage(message);
+        });
+
+        // Listen for background-to-foreground opens via notification tap
+        FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
+          final payload = jsonEncode(message.data);
+          onNotificationTapped?.call(payload);
+        });
+
+        // Check if app opened from a terminated state notification click
+        final initialMessage = await messaging.getInitialMessage();
+        if (initialMessage != null) {
+          final payload = jsonEncode(initialMessage.data);
+          onNotificationTapped?.call(payload);
+        }
+
+        // Listen for token refreshes
+        messaging.onTokenRefresh.listen((newToken) {
+          CloudMessagingFramework.updateCachedToken(newToken);
+        });
+      } catch (e) {
+        debugPrint("Firebase Messaging initialization note: $e");
+      }
     } catch (e) {
       debugPrint("AppNotificationService init error: $e");
     }
 
     _isInitialized = true;
+  }
+
+  /// Handle incoming FCM RemoteMessage in foreground, background, or killed state
+  static Future<void> handleRemoteMessage(RemoteMessage message) async {
+    try {
+      debugPrint("📩 [FCM Message Received]: data=${message.data}, notification=${message.notification?.title}");
+      final data = message.data;
+      final type = data['type']?.toString() ?? 'chat';
+
+      if (type == 'chat') {
+        final connectionId = data['connectionId']?.toString() ?? '';
+        final senderName = data['senderName']?.toString() ??
+            message.notification?.title ??
+            'Friend';
+        final senderId = data['senderId']?.toString() ?? '';
+        final messageText = data['text']?.toString() ??
+            data['body']?.toString() ??
+            message.notification?.body ??
+            'Sent a message';
+        final senderPhoto = data['senderPhoto']?.toString();
+
+        if (connectionId.isNotEmpty) {
+          await showMessageNotification(
+            connectionId: connectionId,
+            senderName: senderName,
+            messageText: messageText,
+            senderId: senderId,
+            senderPhoto: senderPhoto,
+          );
+        }
+      } else if (type == 'call') {
+        final callId = data['callId']?.toString() ?? '';
+        final callerId = data['callerId']?.toString() ?? '';
+        final callerName = data['callerName']?.toString() ??
+            message.notification?.title ??
+            'Friend';
+        final callerPhoto = data['callerPhoto']?.toString() ?? '';
+        final isVideo = data['isVideo']?.toString().toLowerCase() == 'true';
+
+        if (callId.isNotEmpty) {
+          await showIncomingCallNotification(
+            callId: callId,
+            callerId: callerId,
+            callerName: callerName,
+            callerPhoto: callerPhoto,
+            isVideo: isVideo,
+          );
+        }
+      } else {
+        final title = message.notification?.title ??
+            data['title']?.toString() ??
+            'EV Notification';
+        final body = message.notification?.body ??
+            data['body']?.toString() ??
+            '';
+        await showAppNotification(
+          title: title,
+          body: body,
+          payload: jsonEncode(data),
+        );
+      }
+    } catch (e) {
+      debugPrint("handleRemoteMessage error: $e");
+    }
   }
 
   /// Central Router for Notification Clicks and Interactive Actions (Inline Reply, Mark Read, Call)
@@ -466,7 +585,9 @@ class AppNotificationService {
   /// Show Phone System Notification for Incoming Video / Voice Call with Action Buttons
   static Future<void> showIncomingCallNotification({
     required String callId,
+    String? callerId,
     required String callerName,
+    String? callerPhoto,
     required bool isVideo,
   }) async {
     await init();
@@ -485,7 +606,7 @@ class AppNotificationService {
       final bigTextStyleInfo = BigTextStyleInformation(
         displayBody,
         contentTitle: displayTitle,
-        summaryText: "LinkStream Direct Call",
+        summaryText: "HeyEV Direct Call",
       );
 
       final androidDetails = AndroidNotificationDetails(
@@ -523,7 +644,9 @@ class AppNotificationService {
       final payload = jsonEncode({
         'type': 'call',
         'callId': callId,
+        'callerId': callerId ?? '',
         'callerName': callerName,
+        'callerPhoto': callerPhoto ?? '',
         'isVideo': isVideo,
       });
 
@@ -632,7 +755,22 @@ class CloudMessagingFramework {
     if (userId.isEmpty) return "cmf_guest_token";
     try {
       final sp = await SharedPreferences.getInstance();
-      String? token = sp.getString(_keyCmfToken);
+      String? token;
+
+      // 1. Try to get real FCM Token from Firebase
+      if (!kIsWeb && (Platform.isAndroid || Platform.isIOS || Platform.isMacOS)) {
+        try {
+          token = await FirebaseMessaging.instance.getToken();
+          if (token != null && token.isNotEmpty) {
+            await sp.setString(_keyCmfToken, token);
+          }
+        } catch (e) {
+          debugPrint("FCM getToken note: $e");
+        }
+      }
+
+      // 2. Fallback to cached token or generate a unique persistent client token
+      token ??= sp.getString(_keyCmfToken);
       if (token == null || token.isEmpty) {
         final platform = !kIsWeb && Platform.isAndroid
             ? 'android'
@@ -650,11 +788,41 @@ class CloudMessagingFramework {
         relay.registerCmfToken(userId, token);
       }
 
-      debugPrint("📲 [CMF Token Synced]: $token for user: $userId");
+      // Register with Cloudflare D1 Database for persistent push routing
+      unawaited(CloudflareDbService.instance.registerFcmToken(
+        userId,
+        token,
+        platform: !kIsWeb && Platform.isAndroid ? 'android' : (!kIsWeb && Platform.isIOS ? 'ios' : 'desktop'),
+      ));
+
+      debugPrint("📲 [FCM/CMF Token Synced]: $token for user: $userId");
       return token;
     } catch (e) {
       debugPrint("syncDeviceToken error: $e");
       return "cmf_fallback_token";
+    }
+  }
+
+  /// Update token when Firebase issues a refreshed FCM device token
+  static Future<void> updateCachedToken(String newToken) async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setString(_keyCmfToken, newToken);
+      final relay = GoRelayService.instance;
+      final currentUser = relay.currentUser;
+      if (currentUser != null) {
+        if (relay.isConnected) {
+          relay.registerCmfToken(currentUser.uid, newToken);
+        }
+        unawaited(CloudflareDbService.instance.registerFcmToken(
+          currentUser.uid,
+          newToken,
+          platform: !kIsWeb && Platform.isAndroid ? 'android' : (!kIsWeb && Platform.isIOS ? 'ios' : 'desktop'),
+        ));
+      }
+      debugPrint("📲 [FCM Token Refreshed & Synced]: $newToken");
+    } catch (e) {
+      debugPrint("updateCachedToken error: $e");
     }
   }
 

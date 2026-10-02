@@ -52,32 +52,20 @@ class DirectCallService {
   String? get callEndReason => _callEndReason;
   Timer? _ringingTimeoutTimer;
 
-  // Google STUN + Metered Open Relay TURN Servers
+  // Google STUN + Cloudflare STUN Servers
   final Map<String, dynamic> _iceServers = {
     'iceServers': [
       {'urls': 'stun:stun.l.google.com:19302'},
       {'urls': 'stun:stun1.l.google.com:19302'},
       {'urls': 'stun:stun2.l.google.com:19302'},
-      {'urls': 'stun:stun3.l.google.com:19302'},
-      {'urls': 'stun:stun4.l.google.com:19302'},
-      {'urls': 'stun:global.stun.twilio.com:3478'},
+      {'urls': 'stun:stun.cloudflare.com:3478'},
       {
         'urls': 'turn:openrelay.metered.ca:80',
         'username': 'openrelayproject',
         'credential': 'openrelayproject',
       },
-      {
-        'urls': 'turn:openrelay.metered.ca:443',
-        'username': 'openrelayproject',
-        'credential': 'openrelayproject',
-      },
-      {
-        'urls': 'turn:openrelay.metered.ca:443?transport=tcp',
-        'username': 'openrelayproject',
-        'credential': 'openrelayproject',
-      },
     ],
-    'iceCandidatePoolSize': 10,
+    'iceCandidatePoolSize': 0,
     'sdpSemantics': 'unified-plan',
   };
 
@@ -198,10 +186,15 @@ class DirectCallService {
 
           case 'call_reject':
             final reason = payload['reason']?.toString() ?? 'declined';
+            // If the server signals 'user_offline', DO NOT decline/cut the call!
+            // We dispatched an FCM Push notification to wake the user's phone.
+            // Stay in ringing state until 45s timer completes or user explicitly declines.
+            if (reason == 'user_offline') {
+              debugPrint("📞 Server reported user_offline, but push was dispatched. Continuing to ring...");
+              break;
+            }
             _ringingTimeoutTimer?.cancel();
-            _callEndReason = (reason == 'user_offline')
-                ? 'User is currently offline'
-                : 'Call declined';
+            _callEndReason = 'Call declined';
             _activeCall = _activeCall?.copyWith(status: DirectCallStatus.declined);
             _callSessionController.add(_activeCall);
             _incomingCallController.add(null);
@@ -343,9 +336,12 @@ class DirectCallService {
       try {
         _localStream = await navigator.mediaDevices.getUserMedia(mediaConstraints);
         // ⚠️ DO NOT assign _localRenderer.srcObject here.
-        // Assigning srcObject creates a VideoSinkAdapter on the RTCVideoSourceImpl.
-        // addTrack() in the PC also creates one. When createOffer() re-structures
-        // Unified Plan transceivers, the source refcount hits zero → dtor → crash.
+        // Assigning srcObject creates a VideoSinkAdapter on RTCVideoSourceImpl.
+        // On non-Windows: addTrack() also creates one internally; two sinks combined with
+        // createOffer() Unified Plan transceiver restructuring drops source refcount to 0
+        // → RTCVideoSourceImpl dtor → "Lost connection to device" crash.
+        // On Windows: addStream() is used (no extra VideoSinkAdapter created internally),
+        // but srcObject is still deferred to post-setLocalDescription for safety.
         // srcObject is assigned after setLocalDescription in makeCall/answerCall.
         if (_localStream != null && _localStream!.getAudioTracks().isNotEmpty) {
           _localStream!.getAudioTracks()[0].enabled = !_isAudioMuted;
@@ -433,6 +429,9 @@ class DirectCallService {
     required DirectCallType callType,
     Function(bool connected)? onConnectionChange,
   }) async {
+    // 🛡️ Clean up any lingering prior session to ensure fresh WebRTC stack
+    await cleanUp();
+
     _callEndReason = null;
     _hasRemoteDescription = false;
     _queuedCandidates.clear();
@@ -509,28 +508,52 @@ class DirectCallService {
     };
 
     if (_localStream != null) {
-      for (var track in _localStream!.getTracks()) {
-        try {
-          await _peerConnection!.addTrack(track, _localStream!);
-        } catch (trackErr) {
-          debugPrint("DirectCallService addTrack note: $trackErr");
+      if (!kIsWeb && Platform.isWindows) {
+        // Windows FIX: use addTransceiver(track:) instead of addStream/addTrack.
+        //
+        // Root cause of "Lost connection to device" crash:
+        //   addStream → legacy AddTrack compatibility path → createOffer (Unified Plan)
+        //   restructures transceivers internally → creates a NEW VideoRtpTrack wrapper
+        //   with VideoSinkAdapter #2, while addStream's internal AddTrack already created
+        //   VideoSinkAdapter #1 on the same RTCVideoSourceImpl. When the OLD wrapper is
+        //   released during restructuring, the source refcount drops to 0 → dtor → crash.
+        //
+        // addTransceiver(track:) creates the Unified Plan transceiver DIRECTLY with the
+        // track attached. createOffer then iterates existing transceivers and reuses them
+        // — no new VideoSinkAdapters are created. Refcount stays at 1 (RtpSender) until
+        // we assign srcObject after setLocalDescription, making it 2 — always stable.
+        for (final track in _localStream!.getTracks()) {
+          try {
+            await _peerConnection!.addTransceiver(
+              track: track,
+              kind: track.kind == 'video'
+                  ? RTCRtpMediaType.RTCRtpMediaTypeVideo
+                  : RTCRtpMediaType.RTCRtpMediaTypeAudio,
+              init: RTCRtpTransceiverInit(
+                direction: TransceiverDirection.SendRecv,
+              ),
+            );
+          } catch (transErr) {
+            debugPrint('DirectCallService addTransceiver note: $transErr');
+          }
+        }
+      } else {
+        for (var track in _localStream!.getTracks()) {
+          try {
+            await _peerConnection!.addTrack(track, _localStream!);
+          } catch (trackErr) {
+            debugPrint("DirectCallService addTrack note: $trackErr");
+          }
         }
       }
     }
 
-    // Windows: give libwebrtc a tick to finalise native track/source refcounts
-    // BEFORE creating the offer. This prevents the VideoSinkAdapter from firing
-    // AddRenderer on an RTCVideoSourceImpl that has already been dtor'd during
-    // Unified Plan transceiver setup.
-    if (!kIsWeb && Platform.isWindows) {
-      await Future.delayed(const Duration(milliseconds: 150));
-    }
-
-    // In Unified Plan, createOffer() automatically derives m-lines from added tracks
+    // createOffer() derives m-lines from transceivers (addTransceiver) or added tracks.
+    // No pre-offer delay needed — addTransceiver(track:) does not create duplicate sinks.
     final offer = await _peerConnection!.createOffer({});
     await _peerConnection!.setLocalDescription(offer);
 
-    // ✅ Safe to attach renderer NOW — libwebrtc source tree is stable post-SDP
+    // ✅ Safe to attach renderer NOW — source refcount is 1 (RtpSender) + 1 (renderer) = 2
     if (!_isVideoOff && _localStream != null) {
       _localRenderer.srcObject = _localStream;
     }
@@ -655,19 +678,35 @@ class DirectCallService {
     };
 
     if (_localStream != null) {
-      for (var track in _localStream!.getTracks()) {
-        try {
-          await _peerConnection!.addTrack(track, _localStream!);
-        } catch (trackErr) {
-          debugPrint("DirectCallService answerCall addTrack note: $trackErr");
+      if (!kIsWeb && Platform.isWindows) {
+        // Windows FIX: use addTransceiver(track:) — same reason as makeCall.
+        // addStream/addTrack → createOffer/createAnswer triggers Unified Plan transceiver
+        // restructuring → double VideoSinkAdapter → RTCVideoSourceImpl refcount = 0 → crash.
+        // addTransceiver(track:) sets up transceivers natively; createAnswer reuses them.
+        for (final track in _localStream!.getTracks()) {
+          try {
+            await _peerConnection!.addTransceiver(
+              track: track,
+              kind: track.kind == 'video'
+                  ? RTCRtpMediaType.RTCRtpMediaTypeVideo
+                  : RTCRtpMediaType.RTCRtpMediaTypeAudio,
+              init: RTCRtpTransceiverInit(
+                direction: TransceiverDirection.SendRecv,
+              ),
+            );
+          } catch (transErr) {
+            debugPrint('DirectCallService answerCall addTransceiver note: $transErr');
+          }
+        }
+      } else {
+        for (var track in _localStream!.getTracks()) {
+          try {
+            await _peerConnection!.addTrack(track, _localStream!);
+          } catch (trackErr) {
+            debugPrint("DirectCallService answerCall addTrack note: $trackErr");
+          }
         }
       }
-    }
-
-    // Windows: give libwebrtc a tick to finalise native track/source refcounts
-    // BEFORE creating the answer, for the same reason as in makeCall.
-    if (!kIsWeb && Platform.isWindows) {
-      await Future.delayed(const Duration(milliseconds: 150));
     }
 
     // 1. Mandatory WebRTC Step: Set remote description with the offer SDP FIRST
@@ -684,11 +723,11 @@ class DirectCallService {
       debugPrint("⚠️ WARNING: answerCall has no pending offer SDP!");
     }
 
-    // 2. Create answer using Unified Plan standards
+    // 2. Create answer — transceivers already set up, no restructuring needed
     final answer = await _peerConnection!.createAnswer({});
     await _peerConnection!.setLocalDescription(answer);
 
-    // ✅ Safe to attach renderer NOW — libwebrtc source tree is stable post-SDP
+    // ✅ Safe to attach renderer NOW — source refcount is 1 (RtpSender) + 1 (renderer) = 2
     if (!_isVideoOff && _localStream != null) {
       _localRenderer.srcObject = _localStream;
     }
@@ -784,25 +823,35 @@ class DirectCallService {
     _isRemoteAudioMuted = false;
     _isRemoteVideoOff = false;
     _isFrontCamera = true;
+    _isAudioMuted = false;
+    _isVideoOff = false;
+    _isInitializingMedia = false;
     try {
+      await _peerConnection?.close();
+      _peerConnection = null;
+
+      // Detach srcObject from renderers instead of disposing the renderers.
+      // This keeps textures valid for all subsequent calls without re-init crashes.
       _localRenderer.srcObject = null;
       _remoteRenderer.srcObject = null;
 
       _localStream?.getTracks().forEach((track) {
-        track.stop();
+        try {
+          track.stop();
+        } catch (_) {}
       });
       await _localStream?.dispose();
       _localStream = null;
 
       _remoteStream?.getTracks().forEach((track) {
-        track.stop();
+        try {
+          track.stop();
+        } catch (_) {}
       });
       await _remoteStream?.dispose();
       _remoteStream = null;
 
-      await _peerConnection?.close();
-      await _peerConnection?.dispose();
-      _peerConnection = null;
+      await Future.microtask(() {});
     } catch (e) {
       debugPrint("CleanUp error: $e");
     }
@@ -886,7 +935,20 @@ class DirectCallService {
           }
           if (_peerConnection != null) {
             await _peerConnection!.addTrack(newTrack, _localStream!);
+            // Windows: wait BEFORE renegotiate() so Unified Plan transceiver setup
+            // stabilises the native source refcount first. This prevents the double-sink
+            // race: addTrack() creates internal VideoSinkAdapter, and createOffer() inside
+            // _renegotiate() restructures transceivers — if srcObject is assigned during
+            // that window, RTCVideoSourceImpl refcount drops to 0 → dtor →
+            // "Lost connection to device" crash. 400ms matches observed worker_thread latency.
+            if (!kIsWeb && Platform.isWindows) {
+              await Future.delayed(const Duration(milliseconds: 400));
+            }
             await _renegotiate();
+            // Additional stabilization AFTER renegotiation before attaching renderer sink.
+            if (!kIsWeb && Platform.isWindows) {
+              await Future.delayed(const Duration(milliseconds: 200));
+            }
           }
           localRenderer.srcObject = _localStream;
           _isVideoOff = false;
@@ -955,6 +1017,7 @@ class DirectCallService {
   }
 
   void dispose() {
+    // Cancel signal listener to prevent memory leaks after provider disposal.
     _signalSubscription?.cancel();
     _incomingCallController.close();
     _callSessionController.close();

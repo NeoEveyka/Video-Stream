@@ -170,7 +170,7 @@ class _HelpFaqScreenState extends State<HelpFaqScreen> {
       "color": const Color(0xFF2AABEE),
       "question": "How do I enable 4-Digit PIN App Lock?",
       "answer":
-          "Go to Profile > Security > App Lock & Passcode. Set a secret 4-digit PIN lock. Once enabled, the app will request your PIN or fingerprint every time you open LinkStream Play.",
+          "Go to Profile > Security > App Lock & Passcode. Set a secret 4-digit PIN lock. Once enabled, the app will request your PIN or fingerprint every time you open HeyEV.",
     },
   ];
 

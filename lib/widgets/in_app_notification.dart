@@ -150,10 +150,14 @@ class __TopSlidingNotificationWidgetState
         break;
     }
 
+    final screenWidth = mediaQuery.size.width;
+    final isDesktop = screenWidth >= 700;
+
     return Positioned(
       top: topPadding,
-      left: 16,
       right: 16,
+      left: isDesktop ? null : 16,
+      width: isDesktop ? 380 : null,
       child: SlideTransition(
         position: _slideAnimation,
         child: Material(

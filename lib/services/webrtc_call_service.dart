@@ -52,26 +52,14 @@ class WebRTCCallService {
       {'urls': 'stun:stun.l.google.com:19302'},
       {'urls': 'stun:stun1.l.google.com:19302'},
       {'urls': 'stun:stun2.l.google.com:19302'},
-      {'urls': 'stun:stun3.l.google.com:19302'},
-      {'urls': 'stun:stun4.l.google.com:19302'},
-      {'urls': 'stun:global.stun.twilio.com:3478'},
+      {'urls': 'stun:stun.cloudflare.com:3478'},
       {
         'urls': 'turn:openrelay.metered.ca:80',
         'username': 'openrelayproject',
         'credential': 'openrelayproject',
       },
-      {
-        'urls': 'turn:openrelay.metered.ca:443',
-        'username': 'openrelayproject',
-        'credential': 'openrelayproject',
-      },
-      {
-        'urls': 'turn:openrelay.metered.ca:443?transport=tcp',
-        'username': 'openrelayproject',
-        'credential': 'openrelayproject',
-      },
     ],
-    'iceCandidatePoolSize': 10,
+    'iceCandidatePoolSize': 0,
     'sdpSemantics': 'unified-plan',
   };
 
@@ -403,11 +391,17 @@ class WebRTCCallService {
     _peerConnections[remoteUid] = pc;
 
     if (_localStream != null) {
-      for (var track in _localStream!.getTracks()) {
-        try {
-          await pc.addTrack(track, _localStream!);
-        } catch (trackErr) {
-          debugPrint("pc.addTrack error for $remoteUid: $trackErr");
+      if (!kIsWeb && Platform.isWindows) {
+        await pc.addStream(_localStream!);
+      } else {
+        for (var track in _localStream!.getTracks()) {
+          try {
+            await pc.addTrack(track, _localStream!);
+          } catch (trackErr) {
+            debugPrint("pc.addTrack error for $remoteUid: $trackErr");
+            await pc.addStream(_localStream!);
+            break;
+          }
         }
       }
     }
@@ -640,15 +634,9 @@ class WebRTCCallService {
                 }
               : isWindows
                   ? {
-                      'mandatory': {
-                        'minWidth': '640',
-                        'minHeight': '480',
-                        'maxWidth': '640',
-                        'maxHeight': '480',
-                        'minFrameRate': '15',
-                        'maxFrameRate': '30',
-                      },
-                      'optional': [],
+                      'width': 640,
+                      'height': 480,
+                      'frameRate': 30,
                     }
                   : true,
         };
@@ -662,11 +650,22 @@ class WebRTCCallService {
           }
           for (final entry in _peerConnections.entries) {
             try {
+              // Windows: use addTrack only (not addStream) to avoid double-sink
+              // VideoSinkAdapter refcount crash. addStream re-adds all tracks
+              // which creates a second VideoSinkAdapter on an already-tracked
+              // source → RTCVideoSourceImpl refcount hits 0 → dtor → device lost.
               await entry.value.addTrack(newTrack, _localStream!);
               await _renegotiatePeer(entry.key);
             } catch (e) {
               debugPrint("Error adding video track to peer ${entry.key}: $e");
             }
+          }
+          // Windows: give libwebrtc a tick to stabilise native source refcounts
+          // BEFORE assigning srcObject. Assigning it earlier creates a second
+          // VideoSinkAdapter while peer-connection transceivers are still being
+          // restructured, dropping the refcount to 0 → "Lost connection to device".
+          if (!kIsWeb && Platform.isWindows) {
+            await Future.delayed(const Duration(milliseconds: 200));
           }
           _localRenderer.srcObject = _localStream;
           isVideoOff = false;
@@ -811,9 +810,15 @@ class WebRTCCallService {
     }
     _peerConnections.clear();
 
+    // Dispose local + remote renderers fully (not just null srcObject) to release
+    // native GPU textures. Missing .dispose() caused texture leaks on session end.
     try {
       _localRenderer.srcObject = null;
+      await _localRenderer.dispose();
+    } catch (_) {}
+    try {
       _remoteRenderer.srcObject = null;
+      await _remoteRenderer.dispose();
     } catch (_) {}
 
     for (var r in remoteRenderers.values) {
@@ -826,6 +831,10 @@ class WebRTCCallService {
 
     _isRenderersInitialized = false;
     isConnected = false;
+    // Reset media state flags so a re-join starts clean.
+    isAudioMuted = true;
+    isVideoOff = true;
+    isSpeakerOn = true;
     _currentRoomId = null;
     _selfUid = null;
     _onStateChanged = null;

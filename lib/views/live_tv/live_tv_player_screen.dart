@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 import 'package:chewie/chewie.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -16,6 +15,7 @@ import '../../utils/constants.dart';
 import '../../widgets/epg_schedule_sheet.dart';
 import '../../services/youtube_downloader_service.dart';
 import '../player/fullscreen_video_player.dart';
+import '../chat/widgets/direct_media_share_sheet.dart';
 
 class LiveTvPlayerScreen extends StatefulWidget {
   final ChannelModel channel;
@@ -736,12 +736,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
                           ),
                         ),
                         IconButton(
-                          icon: Icon(Icons.share_outlined, color: AppColors.textSecondary),
+                          icon: const Icon(Icons.send_rounded, color: Color(0xFF2AABEE), size: 20),
+                          tooltip: "Share Channel to Direct Chat",
                           onPressed: () {
-                            Clipboard.setData(ClipboardData(text: channel.streamUrl));
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text("Stream URL copied!")),
-                            );
+                            DirectMediaShareSheet.showForChannel(context, channel);
                           },
                         ),
                       ],

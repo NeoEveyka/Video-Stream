@@ -1,6 +1,7 @@
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:provider/provider.dart';
 import '../../../models/call_session_model.dart';
@@ -51,19 +52,34 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
     final clampedX = _localPipOffset.dx.clamp(12.0, (screenSize.width - pipWidth - 12.0).clamp(12.0, screenSize.width));
     final clampedY = _localPipOffset.dy.clamp(60.0, (screenSize.height - pipHeight - 20.0).clamp(60.0, screenSize.height));
 
-    return PopScope(
-      canPop: true,
-      onPopInvokedWithResult: (didPop, result) {
-        if (didPop && callProvider.isInCall) {
-          callProvider.setPipActive(true);
+    final callShortcuts = <ShortcutActivator, VoidCallback>{
+      const SingleActivator(LogicalKeyboardKey.keyM): () => callProvider.toggleMute(),
+      if (isVideo) const SingleActivator(LogicalKeyboardKey.keyV): () async => await callProvider.toggleCamera(),
+      const SingleActivator(LogicalKeyboardKey.escape): () async {
+        await callProvider.endCall();
+        if (context.mounted && Navigator.of(context).canPop()) {
+          Navigator.of(context).pop();
         }
       },
-      child: Scaffold(
-        backgroundColor: const Color(0xFF0F1015),
-        body: SafeArea(
-          child: Stack(
-            children: [
-              // 1. Remote Video Canvas or Audio Call Background
+    };
+
+    return CallbackShortcuts(
+      bindings: callShortcuts,
+      child: Focus(
+        autofocus: true,
+        child: PopScope(
+          canPop: true,
+          onPopInvokedWithResult: (didPop, result) {
+            if (didPop && callProvider.isInCall) {
+              callProvider.setPipActive(true);
+            }
+          },
+          child: Scaffold(
+            backgroundColor: const Color(0xFF0F1015),
+            body: SafeArea(
+              child: Stack(
+                children: [
+                  // 1. Remote Video Canvas or Audio Call Background
               Positioned.fill(
                 child: isVideo && isConnected && !callProvider.isRemoteVideoOff && callProvider.callService.remoteRenderer.srcObject != null
                     ? SafeRTCVideoView(
@@ -73,11 +89,26 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
                             : RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
                         fallback: _buildAudioCallBackground(otherUserName, activeCall.status, callProvider, isVideoCall: isVideo),
                       )
-                    : _buildAudioCallBackground(otherUserName, activeCall.status, callProvider, isVideoCall: isVideo),
+                    : (isVideo && !isConnected && !callProvider.isVideoOff && callProvider.callService.localRenderer.srcObject != null)
+                        ? Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              SafeRTCVideoView(
+                                renderer: callProvider.callService.localRenderer,
+                                mirror: callProvider.isFrontCamera,
+                                objectFit: isMobile
+                                    ? RTCVideoViewObjectFit.RTCVideoViewObjectFitCover
+                                    : RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
+                              ),
+                              Container(color: Colors.black45),
+                              _buildAudioCallBackground(otherUserName, activeCall.status, callProvider, isVideoCall: isVideo),
+                            ],
+                          )
+                        : _buildAudioCallBackground(otherUserName, activeCall.status, callProvider, isVideoCall: isVideo),
               ),
 
               // 2. Draggable Local Camera PIP (For Video Calls)
-              if (isVideo && !callProvider.isVideoOff)
+              if (isVideo && isConnected && !callProvider.isVideoOff && callProvider.callService.localRenderer.srcObject != null)
                 Positioned(
                   left: clampedX,
                   top: clampedY,
@@ -264,6 +295,7 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
                             isActive: !callProvider.isAudioMuted,
                             activeColor: Colors.white24,
                             iconColor: callProvider.isAudioMuted ? AppColors.danger : Colors.white,
+                            tooltip: callProvider.isAudioMuted ? "Unmute Mic (M)" : "Mute Mic (M)",
                             onTap: () => callProvider.toggleMute(),
                           ),
 
@@ -274,6 +306,7 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
                               isActive: !callProvider.isVideoOff,
                               activeColor: Colors.white24,
                               iconColor: callProvider.isVideoOff ? AppColors.danger : Colors.tealAccent,
+                              tooltip: callProvider.isVideoOff ? "Turn Camera On (V)" : "Turn Camera Off (V)",
                               onTap: () => callProvider.toggleCamera(),
                             ),
 
@@ -284,6 +317,7 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
                               isActive: true,
                               activeColor: Colors.white24,
                               iconColor: Colors.amberAccent,
+                              tooltip: "Flip Camera",
                               onTap: () => callProvider.switchCamera(),
                             ),
 
@@ -293,31 +327,35 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
                             isActive: callProvider.isSpeakerOn,
                             activeColor: Colors.white24,
                             iconColor: Colors.blueAccent,
+                            tooltip: callProvider.isSpeakerOn ? "Speaker: On" : "Speaker: Off",
                             onTap: () => callProvider.toggleSpeaker(),
                           ),
 
                           // End / Hang Up Button
-                          InkWell(
-                            onTap: () async {
-                              await callProvider.endCall();
-                              if (context.mounted && Navigator.of(context).canPop()) {
-                                Navigator.of(context).pop();
-                              }
-                            },
-                            borderRadius: BorderRadius.circular(28),
-                            child: Container(
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: AppColors.danger,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: AppColors.danger.withValues(alpha: 0.5),
-                                    blurRadius: 14,
-                                  ),
-                                ],
+                          Tooltip(
+                            message: "End Call (Esc)",
+                            child: InkWell(
+                              onTap: () async {
+                                await callProvider.endCall();
+                                if (context.mounted && Navigator.of(context).canPop()) {
+                                  Navigator.of(context).pop();
+                                }
+                              },
+                              borderRadius: BorderRadius.circular(28),
+                              child: Container(
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: AppColors.danger,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: AppColors.danger.withValues(alpha: 0.5),
+                                      blurRadius: 14,
+                                    ),
+                                  ],
+                                ),
+                                child: const Icon(Icons.call_end_rounded, color: Colors.white, size: 24),
                               ),
-                              child: const Icon(Icons.call_end_rounded, color: Colors.white, size: 24),
                             ),
                           ),
                         ],
@@ -331,8 +369,10 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
         ),
       ),
     ),
-  );
-}
+  ),
+),
+);
+  }
 
   Widget _buildAudioCallBackground(
     String otherUserName,
@@ -451,8 +491,9 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
     required Color activeColor,
     required Color iconColor,
     required VoidCallback onTap,
+    String? tooltip,
   }) {
-    return InkWell(
+    Widget btn = InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(24),
       child: Container(
@@ -464,5 +505,13 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
         child: Icon(icon, color: iconColor, size: 20),
       ),
     );
+
+    if (tooltip != null && tooltip.isNotEmpty) {
+      return Tooltip(
+        message: tooltip,
+        child: btn,
+      );
+    }
+    return btn;
   }
 }

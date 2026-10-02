@@ -33,6 +33,24 @@ class DirectChatProvider extends ChangeNotifier {
   List<DirectConnectionModel> _connections = [];
   List<DirectConnectionModel> get connections => _connections;
 
+  /// Total unread messages across all active connected chats
+  int getTotalUnreadCount(String myId) {
+    if (myId.isEmpty) return 0;
+    int sum = 0;
+    for (final conn in _connections) {
+      if (conn.isConnected) {
+        sum += conn.getUnreadCount(myId);
+      }
+    }
+    return sum;
+  }
+
+  /// Total incoming friend / connection requests
+  int getPendingRequestsCount(String myId) {
+    if (myId.isEmpty) return 0;
+    return _connections.where((c) => c.isIncomingRequest(myId)).length;
+  }
+
   List<DirectChatMessageModel> _activeMessages = [];
   List<DirectChatMessageModel> get activeMessages => _activeMessages;
 
@@ -85,6 +103,7 @@ class DirectChatProvider extends ChangeNotifier {
     _listenToConnections();
     _chatService.broadcastPresence(user.uid, true);
     unawaited(_chatService.syncConnectionsWithCloud(user.uid));
+    unawaited(_chatService.syncPendingMessagesFromCloud(user.uid));
     notifyListeners();
   }
 
@@ -305,9 +324,17 @@ class DirectChatProvider extends ChangeNotifier {
     }
     _activeChatId = connectionId;
     _isActiveChatIsUser1 = isUser1;
-    _activeMessages = [];
     _replyingToMessage = null;
     _chatService.setActiveChat(connectionId);
+
+    // ⚡ 0ms INSTANT IN-MEMORY SEEDING (Prevents 1-second blank/empty chat screen!)
+    final memoryMsgs = _chatService.getMemoryMessages(connectionId);
+    if (memoryMsgs != null && memoryMsgs.isNotEmpty) {
+      _activeMessages = List.from(memoryMsgs);
+    } else if (_activeMessages.isNotEmpty && _activeMessages.first.chatId != connectionId) {
+      _activeMessages = [];
+    }
+
     notifyListeners();
 
     AppNotificationService.dismissChatNotification(connectionId);
@@ -329,12 +356,14 @@ class DirectChatProvider extends ChangeNotifier {
       }
     }
 
-    // 1. Load Local Cached Messages first for instant offline opening!
-    final cached =
-        await ChatLocalStorageService.loadLocalCachedMessages(connectionId);
-    if (cached.isNotEmpty) {
-      _activeMessages = cached;
-      notifyListeners();
+    // 1. If memory was empty, load Local Cached Messages from disk
+    if (_activeMessages.isEmpty) {
+      final cached =
+          await ChatLocalStorageService.loadLocalCachedMessages(connectionId);
+      if (cached.isNotEmpty) {
+        _activeMessages = cached;
+        notifyListeners();
+      }
     }
 
     // 2. Stream Real-Time Messages from Local Storage with E2EE Decryption
@@ -350,27 +379,12 @@ class DirectChatProvider extends ChangeNotifier {
       );
 
       _autoCacheMedia(messages, connectionId);
-
-      // Real-time mark-as-read for newly arrived messages while user is in active chat
-      if (_currentUser != null &&
-          messages.any((m) =>
-              m.receiverId == _currentUser!.uid &&
-              m.status != MessageDeliveryStatus.read)) {
-        _chatService.markAsRead(
-          connectionId,
-          _currentUser!.uid,
-          isUser1: _isActiveChatIsUser1,
-        );
-      }
     });
+  }
 
-    if (_currentUser != null) {
-      _chatService.markAsRead(
-        connectionId,
-        _currentUser!.uid,
-        isUser1: _isActiveChatIsUser1,
-      );
-    }
+  /// Sets whether the user is actively viewing the latest messages in the current chat
+  void setViewingLatestMessages(bool isViewing, String connectionId) {
+    _chatService.setViewingLatestMessages(isViewing, chatId: connectionId);
   }
 
   /// Auto-cache media to phone local storage
@@ -394,12 +408,14 @@ class DirectChatProvider extends ChangeNotifier {
   /// Manually trigger mark conversation as read
   Future<void> markConversationAsRead(String connectionId) async {
     if (_currentUser != null) {
-      await _chatService.markAsRead(
+      final changed = await _chatService.markAsRead(
         connectionId,
         _currentUser!.uid,
         isUser1: _isActiveChatIsUser1,
       );
-      notifyListeners();
+      if (changed) {
+        notifyListeners();
+      }
     }
   }
 
@@ -409,11 +425,6 @@ class DirectChatProvider extends ChangeNotifier {
     _isCurrentlyTypingSent = false;
 
     if (_activeChatId != null && _currentUser != null) {
-      _chatService.markAsRead(
-        _activeChatId!,
-        _currentUser!.uid,
-        isUser1: _isActiveChatIsUser1,
-      );
       _chatService.setUserOnlineStatus(
         connectionId: _activeChatId!,
         currentUserId: _currentUser!.uid,
@@ -428,6 +439,7 @@ class DirectChatProvider extends ChangeNotifier {
       );
     }
 
+    _chatService.setViewingLatestMessages(false);
     _chatService.setActiveChat(null);
     _messagesSubscription?.cancel();
     _messagesSubscription = null;
@@ -558,7 +570,50 @@ class DirectChatProvider extends ChangeNotifier {
     );
   }
 
-  /// Send Link Share into Chat
+  /// Send Rich Media / In-App Content Share into Chat (Instagram/Telegram style)
+  Future<void> sendRichMediaShare({
+    required String connectionId,
+    required String receiverId,
+    required String shareType,
+    required String title,
+    required String url,
+    String? thumbnailUrl,
+    String? caption,
+    String? duration,
+    String? quality,
+    String? albumId,
+    String? channelName,
+    String? channelLogo,
+    String? streamUrl,
+    String? category,
+    double? price,
+    int? itemCount,
+    Map<String, dynamic>? extra,
+  }) async {
+    if (_currentUser == null) return;
+    await _chatService.sendRichMediaShare(
+      connectionId: connectionId,
+      sender: _currentUser!,
+      receiverId: receiverId,
+      shareType: shareType,
+      title: title,
+      url: url,
+      thumbnailUrl: thumbnailUrl,
+      caption: caption,
+      duration: duration,
+      quality: quality,
+      albumId: albumId,
+      channelName: channelName,
+      channelLogo: channelLogo,
+      streamUrl: streamUrl,
+      category: category,
+      price: price,
+      itemCount: itemCount,
+      extra: extra,
+    );
+  }
+
+  /// Send Link Share into Chat (Backwards compatible)
   Future<void> sendLinkShare({
     required String connectionId,
     required String receiverId,

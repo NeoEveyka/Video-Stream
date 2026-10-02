@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../providers/theme_provider.dart';
 
 class AppConstants {
-  static const String appName = "EV";
+  static const String appName = "HeyEV";
   static const String appVersion = "1.0.0";
 
   // ── GitHub Public Releases & In-App Auto-Update ────────────────────────

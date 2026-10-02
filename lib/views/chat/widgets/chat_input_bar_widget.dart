@@ -105,17 +105,17 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
       return KeyEventResult.ignored;
     });
 
-    // Blinking live red dot
+    // Blinking live red dot (started on record)
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 800),
-    )..repeat(reverse: true);
+    );
 
     _pulseAnimation = Tween<double>(begin: 0.8, end: 1.25).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
 
-    // Expanding blue ripples behind mic button
+    // Expanding blue ripples behind mic button (started on hold)
     _rippleController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1400),
@@ -129,11 +129,11 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
       CurvedAnimation(parent: _rippleController, curve: Curves.easeOutCubic),
     );
 
-    // Bouncing chevron for lock hint
+    // Bouncing chevron for lock hint (started on hold)
     _lockChevronController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 600),
-    )..repeat(reverse: true);
+    );
 
     _lockChevronAnimation = Tween<double>(begin: 0.0, end: -6.0).animate(
       CurvedAnimation(parent: _lockChevronController, curve: Curves.easeInOut),
@@ -222,6 +222,8 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
     if (ok && mounted) {
       HapticFeedback.mediumImpact();
       _rippleController.repeat();
+      _pulseController.repeat(reverse: true);
+      _lockChevronController.repeat(reverse: true);
       setState(() {
         _isRecordingVoice = true;
         _isLocked = false;
@@ -257,12 +259,13 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
     // Check slide up to lock (dy < -45)
     if (dy < -45) {
       HapticFeedback.heavyImpact();
+      _rippleController.stop();
+      _lockChevronController.stop();
       setState(() {
         _isLocked = true;
         _isCancelHovered = false;
         _dragOffsetX = 0.0;
       });
-      _rippleController.stop();
       return;
     }
 
@@ -341,6 +344,8 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
     if (!_isRecordingVoice) return;
     _recordTimer?.cancel();
     _rippleController.stop();
+    _pulseController.stop();
+    _lockChevronController.stop();
     setState(() {
       _isRecordingVoice = false;
       _isLocked = false;
@@ -365,6 +370,8 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
     if (!_isRecordingVoice) return;
     _recordTimer?.cancel();
     _rippleController.stop();
+    _pulseController.stop();
+    _lockChevronController.stop();
 
     final isCancel = _isCancelHovered;
     final durationSecs = (_recordMs / 1000).ceil().clamp(1, 1800);
@@ -460,12 +467,13 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
     return GestureDetector(
       onTap: () {
         HapticFeedback.heavyImpact();
+        _rippleController.stop();
+        _lockChevronController.stop();
         setState(() {
           _isLocked = true;
           _isCancelHovered = false;
           _dragOffsetX = 0.0;
         });
-        _rippleController.stop();
       },
       child: AnimatedBuilder(
         animation: _lockChevronAnimation,
@@ -568,6 +576,7 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
                 focusNode: _inputFocusNode,
                 maxLines: 4,
                 minLines: 1,
+                textCapitalization: TextCapitalization.sentences,
                 textInputAction: TextInputAction.newline,
                 keyboardType: TextInputType.multiline,
                 style: const TextStyle(color: Colors.white, fontSize: 15),

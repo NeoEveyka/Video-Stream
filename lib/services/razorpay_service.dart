@@ -192,11 +192,11 @@ class RazorpayService {
       final options = {
         'key': config.keyId.trim(),
         'amount': amountInPaise,
-        'name': 'LinkStream Play',
+        'name': 'HeyEV',
         'description': description,
         'prefill': {
           'contact': '',
-          'email': userEmail.isNotEmpty ? userEmail : 'customer@linkstream.app',
+          'email': userEmail.isNotEmpty ? userEmail : 'customer@heyev.app',
         },
         'external': {
           'wallets': ['paytm']

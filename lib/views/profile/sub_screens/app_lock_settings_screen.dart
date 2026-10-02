@@ -79,7 +79,7 @@ class AppLockSettingsScreen extends StatelessWidget {
                           const SizedBox(height: 3),
                           Text(
                             lockProvider.isLockEnabled
-                                ? "LinkStream is secured with 4-digit PIN lock."
+                                ? "HeyEV is secured with 4-digit PIN lock."
                                 : "Enable App Lock to secure your private media library.",
                             style: const TextStyle(
                               color: Color(0xFF8E9BA7),
@@ -135,7 +135,7 @@ class AppLockSettingsScreen extends StatelessWidget {
                         style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500),
                       ),
                       subtitle: const Text(
-                        "Require PIN when opening LinkStream",
+                        "Require PIN when opening HeyEV",
                         style: TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
                       ),
                       onChanged: (bool value) async {
@@ -403,7 +403,7 @@ class AppLockSettingsScreen extends StatelessWidget {
                 const Padding(
                   padding: EdgeInsets.symmetric(horizontal: 12.0, vertical: 4.0),
                   child: Text(
-                    "Choose how quickly LinkStream locks after being minimized",
+                    "Choose how quickly HeyEV locks after being minimized",
                     style: TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
                   ),
                 ),

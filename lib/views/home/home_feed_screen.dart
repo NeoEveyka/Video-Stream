@@ -232,7 +232,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                 controller: _scrollController,
                 slivers: [
                 // Spacer for floating header on mobile, or compact top spacing on desktop
-                SliverToBoxAdapter(child: SizedBox(height: isDesktop ? 14 : (_isSearching ? 75 : 115))),
+                SliverToBoxAdapter(child: SizedBox(height: isDesktop ? 14 : (_isSearching ? 68 : 64))),
 
                 // â”€â”€ Stationary Desktop Category Pills Bar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
                 if (isDesktop && !isSearchActive)
@@ -868,47 +868,46 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                                         borderRadius: BorderRadius.circular(8),
                                         child: Image.asset(
                                           'assets/images/image.png',
-                                          width: 26,
-                                          height: 26,
+                                          width: 28,
+                                          height: 28,
                                           fit: BoxFit.contain,
                                         ),
                                       ),
                                       const SizedBox(width: 9),
-                                      const Text(
-                                        AppConstants.appName,
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 16.5,
-                                          letterSpacing: 0.3,
-                                          color: Colors.white,
-                                        ),
-                                      ),
+                                      const _AnimatedHeyEVTitle(),
                                       const Spacer(),
-                                      // Search Button (Icon only)
+                                      // Search Button (Slightly bigger icon)
                                       GestureDetector(
                                         onTap: () => setState(() => _isSearching = true),
                                         child: Container(
-                                          width: 32,
-                                          height: 32,
+                                          width: 38,
+                                          height: 38,
                                           margin: const EdgeInsets.only(right: 8),
                                           decoration: BoxDecoration(
                                             color: const Color(0xFF0E1621),
                                             shape: BoxShape.circle,
                                             border: Border.all(
                                               color: const Color(0xFF232E3C),
-                                              width: 0.8,
+                                              width: 1.0,
                                             ),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: const Color(0xFF2AABEE).withValues(alpha: 0.15),
+                                                blurRadius: 6,
+                                                offset: const Offset(0, 2),
+                                              ),
+                                            ],
                                           ),
                                           child: const Center(
                                             child: Icon(
                                               Icons.search_rounded,
                                               color: Color(0xFF2AABEE),
-                                              size: 17,
+                                              size: 21,
                                             ),
                                           ),
                                         ),
                                       ),
-                                      // Direct Chat Button (Icon only)
+                                      // Direct Chat Button (Slightly bigger icon)
                                       GestureDetector(
                                         onTap: () {
                                           Navigator.of(context).push(
@@ -916,21 +915,28 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                                           );
                                         },
                                         child: Container(
-                                          width: 32,
-                                          height: 32,
+                                          width: 38,
+                                          height: 38,
                                           decoration: BoxDecoration(
                                             color: const Color(0xFF0E1621),
                                             shape: BoxShape.circle,
                                             border: Border.all(
                                               color: const Color(0xFF232E3C),
-                                              width: 0.8,
+                                              width: 1.0,
                                             ),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: const Color(0xFF2AABEE).withValues(alpha: 0.15),
+                                                blurRadius: 6,
+                                                offset: const Offset(0, 2),
+                                              ),
+                                            ],
                                           ),
                                           child: const Center(
                                             child: Icon(
                                               Icons.chat_bubble_rounded,
                                               color: Color(0xFF2AABEE),
-                                              size: 16,
+                                              size: 20,
                                             ),
                                           ),
                                         ),
@@ -939,61 +945,6 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                                   ),
                                 ),
                         ),
-
-                        if (!_isSearching) ...[
-                          const SizedBox(height: 8),
-
-                          // Category Pills
-                          SizedBox(
-                            height: 32,
-                            child: ListView.builder(
-                              scrollDirection: Axis.horizontal,
-                              itemCount: AppConstants.categories.length,
-                              itemBuilder: (context, index) {
-                                final cat = AppConstants.categories[index];
-                                final isSelected =
-                                    linkProvider.selectedCategory == cat;
-                                return GestureDetector(
-                                  onTap: () => linkProvider.setCategory(cat),
-                                  child: AnimatedContainer(
-                                    duration:
-                                        const Duration(milliseconds: 180),
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 4),
-                                    margin: const EdgeInsets.only(right: 6),
-                                    decoration: BoxDecoration(
-                                      color: isSelected
-                                          ? const Color(0xFF2AABEE)
-                                          : const Color(0xFF0E1621),
-                                      borderRadius:
-                                          BorderRadius.circular(16),
-                                      border: Border.all(
-                                        color: isSelected
-                                            ? const Color(0xFF2AABEE)
-                                            : const Color(0xFF232E3C),
-                                        width: 0.8,
-                                      ),
-                                    ),
-                                    child: Center(
-                                      child: Text(
-                                        cat,
-                                        style: TextStyle(
-                                          color: isSelected
-                                              ? Colors.white
-                                              : const Color(0xFF8E9BAE),
-                                          fontWeight: isSelected
-                                              ? FontWeight.bold
-                                              : FontWeight.w500,
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ],
                       ],
                     ),
                   ),
@@ -1372,101 +1323,137 @@ class _PlaceholderThumb extends StatelessWidget {
   }
 }
 
-// â”€â”€ Favourite Channel Card (Telegram Style) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-class _FavChannelCard extends StatelessWidget {
+// ── Favourite Channel Card (Modern Glassmorphic with Desktop Hover) ────────
+class _FavChannelCard extends StatefulWidget {
   final ChannelModel channel;
   final VoidCallback onTap;
 
   const _FavChannelCard({required this.channel, required this.onTap});
 
   @override
+  State<_FavChannelCard> createState() => _FavChannelCardState();
+}
+
+class _FavChannelCardState extends State<_FavChannelCard> {
+  bool _isHovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 96,
-        margin: const EdgeInsets.only(right: 10, bottom: 4),
-        decoration: BoxDecoration(
-          color: const Color(0xFF17212B),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: const Color(0xFF232E3C),
-            width: 0.8,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.25),
-              blurRadius: 6,
-              offset: const Offset(0, 3),
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() => _isHovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          transform: _isHovered
+              ? Matrix4.translationValues(0.0, -3.0, 0.0)
+              : Matrix4.identity(),
+          width: 104,
+          margin: const EdgeInsets.only(right: 12, bottom: 4),
+          decoration: BoxDecoration(
+            color: _isHovered ? const Color(0xFF1E2838) : const Color(0xFF131926),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: _isHovered
+                  ? Colors.orangeAccent.withValues(alpha: 0.8)
+                  : const Color(0xFF232E3C),
+              width: _isHovered ? 1.4 : 0.8,
             ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: Stack(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0E1621),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: const Color(0xFF232E3C),
-                          width: 0.8,
-                        ),
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: FastNetworkImage(
-                          imageUrl: channel.logoUrl,
-                          width: 44,
-                          height: 44,
-                          memCacheWidth: 100,
-                          fit: BoxFit.contain,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      channel.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Positioned(
-                top: 5,
-                right: 5,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEF4444),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: const Text(
-                    "LIVE",
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 7.5,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 0.4,
-                    ),
-                  ),
-                ),
+            boxShadow: [
+              BoxShadow(
+                color: _isHovered
+                    ? Colors.orange.withValues(alpha: 0.25)
+                    : Colors.black.withValues(alpha: 0.25),
+                blurRadius: _isHovered ? 12 : 6,
+                offset: _isHovered ? const Offset(0, 5) : const Offset(0, 3),
               ),
             ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(15),
+            child: Stack(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0A0F1D),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.08),
+                            width: 0.8,
+                          ),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: FastNetworkImage(
+                            imageUrl: widget.channel.logoUrl,
+                            width: 46,
+                            height: 46,
+                            memCacheWidth: 100,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        widget.channel.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: _isHovered ? Colors.orangeAccent : Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Positioned(
+                  top: 6,
+                  right: 6,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFFFF2A2A), Color(0xFFB70000)],
+                      ),
+                      borderRadius: BorderRadius.circular(5),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.redAccent.withValues(alpha: 0.4),
+                          blurRadius: 4,
+                        ),
+                      ],
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.circle, color: Colors.white, size: 3.5),
+                        SizedBox(width: 2.5),
+                        Text(
+                          "LIVE",
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 7.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1552,7 +1539,7 @@ class _HomeNavigationGrid extends StatelessWidget {
           gradientColors: const [Color(0xFF10B981)],
           onTap: () {
             if (onSelectTab != null) {
-              onSelectTab!(1);
+              onSelectTab!(8);
             } else {
               Navigator.push(
                 context,
@@ -1567,10 +1554,16 @@ class _HomeNavigationGrid extends StatelessWidget {
           icon: Icons.chat_rounded,
           badgeText: "Chat & Call",
           gradientColors: const [Color(0xFF2AABEE)],
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const DirectChatListScreen()),
-          ),
+          onTap: () {
+            if (onSelectTab != null) {
+              onSelectTab!(1);
+            } else {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const DirectChatListScreen()),
+              );
+            }
+          },
         ),
       ];
 
@@ -1688,7 +1681,7 @@ class _HomeNavigationGrid extends StatelessWidget {
                   gradientColors: const [Color(0xFF10B981)],
                   onTap: () {
                     if (onSelectTab != null) {
-                      onSelectTab!(1);
+                      onSelectTab!(8);
                     } else {
                       Navigator.push(
                         context,
@@ -1714,12 +1707,16 @@ class _HomeNavigationGrid extends StatelessWidget {
                   badgeText: "Chat & Call",
                   gradientColors: const [Color(0xFF2AABEE)],
                   onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const DirectChatListScreen(),
-                      ),
-                    );
+                    if (onSelectTab != null) {
+                      onSelectTab!(1);
+                    } else {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const DirectChatListScreen(),
+                        ),
+                      );
+                    }
                   },
                 ),
               ),
@@ -2441,6 +2438,76 @@ class _StoryAvatarState extends State<_StoryAvatar> with SingleTickerProviderSta
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Continuous Shimmer / Pulse Animated "HeyEV" Logo Title in Header
+class _AnimatedHeyEVTitle extends StatefulWidget {
+  const _AnimatedHeyEVTitle();
+
+  @override
+  State<_AnimatedHeyEVTitle> createState() => _AnimatedHeyEVTitleState();
+}
+
+class _AnimatedHeyEVTitleState extends State<_AnimatedHeyEVTitle>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2600),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final double progress = _controller.value;
+        return ShaderMask(
+          blendMode: BlendMode.srcIn,
+          shaderCallback: (bounds) {
+            return LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: const [
+                Color(0xFFFFFFFF),
+                Color(0xFF2AABEE),
+                Color(0xFF00E5FF),
+                Color(0xFFA855F7),
+                Color(0xFFFFFFFF),
+              ],
+              stops: [
+                (progress - 0.40).clamp(0.0, 1.0),
+                (progress - 0.20).clamp(0.0, 1.0),
+                progress.clamp(0.0, 1.0),
+                (progress + 0.20).clamp(0.0, 1.0),
+                (progress + 0.40).clamp(0.0, 1.0),
+              ],
+            ).createShader(bounds);
+          },
+          child: const Text(
+            AppConstants.appName,
+            style: TextStyle(
+              fontWeight: FontWeight.w900,
+              fontSize: 18,
+              letterSpacing: 0.5,
+              color: Colors.white,
+            ),
+          ),
+        );
+      },
     );
   }
 }

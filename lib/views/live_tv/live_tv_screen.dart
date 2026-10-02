@@ -1815,30 +1815,60 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
                         )
                       : _currentViewMode == ViewMode.squareGrid
                           ? SliverPadding(
-                              padding: const EdgeInsets.only(left: 14, right: 14, top: 14, bottom: 90),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: ResponsiveUtil.horizontalPadding(context),
+                                vertical: 12,
+                              ),
                               sliver: SliverGrid(
                                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                                   crossAxisCount: ResponsiveUtil.getChannelGridColumns(context),
-                                  childAspectRatio: 0.90,
-                                  crossAxisSpacing: 12,
-                                  mainAxisSpacing: 12,
+                                  childAspectRatio: ResponsiveUtil.getChannelCardAspectRatio(context),
+                                  crossAxisSpacing: 14,
+                                  mainAxisSpacing: 14,
                                 ),
                                 delegate: SliverChildBuilderDelegate(
                                   (context, index) {
                                     final channel = _filteredChannels[index];
-                                    return _build1To1SquareCard(channel, isAdmin: isAdmin);
+                                    final logoUrl = _customChannelLogos[channel.name] ?? channel.logoUrl;
+                                    return _ModernChannelGridCard(
+                                      channel: channel,
+                                      logoUrl: logoUrl,
+                                      isAdmin: isAdmin,
+                                      isPinned: _pinnedChannelNames.contains(channel.name),
+                                      isHomePinned: _homePinnedChannelNames.contains(channel.name),
+                                      onTap: () => _openChannel(context, channel),
+                                      onTogglePin: () => _togglePinChannel(channel),
+                                      onToggleHomePin: () => _toggleHomePinChannel(channel),
+                                      onEdit: () => _showEditChannelDialog(context, channel),
+                                      onCustomLogo: () => _showCustomThumbnailDialog(context, channel),
+                                    );
                                   },
                                   childCount: _filteredChannels.length,
                                 ),
                               ),
                             )
                           : SliverPadding(
-                              padding: const EdgeInsets.only(left: 14, right: 14, top: 8, bottom: 90),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: ResponsiveUtil.horizontalPadding(context),
+                                vertical: 10,
+                              ),
                               sliver: SliverList(
                                 delegate: SliverChildBuilderDelegate(
                                   (context, index) {
                                     final channel = _filteredChannels[index];
-                                    return _buildListCard(channel, isAdmin: isAdmin);
+                                    final logoUrl = _customChannelLogos[channel.name] ?? channel.logoUrl;
+                                    return _ModernChannelListCard(
+                                      channel: channel,
+                                      logoUrl: logoUrl,
+                                      isAdmin: isAdmin,
+                                      isPinned: _pinnedChannelNames.contains(channel.name),
+                                      isHomePinned: _homePinnedChannelNames.contains(channel.name),
+                                      onTap: () => _openChannel(context, channel),
+                                      onTogglePin: () => _togglePinChannel(channel),
+                                      onToggleHomePin: () => _toggleHomePinChannel(channel),
+                                      onEdit: () => _showEditChannelDialog(context, channel),
+                                      onCustomLogo: () => _showCustomThumbnailDialog(context, channel),
+                                    );
                                   },
                                   childCount: _filteredChannels.length,
                                 ),
@@ -1908,320 +1938,645 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
       ),
     );
   }
+}
 
-  // 🔳 Full Card Logo Live TV Grid Card UI Component
-  Widget _build1To1SquareCard(ChannelModel channel, {required bool isAdmin}) {
-    final logoUrl = _customChannelLogos[channel.name] ?? channel.logoUrl;
+// ═══════════════════════════════════════════════════════════════════════════
+// MODERN LIVE TV GRID CARD (DESKTOP HOVER & MOBILE POLISHED)
+// ═══════════════════════════════════════════════════════════════════════════
+class _ModernChannelGridCard extends StatefulWidget {
+  final ChannelModel channel;
+  final String logoUrl;
+  final bool isAdmin;
+  final bool isPinned;
+  final bool isHomePinned;
+  final VoidCallback onTap;
+  final VoidCallback onTogglePin;
+  final VoidCallback onToggleHomePin;
+  final VoidCallback onEdit;
+  final VoidCallback onCustomLogo;
 
-    return InkWell(
-      onTap: () => _openChannel(context, channel),
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        decoration: BoxDecoration(
-          color: const Color(0xFF14141E),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.1), width: 1),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.35),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
+  const _ModernChannelGridCard({
+    required this.channel,
+    required this.logoUrl,
+    required this.isAdmin,
+    required this.isPinned,
+    required this.isHomePinned,
+    required this.onTap,
+    required this.onTogglePin,
+    required this.onToggleHomePin,
+    required this.onEdit,
+    required this.onCustomLogo,
+  });
+
+  @override
+  State<_ModernChannelGridCard> createState() => _ModernChannelGridCardState();
+}
+
+class _ModernChannelGridCardState extends State<_ModernChannelGridCard>
+    with SingleTickerProviderStateMixin {
+  bool _isHovered = false;
+  late AnimationController _pulseController;
+  late Animation<double> _pulseAnimation;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..repeat(reverse: true);
+    _pulseAnimation = Tween<double>(begin: 0.6, end: 1.0).animate(
+      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
+    );
+  }
+
+  @override
+  void dispose() {
+    _pulseController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasLogo = widget.logoUrl.isNotEmpty;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() => _isHovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          transform: _isHovered
+              ? Matrix4.translationValues(0.0, -4.0, 0.0)
+              : Matrix4.identity(),
+          decoration: BoxDecoration(
+            color: const Color(0xFF131926),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: _isHovered
+                  ? Colors.orangeAccent.withValues(alpha: 0.8)
+                  : Colors.white.withValues(alpha: 0.1),
+              width: _isHovered ? 1.6 : 1.0,
             ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(15),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // ── 1. Full-Card Ambient Blurred Logo Backdrop ─────────────
-              if (logoUrl.isNotEmpty)
+            boxShadow: [
+              BoxShadow(
+                color: _isHovered
+                    ? Colors.orange.withValues(alpha: 0.28)
+                    : Colors.black.withValues(alpha: 0.4),
+                blurRadius: _isHovered ? 18 : 8,
+                offset: _isHovered ? const Offset(0, 8) : const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(17),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // 1. Ambient Blurred Backdrop
+                if (hasLogo)
+                  Positioned.fill(
+                    child: Opacity(
+                      opacity: 0.22,
+                      child: FastNetworkImage(
+                        imageUrl: widget.logoUrl,
+                        fit: BoxFit.cover,
+                        memCacheWidth: 100,
+                      ),
+                    ),
+                  ),
+
+                // 2. Subtle Radial Glow in Center
                 Positioned.fill(
-                  child: Opacity(
-                    opacity: 0.28,
-                    child: FastNetworkImage(
-                      imageUrl: logoUrl,
-                      fit: BoxFit.cover,
-                      memCacheWidth: 80,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: RadialGradient(
+                        center: Alignment.center,
+                        radius: 0.85,
+                        colors: [
+                          const Color(0xFF1E293B).withValues(alpha: 0.6),
+                          const Color(0xFF0F172A).withValues(alpha: 0.95),
+                        ],
+                      ),
                     ),
                   ),
                 ),
 
-              // ── 2. Full-Card Prominent Channel Logo ────────────────────
-              if (logoUrl.isNotEmpty)
+                // 3. Center Elevated Channel Logo Container
                 Positioned.fill(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 42),
+                    padding: const EdgeInsets.fromLTRB(14, 20, 14, 48),
                     child: Center(
-                      child: FastNetworkImage(
-                        imageUrl: logoUrl,
-                        fit: BoxFit.contain,
-                        memCacheWidth: 350,
-                      ),
-                    ),
-                  ),
-                )
-              else
-                Center(
-                  child: Icon(
-                    Icons.live_tv_rounded,
-                    size: 48,
-                    color: Colors.white.withValues(alpha: 0.4),
-                  ),
-                ),
-
-              // ── 3. Smooth Vignette & Bottom Gradient Overlay ───────────
-              Positioned.fill(
-                child: Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.black.withValues(alpha: 0.45),
-                        Colors.transparent,
-                        Colors.black.withValues(alpha: 0.65),
-                        Colors.black.withValues(alpha: 0.95),
-                      ],
-                      stops: const [0.0, 0.30, 0.68, 1.0],
-                    ),
-                  ),
-                ),
-              ),
-
-              // ── 4. Top-Left: Favourite Heart Button ────────────────────
-              Positioned(
-                top: 8,
-                left: 8,
-                child: Consumer2<FavouriteChannelsProvider, AuthProvider>(
-                  builder: (ctx, favProvider, authProvider, _) {
-                    final isFav = favProvider.isFavourite(channel);
-                    return GestureDetector(
-                      onTap: () => favProvider.toggle(
-                          authProvider.userModel.uid, channel),
                       child: Container(
-                        padding: const EdgeInsets.all(5.5),
+                        constraints: const BoxConstraints(maxHeight: 76, maxWidth: 110),
+                        padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.65),
-                          shape: BoxShape.circle,
+                          color: const Color(0xFF0A0F1D).withValues(alpha: 0.65),
+                          borderRadius: BorderRadius.circular(14),
                           border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.18),
+                            color: Colors.white.withValues(alpha: 0.08),
                             width: 0.8,
                           ),
-                        ),
-                        child: Icon(
-                          isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                          color: isFav ? Colors.redAccent : Colors.white,
-                          size: 15,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-
-              // ── 5. Top-Right: LIVE Badge & Admin 3-Dot ─────────────────
-              Positioned(
-                top: 8,
-                right: 8,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFFFF2A2A), Color(0xFFB70000)],
-                        ),
-                        borderRadius: BorderRadius.circular(6),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.redAccent.withValues(alpha: 0.55),
-                            blurRadius: 5,
-                            spreadRadius: 0.5,
-                          ),
-                        ],
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.circle, color: Colors.white, size: 5),
-                          SizedBox(width: 3),
-                          Text(
-                            "LIVE",
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 9,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 0.6,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.3),
+                              blurRadius: 8,
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
+                        child: hasLogo
+                            ? FastNetworkImage(
+                                imageUrl: widget.logoUrl,
+                                fit: BoxFit.contain,
+                                memCacheWidth: 240,
+                              )
+                            : const Icon(
+                                Icons.live_tv_rounded,
+                                size: 36,
+                                color: Colors.orangeAccent,
+                              ),
                       ),
                     ),
-                    if (isAdmin) ...[
-                      const SizedBox(width: 4),
-                      PopupMenuButton<String>(
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(),
-                        icon: Container(
-                          padding: const EdgeInsets.all(4),
+                  ),
+                ),
+
+                // 4. Quick Play Button Overlay on Desktop PC Hover
+                if (_isHovered)
+                  Positioned.fill(
+                    child: Container(
+                      color: Colors.black.withValues(alpha: 0.35),
+                      child: Center(
+                        child: Container(
+                          width: 44,
+                          height: 44,
                           decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.65),
+                            shape: BoxShape.circle,
+                            gradient: const LinearGradient(
+                              colors: [Colors.orange, Colors.deepOrange],
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.orange.withValues(alpha: 0.6),
+                                blurRadius: 12,
+                                spreadRadius: 1,
+                              ),
+                            ],
+                          ),
+                          child: const Icon(
+                            Icons.play_arrow_rounded,
+                            color: Colors.white,
+                            size: 28,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                // 5. Top-Left: Frosted Glass Favourite Heart Toggle
+                Positioned(
+                  top: 8,
+                  left: 8,
+                  child: Consumer2<FavouriteChannelsProvider, AuthProvider>(
+                    builder: (ctx, favProvider, authProvider, _) {
+                      final isFav = favProvider.isFavourite(widget.channel);
+                      return GestureDetector(
+                        onTap: () => favProvider.toggle(
+                          authProvider.userModel.uid,
+                          widget.channel,
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.6),
                             shape: BoxShape.circle,
                             border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.18),
+                              color: Colors.white.withValues(alpha: 0.15),
                               width: 0.8,
                             ),
                           ),
-                          child: const Icon(Icons.more_vert_rounded, color: Colors.white, size: 13),
+                          child: Icon(
+                            isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                            color: isFav ? Colors.redAccent : Colors.white70,
+                            size: 14,
+                          ),
                         ),
-                        color: const Color(0xFF1E1E28),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                        onSelected: (val) {
-                          if (val == 'pin') {
-                            _togglePinChannel(channel);
-                          } else if (val == 'home_pin') {
-                            _toggleHomePinChannel(channel);
-                          } else if (val == 'edit') {
-                            _showEditChannelDialog(context, channel);
-                          } else if (val == 'thumbnail') {
-                            _showCustomThumbnailDialog(context, channel);
-                          }
-                        },
-                        itemBuilder: (context) => [
-                          PopupMenuItem(
-                            value: 'edit',
-                            child: Row(
-                              children: [
-                                Icon(Icons.edit_rounded, color: Colors.cyanAccent, size: 16),
-                                const SizedBox(width: 8),
-                                Text(
-                                  "Edit Channel",
-                                  style: TextStyle(color: AppColors.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
-                                ),
-                              ],
-                            ),
-                          ),
-                          PopupMenuItem(
-                            value: 'pin',
-                            child: Row(
-                              children: [
-                                Icon(
-                                  _pinnedChannelNames.contains(channel.name) ? Icons.push_pin_outlined : Icons.push_pin_rounded,
-                                  color: Colors.amber,
-                                  size: 16,
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  _pinnedChannelNames.contains(channel.name) ? "Unpin Channel" : "Pin Channel",
-                                  style: TextStyle(color: AppColors.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
-                                ),
-                              ],
-                            ),
-                          ),
-                          PopupMenuItem(
-                            value: 'home_pin',
-                            child: Row(
-                              children: [
-                                Icon(
-                                  _homePinnedChannelNames.contains(channel.name) ? Icons.home_outlined : Icons.home_rounded,
-                                  color: Colors.orangeAccent,
-                                  size: 16,
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  _homePinnedChannelNames.contains(channel.name) ? "Unpin from Home" : "Pin to Home Screen",
-                                  style: TextStyle(color: AppColors.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
-                                ),
-                              ],
-                            ),
-                          ),
-                          PopupMenuItem(
-                            value: 'thumbnail',
-                            child: Row(
-                              children: [
-                                Icon(Icons.image_rounded, color: Colors.cyanAccent, size: 16),
-                                const SizedBox(width: 8),
-                                Text(
-                                  "Set Custom Logo",
-                                  style: TextStyle(color: AppColors.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
+                      );
+                    },
+                  ),
                 ),
-              ),
 
-              // ── 6. Bottom Details Overlay (Name + Tags) ────────────────
-              Positioned(
-                bottom: 8,
-                left: 10,
-                right: 10,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // Channel Name with Shadow
-                    Text(
-                      channel.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13.5,
-                        letterSpacing: 0.2,
-                        shadows: [
-                          Shadow(
-                            color: Colors.black,
-                            blurRadius: 4,
+                // 6. Top-Right: Pulsing LIVE Badge & Admin Action Menu
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Pulsing LIVE Tag
+                      AnimatedBuilder(
+                        animation: _pulseAnimation,
+                        builder: (context, child) {
+                          return Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  const Color(0xFFFF2A2A),
+                                  Color.lerp(const Color(0xFFFF2A2A), const Color(0xFF990000), _pulseAnimation.value)!,
+                                ],
+                              ),
+                              borderRadius: BorderRadius.circular(6),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.redAccent.withValues(alpha: 0.5 * _pulseAnimation.value),
+                                  blurRadius: 6 * _pulseAnimation.value,
+                                  spreadRadius: 0.5,
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Opacity(
+                                  opacity: _pulseAnimation.value,
+                                  child: const Icon(Icons.circle, color: Colors.white, size: 4),
+                                ),
+                                const SizedBox(width: 3),
+                                const Text(
+                                  "LIVE",
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 8.5,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 0.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                      if (widget.isAdmin) ...[
+                        const SizedBox(width: 4),
+                        PopupMenuButton<String>(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                          icon: Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.6),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.15),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: const Icon(Icons.more_vert_rounded, color: Colors.white, size: 12),
                           ),
+                          color: const Color(0xFF1E2430),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          onSelected: (val) {
+                            if (val == 'pin') {
+                              widget.onTogglePin();
+                            } else if (val == 'home_pin') {
+                              widget.onToggleHomePin();
+                            } else if (val == 'edit') {
+                              widget.onEdit();
+                            } else if (val == 'thumbnail') {
+                              widget.onCustomLogo();
+                            }
+                          },
+                          itemBuilder: (context) => [
+                            PopupMenuItem(
+                              value: 'edit',
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.edit_rounded, color: Colors.cyanAccent, size: 16),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    "Edit Channel",
+                                    style: TextStyle(color: AppColors.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'pin',
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    widget.isPinned ? Icons.push_pin_outlined : Icons.push_pin_rounded,
+                                    color: Colors.amber,
+                                    size: 16,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    widget.isPinned ? "Unpin Channel" : "Pin Channel",
+                                    style: TextStyle(color: AppColors.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'home_pin',
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    widget.isHomePinned ? Icons.home_outlined : Icons.home_rounded,
+                                    color: Colors.orangeAccent,
+                                    size: 16,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    widget.isHomePinned ? "Unpin from Home" : "Pin to Home Screen",
+                                    style: TextStyle(color: AppColors.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'thumbnail',
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.image_rounded, color: Colors.cyanAccent, size: 16),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    "Set Custom Logo",
+                                    style: TextStyle(color: AppColors.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+
+                // 7. Bottom Details Overlay
+                Positioned(
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.black.withValues(alpha: 0.0),
+                          Colors.black.withValues(alpha: 0.85),
+                          Colors.black.withValues(alpha: 0.98),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 5),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          widget.channel.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: _isHovered ? Colors.orangeAccent : Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            letterSpacing: 0.2,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            // Language Pill
+                            Flexible(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(color: Colors.white24, width: 0.6),
+                                ),
+                                child: Text(
+                                  widget.channel.language.isNotEmpty ? widget.channel.language : "Live",
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 8.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
 
-                    // Badges Row
+                            // Quality Pill
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                              decoration: BoxDecoration(
+                                color: Colors.cyan.withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(4),
+                                border: Border.all(color: Colors.cyanAccent.withValues(alpha: 0.35), width: 0.6),
+                              ),
+                              child: Text(
+                                widget.channel.quality.isNotEmpty ? widget.channel.quality : "1080p FHD",
+                                style: const TextStyle(
+                                  color: Colors.cyanAccent,
+                                  fontSize: 8.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+
+                            // Stream Type Pill (YT / HLS)
+                            if (widget.channel.isYouTube || widget.channel.genre.isNotEmpty)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
+                                decoration: BoxDecoration(
+                                  color: widget.channel.isYouTube
+                                      ? Colors.red.withValues(alpha: 0.25)
+                                      : Colors.orange.withValues(alpha: 0.2),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  widget.channel.isYouTube ? "YT" : widget.channel.genre,
+                                  style: TextStyle(
+                                    color: widget.channel.isYouTube ? Colors.redAccent : Colors.orangeAccent,
+                                    fontSize: 8.5,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// MODERN LIVE TV LIST CARD
+// ═══════════════════════════════════════════════════════════════════════════
+class _ModernChannelListCard extends StatefulWidget {
+  final ChannelModel channel;
+  final String logoUrl;
+  final bool isAdmin;
+  final bool isPinned;
+  final bool isHomePinned;
+  final VoidCallback onTap;
+  final VoidCallback onTogglePin;
+  final VoidCallback onToggleHomePin;
+  final VoidCallback onEdit;
+  final VoidCallback onCustomLogo;
+
+  const _ModernChannelListCard({
+    required this.channel,
+    required this.logoUrl,
+    required this.isAdmin,
+    required this.isPinned,
+    required this.isHomePinned,
+    required this.onTap,
+    required this.onTogglePin,
+    required this.onToggleHomePin,
+    required this.onEdit,
+    required this.onCustomLogo,
+  });
+
+  @override
+  State<_ModernChannelListCard> createState() => _ModernChannelListCardState();
+}
+
+class _ModernChannelListCardState extends State<_ModernChannelListCard> {
+  bool _isHovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() => _isHovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: _isHovered ? const Color(0xFF1E2838) : const Color(0xFF131926),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: _isHovered
+                  ? Colors.orangeAccent.withValues(alpha: 0.6)
+                  : Colors.white.withValues(alpha: 0.08),
+              width: _isHovered ? 1.4 : 0.8,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: _isHovered
+                    ? Colors.orange.withValues(alpha: 0.15)
+                    : Colors.black.withValues(alpha: 0.2),
+                blurRadius: _isHovered ? 12 : 4,
+                offset: _isHovered ? const Offset(0, 4) : const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              // Logo
+              Container(
+                width: 52,
+                height: 52,
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0A0F1D),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+                ),
+                child: widget.logoUrl.isNotEmpty
+                    ? FastNetworkImage(
+                        imageUrl: widget.logoUrl,
+                        fit: BoxFit.contain,
+                        memCacheWidth: 120,
+                      )
+                    : const Icon(Icons.live_tv_rounded, color: Colors.orangeAccent, size: 24),
+              ),
+              const SizedBox(width: 14),
+
+              // Title & Tags
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.channel.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _isHovered ? Colors.orangeAccent : Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14.5,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
                     Row(
                       children: [
-                        // Language Badge
-                        Flexible(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(color: Colors.white24, width: 0.8),
-                            ),
-                            child: Text(
-                              channel.language.isNotEmpty ? channel.language : "Live",
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.bold,
-                              ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: widget.channel.isYouTube
+                                ? Colors.red.withValues(alpha: 0.2)
+                                : AppColors.successGreen.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: Text(
+                            widget.channel.isYouTube ? "YOUTUBE" : "HLS LIVE",
+                            style: TextStyle(
+                              color: widget.channel.isYouTube ? Colors.redAccent : AppColors.successGreen,
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold,
                             ),
                           ),
                         ),
-                        const SizedBox(width: 4),
-
-                        // Quality Badge
+                        const SizedBox(width: 6),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
-                            color: Colors.cyan.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: Colors.cyanAccent.withValues(alpha: 0.4), width: 0.8),
+                            color: Colors.indigo.withValues(alpha: 0.25),
+                            borderRadius: BorderRadius.circular(5),
                           ),
                           child: Text(
-                            channel.quality.isNotEmpty ? channel.quality : "HD",
+                            widget.channel.language.isNotEmpty ? widget.channel.language : "Hindi",
+                            style: const TextStyle(
+                              color: Colors.indigoAccent,
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.cyan.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: Text(
+                            widget.channel.quality.isNotEmpty ? widget.channel.quality : "1080p FHD",
                             style: const TextStyle(
                               color: Colors.cyanAccent,
                               fontSize: 9,
@@ -2229,258 +2584,140 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 4),
-
-                        // Genre/Type Badge
-                        if (channel.isYouTube || channel.genre.isNotEmpty)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: channel.isYouTube
-                                  ? Colors.red.withValues(alpha: 0.25)
-                                  : Colors.orange.withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(
-                                color: channel.isYouTube
-                                    ? Colors.redAccent.withValues(alpha: 0.5)
-                                    : Colors.orangeAccent.withValues(alpha: 0.4),
-                                width: 0.8,
-                              ),
-                            ),
-                            child: Text(
-                              channel.isYouTube ? "YT" : channel.genre,
-                              style: TextStyle(
-                                color: channel.isYouTube ? Colors.redAccent : Colors.orangeAccent,
-                                fontSize: 9,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
                       ],
                     ),
                   ],
                 ),
               ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 
-  // 📋 Compact Horizontal List Card Component (With Language & Quality Details)
-  Widget _buildListCard(ChannelModel channel, {required bool isAdmin}) {
-    final logoUrl = _customChannelLogos[channel.name] ?? channel.logoUrl;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppConstants.borderRadius),
-        border: Border.all(color: AppColors.glassBorder),
-      ),
-      child: ListTile(
-        onTap: () => _openChannel(context, channel),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-        leading: Container(
-          width: 50,
-          height: 50,
-          decoration: BoxDecoration(
-            color: AppColors.background.withValues(alpha: 0.85),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: AppColors.primary.withValues(alpha: 0.25),
-            ),
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: FastNetworkImage(
-              imageUrl: logoUrl,
-              width: 50,
-              height: 50,
-              memCacheWidth: 100,
-              fit: BoxFit.contain,
-            ),
-          ),
-        ),
-        title: Text(
-          channel.name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: AppColors.textPrimary,
-            fontWeight: FontWeight.bold,
-            fontSize: 14,
-          ),
-        ),
-        subtitle: Row(
-          children: [
-            // Stream Type Pill
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-              decoration: BoxDecoration(
-                color: channel.isYouTube
-                    ? Colors.red.withValues(alpha: 0.2)
-                    : AppColors.successGreen.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                channel.isYouTube ? "YOUTUBE" : "HLS LIVE",
-                style: TextStyle(
-                  color: channel.isYouTube
-                      ? Colors.redAccent
-                      : AppColors.successGreen,
-                  fontSize: 9,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-            const SizedBox(width: 6),
-
-            // Language Badge
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-              decoration: BoxDecoration(
-                color: Colors.indigo.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                channel.language,
-                style: const TextStyle(
-                  color: Colors.indigoAccent,
-                  fontSize: 9,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-            const SizedBox(width: 6),
-
-            // Quality Badge
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-              decoration: BoxDecoration(
-                color: Colors.cyan.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                channel.quality,
-                style: const TextStyle(
-                  color: Colors.cyanAccent,
-                  fontSize: 9,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ],
-        ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: Colors.red.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: Colors.red.withValues(alpha: 0.4)),
-              ),
-              child: const Row(
+              // Right Actions: Live Tag + Play Button + Admin Menu
+              Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.circle, color: Colors.redAccent, size: 7),
-                  SizedBox(width: 4),
-                  Text(
-                    "LIVE",
-                    style: TextStyle(
-                      color: Colors.redAccent,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                    decoration: BoxDecoration(
+                      color: Colors.red.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: Colors.red.withValues(alpha: 0.4)),
                     ),
-                  ),
-                ],
-              ),
-            ),
-            if (isAdmin) ...[
-              const SizedBox(width: 4),
-              PopupMenuButton<String>(
-                icon: Icon(Icons.more_vert_rounded, color: AppColors.textMuted, size: 18),
-                color: AppColors.cardBg,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                onSelected: (val) {
-                  if (val == 'pin') {
-                    _togglePinChannel(channel);
-                  } else if (val == 'home_pin') {
-                    _toggleHomePinChannel(channel);
-                  } else if (val == 'edit') {
-                    _showEditChannelDialog(context, channel);
-                  } else if (val == 'thumbnail') {
-                    _showCustomThumbnailDialog(context, channel);
-                  }
-                },
-                itemBuilder: (context) => [
-                  PopupMenuItem(
-                    value: 'edit',
-                    child: Row(
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.edit_rounded, color: Colors.cyanAccent, size: 16),
-                        SizedBox(width: 8),
+                        Icon(Icons.circle, color: Colors.redAccent, size: 6),
+                        SizedBox(width: 4),
                         Text(
-                          "Edit Channel",
-                          style: TextStyle(color: AppColors.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
+                          "LIVE",
+                          style: TextStyle(
+                            color: Colors.redAccent,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ],
                     ),
                   ),
-                  PopupMenuItem(
-                    value: 'pin',
-                    child: Row(
-                      children: [
-                        Icon(
-                          _pinnedChannelNames.contains(channel.name) ? Icons.push_pin_outlined : Icons.push_pin_rounded,
-                          color: Colors.amber,
-                          size: 16,
+                  const SizedBox(width: 8),
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: Colors.orange.withValues(alpha: _isHovered ? 0.9 : 0.15),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Center(
+                      child: Icon(
+                        Icons.play_arrow_rounded,
+                        color: _isHovered ? Colors.white : Colors.orangeAccent,
+                        size: 20,
+                      ),
+                    ),
+                  ),
+                  if (widget.isAdmin) ...[
+                    const SizedBox(width: 4),
+                    PopupMenuButton<String>(
+                      icon: Icon(Icons.more_vert_rounded, color: AppColors.textMuted, size: 18),
+                      color: const Color(0xFF1E2430),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      onSelected: (val) {
+                        if (val == 'pin') {
+                          widget.onTogglePin();
+                        } else if (val == 'home_pin') {
+                          widget.onToggleHomePin();
+                        } else if (val == 'edit') {
+                          widget.onEdit();
+                        } else if (val == 'thumbnail') {
+                          widget.onCustomLogo();
+                        }
+                      },
+                      itemBuilder: (context) => [
+                        PopupMenuItem(
+                          value: 'edit',
+                          child: Row(
+                            children: [
+                              const Icon(Icons.edit_rounded, color: Colors.cyanAccent, size: 16),
+                              const SizedBox(width: 8),
+                              Text(
+                                "Edit Channel",
+                                style: TextStyle(color: AppColors.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
+                              ),
+                            ],
+                          ),
                         ),
-                        const SizedBox(width: 8),
-                        Text(
-                          _pinnedChannelNames.contains(channel.name) ? "Unpin Channel" : "Pin Channel",
-                          style: TextStyle(color: AppColors.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
+                        PopupMenuItem(
+                          value: 'pin',
+                          child: Row(
+                            children: [
+                              Icon(
+                                widget.isPinned ? Icons.push_pin_outlined : Icons.push_pin_rounded,
+                                color: Colors.amber,
+                                size: 16,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                widget.isPinned ? "Unpin Channel" : "Pin Channel",
+                                style: TextStyle(color: AppColors.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
+                              ),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'home_pin',
+                          child: Row(
+                            children: [
+                              Icon(
+                                widget.isHomePinned ? Icons.home_outlined : Icons.home_rounded,
+                                color: Colors.orangeAccent,
+                                size: 16,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                widget.isHomePinned ? "Unpin from Home" : "Pin to Home Screen",
+                                style: TextStyle(color: AppColors.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
+                              ),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'thumbnail',
+                          child: Row(
+                            children: [
+                              const Icon(Icons.image_rounded, color: Colors.cyanAccent, size: 16),
+                              const SizedBox(width: 8),
+                              Text(
+                                "Set Custom Logo",
+                                style: TextStyle(color: AppColors.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                  PopupMenuItem(
-                    value: 'home_pin',
-                    child: Row(
-                      children: [
-                        Icon(
-                          _homePinnedChannelNames.contains(channel.name) ? Icons.home_outlined : Icons.home_rounded,
-                          color: Colors.orangeAccent,
-                          size: 16,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          _homePinnedChannelNames.contains(channel.name) ? "Unpin from Home" : "Pin to Home Screen",
-                          style: TextStyle(color: AppColors.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
-                        ),
-                      ],
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'thumbnail',
-                    child: Row(
-                      children: [
-                        Icon(Icons.image_search_rounded, color: Colors.cyanAccent, size: 16),
-                        SizedBox(width: 8),
-                        Text(
-                          "Extract / Set Thumbnail",
-                          style: TextStyle(color: AppColors.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
-                        ),
-                      ],
-                    ),
-                  ),
+                  ],
                 ],
               ),
             ],
-          ],
+          ),
         ),
       ),
     );

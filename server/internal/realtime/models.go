@@ -74,6 +74,13 @@ type QueuedOfflineMessage struct {
 	ExpiresAt  time.Time           `json:"expiresAt"`
 }
 
+// PendingCall holds an active call offer for a recipient while they connect via push notification
+type PendingCall struct {
+	OfferMessage *WebSocketMessage `json:"offerMessage"`
+	CreatedAt    time.Time         `json:"createdAt"`
+	ExpiresAt    time.Time         `json:"expiresAt"`
+}
+
 // CallSignalPayload represents WebRTC signaling for audio/video calls
 type CallSignalPayload struct {
 	CallID     string      `json:"callId"`

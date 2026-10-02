@@ -69,11 +69,19 @@ class ResponsiveUtil {
   /// Responsive column count for live TV channel grid
   static int getChannelGridColumns(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
-    if (width >= 1550) return 5;
-    if (width >= 1200) return 4;
-    if (width >= 850) return 3;
-    if (width >= 550) return 2;
-    return 1;
+    if (width >= 1600) return 6;
+    if (width >= 1250) return 5;
+    if (width >= 900) return 4;
+    if (width >= 600) return 3;
+    return 2; // Always 2 columns on mobile for modern sleek channel card look
+  }
+
+  /// Responsive aspect ratio for live TV cards (taller on desktop to accommodate badges, balanced on mobile)
+  static double getChannelCardAspectRatio(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    if (width >= 1250) return 0.92;
+    if (width >= 600) return 0.95;
+    return 0.88;
   }
 
   /// Optimal horizontal padding for content areas

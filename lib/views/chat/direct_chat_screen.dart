@@ -54,6 +54,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
 
   final Set<String> _animatedMessageIds = {};
   bool _isFirstLoad = true;
+  bool _isCurrentlyViewingLatest = true;
 
   DirectChatProvider? _chatProvider;
   AuthProvider? _authProvider;
@@ -128,12 +129,17 @@ class _DirectChatScreenState extends State<DirectChatScreen>
       if (!mounted) return;
       final auth = context.read<AuthProvider>();
       final isUser1 = widget.connection.user1Id == auth.userModel.uid;
-      context.read<DirectChatProvider>().openChat(
+      final chatProvider = context.read<DirectChatProvider>();
+      chatProvider.openChat(
             widget.connection.connectionId,
             isUser1: isUser1,
             user: auth.userModel,
           );
-      final initialMsgs = context.read<DirectChatProvider>().activeMessages;
+      DirectChatService.instance.setAppInForeground(true);
+      chatProvider.setViewingLatestMessages(true, widget.connection.connectionId);
+      chatProvider.markConversationAsRead(widget.connection.connectionId);
+
+      final initialMsgs = chatProvider.activeMessages;
       for (final m in initialMsgs) {
         _animatedMessageIds.add(m.id);
       }
@@ -162,16 +168,35 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     if (oldWidget.connection.connectionId != widget.connection.connectionId) {
       final auth = context.read<AuthProvider>();
       final isUser1 = widget.connection.user1Id == auth.userModel.uid;
-      context.read<DirectChatProvider>().openChat(
+      final chatProvider = context.read<DirectChatProvider>();
+      chatProvider.openChat(
             widget.connection.connectionId,
             isUser1: isUser1,
             user: auth.userModel,
           );
+      chatProvider.setViewingLatestMessages(true, widget.connection.connectionId);
+      chatProvider.markConversationAsRead(widget.connection.connectionId);
     }
   }
 
   void _onScroll() {
     if (!_scrollController.hasClients) return;
+    final isViewingLatest = _scrollController.offset <= 80;
+    if (_isCurrentlyViewingLatest != isViewingLatest) {
+      _isCurrentlyViewingLatest = isViewingLatest;
+      _chatProvider?.setViewingLatestMessages(isViewingLatest, widget.connection.connectionId);
+
+      if (isViewingLatest) {
+        final auth = _authProvider ?? context.read<AuthProvider>();
+        final myUid = auth.userModel.uid;
+        final msgs = _chatProvider?.activeMessages ?? [];
+        final hasUnread = msgs.any((m) => m.receiverId == myUid && m.status != MessageDeliveryStatus.read);
+        if (hasUnread) {
+          _chatProvider?.markConversationAsRead(widget.connection.connectionId);
+        }
+      }
+    }
+
     final shouldShow = _scrollController.offset > 240;
     if (shouldShow != _showScrollToBottomBtn) {
       setState(() {
@@ -187,10 +212,19 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     final auth = _authProvider ?? context.read<AuthProvider>();
     final isUser1 = widget.connection.user1Id == auth.userModel.uid;
     if (state == AppLifecycleState.resumed) {
+      DirectChatService.instance.setAppInForeground(true);
       chatProvider.setUserOnline(widget.connection.connectionId, true, isUser1: isUser1);
+      final isViewingLatest = !_scrollController.hasClients || _scrollController.offset <= 80;
+      chatProvider.setViewingLatestMessages(isViewingLatest, widget.connection.connectionId);
+      if (isViewingLatest) {
+        chatProvider.markConversationAsRead(widget.connection.connectionId);
+      }
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.detached) {
+        state == AppLifecycleState.detached ||
+        state == AppLifecycleState.hidden) {
+      DirectChatService.instance.setAppInForeground(false);
+      chatProvider.setViewingLatestMessages(false, widget.connection.connectionId);
       chatProvider.setUserOnline(widget.connection.connectionId, false, isUser1: isUser1);
       chatProvider.setTyping(widget.connection.connectionId, false, isUser1: isUser1);
     }
@@ -198,8 +232,10 @@ class _DirectChatScreenState extends State<DirectChatScreen>
 
   void _cleanupChatSession() {
     try {
+      _chatProvider?.setViewingLatestMessages(false, widget.connection.connectionId);
       _chatProvider?.closeChat();
     } catch (_) {}
+    DirectChatService.instance.setViewingLatestMessages(false);
     DirectChatService.instance.setActiveChat(null);
   }
 
@@ -222,11 +258,14 @@ class _DirectChatScreenState extends State<DirectChatScreen>
         curve: Curves.easeOutCubic,
       );
     }
+    _chatProvider?.setViewingLatestMessages(true, widget.connection.connectionId);
+    _chatProvider?.markConversationAsRead(widget.connection.connectionId);
   }
 
   void _handleSendText(String otherUid, String text) {
     if (text.trim().isEmpty) return;
 
+    _chatProvider?.setViewingLatestMessages(true, widget.connection.connectionId);
     context.read<DirectChatProvider>().sendTextMessage(
           connectionId: widget.connection.connectionId,
           receiverId: otherUid,

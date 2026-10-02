@@ -65,6 +65,12 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
   static const MethodChannel _platformChannel =
       MethodChannel('video.play.in.link_saver/media_scanner');
 
+  static final ThemeData _fullscreenDarkTheme = ThemeData.dark(useMaterial3: true).copyWith(
+    scaffoldBackgroundColor: Colors.black,
+    canvasColor: Colors.black,
+  );
+
+  bool _isSystemUiRestored = false;
   late final TransformationController _transformationController;
   late final FocusNode _focusNode;
 
@@ -611,6 +617,8 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
   }
 
   void _restoreNormalScreenSystemUi() {
+    if (_isSystemUiRestored) return;
+    _isSystemUiRestored = true;
     try {
       WakelockPlus.disable();
     } catch (_) {}
@@ -1490,10 +1498,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
               }
             },
             child: Theme(
-              data: ThemeData.dark(useMaterial3: true).copyWith(
-                scaffoldBackgroundColor: Colors.black,
-                canvasColor: Colors.black,
-              ),
+              data: _fullscreenDarkTheme,
               child: Scaffold(
                 backgroundColor: Colors.black,
                 body: Container(

@@ -64,7 +64,7 @@ class DownloadNotificationService {
     
     // Rich expanded notification info
     final bigTextInfo = BigTextStyleInformation(
-      "$statusText\n\n📱 LinkStream Turbo Downloader\n⚡ High-Speed Direct Stream",
+      "$statusText\n\n📱 HeyEV Turbo Downloader\n⚡ High-Speed Direct Stream",
       contentTitle: "📥 Downloading: $cleanTitle",
       summaryText: "$progressPercent% • ${speedText ?? 'High-Speed'}",
     );

@@ -792,6 +792,7 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
           Expanded(
             child: TextField(
               controller: _captionController,
+              textCapitalization: TextCapitalization.sentences,
               style: const TextStyle(color: Colors.white, fontSize: 15),
               decoration: const InputDecoration(
                 hintText: "Add a caption...",

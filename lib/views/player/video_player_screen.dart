@@ -39,6 +39,7 @@ import '../hd_movies/widgets/hd_episode_quality_sheet.dart';
 import '../../widgets/edit_link_dialog.dart';
 import '../watch_party/watch_party_room_screen.dart';
 import 'fullscreen_video_player.dart';
+import '../chat/widgets/direct_media_share_sheet.dart';
 
 class VideoPlayerScreen extends StatefulWidget {
   final LinkModel link;
@@ -608,44 +609,47 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
           _currentPlaybackSpeed = PlaybackSettingsService.preferredPlaybackSpeed;
         }
       },
-      child: FullScreenVideoPlayer(
-        controller: controller,
-        isPortrait: isPortrait,
-        title: _currentLink.title,
-        qualities: _parsedQualities,
-        selectedQuality: _selectedQuality,
-        onQualityChanged: (label, url) {
-          _changeQuality(label, url);
-        },
-        subtitles: _parsedSubtitles,
-        selectedSubtitle: _selectedSubtitle,
-        onSubtitleChanged: (lang, url) {
-          _loadSubtitleTrack(lang, url);
-        },
-        activeSubtitleText: _activeSubtitleText,
-        audioTracks: _parsedAudioTracks.map((t) => t.displayName).toList(),
-        selectedAudioTrack: _selectedAudioTrack,
-        onAudioTrackChanged: (trackName) {
-          final track = _parsedAudioTracks.firstWhere(
-            (t) => t.displayName == trackName || t.rawName == trackName,
-            orElse: () => _parsedAudioTracks.first,
-          );
-          _changeAudioTrack(track);
-        },
-        hasNext: hasNext,
-        hasPrevious: hasPrevious,
-        onNext: hasNext
-            ? () {
-                Navigator.of(context).pop();
-                _playNext();
-              }
-            : null,
-        onPrevious: hasPrevious
-            ? () {
-                Navigator.of(context).pop();
-                _playAtIndex(_playlistIndex - 1);
-              }
-            : null,
+      child: Material(
+        color: Colors.black,
+        child: FullScreenVideoPlayer(
+          controller: controller,
+          isPortrait: isPortrait,
+          title: _currentLink.title,
+          qualities: _parsedQualities,
+          selectedQuality: _selectedQuality,
+          onQualityChanged: (label, url) {
+            _changeQuality(label, url);
+          },
+          subtitles: _parsedSubtitles,
+          selectedSubtitle: _selectedSubtitle,
+          onSubtitleChanged: (lang, url) {
+            _loadSubtitleTrack(lang, url);
+          },
+          activeSubtitleText: _activeSubtitleText,
+          audioTracks: _parsedAudioTracks.map((t) => t.displayName).toList(),
+          selectedAudioTrack: _selectedAudioTrack,
+          onAudioTrackChanged: (trackName) {
+            final track = _parsedAudioTracks.firstWhere(
+              (t) => t.displayName == trackName || t.rawName == trackName,
+              orElse: () => _parsedAudioTracks.first,
+            );
+            _changeAudioTrack(track);
+          },
+          hasNext: hasNext,
+          hasPrevious: hasPrevious,
+          onNext: hasNext
+              ? () {
+                  Navigator.of(context).pop();
+                  _playNext();
+                }
+              : null,
+          onPrevious: hasPrevious
+              ? () {
+                  Navigator.of(context).pop();
+                  _playAtIndex(_playlistIndex - 1);
+                }
+              : null,
+        ),
       ),
     );
   }
@@ -3774,7 +3778,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
   }
 
   void _shareLink() {
-    _copyOriginalUrl();
+    DirectMediaShareSheet.showForLink(context, _currentLink);
   }
 
   void _copyOriginalUrl() {
@@ -5404,6 +5408,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
               ),
             ],
           ),
+        ),
+      );
+    }
+
+    final isChewieFullscreen = _chewieController?.isFullScreen == true;
+    if (isChewieFullscreen) {
+      return Container(
+        color: Colors.black,
+        width: double.infinity,
+        child: const AspectRatio(
+          aspectRatio: 16 / 9,
+          child: SizedBox.shrink(),
         ),
       );
     }

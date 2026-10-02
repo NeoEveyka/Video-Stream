@@ -118,7 +118,22 @@ class DirectChatMessageModel {
   factory DirectChatMessageModel.fromMap(
       Map<String, dynamic> map, String docId) {
     DateTime parseTime(dynamic val) {
-      if (val is String) return DateTime.tryParse(val) ?? DateTime.now();
+      if (val is String) {
+        final parsed = DateTime.tryParse(val);
+        if (parsed != null && parsed.year > 1971) return parsed;
+      }
+      if (val is int && val > 0) {
+        // Guard: if value looks like Unix seconds (< year 2100 in seconds = 4102444800)
+        // then multiply by 1000 to convert to ms. Otherwise treat as ms directly.
+        final ms = val < 10000000000 ? val * 1000 : val;
+        final dt = DateTime.fromMillisecondsSinceEpoch(ms);
+        if (dt.year > 1971) return dt;
+      }
+      if (val is num && val > 0) {
+        final ms = val.toInt() < 10000000000 ? val.toInt() * 1000 : val.toInt();
+        final dt = DateTime.fromMillisecondsSinceEpoch(ms);
+        if (dt.year > 1971) return dt;
+      }
       return DateTime.now();
     }
 
@@ -129,16 +144,22 @@ class DirectChatMessageModel {
         case 'video':
           return DirectMessageType.video;
         case 'audio':
+        case 'voice':
           return DirectMessageType.audio;
         case 'callLog':
+        case 'call_log':
           return DirectMessageType.callLog;
         case 'watchPartyInvite':
+        case 'watch_party_invite':
           return DirectMessageType.watchPartyInvite;
         case 'linkShare':
+        case 'link_share':
           return DirectMessageType.linkShare;
         case 'connectionRequest':
+        case 'connection_request':
           return DirectMessageType.connectionRequest;
         case 'connectionAccepted':
+        case 'connection_accepted':
           return DirectMessageType.connectionAccepted;
         default:
           return DirectMessageType.text;
@@ -165,28 +186,56 @@ class DirectChatMessageModel {
       return {};
     }
 
+    final id = docId.isNotEmpty ? docId : (map['id']?.toString() ?? '');
+    // Support both 'text' and 'content' (D1 offline queue may use different column name)
+    final rawText = map['text']?.toString() ??
+        map['content']?.toString() ??
+        map['encryptedText']?.toString() ??
+        map['encrypted_text']?.toString() ??
+        '';
+    final rawReceiver = map['receiverId']?.toString() ??
+        map['recipientId']?.toString() ??
+        map['recipient_id']?.toString() ??
+        map['receiver_id']?.toString() ??
+        '';
+
     return DirectChatMessageModel(
-      id: docId,
-      chatId: map['chatId'] ?? '',
-      senderId: map['senderId'] ?? '',
-      senderName: map['senderName'] ?? '',
-      senderPhoto: map['senderPhoto'] ?? '',
-      receiverId: map['receiverId'] ?? '',
-      text: map['text'] ?? '',
-      type: parseType(map['type']),
-      mediaUrl: map['mediaUrl'],
-      localFilePath: map['localFilePath'],
-      expiresAt: map['expiresAt'] != null ? parseTime(map['expiresAt']) : null,
-      mediaDurationSeconds: map['mediaDurationSeconds'] as int?,
-      fileSizeBytes: map['fileSizeBytes'] as int?,
-      status: parseStatus(map['status']),
-      timestamp: parseTime(map['timestamp']),
-      replyToMessageId: map['replyToMessageId'] as String?,
-      replyToText: map['replyToText'] as String?,
-      replyToSenderName: map['replyToSenderName'] as String?,
+      id: id,
+      chatId: map['chatId']?.toString() ??
+          map['chat_id']?.toString() ??
+          map['connectionId']?.toString() ??
+          map['connection_id']?.toString() ??
+          '',
+      senderId: map['senderId']?.toString() ?? map['sender_id']?.toString() ?? '',
+      senderName: map['senderName']?.toString() ?? map['sender_name']?.toString() ?? '',
+      senderPhoto: map['senderPhoto']?.toString() ?? map['sender_photo']?.toString() ?? '',
+      receiverId: rawReceiver,
+      text: rawText,
+      type: parseType(map['type']?.toString()),
+      mediaUrl: map['mediaUrl']?.toString() ?? map['media_url']?.toString(),
+      localFilePath: map['localFilePath']?.toString() ?? map['local_file_path']?.toString(),
+      expiresAt: map['expiresAt'] != null
+          ? parseTime(map['expiresAt'])
+          : (map['expires_at'] != null ? parseTime(map['expires_at']) : null),
+      mediaDurationSeconds: int.tryParse(map['mediaDurationSeconds']?.toString() ??
+          map['media_duration_seconds']?.toString() ??
+          ''),
+      fileSizeBytes: int.tryParse(map['fileSizeBytes']?.toString() ??
+          map['file_size_bytes']?.toString() ??
+          ''),
+      status: parseStatus(map['status']?.toString()),
+      timestamp: parseTime(map['timestamp'] ?? map['createdAt'] ?? map['created_at']),
+      replyToMessageId: map['replyToMessageId']?.toString() ??
+          map['reply_to_message_id']?.toString() ??
+          map['replyToId']?.toString(),
+      replyToText: map['replyToText']?.toString() ?? map['reply_to_text']?.toString(),
+      replyToSenderName:
+          map['replyToSenderName']?.toString() ?? map['reply_to_sender_name']?.toString(),
       reactions: parseReactions(map['reactions']),
-      isDeleted: (map['isDeleted'] as bool?) ?? false,
-      extraData: map['extraData'] as Map<String, dynamic>?,
+      isDeleted: (map['isDeleted'] as bool?) ?? (map['is_deleted'] == 1),
+      extraData: map['extraData'] is Map
+          ? Map<String, dynamic>.from(map['extraData'])
+          : (map['extra_data'] is Map ? Map<String, dynamic>.from(map['extra_data']) : null),
     );
   }
 

@@ -1,6 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -26,8 +25,6 @@ class DirectChatListScreen extends StatefulWidget {
 class _DirectChatListScreenState extends State<DirectChatListScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
-  String _filterType = 'all'; // 'all', 'online', 'unread'
-  bool _showFilterChips = false; // Hidden normally; reveals on scroll down, hides on scroll up
   DirectConnectionModel? _selectedConnection;
 
   @override
@@ -263,22 +260,11 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
     final connectedFriends = connections.where((c) => c.isConnected).toList();
     final incomingRequests = connections.where((c) => c.isIncomingRequest(myUid)).toList();
 
-    // Filter connected chats based on search and category filter
+    // Filter connected chats based on search query
     final filteredChats = connectedFriends.where((c) {
       final name = c.getOtherUserName(myUid).toLowerCase();
-      final matchesSearch = _searchQuery.isEmpty || name.contains(_searchQuery.toLowerCase());
-      if (!matchesSearch) return false;
-
-      if (_filterType == 'online') {
-        return c.isOtherUserOnline(myUid);
-      } else if (_filterType == 'unread') {
-        return c.getUnreadCount(myUid) > 0;
-      }
-      return true;
+      return _searchQuery.isEmpty || name.contains(_searchQuery.toLowerCase());
     }).toList();
-
-    final onlineCount = connectedFriends.where((c) => c.isOtherUserOnline(myUid)).length;
-    final unreadCount = connectedFriends.where((c) => c.getUnreadCount(myUid) > 0).length;
 
     final isDesktop = ResponsiveUtil.isDesktop(context) || MediaQuery.sizeOf(context).width >= 750;
 
@@ -306,14 +292,14 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
 
     if (isDesktop) {
       return Scaffold(
-        backgroundColor: const Color(0xFF0B0F19),
+        backgroundColor: const Color(0xFF0E1621),
         body: Row(
           children: [
             // Left Master Pane
             SizedBox(
               width: 400,
               child: Scaffold(
-                backgroundColor: const Color(0xFF0F172A),
+                backgroundColor: const Color(0xFF0E1621),
                 appBar: _buildScreenAppBar(
                   myCode,
                   incomingCount: incomingRequests.length,
@@ -326,14 +312,12 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                   connectedFriends: connectedFriends,
                   filteredChats: filteredChats,
                   incomingRequests: incomingRequests,
-                  onlineCount: onlineCount,
-                  unreadCount: unreadCount,
                   myUid: myUid,
                   isDesktop: true,
                 ),
               ),
             ),
-            const VerticalDivider(width: 1, thickness: 1, color: Colors.white12),
+            const VerticalDivider(width: 1, thickness: 1, color: Color(0xFF17212B)),
             // Right Detail Pane
             Expanded(
               child: _selectedConnection != null
@@ -351,7 +335,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
 
     // Phone / Mobile Layout
     return Scaffold(
-      backgroundColor: const Color(0xFF0B0F19),
+      backgroundColor: const Color(0xFF0E1621),
       appBar: _buildScreenAppBar(
         myCode,
         incomingCount: incomingRequests.length,
@@ -365,8 +349,6 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
           connectedFriends: connectedFriends,
           filteredChats: filteredChats,
           incomingRequests: incomingRequests,
-          onlineCount: onlineCount,
-          unreadCount: unreadCount,
           myUid: myUid,
           isDesktop: false,
         ),
@@ -380,7 +362,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
     required bool isDesktop,
   }) {
     return AppBar(
-      backgroundColor: const Color(0xFF0F172A),
+      backgroundColor: const Color(0xFF17212B),
       elevation: 0,
       centerTitle: false,
       titleSpacing: 8,
@@ -572,78 +554,40 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
     required List<DirectConnectionModel> connectedFriends,
     required List<DirectConnectionModel> filteredChats,
     required List<DirectConnectionModel> incomingRequests,
-    required int onlineCount,
-    required int unreadCount,
     required String myUid,
     required bool isDesktop,
   }) {
-    return NotificationListener<UserScrollNotification>(
-      onNotification: (notification) {
-        if (notification.direction == ScrollDirection.reverse) {
-          // User scrolling down -> reveal filter chips
-          if (!_showFilterChips) {
-            setState(() => _showFilterChips = true);
-          }
-        } else if (notification.direction == ScrollDirection.forward) {
-          // User scrolling up -> hide filter chips
-          if (_showFilterChips) {
-            setState(() => _showFilterChips = false);
-          }
-        }
-        if (notification.metrics.pixels <= 10) {
-          // At top of scroll -> normally hide filter chips
-          if (_showFilterChips) {
-            setState(() => _showFilterChips = false);
-          }
-        }
-        return false;
+    return RefreshIndicator(
+      color: const Color(0xFF6366F1),
+      backgroundColor: const Color(0xFF1E293B),
+      onRefresh: () async {
+        await chatProvider.init(auth.userModel);
       },
-      child: RefreshIndicator(
-        color: const Color(0xFF6366F1),
-        backgroundColor: const Color(0xFF1E293B),
-        onRefresh: () async {
-          await chatProvider.init(auth.userModel);
-        },
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(
-              parent: BouncingScrollPhysics()),
-          slivers: [
-            // 1. Scrollable top sections: Requests Notice, Friends Story Carousel, Search Bar, Dynamic Filter Chips
-            SliverToBoxAdapter(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (incomingRequests.isNotEmpty)
-                    _buildIncomingRequestsNoticeBanner(incomingRequests.length),
-                  _buildFriendsStoryCarousel(
-                    connectedFriends: connectedFriends,
-                    myUid: myUid,
-                    auth: auth,
-                    isDesktop: isDesktop,
-                  ),
-                  _buildSearchBar(),
-                  // Smoothly collapsible Filter Chips (All Chats, Online, Unread)
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 260),
-                    curve: Curves.easeInOutCubic,
-                    child: _showFilterChips && connectedFriends.isNotEmpty
-                        ? Padding(
-                            padding: const EdgeInsets.only(top: 8, bottom: 4),
-                            child: _buildFilterChips(
-                              connectedFriends.length,
-                              onlineCount,
-                              unreadCount,
-                            ),
-                          )
-                        : const SizedBox.shrink(),
-                  ),
-                  const SizedBox(height: 6),
-                ],
-              ),
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics()),
+        slivers: [
+          // 1. Scrollable top sections: Requests Notice, Friends Story Carousel, Search Bar
+          SliverToBoxAdapter(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (incomingRequests.isNotEmpty)
+                  _buildIncomingRequestsNoticeBanner(incomingRequests.length),
+                _buildFriendsStoryCarousel(
+                  connectedFriends: connectedFriends,
+                  myUid: myUid,
+                  auth: auth,
+                  isDesktop: isDesktop,
+                ),
+                _buildSearchBar(),
+                const SizedBox(height: 8),
+              ],
             ),
+          ),
 
-            // 2. Main Chats List or Empty States
-            if (filteredChats.isEmpty)
+          // 2. Main Chats List or Empty States
+          if (filteredChats.isEmpty)
             SliverFillRemaining(
               hasScrollBody: false,
               child: _searchQuery.isNotEmpty
@@ -652,7 +596,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
             )
           else
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
+              padding: const EdgeInsets.only(bottom: 24),
               sliver: SliverList(
                 delegate: SliverChildBuilderDelegate(
                   (context, index) {
@@ -670,8 +614,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                 ),
               ),
             ),
-          ],
-        ),
+        ],
       ),
     );
   }
@@ -1018,88 +961,6 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
     );
   }
 
-  /// Category Filter Chips (All, Online, Unread)
-  Widget _buildFilterChips(int totalCount, int onlineCount, int unreadCount) {
-    return Container(
-      height: 36,
-      margin: const EdgeInsets.symmetric(horizontal: 14),
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        children: [
-          _buildChip(
-            label: "All Chats ($totalCount)",
-            isSelected: _filterType == 'all',
-            onTap: () => setState(() => _filterType = 'all'),
-          ),
-          const SizedBox(width: 8),
-          _buildChip(
-            label: "Online ($onlineCount)",
-            isSelected: _filterType == 'online',
-            icon: Icons.circle,
-            iconColor: const Color(0xFF10B981),
-            onTap: () => setState(() => _filterType = 'online'),
-          ),
-          const SizedBox(width: 8),
-          _buildChip(
-            label: "Unread ($unreadCount)",
-            isSelected: _filterType == 'unread',
-            icon: Icons.mark_chat_unread_rounded,
-            iconColor: unreadCount > 0 ? const Color(0xFF818CF8) : null,
-            onTap: () => setState(() => _filterType = 'unread'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildChip({
-    required String label,
-    required bool isSelected,
-    IconData? icon,
-    Color? iconColor,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF6366F1) : const Color(0xFF1E293B),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isSelected
-                ? const Color(0xFF818CF8)
-                : Colors.white.withValues(alpha: 0.08),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(
-                icon,
-                size: icon == Icons.circle ? 6 : 13,
-                color: isSelected ? Colors.white : (iconColor ?? Colors.white60),
-              ),
-              const SizedBox(width: 5),
-            ],
-            Text(
-              label,
-              style: TextStyle(
-                color: isSelected ? Colors.white : Colors.white70,
-                fontSize: 11.5,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   /// Modern Responsive Connection Card for Accepted Chats
   Widget _buildConnectionCard(
     DirectConnectionModel conn,
@@ -1117,7 +978,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
     final timeStr = _formatMessageTime(conn.lastMessageTime);
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 7),
+      margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
       decoration: BoxDecoration(
         color: isSelected
             ? const Color(0xFF6366F1).withValues(alpha: 0.2)
@@ -1148,15 +1009,19 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
               );
             }
           },
+          onLongPress: () {
+            HapticFeedback.mediumImpact();
+            _showChatOptionsBottomSheet(conn, otherName, otherPhoto, otherUid);
+          },
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Row(
               children: [
                 // Avatar with live status dot
                 Stack(
                   children: [
                     CircleAvatar(
-                      radius: 23,
+                      radius: 24,
                       backgroundColor: const Color(0xFF6366F1),
                       backgroundImage: otherPhoto.isNotEmpty
                           ? CachedNetworkImageProvider(otherPhoto)
@@ -1179,8 +1044,8 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                         bottom: 0,
                         right: 0,
                         child: Container(
-                          width: 12,
-                          height: 12,
+                          width: 13,
+                          height: 13,
                           decoration: BoxDecoration(
                             color: const Color(0xFF10B981),
                             shape: BoxShape.circle,
@@ -1191,61 +1056,69 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                       ),
                   ],
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 13),
 
-                // Name & Subtitle Preview
+                // Name & Subtitle Preview + Right-aligned Time & Unread Badge
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      // Name & Time
+                      // Top Row: Name on Left, Time pinned on Right
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          Flexible(
-                            child: Text(
-                              otherName,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.bold,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (conn.isBlockedByMe(myUid))
-                            Container(
-                              margin: const EdgeInsets.only(left: 6),
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 6, vertical: 1.5),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFEF4444)
-                                    .withValues(alpha: 0.2),
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                  color: const Color(0xFFEF4444)
-                                      .withValues(alpha: 0.4),
-                                  width: 0.8,
-                                ),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.block_rounded,
-                                      color: Color(0xFFEF4444), size: 10),
-                                  SizedBox(width: 3),
-                                  Text(
-                                    "Blocked",
-                                    style: TextStyle(
-                                      color: Color(0xFFEF4444),
-                                      fontSize: 9.5,
+                          Expanded(
+                            child: Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    otherName,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 15,
                                       fontWeight: FontWeight.bold,
                                     ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
-                                ],
-                              ),
+                                ),
+                                if (conn.isBlockedByMe(myUid))
+                                  Container(
+                                    margin: const EdgeInsets.only(left: 6),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 6, vertical: 1.5),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFEF4444)
+                                          .withValues(alpha: 0.2),
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(
+                                        color: const Color(0xFFEF4444)
+                                            .withValues(alpha: 0.4),
+                                        width: 0.8,
+                                      ),
+                                    ),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.block_rounded,
+                                            color: Color(0xFFEF4444), size: 10),
+                                        SizedBox(width: 3),
+                                        Text(
+                                          "Blocked",
+                                          style: TextStyle(
+                                            color: Color(0xFFEF4444),
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
                             ),
-                          const Spacer(),
+                          ),
+                          const SizedBox(width: 8),
                           if (timeStr.isNotEmpty)
                             Text(
                               timeStr,
@@ -1253,7 +1126,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                                 color: unread > 0
                                     ? const Color(0xFF818CF8)
                                     : Colors.white38,
-                                fontSize: 11,
+                                fontSize: 11.5,
                                 fontWeight: unread > 0
                                     ? FontWeight.w600
                                     : FontWeight.normal,
@@ -1261,9 +1134,9 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                             ),
                         ],
                       ),
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 5),
 
-                      // Message Preview / Typing status
+                      // Bottom Row: Message / Typing on Left, Unread Badge on Right
                       Row(
                         children: [
                           Expanded(
@@ -1272,7 +1145,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                                     "You blocked this contact",
                                     style: TextStyle(
                                       color: Color(0xFFEF4444),
-                                      fontSize: 12,
+                                      fontSize: 12.5,
                                       fontWeight: FontWeight.w500,
                                     ),
                                     maxLines: 1,
@@ -1283,7 +1156,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                                         "Contact unavailable",
                                         style: TextStyle(
                                           color: Colors.white38,
-                                          fontSize: 12,
+                                          fontSize: 12.5,
                                         ),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
@@ -1292,10 +1165,10 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                                         ? const Row(
                                             children: [
                                               Text(
-                                                "typing",
+                                                "typing...",
                                                 style: TextStyle(
                                                   color: Color(0xFF10B981),
-                                                  fontSize: 12,
+                                                  fontSize: 12.5,
                                                   fontWeight: FontWeight.bold,
                                                   fontStyle: FontStyle.italic,
                                                 ),
@@ -1304,8 +1177,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                                               SizedBox(
                                                 width: 10,
                                                 height: 10,
-                                                child:
-                                                    CircularProgressIndicator(
+                                                child: CircularProgressIndicator(
                                                   strokeWidth: 1.5,
                                                   color: Color(0xFF10B981),
                                                 ),
@@ -1317,7 +1189,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                                                 "Online • Say Hi 👋",
                                                 style: TextStyle(
                                                   color: Color(0xFF10B981),
-                                                  fontSize: 12,
+                                                  fontSize: 12.5,
                                                   fontWeight: FontWeight.w500,
                                                 ),
                                                 maxLines: 1,
@@ -1331,21 +1203,18 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                                                   color: unread > 0
                                                       ? Colors.white
                                                       : Colors.white60,
-                                                  fontSize: 12,
+                                                  fontSize: 12.5,
                                                   fontWeight: unread > 0
                                                       ? FontWeight.w600
                                                       : FontWeight.normal,
                                                 ),
                                                 maxLines: 1,
-                                                overflow:
-                                                    TextOverflow.ellipsis,
+                                                overflow: TextOverflow.ellipsis,
                                               ),
                           ),
-
-                          // Unread Badge
                           if (unread > 0)
                             Container(
-                              margin: const EdgeInsets.only(left: 6),
+                              margin: const EdgeInsets.only(left: 8),
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 7, vertical: 2.5),
                               decoration: BoxDecoration(
@@ -1363,7 +1232,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                                 unread.toString(),
                                 style: const TextStyle(
                                   color: Colors.white,
-                                  fontSize: 10,
+                                  fontSize: 10.5,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
@@ -1373,106 +1242,160 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                     ],
                   ),
                 ),
-
-                // Quick Call Actions Menu & Delete Chat
-                PopupMenuButton<String>(
-                  icon: const Icon(Icons.more_vert_rounded,
-                      color: Colors.white38, size: 18),
-                  color: const Color(0xFF1E293B),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16)),
-                  onSelected: (val) {
-                    if (val == 'chat') {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => DirectChatScreen(connection: conn),
-                        ),
-                      );
-                    } else if (val == 'call' || val == 'video') {
-                      final isVideo = val == 'video';
-                      final callProvider = context.read<DirectCallProvider>();
-                      () async {
-                        final call = await callProvider.makeCall(
-                          receiverId: otherUid,
-                          receiverName: otherName,
-                          receiverPhoto: otherPhoto,
-                          callType: isVideo
-                              ? DirectCallType.video
-                              : DirectCallType.audio,
-                        );
-                        if (call != null && mounted) {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => DirectCallScreen(call: call),
-                            ),
-                          );
-                        }
-                      }();
-                    } else if (val == 'delete') {
-                      _showDeleteChatDialog(conn, otherName);
-                    }
-                  },
-                  itemBuilder: (ctx) => [
-                    const PopupMenuItem(
-                      value: 'chat',
-                      child: Row(
-                        children: [
-                          Icon(Icons.chat_bubble_outline_rounded,
-                              color: Colors.white70, size: 18),
-                          SizedBox(width: 8),
-                          Text("Open Chat",
-                              style:
-                                  TextStyle(color: Colors.white, fontSize: 13)),
-                        ],
-                      ),
-                    ),
-                    const PopupMenuItem(
-                      value: 'call',
-                      child: Row(
-                        children: [
-                          Icon(Icons.call_rounded,
-                              color: Color(0xFF10B981), size: 18),
-                          SizedBox(width: 8),
-                          Text("Voice Call",
-                              style:
-                                  TextStyle(color: Colors.white, fontSize: 13)),
-                        ],
-                      ),
-                    ),
-                    const PopupMenuItem(
-                      value: 'video',
-                      child: Row(
-                        children: [
-                          Icon(Icons.videocam_rounded,
-                              color: Color(0xFF38BDF8), size: 18),
-                          SizedBox(width: 8),
-                          Text("Video Call",
-                              style:
-                                  TextStyle(color: Colors.white, fontSize: 13)),
-                        ],
-                      ),
-                    ),
-                    const PopupMenuDivider(height: 1),
-                    const PopupMenuItem(
-                      value: 'delete',
-                      child: Row(
-                        children: [
-                          Icon(Icons.delete_outline_rounded,
-                              color: Color(0xFFEF4444), size: 18),
-                          SizedBox(width: 8),
-                          Text("Delete Chat",
-                              style: TextStyle(
-                                  color: Color(0xFFEF4444), fontSize: 13)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+
+  /// Long-press bottom sheet actions for chat card
+  void _showChatOptionsBottomSheet(
+    DirectConnectionModel conn,
+    String otherName,
+    String otherPhoto,
+    String otherUid,
+  ) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF17212B),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 38,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.white24,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 18,
+                        backgroundColor: const Color(0xFF6366F1),
+                        backgroundImage: otherPhoto.isNotEmpty
+                            ? CachedNetworkImageProvider(otherPhoto)
+                            : null,
+                        child: otherPhoto.isEmpty
+                            ? Text(
+                                otherName.isNotEmpty ? otherName[0].toUpperCase() : 'U',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14,
+                                ),
+                              )
+                            : null,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          otherName,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Divider(color: Colors.white12, height: 1),
+                const SizedBox(height: 6),
+                ListTile(
+                  leading: const Icon(Icons.chat_bubble_outline_rounded,
+                      color: Colors.white70),
+                  title: const Text("Open Chat",
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => DirectChatScreen(connection: conn),
+                      ),
+                    );
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.call_rounded, color: Color(0xFF10B981)),
+                  title: const Text("Voice Call",
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                  onTap: () async {
+                    Navigator.of(ctx).pop();
+                    final callProvider = context.read<DirectCallProvider>();
+                    final call = await callProvider.makeCall(
+                      receiverId: otherUid,
+                      receiverName: otherName,
+                      receiverPhoto: otherPhoto,
+                      callType: DirectCallType.audio,
+                    );
+                    if (call != null && mounted) {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => DirectCallScreen(call: call),
+                        ),
+                      );
+                    }
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.videocam_rounded, color: Color(0xFF38BDF8)),
+                  title: const Text("Video Call",
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                  onTap: () async {
+                    Navigator.of(ctx).pop();
+                    final callProvider = context.read<DirectCallProvider>();
+                    final call = await callProvider.makeCall(
+                      receiverId: otherUid,
+                      receiverName: otherName,
+                      receiverPhoto: otherPhoto,
+                      callType: DirectCallType.video,
+                    );
+                    if (call != null && mounted) {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => DirectCallScreen(call: call),
+                        ),
+                      );
+                    }
+                  },
+                ),
+                const Divider(color: Colors.white12, height: 1),
+                ListTile(
+                  leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444)),
+                  title: const Text("Delete Chat",
+                      style: TextStyle(
+                          color: Color(0xFFEF4444), fontWeight: FontWeight.w600)),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    _showDeleteChatDialog(conn, otherName);
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
