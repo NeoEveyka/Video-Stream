@@ -324,13 +324,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final groupedData = _groupEntriesHierarchical(filteredEntries);
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0E1621),
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0E1621),
+        backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded,
-              color: Colors.white, size: 18),
+          icon: Icon(Icons.arrow_back_ios_new_rounded,
+              color: AppColors.textPrimary, size: 18),
           onPressed: () => Navigator.pop(context),
         ),
         title: Row(
@@ -339,30 +339,30 @@ class _HistoryScreenState extends State<HistoryScreen> {
               width: 32,
               height: 32,
               decoration: BoxDecoration(
-                color: const Color(0xFF2AABEE).withValues(alpha: 0.15),
+                color: AppColors.primary.withValues(alpha: 0.15),
                 shape: BoxShape.circle,
               ),
-              child: const Center(
+              child: Center(
                 child: Icon(Icons.history_rounded,
-                    color: Color(0xFF2AABEE), size: 18),
+                    color: AppColors.primary, size: 18),
               ),
             ),
             const SizedBox(width: 10),
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   "Watch History",
                   style: TextStyle(
-                    color: Colors.white,
+                    color: AppColors.textPrimary,
                     fontSize: 15,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
                 Text(
                   "${filteredEntries.length} of ${validEntries.length} videos",
-                  style: const TextStyle(
-                    color: Color(0xFF2AABEE),
+                  style: TextStyle(
+                    color: AppColors.primary,
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
                   ),
@@ -390,9 +390,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
               ),
             ),
         ],
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(1),
-          child: Divider(height: 1, thickness: 0.8, color: Color(0xFF232E3C)),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(height: 1, thickness: 0.8, color: AppColors.glassBorder),
         ),
       ),
       body: _isLoading
@@ -410,29 +410,29 @@ class _HistoryScreenState extends State<HistoryScreen> {
                         width: 72,
                         height: 72,
                         decoration: BoxDecoration(
-                          color: const Color(0xFF17212B),
+                          color: AppColors.cardBg,
                           shape: BoxShape.circle,
-                          border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                          border: Border.all(color: AppColors.glassBorder, width: 0.8),
                         ),
-                        child: const Center(
+                        child: Center(
                           child: Icon(Icons.history_rounded,
-                              size: 36, color: Color(0xFF2AABEE)),
+                              size: 36, color: AppColors.primary),
                         ),
                       ),
                       const SizedBox(height: 14),
-                      const Text(
+                      Text(
                         "No watch history yet",
                         style: TextStyle(
-                          color: Colors.white,
+                          color: AppColors.textPrimary,
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       const SizedBox(height: 6),
-                      const Text(
+                      Text(
                         "Play a video to see it here",
                         style: TextStyle(
-                            color: Color(0xFF8E9BAE), fontSize: 12),
+                            color: AppColors.textMuted, fontSize: 12),
                       ),
                     ],
                   ),
@@ -442,10 +442,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     // ── Filter Section (Telegram Pill Format) ──────────────
                     Container(
                       padding: const EdgeInsets.symmetric(vertical: 10),
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF17212B),
+                      decoration: BoxDecoration(
+                        color: AppColors.cardBg,
                         border: Border(
-                          bottom: BorderSide(color: Color(0xFF232E3C), width: 0.8),
+                          bottom: BorderSide(color: AppColors.glassBorder, width: 0.8),
                         ),
                       ),
                       child: Column(
@@ -466,17 +466,17 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                       duration: const Duration(milliseconds: 180),
                                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                                       decoration: BoxDecoration(
-                                        color: isSelected ? const Color(0xFF2AABEE) : const Color(0xFF0E1621),
+                                        color: isSelected ? AppColors.primary : AppColors.background,
                                         borderRadius: BorderRadius.circular(16),
                                         border: Border.all(
-                                          color: isSelected ? const Color(0xFF2AABEE) : const Color(0xFF232E3C),
+                                          color: isSelected ? AppColors.primary : AppColors.glassBorder,
                                           width: 0.8,
                                         ),
                                       ),
                                       child: Text(
                                         day,
                                         style: TextStyle(
-                                          color: isSelected ? Colors.white : const Color(0xFF8E9BAE),
+                                          color: isSelected ? Colors.white : AppColors.textMuted,
                                           fontSize: 12,
                                           fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                                         ),
@@ -507,10 +507,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                       duration: const Duration(milliseconds: 180),
                                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                                       decoration: BoxDecoration(
-                                        color: isSelected ? const Color(0xFF2AABEE) : const Color(0xFF0E1621),
+                                        color: isSelected ? AppColors.primary : AppColors.background,
                                         borderRadius: BorderRadius.circular(16),
                                         border: Border.all(
-                                          color: isSelected ? const Color(0xFF2AABEE) : const Color(0xFF232E3C),
+                                          color: isSelected ? AppColors.primary : AppColors.glassBorder,
                                           width: 0.8,
                                         ),
                                       ),
@@ -526,7 +526,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                           Text(
                                             tf['label'],
                                             style: TextStyle(
-                                              color: isSelected ? Colors.white : const Color(0xFF8E9BAE),
+                                              color: isSelected ? Colors.white : AppColors.textMuted,
                                               fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                                               fontSize: 11.5,
                                             ),
@@ -733,16 +733,10 @@ class _HistoryCard extends StatelessWidget {
         child: Container(
           margin: const EdgeInsets.only(bottom: 10),
           decoration: BoxDecoration(
-            color: const Color(0xFF17212B),
+            color: AppColors.cardBg,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.25),
-                blurRadius: 6,
-                offset: const Offset(0, 2),
-              ),
-            ],
+            border: Border.all(color: AppColors.glassBorder, width: 0.8),
+            boxShadow: AppColors.glassShadow,
           ),
           child: Row(
             children: [
@@ -815,8 +809,8 @@ class _HistoryCard extends StatelessWidget {
                         link.title,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: AppColors.textPrimary,
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
                           height: 1.3,
@@ -825,14 +819,14 @@ class _HistoryCard extends StatelessWidget {
                       const SizedBox(height: 6),
                       Row(
                         children: [
-                          const Icon(Icons.access_time_rounded,
+                          Icon(Icons.access_time_rounded,
                               size: 11,
-                              color: Color(0xFF8E9BAE)),
+                              color: AppColors.textMuted),
                           const SizedBox(width: 4),
                           Text(
                             timeStr,
-                            style: const TextStyle(
-                              color: Color(0xFF8E9BAE),
+                            style: TextStyle(
+                              color: AppColors.textMuted,
                               fontSize: 10.5,
                             ),
                           ),
@@ -842,10 +836,10 @@ class _HistoryCard extends StatelessWidget {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 6, vertical: 1.5),
                             decoration: BoxDecoration(
-                              color: const Color(0xFF0E1621),
+                              color: AppColors.background,
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(
-                                  color: const Color(0xFF232E3C),
+                                  color: AppColors.glassBorder,
                                   width: 0.8),
                             ),
                             child: Text(
@@ -890,16 +884,16 @@ class _HistoryCard extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton(
-                    icon: const Icon(Icons.close_rounded, color: Color(0xFF8E9BAE), size: 18),
+                    icon: Icon(Icons.close_rounded, color: AppColors.textMuted, size: 18),
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                     onPressed: onDelete,
                     tooltip: "Remove from History",
                   ),
-                  const Padding(
-                    padding: EdgeInsets.only(right: 10),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 10),
                     child: Icon(Icons.chevron_right_rounded,
-                        color: Color(0xFF8E9BAE), size: 20),
+                        color: AppColors.textMuted, size: 20),
                   ),
                 ],
               ),

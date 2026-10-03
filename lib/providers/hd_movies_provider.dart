@@ -43,9 +43,7 @@ class HdMoviesProvider extends ChangeNotifier {
     'South Hindi',
   ];
 
-  HdMoviesProvider() {
-    loadCatalog();
-  }
+  HdMoviesProvider();
 
   /// Initial catalog & trending load
   Future<void> loadCatalog({bool refresh = false}) async {

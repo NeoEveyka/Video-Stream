@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:provider/provider.dart';
@@ -32,9 +33,11 @@ class ChatMessageBubbleWidget extends StatefulWidget {
   final bool isMe;
   final String myUid;
   final bool animateEntrance;
+  final bool isHighlighted;
   final Function(String emoji) onReact;
   final VoidCallback onReply;
   final VoidCallback onDelete;
+  final Function(String messageId)? onQuotedReplyTap;
 
   const ChatMessageBubbleWidget({
     super.key,
@@ -43,9 +46,11 @@ class ChatMessageBubbleWidget extends StatefulWidget {
     required this.isMe,
     required this.myUid,
     this.animateEntrance = false,
+    this.isHighlighted = false,
     required this.onReact,
     required this.onReply,
     required this.onDelete,
+    this.onQuotedReplyTap,
   });
 
   @override
@@ -173,26 +178,10 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         ? screenWidth * (_isAlbum ? 0.82 : 0.78)
         : (_isAlbum ? 440.0 : 380.0);
 
-    final bubble = Dismissible(
-      key: Key("msg_${message.id}"),
-      direction: DismissDirection.startToEnd,
-      confirmDismiss: (_) async {
-        widget.onReply();
-        return false;
-      },
-      background: Container(
-        alignment: Alignment.centerLeft,
-        padding: const EdgeInsets.only(left: 16),
-        child: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: AppColors.primaryLight.withValues(alpha: 0.2),
-          ),
-          child: Icon(Icons.reply_rounded,
-              color: AppColors.primaryLight, size: 20),
-        ),
-      ),
+    final bubble = SwipeToReplyWrapper(
+      key: Key("swipe_${message.id}"),
+      enabled: !message.isDeleted,
+      onReply: widget.onReply,
       child: GestureDetector(
         onLongPress: () {
           ChatReactionBarWidget.show(
@@ -228,11 +217,17 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      Container(
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 300),
+                        curve: Curves.easeInOut,
                         decoration: BoxDecoration(
-                          color: isMe
-                              ? ChatThemeService.instance.currentTheme.bubbleColorMe
-                              : ChatThemeService.instance.currentTheme.bubbleColorOther,
+                          color: widget.isHighlighted
+                              ? (isMe
+                                  ? ChatThemeService.instance.currentTheme.bubbleColorMe.withValues(alpha: 0.95)
+                                  : ChatThemeService.instance.currentTheme.bubbleColorOther.withValues(alpha: 0.95))
+                              : (isMe
+                                  ? ChatThemeService.instance.currentTheme.bubbleColorMe
+                                  : ChatThemeService.instance.currentTheme.bubbleColorOther),
                           borderRadius: BorderRadius.only(
                             topLeft: const Radius.circular(16),
                             topRight: const Radius.circular(16),
@@ -240,17 +235,26 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                             bottomRight: Radius.circular(isMe ? 4 : 16),
                           ),
                           border: Border.all(
-                            color: isMe
-                                ? ChatThemeService.instance.currentTheme.accentColor.withValues(alpha: 0.35)
-                                : Colors.white.withValues(alpha: 0.08),
-                            width: 1.2,
+                            color: widget.isHighlighted
+                                ? AppColors.primaryLight
+                                : (isMe
+                                    ? ChatThemeService.instance.currentTheme.accentColor.withValues(alpha: 0.35)
+                                    : Colors.white.withValues(alpha: 0.08)),
+                            width: widget.isHighlighted ? 2.4 : 1.2,
                           ),
                           boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.22),
-                              blurRadius: 5,
-                              offset: const Offset(0, 2),
-                            ),
+                            if (widget.isHighlighted)
+                              BoxShadow(
+                                color: AppColors.primaryLight.withValues(alpha: 0.65),
+                                blurRadius: 18,
+                                spreadRadius: 2.5,
+                              )
+                            else
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.22),
+                                blurRadius: 5,
+                                offset: const Offset(0, 2),
+                              ),
                           ],
                         ),
                         clipBehavior: isMediaMessage ? Clip.antiAlias : Clip.none,
@@ -464,51 +468,79 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         ? message.replyToText!
         : 'Message';
 
-    return Container(
-      constraints: const BoxConstraints(minWidth: 110),
-      margin: const EdgeInsets.only(bottom: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: isMe
-            ? Colors.black.withValues(alpha: 0.16)
-            : Colors.black.withValues(alpha: 0.28),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () {
+          if (message.replyToMessageId != null &&
+              message.replyToMessageId!.isNotEmpty) {
+            widget.onQuotedReplyTap?.call(message.replyToMessageId!);
+          }
+        },
         borderRadius: BorderRadius.circular(8),
-        border: Border(
-          left: BorderSide(
-            color: isMe ? Colors.white : const Color(0xFF38BDF8),
-            width: 3.5,
+        splashColor: AppColors.primaryLight.withValues(alpha: 0.25),
+        highlightColor: AppColors.primaryLight.withValues(alpha: 0.15),
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 110),
+          margin: const EdgeInsets.only(bottom: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: isMe
+                ? Colors.black.withValues(alpha: 0.16)
+                : Colors.black.withValues(alpha: 0.28),
+            borderRadius: BorderRadius.circular(8),
+            border: Border(
+              left: BorderSide(
+                color: isMe ? Colors.white : const Color(0xFF38BDF8),
+                width: 3.5,
+              ),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      senderName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: isMe ? Colors.white : const Color(0xFF38BDF8),
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    Icons.subdirectory_arrow_right_rounded,
+                    size: 13,
+                    color: (isMe ? Colors.white : const Color(0xFF38BDF8))
+                        .withValues(alpha: 0.7),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2.5),
+              Text(
+                replyText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: isMe
+                      ? Colors.white.withValues(alpha: 0.90)
+                      : Colors.white.withValues(alpha: 0.78),
+                  fontSize: 12,
+                  height: 1.25,
+                ),
+              ),
+            ],
           ),
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            senderName,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: isMe ? Colors.white : const Color(0xFF38BDF8),
-              fontSize: 11.5,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 0.2,
-            ),
-          ),
-          const SizedBox(height: 2.5),
-          Text(
-            replyText,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: isMe
-                  ? Colors.white.withValues(alpha: 0.90)
-                  : Colors.white.withValues(alpha: 0.78),
-              fontSize: 12,
-              height: 1.25,
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -2051,3 +2083,182 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     );
   }
 }
+
+/// A Telegram/WhatsApp style clamped rubber-band swipe-to-reply wrapper.
+/// Restricts maximum horizontal drag distance with spring physics,
+/// prevents messages from dragging off-screen, triggers haptic feedback,
+/// and presents an animated reply icon indicator.
+class SwipeToReplyWrapper extends StatefulWidget {
+  final Widget child;
+  final VoidCallback onReply;
+  final bool enabled;
+
+  const SwipeToReplyWrapper({
+    super.key,
+    required this.child,
+    required this.onReply,
+    this.enabled = true,
+  });
+
+  @override
+  State<SwipeToReplyWrapper> createState() => _SwipeToReplyWrapperState();
+}
+
+class _SwipeToReplyWrapperState extends State<SwipeToReplyWrapper>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _springController;
+  late Animation<double> _springAnim;
+
+  double _dragOffset = 0.0;
+  bool _hasTriggeredHaptic = false;
+
+  static const double _maxAllowedDrag = 68.0;
+  static const double _triggerThreshold = 38.0;
+
+  @override
+  void initState() {
+    super.initState();
+    _springController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+    );
+    _springAnim = Tween<double>(begin: 0.0, end: 0.0).animate(
+      CurvedAnimation(parent: _springController, curve: Curves.easeOutCubic),
+    )..addListener(() {
+        setState(() {
+          _dragOffset = _springAnim.value;
+        });
+      });
+  }
+
+  @override
+  void dispose() {
+    _springController.dispose();
+    super.dispose();
+  }
+
+  void _onHorizontalDragStart(DragStartDetails details) {
+    if (!widget.enabled) return;
+    _springController.stop();
+    _hasTriggeredHaptic = false;
+  }
+
+  void _onHorizontalDragUpdate(DragUpdateDetails details) {
+    if (!widget.enabled) return;
+    final delta = details.primaryDelta ?? 0.0;
+    final newOffset = _dragOffset + delta;
+
+    if (newOffset <= 0) {
+      if (_dragOffset != 0) {
+        setState(() => _dragOffset = 0.0);
+      }
+      return;
+    }
+
+    // Apply smooth rubber band resistance
+    double clamped;
+    if (newOffset <= _triggerThreshold) {
+      clamped = newOffset;
+    } else {
+      final excess = newOffset - _triggerThreshold;
+      clamped = _triggerThreshold +
+          (excess * 0.35).clamp(0.0, _maxAllowedDrag - _triggerThreshold);
+    }
+
+    if (clamped >= _triggerThreshold && !_hasTriggeredHaptic) {
+      HapticFeedback.lightImpact();
+      _hasTriggeredHaptic = true;
+    } else if (clamped < _triggerThreshold && _hasTriggeredHaptic) {
+      _hasTriggeredHaptic = false;
+    }
+
+    setState(() {
+      _dragOffset = clamped;
+    });
+  }
+
+  void _onHorizontalDragEnd(DragEndDetails details) {
+    if (!widget.enabled) return;
+    if (_dragOffset >= _triggerThreshold) {
+      widget.onReply();
+    }
+    _animateBack();
+  }
+
+  void _onHorizontalDragCancel() {
+    if (!widget.enabled) return;
+    _animateBack();
+  }
+
+  void _animateBack() {
+    _springAnim = Tween<double>(begin: _dragOffset, end: 0.0).animate(
+      CurvedAnimation(parent: _springController, curve: Curves.easeOutCubic),
+    );
+    _springController.forward(from: 0.0);
+    _hasTriggeredHaptic = false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
+
+    final progress = (_dragOffset / _triggerThreshold).clamp(0.0, 1.0);
+    final isTriggered = _dragOffset >= _triggerThreshold;
+
+    return GestureDetector(
+      onHorizontalDragStart: _onHorizontalDragStart,
+      onHorizontalDragUpdate: _onHorizontalDragUpdate,
+      onHorizontalDragEnd: _onHorizontalDragEnd,
+      onHorizontalDragCancel: _onHorizontalDragCancel,
+      behavior: HitTestBehavior.translucent,
+      child: Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.centerLeft,
+        children: [
+          // Reply Icon Indicator on the Left
+          if (_dragOffset > 2)
+            Positioned(
+              left: 12,
+              child: Opacity(
+                opacity: progress,
+                child: Transform.scale(
+                  scale: 0.5 + (0.5 * progress),
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: isTriggered
+                          ? AppColors.primaryLight
+                          : AppColors.primaryLight.withValues(alpha: 0.2),
+                      boxShadow: isTriggered
+                          ? [
+                              BoxShadow(
+                                color: AppColors.primaryLight
+                                    .withValues(alpha: 0.45),
+                                blurRadius: 10,
+                                spreadRadius: 1.5,
+                              )
+                            ]
+                          : null,
+                    ),
+                    child: Icon(
+                      Icons.reply_rounded,
+                      size: 18,
+                      color: isTriggered ? Colors.black : AppColors.primaryLight,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          // Clamped animated sliding message bubble
+          Transform.translate(
+            offset: Offset(_dragOffset, 0),
+            child: widget.child,
+          ),
+        ],
+      ),
+    );
+  }
+}
+

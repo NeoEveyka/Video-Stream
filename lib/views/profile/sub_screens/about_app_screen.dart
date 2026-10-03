@@ -130,20 +130,20 @@ class AboutAppScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF0E1621),
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           "About ${AppConstants.appName}",
           style: TextStyle(
-            color: Colors.white,
+            color: AppColors.textPrimary,
             fontSize: 18,
             fontWeight: FontWeight.w600,
           ),
         ),
-        backgroundColor: const Color(0xFF17212B),
+        backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          icon: Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -158,9 +158,9 @@ class AboutAppScreen extends StatelessWidget {
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF17212B),
+                  color: AppColors.cardBg,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                  border: Border.all(color: AppColors.glassBorder, width: 0.8),
                 ),
                 child: Column(
                   children: [
@@ -171,7 +171,7 @@ class AboutAppScreen extends StatelessWidget {
                         borderRadius: BorderRadius.circular(20),
                         boxShadow: [
                           BoxShadow(
-                            color: const Color(0xFF2AABEE).withValues(alpha: 0.3),
+                            color: AppColors.primary.withValues(alpha: 0.3),
                             blurRadius: 16,
                             spreadRadius: 1,
                           ),
@@ -186,7 +186,7 @@ class AboutAppScreen extends StatelessWidget {
                           fit: BoxFit.cover,
                           errorBuilder: (context, error, stackTrace) {
                             return Container(
-                              color: const Color(0xFF2AABEE),
+                              color: AppColors.primary,
                               child: const Icon(
                                 Icons.play_circle_fill_rounded,
                                 size: 40,
@@ -200,8 +200,8 @@ class AboutAppScreen extends StatelessWidget {
                     const SizedBox(height: 14),
                     Text(
                       AppConstants.appName,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
                       ),
@@ -286,12 +286,12 @@ class AboutAppScreen extends StatelessWidget {
             ),
 
             // ── Section: Core Capabilities ──────────────────────────────────
-            const Padding(
-              padding: EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
+            Padding(
+              padding: const EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
               child: Text(
                 "CORE CAPABILITIES",
                 style: TextStyle(
-                  color: Color(0xFF2AABEE),
+                  color: AppColors.primary,
                   fontSize: 12.5,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.3,
@@ -302,9 +302,9 @@ class AboutAppScreen extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Container(
                 decoration: BoxDecoration(
-                  color: const Color(0xFF17212B),
+                  color: AppColors.cardBg,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                  border: Border.all(color: AppColors.glassBorder, width: 0.8),
                 ),
                 child: Column(
                   children: [
@@ -314,28 +314,28 @@ class AboutAppScreen extends StatelessWidget {
                       title: "MP4 Auto-Stream Extractor",
                       subtitle: "Parses web pages to extract direct HTML5 video source streams.",
                     ),
-                    const Divider(color: Color(0xFF232E3C), height: 1, indent: 60),
+                    Divider(color: AppColors.glassBorder, height: 1, indent: 60),
                     _buildFeatureTile(
                       icon: Icons.live_tv_rounded,
                       iconColor: const Color(0xFFEF4444),
                       title: "Live TV & IPTV Station Hub",
                       subtitle: "Stream live HLS (.m3u8) feeds across News, Sports, Music & Entertainment.",
                     ),
-                    const Divider(color: Color(0xFF232E3C), height: 1, indent: 60),
+                    Divider(color: AppColors.glassBorder, height: 1, indent: 60),
                     _buildFeatureTile(
                       icon: Icons.speed_rounded,
-                      iconColor: const Color(0xFF2AABEE),
+                      iconColor: AppColors.primary,
                       title: "Custom Player Controls",
                       subtitle: "Adjust playback speed (0.5x-2.0x), aspect ratio, & floating mini-player.",
                     ),
-                    const Divider(color: Color(0xFF232E3C), height: 1, indent: 60),
+                    Divider(color: AppColors.glassBorder, height: 1, indent: 60),
                     _buildFeatureTile(
                       icon: Icons.folder_copy_rounded,
                       iconColor: const Color(0xFF10B981),
                       title: "Media Albums & Sharing",
                       subtitle: "Organize saved video links into custom albums with public/private permissions.",
                     ),
-                    const Divider(color: Color(0xFF232E3C), height: 1, indent: 60),
+                    Divider(color: AppColors.glassBorder, height: 1, indent: 60),
                     _buildFeatureTile(
                       icon: Icons.security_rounded,
                       iconColor: const Color(0xFFEC4899),
@@ -348,12 +348,12 @@ class AboutAppScreen extends StatelessWidget {
             ),
 
             // ── Section: Tech Stack ──────────────────────────────────────────
-            const Padding(
-              padding: EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
+            Padding(
+              padding: const EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
               child: Text(
                 "POWERED BY MODERN TECH STACK",
                 style: TextStyle(
-                  color: Color(0xFF2AABEE),
+                  color: AppColors.primary,
                   fontSize: 12.5,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.3,
@@ -366,9 +366,9 @@ class AboutAppScreen extends StatelessWidget {
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF17212B),
+                  color: AppColors.cardBg,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                  border: Border.all(color: AppColors.glassBorder, width: 0.8),
                 ),
                 child: const Wrap(
                   spacing: 8,
@@ -388,12 +388,12 @@ class AboutAppScreen extends StatelessWidget {
             ),
 
             // ── Section: Legal & Compliance ─────────────────────────────────
-            const Padding(
-              padding: EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
+            Padding(
+              padding: const EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
               child: Text(
                 "LEGAL & COMPLIANCE",
                 style: TextStyle(
-                  color: Color(0xFF2AABEE),
+                  color: AppColors.primary,
                   fontSize: 12.5,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.3,
@@ -404,9 +404,9 @@ class AboutAppScreen extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Container(
                 decoration: BoxDecoration(
-                  color: const Color(0xFF17212B),
+                  color: AppColors.cardBg,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                  border: Border.all(color: AppColors.glassBorder, width: 0.8),
                 ),
                 child: Column(
                   children: [
@@ -414,15 +414,15 @@ class AboutAppScreen extends StatelessWidget {
                       leading: Container(
                         width: 32,
                         height: 32,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF2AABEE),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary,
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(Icons.description_outlined, color: Colors.white, size: 17),
                       ),
-                      title: const Text("Terms of Service", style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500)),
-                      subtitle: const Text("User obligations & service conditions", style: TextStyle(color: Color(0xFF8E9BA7), fontSize: 12)),
-                      trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF6C7883), size: 20),
+                      title: Text("Terms of Service", style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500)),
+                      subtitle: Text("User obligations & service conditions", style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
+                      trailing: Icon(Icons.chevron_right_rounded, color: AppColors.textMuted, size: 20),
                       onTap: () {
                         _showPolicyDialog(
                           context,
@@ -437,7 +437,7 @@ class AboutAppScreen extends StatelessWidget {
                         );
                       },
                     ),
-                    const Divider(color: Color(0xFF232E3C), height: 1, indent: 60),
+                    Divider(color: AppColors.glassBorder, height: 1, indent: 60),
                     ListTile(
                       leading: Container(
                         width: 32,
@@ -448,9 +448,9 @@ class AboutAppScreen extends StatelessWidget {
                         ),
                         child: const Icon(Icons.privacy_tip_outlined, color: Colors.white, size: 17),
                       ),
-                      title: const Text("Privacy Policy", style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500)),
-                      subtitle: const Text("Data collection, sync & protection", style: TextStyle(color: Color(0xFF8E9BA7), fontSize: 12)),
-                      trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF6C7883), size: 20),
+                      title: Text("Privacy Policy", style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500)),
+                      subtitle: Text("Data collection, sync & protection", style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
+                      trailing: Icon(Icons.chevron_right_rounded, color: AppColors.textMuted, size: 20),
                       onTap: () {
                         _showPolicyDialog(
                           context,
@@ -463,7 +463,7 @@ class AboutAppScreen extends StatelessWidget {
                         );
                       },
                     ),
-                    const Divider(color: Color(0xFF232E3C), height: 1, indent: 60),
+                    Divider(color: AppColors.glassBorder, height: 1, indent: 60),
                     ListTile(
                       leading: Container(
                         width: 32,
@@ -474,9 +474,9 @@ class AboutAppScreen extends StatelessWidget {
                         ),
                         child: const Icon(Icons.copyright_rounded, color: Colors.white, size: 17),
                       ),
-                      title: const Text("DMCA & Copyright Policy", style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500)),
-                      subtitle: const Text("Takedown notices & infringement reporting", style: TextStyle(color: Color(0xFF8E9BA7), fontSize: 12)),
-                      trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF6C7883), size: 20),
+                      title: Text("DMCA & Copyright Policy", style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500)),
+                      subtitle: Text("Takedown notices & infringement reporting", style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
+                      trailing: Icon(Icons.chevron_right_rounded, color: AppColors.textMuted, size: 20),
                       onTap: () {
                         _showPolicyDialog(
                           context,
@@ -517,16 +517,16 @@ class AboutAppScreen extends StatelessWidget {
       ),
       title: Text(
         title,
-        style: const TextStyle(
-          color: Colors.white,
+        style: TextStyle(
+          color: AppColors.textPrimary,
           fontSize: 14.5,
           fontWeight: FontWeight.w500,
         ),
       ),
       subtitle: Text(
         subtitle,
-        style: const TextStyle(
-          color: Color(0xFF8E9BA7),
+        style: TextStyle(
+          color: AppColors.textMuted,
           fontSize: 12,
         ),
       ),

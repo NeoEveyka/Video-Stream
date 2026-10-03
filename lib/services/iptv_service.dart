@@ -9,11 +9,13 @@ class IptvService {
 
 
 
-  /// Primary Master Live TV Playlists (Indian Channels & YuppTV Network)
+  /// Primary Master Live TV Playlists (Indian Channels, Regional, Hindi & Global Network)
   static const List<String> _masterPlaylists = [
     'https://iptv-org.github.io/iptv/countries/in.m3u',
-    'https://raw.githubusercontent.com/iptv-org/iptv/master/streams/in.m3u',
+    'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_india.m3u8',
     'https://iptv-org.github.io/iptv/languages/hin.m3u',
+    'https://raw.githubusercontent.com/iptv-org/iptv/master/streams/in.m3u',
+    'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_global.m3u8',
   ];
 
   static const String _keyCachedLiveChannels = 'iptv_cached_live_channels_json';
@@ -483,25 +485,26 @@ class IptvService {
             'User-Agent':
                 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
           },
-        ).timeout(const Duration(seconds: 10));
+        ).timeout(const Duration(seconds: 8));
 
         if (response.statusCode == 200 && response.body.isNotEmpty) {
           final parsed = parseM3uPlaylist(response.body);
           if (parsed.isNotEmpty) {
-            fetchedChannels = parsed;
-            // Save to disk cache
-            try {
-              final prefs = await SharedPreferences.getInstance();
-              final encoded = jsonEncode(parsed.map((c) => c.toJson()).toList());
-              await prefs.setString(_keyCachedLiveChannels, encoded);
-              await prefs.setInt(_keyCachedTimestamp, DateTime.now().millisecondsSinceEpoch);
-            } catch (_) {}
-            break;
+            fetchedChannels = _mergeChannels(fetchedChannels, parsed);
           }
         }
       } catch (e) {
         debugPrint('IPTV sync error for $endpoint: $e');
       }
+    }
+
+    if (fetchedChannels.isNotEmpty) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final encoded = jsonEncode(fetchedChannels.map((c) => c.toJson()).toList());
+        await prefs.setString(_keyCachedLiveChannels, encoded);
+        await prefs.setInt(_keyCachedTimestamp, DateTime.now().millisecondsSinceEpoch);
+      } catch (_) {}
     }
 
     final merged = _mergeChannels(customChannels, fetchedChannels);

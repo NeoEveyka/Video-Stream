@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../../utils/constants.dart';
 import '../../../providers/album_provider.dart';
 import '../../../providers/link_provider.dart';
 import '../../../services/playback_settings_service.dart';
@@ -95,20 +96,20 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF0E1621),
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           "Playback & Engine",
           style: TextStyle(
-            color: Colors.white,
+            color: AppColors.textPrimary,
             fontSize: 18,
             fontWeight: FontWeight.w600,
           ),
         ),
-        backgroundColor: const Color(0xFF17212B),
+        backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          icon: Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -117,12 +118,12 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // ── Section 1: Background Playback & Mini-Player ────────────────
-            const Padding(
-              padding: EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
+            Padding(
+              padding: const EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
               child: Text(
                 "BACKGROUND PLAYBACK & MINI-PLAYER",
                 style: TextStyle(
-                  color: Color(0xFF2AABEE),
+                  color: AppColors.accent,
                   fontSize: 12.5,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.3,
@@ -133,19 +134,19 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Container(
                 decoration: BoxDecoration(
-                  color: const Color(0xFF17212B),
+                  color: AppColors.cardBg,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                  border: Border.all(color: AppColors.border, width: 0.8),
                 ),
                 child: Column(
                   children: [
                     SwitchListTile(
-                      activeTrackColor: const Color(0xFF2AABEE),
+                      activeTrackColor: AppColors.accent,
                       secondary: Container(
                         width: 32,
                         height: 32,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF2AABEE),
+                        decoration: BoxDecoration(
+                          color: AppColors.accent,
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(Icons.headphones_rounded, color: Colors.white, size: 17),
@@ -155,13 +156,13 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                         setState(() => _backgroundPlay = val);
                         await PlaybackSettingsService.setBackgroundPlay(val);
                       },
-                      title: const Text("Background Playback", style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500)),
-                      subtitle: const Text(
+                      title: Text("Background Playback", style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500)),
+                      subtitle: Text(
                         "Keep playing audio when app is minimized or navigating",
-                        style: TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                       ),
                     ),
-                    const Divider(color: Color(0xFF232E3C), height: 1, indent: 60),
+                    Divider(color: AppColors.border, height: 1, indent: 60),
                     SwitchListTile(
                       activeTrackColor: const Color(0xFF10B981),
                       secondary: Container(
@@ -178,12 +179,12 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                         setState(() => _showMiniPlayer = val);
                         await PlaybackSettingsService.setShowMiniPlayer(val);
                       },
-                      title: const Text("Floating Mini-Player Overlay", style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500)),
+                      title: Text("Floating Mini-Player Overlay", style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500)),
                       subtitle: Text(
                         _showMiniPlayer
                             ? "Show floating mini-player bar when minimizing video"
                             : "Mini-player hidden; media controls appear in notification shade",
-                        style: const TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                       ),
                     ),
                   ],
@@ -192,12 +193,12 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
             ),
 
             // ── Section 2: Extraction Engine ────────────────────────────────
-            const Padding(
-              padding: EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
+            Padding(
+              padding: const EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
               child: Text(
                 "EXTRACTION ENGINE",
                 style: TextStyle(
-                  color: Color(0xFF2AABEE),
+                  color: AppColors.accent,
                   fontSize: 12.5,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.3,
@@ -208,9 +209,9 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Container(
                 decoration: BoxDecoration(
-                  color: const Color(0xFF17212B),
+                  color: AppColors.cardBg,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                  border: Border.all(color: AppColors.border, width: 0.8),
                 ),
                 child: SwitchListTile(
                   activeTrackColor: const Color(0xFFF59E0B),
@@ -228,22 +229,22 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                     setState(() => _autoScrapeMp4 = val);
                     await PlaybackSettingsService.setAutoScrapeMp4(val);
                   },
-                  title: const Text("Auto-Scrape Direct MP4 Streams", style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500)),
-                  subtitle: const Text(
+                  title: Text("Auto-Scrape Direct MP4 Streams", style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500)),
+                  subtitle: Text(
                     "Parse HTML5 video tags automatically when pasting web URLs",
-                    style: TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
+                    style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                   ),
                 ),
               ),
             ),
 
             // ── Section 3: Hardware & Performance ───────────────────────────
-            const Padding(
-              padding: EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
+            Padding(
+              padding: const EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
               child: Text(
                 "HARDWARE & PERFORMANCE",
                 style: TextStyle(
-                  color: Color(0xFF2AABEE),
+                  color: AppColors.accent,
                   fontSize: 12.5,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.3,
@@ -254,19 +255,19 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Container(
                 decoration: BoxDecoration(
-                  color: const Color(0xFF17212B),
+                  color: AppColors.cardBg,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                  border: Border.all(color: AppColors.border, width: 0.8),
                 ),
                 child: Column(
                   children: [
                     SwitchListTile(
-                      activeTrackColor: const Color(0xFF2AABEE),
+                      activeTrackColor: AppColors.accent,
                       secondary: Container(
                         width: 32,
                         height: 32,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF2AABEE),
+                        decoration: BoxDecoration(
+                          color: AppColors.accent,
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(Icons.memory_rounded, color: Colors.white, size: 17),
@@ -276,13 +277,13 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                         setState(() => _hardwareAccel = val);
                         await PlaybackSettingsService.setHardwareAccel(val);
                       },
-                      title: const Text("Hardware Decoding Acceleration", style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500)),
-                      subtitle: const Text(
+                      title: Text("Hardware Decoding Acceleration", style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500)),
+                      subtitle: Text(
                         "GPU hardware acceleration for smooth 60fps video playback",
-                        style: TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                       ),
                     ),
-                    const Divider(color: Color(0xFF232E3C), height: 1, indent: 60),
+                    Divider(color: AppColors.border, height: 1, indent: 60),
                     SwitchListTile(
                       activeTrackColor: const Color(0xFFF59E0B),
                       secondary: Container(
@@ -299,13 +300,13 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                         setState(() => _smooth4kMode = val);
                         await PlaybackSettingsService.setSmooth4kMode(val);
                       },
-                      title: const Text("4K Smooth Optimization", style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500)),
-                      subtitle: const Text(
+                      title: Text("4K Smooth Optimization", style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500)),
+                      subtitle: Text(
                         "Auto-tunes frame rendering lag on heavy 4K UHD streams",
-                        style: TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                       ),
                     ),
-                    const Divider(color: Color(0xFF232E3C), height: 1, indent: 60),
+                    Divider(color: AppColors.border, height: 1, indent: 60),
                     SwitchListTile(
                       activeTrackColor: const Color(0xFF10B981),
                       secondary: Container(
@@ -322,13 +323,13 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                         setState(() => _autoPlayNext = val);
                         await PlaybackSettingsService.setAutoPlayNext(val);
                       },
-                      title: const Text("Auto-Play on Open", style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500)),
-                      subtitle: const Text(
+                      title: Text("Auto-Play on Open", style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500)),
+                      subtitle: Text(
                         "Start video immediately when launching player screen",
-                        style: TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                       ),
                     ),
-                    const Divider(color: Color(0xFF232E3C), height: 1, indent: 60),
+                    Divider(color: AppColors.border, height: 1, indent: 60),
                     SwitchListTile(
                       activeTrackColor: const Color(0xFFEC4899),
                       secondary: Container(
@@ -345,10 +346,10 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                         setState(() => _muteOnStart = val);
                         await PlaybackSettingsService.setMuteOnStart(val);
                       },
-                      title: const Text("Start Muted", style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500)),
-                      subtitle: const Text(
+                      title: Text("Start Muted", style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500)),
+                      subtitle: Text(
                         "Mute video audio by default upon opening",
-                        style: TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                       ),
                     ),
                   ],
@@ -357,12 +358,12 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
             ),
 
             // ── Section 4: Resolution & Stream Quality ──────────────────────
-            const Padding(
-              padding: EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
+            Padding(
+              padding: const EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
               child: Text(
                 "RESOLUTION & LIVE STREAM QUALITY",
                 style: TextStyle(
-                  color: Color(0xFF2AABEE),
+                  color: AppColors.accent,
                   fontSize: 12.5,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.3,
@@ -373,9 +374,9 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Container(
                 decoration: BoxDecoration(
-                  color: const Color(0xFF17212B),
+                  color: AppColors.cardBg,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                  border: Border.all(color: AppColors.border, width: 0.8),
                 ),
                 child: Column(
                   children: [
@@ -383,15 +384,15 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                       leading: Container(
                         width: 32,
                         height: 32,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF2AABEE),
+                        decoration: BoxDecoration(
+                          color: AppColors.accent,
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(Icons.high_quality_rounded, color: Colors.white, size: 17),
                       ),
-                      title: const Text("Default Playback Resolution", style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500)),
-                      subtitle: Text(_selectedQuality, style: const TextStyle(color: Color(0xFF2AABEE), fontSize: 12)),
-                      trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF6C7883), size: 20),
+                      title: Text("Default Playback Resolution", style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500)),
+                      subtitle: Text(_selectedQuality, style: TextStyle(color: AppColors.accent, fontSize: 12)),
+                      trailing: Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary, size: 20),
                       onTap: () {
                         _showOptionsSheet(
                           title: "Default Playback Resolution",
@@ -404,7 +405,7 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                         );
                       },
                     ),
-                    const Divider(color: Color(0xFF232E3C), height: 1, indent: 60),
+                    Divider(color: AppColors.border, height: 1, indent: 60),
                     ListTile(
                       leading: Container(
                         width: 32,
@@ -415,9 +416,9 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                         ),
                         child: const Icon(Icons.live_tv_rounded, color: Colors.white, size: 17),
                       ),
-                      title: const Text("Live TV Pre-Buffer Duration", style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500)),
+                      title: Text("Live TV Pre-Buffer Duration", style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500)),
                       subtitle: Text(_bufferSize, style: const TextStyle(color: Color(0xFFEF4444), fontSize: 12)),
-                      trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF6C7883), size: 20),
+                      trailing: Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary, size: 20),
                       onTap: () {
                         _showOptionsSheet(
                           title: "Live TV Pre-Buffer Duration",
@@ -430,7 +431,7 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                         );
                       },
                     ),
-                    const Divider(color: Color(0xFF232E3C), height: 1, indent: 60),
+                    Divider(color: AppColors.border, height: 1, indent: 60),
                     ListTile(
                       leading: Container(
                         width: 32,
@@ -441,9 +442,9 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                         ),
                         child: const Icon(Icons.record_voice_over_rounded, color: Colors.white, size: 17),
                       ),
-                      title: const Text("Default Audio Language", style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500)),
+                      title: Text("Default Audio Language", style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500)),
                       subtitle: Text(_selectedAudioLanguage, style: const TextStyle(color: Color(0xFF10B981), fontSize: 12)),
-                      trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF6C7883), size: 20),
+                      trailing: Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary, size: 20),
                       onTap: () {
                         _showOptionsSheet(
                           title: "Default Audio Language",
@@ -462,12 +463,12 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
             ),
 
             // ── Section 5: Play by URL & Privacy Preferences ────────────────
-            const Padding(
-              padding: EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
+            Padding(
+              padding: const EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
               child: Text(
                 "PLAY BY URL & PRIVACY",
                 style: TextStyle(
-                  color: Color(0xFF2AABEE),
+                  color: AppColors.accent,
                   fontSize: 12.5,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.3,
@@ -478,19 +479,19 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Container(
                 decoration: BoxDecoration(
-                  color: const Color(0xFF17212B),
+                  color: AppColors.cardBg,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                  border: Border.all(color: AppColors.border, width: 0.8),
                 ),
                 child: Column(
                   children: [
                     SwitchListTile(
-                      activeTrackColor: const Color(0xFF2AABEE),
+                      activeTrackColor: AppColors.accent,
                       secondary: Container(
                         width: 32,
                         height: 32,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF2AABEE),
+                        decoration: BoxDecoration(
+                          color: AppColors.accent,
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(Icons.history_rounded, color: Colors.white, size: 17),
@@ -500,30 +501,30 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                         setState(() => _autoSavePlayedLinks = val);
                         await PlaybackSettingsService.setAutoSavePlayedLinks(val);
                       },
-                      title: const Text("Auto-Save 'Play by URL' History", style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500)),
-                      subtitle: const Text(
+                      title: Text("Auto-Save 'Play by URL' History", style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500)),
+                      subtitle: Text(
                         "Automatically save played video links to your library",
-                        style: TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                       ),
                     ),
 
                     if (_autoSavePlayedLinks) ...[
-                      const Divider(color: Color(0xFF232E3C), height: 1, indent: 60),
+                      Divider(color: AppColors.border, height: 1, indent: 60),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                            Text(
                               "Auto-Save Privacy Mode",
-                              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13.5),
+                              style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13.5),
                             ),
                             const SizedBox(height: 3),
                             Text(
                               _autoSavePrivacyIsPublic
-                                  ? "🌐 Public: Auto-saved links appear in Public Feed"
+                                    ? "🌐 Public: Auto-saved links appear in Public Feed"
                                   : "🔒 Private: Auto-saved links saved privately for you only",
-                              style: const TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
+                              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                             ),
                             const SizedBox(height: 10),
                             Row(
@@ -546,7 +547,7 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                                     label: "Public (Feed)",
                                     icon: Icons.public_rounded,
                                     isSelected: _autoSavePrivacyIsPublic,
-                                    activeColor: const Color(0xFF2AABEE),
+                                    activeColor: AppColors.accent,
                                     onTap: () async {
                                       setState(() => _autoSavePrivacyIsPublic = true);
                                       await PlaybackSettingsService.setAutoSavePrivacyIsPublic(true);
@@ -560,7 +561,7 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                       ),
                     ],
 
-                    const Divider(color: Color(0xFF232E3C), height: 1, indent: 60),
+                    Divider(color: AppColors.border, height: 1, indent: 60),
 
                     // Default Privacy for New Links
                     Padding(
@@ -568,16 +569,16 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
+                          Text(
                             "Default Privacy for New Links",
-                            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13.5),
+                            style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13.5),
                           ),
                           const SizedBox(height: 3),
                           Text(
                             _defaultLinkIsPublic
                                 ? "🌐 Default Public: New links default to Public when saving"
                                 : "🔒 Default Private: New links default to Private (Only Me) when saving",
-                            style: const TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
+                            style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                           ),
                           const SizedBox(height: 10),
                           Row(
@@ -600,7 +601,7 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                                   label: "Default Public",
                                   icon: Icons.public_rounded,
                                   isSelected: _defaultLinkIsPublic,
-                                  activeColor: const Color(0xFF2AABEE),
+                                  activeColor: AppColors.accent,
                                   onTap: () async {
                                     setState(() => _defaultLinkIsPublic = true);
                                     await PlaybackSettingsService.setDefaultLinkIsPublic(true);
@@ -618,12 +619,12 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
             ),
 
             // ── Section 6: 18+ Content Safety ───────────────────────────────
-            const Padding(
-              padding: EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
+            Padding(
+              padding: const EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
               child: Text(
                 "18+ CONTENT SAFETY",
                 style: TextStyle(
-                  color: Color(0xFF2AABEE),
+                  color: AppColors.accent,
                   fontSize: 12.5,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.3,
@@ -634,19 +635,19 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Container(
                 decoration: BoxDecoration(
-                  color: const Color(0xFF17212B),
+                  color: AppColors.cardBg,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                  border: Border.all(color: AppColors.border, width: 0.8),
                 ),
                 child: Column(
                   children: [
                     SwitchListTile(
-                      activeTrackColor: const Color(0xFF2AABEE),
+                      activeTrackColor: AppColors.accent,
                       secondary: Container(
                         width: 32,
                         height: 32,
                         decoration: BoxDecoration(
-                          color: _filterPublicFeed18Plus ? const Color(0xFF2AABEE) : const Color(0xFF6C7883),
+                          color: _filterPublicFeed18Plus ? AppColors.accent : AppColors.textSecondary,
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(Icons.public_off_rounded, color: Colors.white, size: 17),
@@ -660,20 +661,20 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                           context.read<AlbumProvider>().notifyFeedUpdate();
                         }
                       },
-                      title: const Text("Hide from Public Feed", style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500)),
-                      subtitle: const Text(
+                      title: Text("Hide from Public Feed", style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500)),
+                      subtitle: Text(
                         "Hide 18+ links & adult albums from the Public Feed",
-                        style: TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                       ),
                     ),
-                    const Divider(color: Color(0xFF232E3C), height: 1, indent: 60),
+                    Divider(color: AppColors.border, height: 1, indent: 60),
                     SwitchListTile(
                       activeTrackColor: const Color(0xFFEF4444),
                       secondary: Container(
                         width: 32,
                         height: 32,
                         decoration: BoxDecoration(
-                          color: _hideAllApp18Plus ? const Color(0xFFEF4444) : const Color(0xFF6C7883),
+                          color: _hideAllApp18Plus ? const Color(0xFFEF4444) : AppColors.textSecondary,
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(Icons.block_rounded, color: Colors.white, size: 17),
@@ -687,10 +688,10 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                           context.read<AlbumProvider>().notifyFeedUpdate();
                         }
                       },
-                      title: const Text("Hide from Everywhere", style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500)),
-                      subtitle: const Text(
+                      title: Text("Hide from Everywhere", style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500)),
+                      subtitle: Text(
                         "Strict family filter: hides adult content completely app-wide",
-                        style: TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                       ),
                     ),
                   ],
@@ -718,22 +719,22 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
-          color: isSelected ? activeColor.withValues(alpha: 0.15) : const Color(0xFF0E1621),
+          color: isSelected ? activeColor.withValues(alpha: 0.15) : AppColors.cardBg,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isSelected ? activeColor : const Color(0xFF232E3C),
+            color: isSelected ? activeColor : AppColors.border,
             width: 0.8,
           ),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: isSelected ? activeColor : const Color(0xFF6C7883), size: 16),
+            Icon(icon, color: isSelected ? activeColor : AppColors.textSecondary, size: 16),
             const SizedBox(width: 6),
             Text(
               label,
               style: TextStyle(
-                color: isSelected ? Colors.white : const Color(0xFF8E9BA7),
+                color: isSelected ? AppColors.textPrimary : AppColors.textSecondary,
                 fontSize: 12.5,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
               ),
@@ -752,7 +753,7 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
   }) {
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF17212B),
+      backgroundColor: AppColors.cardBg,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -767,7 +768,7 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                 width: 36,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: const Color(0xFF6C7883),
+                  color: AppColors.textSecondary.withValues(alpha: 0.4),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -776,14 +777,14 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
               child: Text(
                 title,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: AppColors.textPrimary,
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
                 ),
               ),
             ),
-            const Divider(color: Color(0xFF232E3C), height: 1),
+            Divider(color: AppColors.border, height: 1),
             Flexible(
               child: ListView(
                 shrinkWrap: true,
@@ -793,13 +794,13 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                     title: Text(
                       opt,
                       style: TextStyle(
-                        color: isOptSelected ? const Color(0xFF2AABEE) : Colors.white,
+                        color: isOptSelected ? AppColors.accent : AppColors.textPrimary,
                         fontWeight: isOptSelected ? FontWeight.bold : FontWeight.w500,
                         fontSize: 13.5,
                       ),
                     ),
                     trailing: isOptSelected
-                        ? const Icon(Icons.check_circle_rounded, color: Color(0xFF2AABEE), size: 20)
+                        ? Icon(Icons.check_circle_rounded, color: AppColors.accent, size: 20)
                         : null,
                     onTap: () {
                       onSelected(opt);

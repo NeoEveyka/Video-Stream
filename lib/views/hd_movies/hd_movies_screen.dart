@@ -27,6 +27,12 @@ class _HdMoviesScreenState extends State<HdMoviesScreen> {
     super.initState();
     _scrollController.addListener(_onScroll);
     _heroPageController = PageController(viewportFraction: 1.0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final provider = context.read<HdMoviesProvider>();
+      if (provider.catalog.isEmpty) {
+        provider.loadCatalog();
+      }
+    });
   }
 
   void _onScroll() {

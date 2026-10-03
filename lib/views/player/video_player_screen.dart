@@ -3878,9 +3878,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
   Widget _buildYouTubeLikeDislikePill() {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.08),
+        color: AppColors.surfaceLight,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+        border: Border.all(color: AppColors.glassBorder),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -3890,16 +3890,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
               _showInPlayerToast("Liked video 👍");
             },
             borderRadius: const BorderRadius.horizontal(left: Radius.circular(20)),
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
               child: Row(
                 children: [
-                  Icon(Icons.thumb_up_alt_outlined, size: 15, color: Colors.white),
-                  SizedBox(width: 6),
+                  Icon(Icons.thumb_up_alt_outlined, size: 15, color: AppColors.textPrimary),
+                  const SizedBox(width: 6),
                   Text(
                     "Like",
                     style: TextStyle(
-                      color: Colors.white,
+                      color: AppColors.textPrimary,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -3911,16 +3911,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
           Container(
             width: 1,
             height: 16,
-            color: Colors.white.withValues(alpha: 0.2),
+            color: AppColors.glassBorder,
           ),
           InkWell(
             onTap: () {
               _showInPlayerToast("Disliked video 👎");
             },
             borderRadius: const BorderRadius.horizontal(right: Radius.circular(20)),
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-              child: Icon(Icons.thumb_down_alt_outlined, size: 15, color: Colors.white),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              child: Icon(Icons.thumb_down_alt_outlined, size: 15, color: AppColors.textPrimary),
             ),
           ),
         ],
@@ -3935,7 +3935,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
     required VoidCallback onTap,
     Gradient? gradient,
   }) {
-    final themeColor = color ?? Colors.white;
+    final themeColor = color ?? AppColors.textPrimary;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -3947,12 +3947,19 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
           padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 14),
           decoration: BoxDecoration(
             gradient: gradient,
-            color: gradient == null ? Colors.white.withValues(alpha: 0.08) : null,
+            color: gradient == null ? AppColors.surfaceLight : null,
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: gradient == null ? Colors.white.withValues(alpha: 0.12) : Colors.transparent,
+              color: gradient == null ? AppColors.glassBorder : Colors.transparent,
               width: 1,
             ),
+            boxShadow: gradient != null ? [
+              BoxShadow(
+                color: const Color(0xFF8B5CF6).withValues(alpha: 0.35),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ] : null,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -6699,7 +6706,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
                                 _currentLink.originalUrl,
                                 style: TextStyle(
                                   fontFamily: 'monospace',
-                                  color: Colors.cyanAccent.shade100,
+                                  color: AppColors.primaryLight,
                                   fontSize: 11.5,
                                   height: 1.35,
                                 ),
@@ -6934,12 +6941,19 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
                   decoration: BoxDecoration(
                     color: isSaved
-                        ? Colors.white.withValues(alpha: 0.12)
-                        : Colors.white,
+                        ? AppColors.primary.withValues(alpha: 0.15)
+                        : AppColors.surfaceLight,
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(
-                      color: isSaved ? Colors.white24 : Colors.transparent,
+                      color: isSaved ? AppColors.primary.withValues(alpha: 0.5) : AppColors.glassBorder,
                     ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.shadowColor,
+                        blurRadius: 4,
+                        offset: const Offset(0, 1),
+                      ),
+                    ],
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -6947,13 +6961,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
                       Icon(
                         isSaved ? Icons.check_rounded : Icons.bookmark_add_rounded,
                         size: 15,
-                        color: isSaved ? Colors.white : Colors.black,
+                        color: isSaved ? AppColors.primary : AppColors.textPrimary,
                       ),
                       const SizedBox(width: 5),
                       Text(
                         isSaved ? "Saved" : "Save Link",
                         style: TextStyle(
-                          color: isSaved ? Colors.white : Colors.black,
+                          color: isSaved ? AppColors.primary : AppColors.textPrimary,
                           fontWeight: FontWeight.w800,
                           fontSize: 12.5,
                         ),
@@ -7045,9 +7059,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.06),
+                color: AppColors.surfaceLight,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                border: Border.all(color: AppColors.glassBorder),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.shadowColor,
+                    blurRadius: 4,
+                    offset: const Offset(0, 1),
+                  ),
+                ],
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -7358,7 +7379,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: isPlaying ? AppColors.primaryLight : Colors.white,
+                              color: isPlaying ? AppColors.primaryLight : AppColors.textPrimary,
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
                               height: 1.25,
@@ -7370,7 +7391,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.6),
+                              color: AppColors.textSecondary,
                               fontSize: 11,
                             ),
                           ),
@@ -7380,14 +7401,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
                               Text(
                                 DateFormat('MMM dd').format(video.createdAt),
                                 style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.45),
+                                  color: AppColors.textMuted,
                                   fontSize: 10.5,
                                 ),
                               ),
                               Text(
                                 " • ",
                                 style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.45),
+                                  color: AppColors.textMuted,
                                   fontSize: 10.5,
                                 ),
                               ),
@@ -7460,10 +7481,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
               child: Icon(Icons.playlist_play_rounded, color: AppColors.primaryLight, size: 18),
             ),
             const SizedBox(width: 8),
-            const Text(
+            Text(
               "Series Episodes",
               style: TextStyle(
-                color: Colors.white,
+                color: AppColors.textPrimary,
                 fontSize: 15,
                 fontWeight: FontWeight.bold,
               ),
@@ -7790,14 +7811,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
         const SizedBox(height: 18),
 
         // 1. Header Row
-        const Row(
+        Row(
           children: [
-            Icon(Icons.movie_filter_rounded, color: Colors.amberAccent, size: 18),
-            SizedBox(width: 8),
+            const Icon(Icons.movie_filter_rounded, color: Colors.amberAccent, size: 18),
+            const SizedBox(width: 8),
             Text(
               "Related Movies",
               style: TextStyle(
-                color: Colors.white,
+                color: AppColors.textPrimary,
                 fontSize: 15,
                 fontWeight: FontWeight.bold,
               ),
@@ -7836,12 +7857,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
             width: double.infinity,
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.04),
+              color: AppColors.cardBg,
               borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.glassBorder),
             ),
-            child: const Text(
+            child: Text(
               "No related movies found.",
-              style: TextStyle(color: Colors.white54, fontSize: 12),
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
               textAlign: TextAlign.center,
             ),
           )
@@ -7867,14 +7889,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
         duration: const Duration(milliseconds: 180),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: isSelected ? Colors.white : Colors.white.withValues(alpha: 0.08),
+          color: isSelected ? AppColors.primary : AppColors.cardBg,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: isSelected ? Colors.transparent : Colors.white12),
+          border: Border.all(color: isSelected ? AppColors.primary : AppColors.glassBorder),
         ),
         child: Text(
           label,
           style: TextStyle(
-            color: isSelected ? Colors.black : Colors.white,
+            color: isSelected ? Colors.white : AppColors.textSecondary,
             fontSize: 12,
             fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
           ),
@@ -7892,9 +7914,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
       child: Container(
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.04),
+          color: AppColors.cardBg,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+          border: Border.all(color: AppColors.glassBorder),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.shadowColor,
+              blurRadius: 6,
+              offset: const Offset(0, 2),
+            ),
+          ],
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -7910,13 +7939,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
                         item.posterUrl,
                         fit: BoxFit.cover,
                         errorBuilder: (ctx, err, stack) => Container(
-                          color: const Color(0xFF222222),
-                          child: const Icon(Icons.movie_creation_outlined, color: Colors.white24, size: 28),
+                          color: AppColors.surface,
+                          child: Icon(Icons.movie_creation_outlined, color: AppColors.textMuted, size: 28),
                         ),
                       )
                     : Container(
-                        color: const Color(0xFF222222),
-                        child: const Icon(Icons.movie_creation_outlined, color: Colors.white24, size: 28),
+                        color: AppColors.surface,
+                        child: Icon(Icons.movie_creation_outlined, color: AppColors.textMuted, size: 28),
                       ),
               ),
             ),
@@ -7929,8 +7958,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
                     item.title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
                       fontSize: 13.5,
                       fontWeight: FontWeight.w700,
                       height: 1.25,
@@ -7967,7 +7996,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
                       Text(
                         item.year.isNotEmpty ? item.year : "2026",
                         style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.5),
+                          color: AppColors.textMuted,
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                         ),
@@ -7978,15 +8007,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.08),
+                            color: AppColors.surfaceLight,
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Text(
                             item.category,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white70,
+                            style: TextStyle(
+                              color: AppColors.textSecondary,
                               fontSize: 10,
                               fontWeight: FontWeight.w600,
                             ),
@@ -8005,7 +8034,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: Colors.cyanAccent.shade100,
+                            color: AppColors.primaryLight,
                             fontSize: 11,
                             fontWeight: FontWeight.w500,
                           ),

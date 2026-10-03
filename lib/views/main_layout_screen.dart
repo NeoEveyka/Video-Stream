@@ -15,14 +15,13 @@ import 'watch_party/watch_party_lobby_screen.dart';
 import 'albums/albums_screen.dart';
 import 'chat/direct_chat_list_screen.dart';
 import 'wallet/wallet_screen.dart';
+import 'study/study_home_screen.dart';
 import '../utils/constants.dart';
 import '../utils/responsive_util.dart';
 import '../providers/theme_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/link_provider.dart';
 import '../providers/album_provider.dart';
-import '../providers/wallet_provider.dart';
-import '../providers/coupon_provider.dart';
 import '../providers/app_lock_provider.dart';
 import '../providers/in_app_mini_player_provider.dart';
 import '../providers/direct_call_provider.dart';
@@ -71,14 +70,12 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
       const AlbumsScreen(),
       const ExtractedLinksScreen(),
       const WalletScreen(),
+      const StudyHomeScreen(),
     ];
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final user = context.read<AuthProvider>().userModel;
       context.read<LinkProvider>().listenToStreams(user.uid);
       context.read<AlbumProvider>().listenToAlbumStreams(user.uid);
-      context.read<WalletProvider>().listenToWallet(user.uid);
-      context.read<CouponProvider>().listenToUserCoupons(user.uid);
-      context.read<CouponProvider>().listenToAdminCoupons();
       context.read<DirectCallProvider>().init(user);
       context.read<DirectChatProvider>().init(user);
       AppNotificationService.requestPermission();
@@ -396,10 +393,10 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Text(
+                        Text(
                           AppConstants.appName,
                           style: TextStyle(
-                            color: Colors.white,
+                            color: AppColors.textPrimary,
                             fontSize: 16.5,
                             fontWeight: FontWeight.w800,
                             letterSpacing: 0.3,
@@ -516,6 +513,13 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                 label: "Watch Party",
                 activeColor: const Color(0xFF6C5CE7),
               ),
+              _buildSidebarItem(
+                index: 10,
+                icon: Icons.school_outlined,
+                activeIcon: Icons.school_rounded,
+                label: "PW Study Courses",
+                activeColor: const Color(0xFF818CF8),
+              ),
 
               const SizedBox(height: 12),
               _buildSidebarCategoryHeader("LIBRARY"),
@@ -625,8 +629,8 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                         authUser.displayName.isNotEmpty ? authUser.displayName : "EV User",
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: AppColors.textPrimary,
                           fontSize: 12.5,
                           fontWeight: FontWeight.bold,
                         ),
@@ -662,9 +666,9 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
 
   Widget _buildSidebarCategoryHeader(String title) {
     if (_isSidebarCollapsed) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 4),
-        child: Divider(color: Colors.white12, height: 1),
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Divider(color: AppColors.glassBorder, height: 1),
       );
     }
     return Padding(
@@ -764,7 +768,9 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: isSelected ? Colors.white : AppColors.textSecondary,
+                      color: isSelected
+                          ? (ThemeProvider.isCurrentLight ? activeColor : Colors.white)
+                          : AppColors.textSecondary,
                       fontSize: 13,
                       fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                     ),
@@ -837,7 +843,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                 border: Border.all(color: theme.glassBorderColor),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.1),
+                    color: AppColors.shadowColor,
                     blurRadius: 8,
                     offset: const Offset(0, 2),
                   ),
@@ -850,7 +856,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                   Expanded(
                     child: TextField(
                       controller: _desktopSearchController,
-                      style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                      style: TextStyle(color: AppColors.textPrimary, fontSize: 13.5),
                       decoration: InputDecoration(
                         hintText: "Search public streams, channels, albums...",
                         hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 13),
@@ -970,8 +976,8 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                     const SizedBox(width: 8),
                     Text(
                       authUser.displayName.isNotEmpty ? authUser.displayName : "Account",
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
                       ),
@@ -1248,7 +1254,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
   }
 }
 
-/// Animated tab switcher — crossfade + scale between tabs
+/// Lazy Animated Tab Switcher — only instantiates and mounts tabs when they are first visited!
 class _AnimatedTabSwitcher extends StatefulWidget {
   final int currentIndex;
   final List<Widget> screens;
@@ -1263,27 +1269,34 @@ class _AnimatedTabSwitcher extends StatefulWidget {
 }
 
 class _AnimatedTabSwitcherState extends State<_AnimatedTabSwitcher> {
-  late int _currentIndex;
+  late final Set<int> _activatedIndices;
 
   @override
   void initState() {
     super.initState();
-    _currentIndex = widget.currentIndex;
+    _activatedIndices = {widget.currentIndex};
   }
 
   @override
-  void didUpdateWidget(_AnimatedTabSwitcher old) {
-    super.didUpdateWidget(old);
-    if (old.currentIndex != widget.currentIndex) {
-      setState(() => _currentIndex = widget.currentIndex);
+  void didUpdateWidget(_AnimatedTabSwitcher oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_activatedIndices.contains(widget.currentIndex)) {
+      _activatedIndices.add(widget.currentIndex);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final children = List<Widget>.generate(widget.screens.length, (index) {
+      if (_activatedIndices.contains(index)) {
+        return widget.screens[index];
+      }
+      return const SizedBox.shrink();
+    });
+
     return IndexedStack(
-      index: _currentIndex,
-      children: widget.screens,
+      index: widget.currentIndex,
+      children: children,
     );
   }
 }

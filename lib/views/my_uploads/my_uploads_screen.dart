@@ -66,12 +66,12 @@ class MyUploadsScreen extends StatelessWidget {
     final uploadedLinks = linkProvider.filteredUploadedLinks;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0E1621),
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0E1621),
+        backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 18),
+          icon: Icon(Icons.arrow_back_ios_new_rounded, color: AppColors.textPrimary, size: 18),
           onPressed: () => Navigator.pop(context),
         ),
         title: Row(
@@ -80,27 +80,27 @@ class MyUploadsScreen extends StatelessWidget {
               width: 32,
               height: 32,
               decoration: BoxDecoration(
-                color: const Color(0xFF2AABEE).withValues(alpha: 0.15),
+                color: AppColors.primary.withValues(alpha: 0.15),
                 shape: BoxShape.circle,
               ),
-              child: const Center(
-                child: Icon(Icons.cloud_upload_rounded, color: Color(0xFF2AABEE), size: 18),
+              child: Center(
+                child: Icon(Icons.cloud_upload_rounded, color: AppColors.primary, size: 18),
               ),
             ),
             const SizedBox(width: 10),
-            const Text(
+            Text(
               "My Uploaded URLs",
               style: TextStyle(
-                color: Colors.white,
+                color: AppColors.textPrimary,
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
               ),
             ),
           ],
         ),
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(1),
-          child: Divider(height: 1, thickness: 0.8, color: Color(0xFF232E3C)),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(height: 1, thickness: 0.8, color: AppColors.glassBorder),
         ),
       ),
       body: SafeArea(
@@ -111,16 +111,10 @@ class MyUploadsScreen extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               margin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
               decoration: BoxDecoration(
-                color: const Color(0xFF17212B),
+                color: AppColors.cardBg,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.25),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
+                border: Border.all(color: AppColors.glassBorder, width: 0.8),
+                boxShadow: AppColors.glassShadow,
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -130,17 +124,17 @@ class MyUploadsScreen extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.all(6),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF2AABEE).withValues(alpha: 0.15),
+                          color: AppColors.primary.withValues(alpha: 0.15),
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(Icons.file_upload_outlined,
-                            color: Color(0xFF2AABEE), size: 15),
+                        child: Icon(Icons.file_upload_outlined,
+                            color: AppColors.primary, size: 15),
                       ),
                       const SizedBox(width: 8),
                       Text(
                         "${uploadedLinks.length} Uploaded Links",
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: AppColors.textPrimary,
                           fontWeight: FontWeight.bold,
                           fontSize: 13,
                         ),
@@ -187,29 +181,29 @@ class MyUploadsScreen extends StatelessWidget {
                               width: 72,
                               height: 72,
                               decoration: BoxDecoration(
-                                color: const Color(0xFF17212B),
+                                color: AppColors.cardBg,
                                 shape: BoxShape.circle,
-                                border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                                border: Border.all(color: AppColors.glassBorder, width: 0.8),
                               ),
-                              child: const Center(
+                              child: Center(
                                 child: Icon(Icons.cloud_off_rounded,
-                                    size: 36, color: Color(0xFF2AABEE)),
+                                    size: 36, color: AppColors.primary),
                               ),
                             ),
                             const SizedBox(height: 16),
-                            const Text(
+                            Text(
                               "No Uploads Yet",
                               style: TextStyle(
-                                  color: Colors.white,
+                                  color: AppColors.textPrimary,
                                   fontWeight: FontWeight.bold,
                                   fontSize: 16),
                             ),
                             const SizedBox(height: 6),
-                            const Text(
+                            Text(
                               "Tap the '+' tab below to add your first video link!",
                               textAlign: TextAlign.center,
                               style: TextStyle(
-                                  color: Color(0xFF8E9BAE), fontSize: 13),
+                                  color: AppColors.textMuted, fontSize: 13),
                             ),
                           ],
                         ),

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/link_provider.dart';
+import '../../providers/theme_provider.dart';
 import '../auth/login_screen.dart';
 import '../../utils/constants.dart';
 
@@ -259,27 +260,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final extractedCount = uploadedLinks.where((l) => l.isExtracted).length +
         savedLinks.where((l) => l.isExtracted).length;
 
-    // Telegram Classic dark theme colors
-    const cardBg = Color(0xFF17212B);
-    const cardBorder = Color(0xFF232E3C);
-    const tgCyan = Color(0xFF2AABEE);
+    // Dynamic Theme colors
+    final theme = context.watch<ThemeProvider>();
+    final cardBg = AppColors.cardBg;
+    final cardBorder = AppColors.glassBorder;
+    final tgCyan = theme.primaryLightColor;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0E1621),
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0E1621),
+        backgroundColor: AppColors.background,
         elevation: 0,
         leading: Navigator.canPop(context)
             ? IconButton(
-                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+                icon: Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary),
                 onPressed: () => Navigator.of(context).pop(),
               )
             : null,
         actions: [
           PopupMenuButton<String>(
-            icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
-            color: const Color(0xFF1F2936),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            icon: Icon(Icons.more_vert_rounded, color: AppColors.textPrimary),
+            color: AppColors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: AppColors.glassBorder),
+            ),
             onSelected: (val) {
               if (val == 'edit_profile') {
                 showEditProfileDialog(context);
@@ -290,23 +295,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
               }
             },
             itemBuilder: (ctx) => [
-              const PopupMenuItem(
+              PopupMenuItem(
                 value: 'edit_profile',
                 child: Row(
                   children: [
                     Icon(Icons.edit_rounded, color: tgCyan, size: 18),
-                    SizedBox(width: 10),
-                    Text("Edit Name & Photo", style: TextStyle(color: Colors.white, fontSize: 13.5)),
+                    const SizedBox(width: 10),
+                    Text("Edit Name & Photo", style: TextStyle(color: AppColors.textPrimary, fontSize: 13.5)),
                   ],
                 ),
               ),
-              const PopupMenuItem(
+              PopupMenuItem(
                 value: 'account',
                 child: Row(
                   children: [
-                    Icon(Icons.person_rounded, color: Color(0xFF10B981), size: 18),
-                    SizedBox(width: 10),
-                    Text("Account Info", style: TextStyle(color: Colors.white, fontSize: 13.5)),
+                    const Icon(Icons.person_rounded, color: Color(0xFF10B981), size: 18),
+                    const SizedBox(width: 10),
+                    Text("Account Info", style: TextStyle(color: AppColors.textPrimary, fontSize: 13.5)),
                   ],
                 ),
               ),
@@ -390,7 +395,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 decoration: BoxDecoration(
                                   color: tgCyan,
                                   shape: BoxShape.circle,
-                                  border: Border.all(color: const Color(0xFF0E1621), width: 2.5),
+                                  border: Border.all(color: AppColors.background, width: 2.5),
                                   boxShadow: [
                                     BoxShadow(
                                       color: tgCyan.withValues(alpha: 0.45),
@@ -410,8 +415,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         // Display Name
                         Text(
                           authUser.displayName.isNotEmpty ? authUser.displayName : "User",
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: AppColors.textPrimary,
                             fontSize: 20,
                             fontWeight: FontWeight.bold,
                             letterSpacing: 0.2,
@@ -424,8 +429,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           authUser.email.isNotEmpty
                               ? authUser.email
                               : (isGuest ? "Guest Demo Account" : "Google Authenticated"),
-                          style: const TextStyle(
-                            color: Color(0xFF8E9AA8),
+                          style: TextStyle(
+                            color: AppColors.textMuted,
                             fontSize: 12.5,
                             fontWeight: FontWeight.w500,
                           ),
@@ -437,8 +442,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const SizedBox(height: 18),
 
                   // 2. 📇 QUICK STATS & CONTENT SECTION
-                  const Padding(
-                    padding: EdgeInsets.only(left: 8, bottom: 6),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8, bottom: 6),
                     child: Text(
                       "My Media & Content",
                       style: TextStyle(
@@ -493,8 +498,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const SizedBox(height: 16),
 
                   // 3. ⚙️ APP SETTINGS (Genuine App Features)
-                  const Padding(
-                    padding: EdgeInsets.only(left: 8, bottom: 6),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8, bottom: 6),
                     child: Text(
                       "Settings",
                       style: TextStyle(
@@ -567,8 +572,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const SizedBox(height: 16),
 
                   // 4. 🪙 WALLET & ADMIN SECTION (Real Features)
-                  const Padding(
-                    padding: EdgeInsets.only(left: 8, bottom: 6),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8, bottom: 6),
                     child: Text(
                       "Wallet & Management",
                       style: TextStyle(
@@ -631,8 +636,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const SizedBox(height: 16),
 
                   // 5. ❓ HELP & FEEDBACK SECTION (Real Features)
-                  const Padding(
-                    padding: EdgeInsets.only(left: 8, bottom: 6),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8, bottom: 6),
                     child: Text(
                       "Help & Support",
                       style: TextStyle(
@@ -786,13 +791,7 @@ class _TelegramCardGroup extends StatelessWidget {
         color: backgroundColor,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: borderColor, width: 0.8),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.2),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
+        boxShadow: AppColors.glassShadow,
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(16),
@@ -831,8 +830,8 @@ class _TelegramTile extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        splashColor: Colors.white.withValues(alpha: 0.08),
-        highlightColor: Colors.white.withValues(alpha: 0.04),
+        splashColor: AppColors.primary.withValues(alpha: 0.1),
+        highlightColor: AppColors.primary.withValues(alpha: 0.05),
         child: Column(
           children: [
             Padding(
@@ -848,7 +847,7 @@ class _TelegramTile extends StatelessWidget {
                         Text(
                           title,
                           style: TextStyle(
-                            color: titleColor ?? Colors.white,
+                            color: titleColor ?? AppColors.textPrimary,
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
                           ),
@@ -857,8 +856,8 @@ class _TelegramTile extends StatelessWidget {
                           const SizedBox(height: 2),
                           Text(
                             subtitle!,
-                            style: const TextStyle(
-                              color: Color(0xFF8E9AA8),
+                            style: TextStyle(
+                              color: AppColors.textMuted,
                               fontSize: 11.5,
                             ),
                           ),
@@ -870,17 +869,17 @@ class _TelegramTile extends StatelessWidget {
                     trailingBadge!,
                     const SizedBox(width: 8),
                   ],
-                  const Icon(
+                  Icon(
                     Icons.chevron_right_rounded,
-                    color: Color(0xFF5E6B78),
+                    color: AppColors.textMuted,
                     size: 19,
                   ),
                 ],
               ),
             ),
             if (!isLast)
-              const Divider(
-                color: Color(0xFF232E3C),
+              Divider(
+                color: AppColors.glassBorder,
                 height: 1,
                 indent: 60,
                 endIndent: 0,

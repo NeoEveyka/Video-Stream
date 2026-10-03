@@ -757,6 +757,7 @@ class _HdEpisodeQualitySheetState extends State<HdEpisodeQualitySheet> {
   /// Parses quality string into clean primary resolution and extra tags
   /// to eliminate squished/clipped text inside badges!
   Widget _buildQualityCard(HdQualityOption q, bool isDesktop) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final raw = q.quality.trim();
     final lower = raw.toLowerCase();
 
@@ -827,8 +828,8 @@ class _HdEpisodeQualitySheetState extends State<HdEpisodeQualitySheet> {
           decoration: BoxDecoration(
             gradient: LinearGradient(
               colors: [
-                qualityColor.withValues(alpha: 0.12),
-                Colors.white.withValues(alpha: 0.03),
+                qualityColor.withValues(alpha: isDark ? 0.12 : 0.08),
+                isDark ? Colors.white.withValues(alpha: 0.03) : AppColors.surface,
               ],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
@@ -877,8 +878,8 @@ class _HdEpisodeQualitySheetState extends State<HdEpisodeQualitySheet> {
                       children: [
                         Text(
                           "$primaryRes Quality",
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: isDark ? Colors.white : AppColors.textPrimary,
                             fontWeight: FontWeight.bold,
                             fontSize: 14.5,
                           ),
@@ -887,13 +888,13 @@ class _HdEpisodeQualitySheetState extends State<HdEpisodeQualitySheet> {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.1),
+                              color: isDark ? Colors.white.withValues(alpha: 0.1) : AppColors.glassBorder,
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
                               q.size,
-                              style: const TextStyle(
-                                color: Colors.white70,
+                              style: TextStyle(
+                                color: isDark ? Colors.white70 : AppColors.textSecondary,
                                 fontSize: 10,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -930,14 +931,14 @@ class _HdEpisodeQualitySheetState extends State<HdEpisodeQualitySheet> {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.08),
+                              color: isDark ? Colors.white.withValues(alpha: 0.08) : AppColors.glassBorder,
                               borderRadius: BorderRadius.circular(4),
-                              border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+                              border: Border.all(color: isDark ? Colors.white.withValues(alpha: 0.14) : AppColors.glassBorder),
                             ),
                             child: Text(
                               sLabel,
-                              style: const TextStyle(
-                                color: Colors.white70,
+                              style: TextStyle(
+                                color: isDark ? Colors.white70 : AppColors.textSecondary,
                                 fontSize: 9.5,
                                 fontWeight: FontWeight.w600,
                               ),

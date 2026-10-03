@@ -5,11 +5,13 @@ import '../../../utils/constants.dart';
 class ChatReplyPreviewBar extends StatelessWidget {
   final DirectChatMessageModel replyMessage;
   final VoidCallback onCancel;
+  final VoidCallback? onTap;
 
   const ChatReplyPreviewBar({
     super.key,
     required this.replyMessage,
     required this.onCancel,
+    this.onTap,
   });
 
   String _getPreviewText() {
@@ -42,69 +44,76 @@ class ChatReplyPreviewBar extends StatelessWidget {
         ],
       ),
       child: Row(
-              children: [
-                // Left Accent Strip
-                Container(
-                  width: 3.5,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    gradient: AppColors.primaryGradient,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                const SizedBox(width: 10),
-
-                // Quoted info
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(Icons.reply_rounded,
-                              size: 14, color: AppColors.primaryLight),
-                          const SizedBox(width: 4),
-                          Text(
-                            "Replying to ${replyMessage.senderName.isNotEmpty ? replyMessage.senderName : 'Friend'}",
-                            style: TextStyle(
-                              color: AppColors.primaryLight,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        _getPreviewText(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // Cancel Button (X)
-                InkWell(
-                  onTap: onCancel,
-                  borderRadius: BorderRadius.circular(16),
-                  child: Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.white.withValues(alpha: 0.08),
-                    ),
-                    child: const Icon(Icons.close_rounded,
-                        color: Colors.white70, size: 16),
-                  ),
-                ),
-              ],
+        children: [
+          // Left Accent Strip
+          Container(
+            width: 3.5,
+            height: 36,
+            decoration: BoxDecoration(
+              gradient: AppColors.primaryGradient,
+              borderRadius: BorderRadius.circular(2),
             ),
+          ),
+          const SizedBox(width: 10),
+
+          // Quoted info (Clickable to scroll to target)
+          Expanded(
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.reply_rounded,
+                            size: 14, color: AppColors.primaryLight),
+                        const SizedBox(width: 4),
+                        Text(
+                          "Replying to ${replyMessage.senderName.isNotEmpty ? replyMessage.senderName : 'Friend'}",
+                          style: TextStyle(
+                            color: AppColors.primaryLight,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _getPreviewText(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+
+          // Cancel Button (X)
+          InkWell(
+            onTap: onCancel,
+            borderRadius: BorderRadius.circular(16),
+            child: Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withValues(alpha: 0.08),
+              ),
+              child: const Icon(Icons.close_rounded,
+                  color: Colors.white70, size: 16),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

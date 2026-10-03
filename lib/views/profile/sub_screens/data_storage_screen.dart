@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import '../../../utils/constants.dart';
 import '../../../providers/link_provider.dart';
 
 class DataStorageScreen extends StatefulWidget {
@@ -12,30 +13,26 @@ class DataStorageScreen extends StatefulWidget {
 }
 
 class _DataStorageScreenState extends State<DataStorageScreen> {
-  static const cardBg = Color(0xFF17212B);
-  static const cardBorder = Color(0xFF232E3C);
-  static const tgCyan = Color(0xFF2AABEE);
-
   double _cacheSizeMb = 14.8;
 
   void _clearCache() {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: cardBg,
+        backgroundColor: AppColors.cardBg,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: cardBorder),
+          side: BorderSide(color: AppColors.border),
         ),
-        title: const Text("Clear Media Cache?", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-        content: const Text(
+        title: Text("Clear Media Cache?", style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold)),
+        content: Text(
           "This will clear cached video buffers and thumbnail images. Saved links will remain safe.",
-          style: TextStyle(color: Color(0xFF8E9AA8)),
+          style: TextStyle(color: AppColors.textSecondary),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text("Cancel", style: TextStyle(color: Color(0xFF8E9AA8))),
+            child: Text("Cancel", style: TextStyle(color: AppColors.textSecondary)),
           ),
           ElevatedButton(
             onPressed: () {
@@ -44,9 +41,9 @@ class _DataStorageScreenState extends State<DataStorageScreen> {
               });
               Navigator.pop(ctx);
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text("✨ Cache cleared successfully!"),
-                  backgroundColor: Color(0xFF10B981),
+                SnackBar(
+                  content: const Text("✨ Cache cleared successfully!"),
+                  backgroundColor: AppColors.accent,
                 ),
               );
             },
@@ -80,7 +77,7 @@ class _DataStorageScreenState extends State<DataStorageScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text("📋 Exported ${allLinks.length} links to clipboard in JSON format"),
-        backgroundColor: const Color(0xFF10B981),
+        backgroundColor: AppColors.accent,
       ),
     );
   }
@@ -92,16 +89,16 @@ class _DataStorageScreenState extends State<DataStorageScreen> {
     final savedCount = linkProvider.savedLinks.length;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0E1621),
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           "Data & Storage",
-          style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+          style: TextStyle(color: AppColors.textPrimary, fontSize: 18, fontWeight: FontWeight.bold),
         ),
-        backgroundColor: const Color(0xFF0E1621),
+        backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          icon: Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary),
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),
@@ -115,12 +112,12 @@ class _DataStorageScreenState extends State<DataStorageScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // 📊 Section 1: Storage Breakdown
-                const Padding(
-                  padding: EdgeInsets.only(left: 8, bottom: 6),
+                Padding(
+                  padding: const EdgeInsets.only(left: 8, bottom: 6),
                   child: Text(
                     "Storage Usage",
                     style: TextStyle(
-                      color: tgCyan,
+                      color: AppColors.accent,
                       fontSize: 12.5,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 0.3,
@@ -131,7 +128,7 @@ class _DataStorageScreenState extends State<DataStorageScreen> {
                   children: [
                     _TgTile(
                       icon: Icons.cloud_upload_rounded,
-                      iconColor: const Color(0xFF2AABEE),
+                      iconColor: AppColors.accent,
                       title: "Uploaded Links Metadata",
                       subtitle: "$uploadedCount items",
                       trailingBadge: "~${(uploadedCount * 1.5).toStringAsFixed(1)} KB",
@@ -157,12 +154,12 @@ class _DataStorageScreenState extends State<DataStorageScreen> {
                 const SizedBox(height: 20),
 
                 // 💾 Section 2: Backup & Export
-                const Padding(
-                  padding: EdgeInsets.only(left: 8, bottom: 6),
+                Padding(
+                  padding: const EdgeInsets.only(left: 8, bottom: 6),
                   child: Text(
                     "Backup & Export",
                     style: TextStyle(
-                      color: tgCyan,
+                      color: AppColors.accent,
                       fontSize: 12.5,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 0.3,
@@ -206,9 +203,9 @@ class _TgCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF17212B),
+        color: AppColors.cardBg,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+        border: Border.all(color: AppColors.border, width: 0.8),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(16),
@@ -246,8 +243,8 @@ class _TgTile extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        splashColor: Colors.white.withValues(alpha: 0.08),
-        highlightColor: Colors.white.withValues(alpha: 0.04),
+        splashColor: AppColors.textPrimary.withValues(alpha: 0.08),
+        highlightColor: AppColors.textPrimary.withValues(alpha: 0.04),
         child: Column(
           children: [
             Padding(
@@ -272,8 +269,8 @@ class _TgTile extends StatelessWidget {
                       children: [
                         Text(
                           title,
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: AppColors.textPrimary,
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
                           ),
@@ -281,8 +278,8 @@ class _TgTile extends StatelessWidget {
                         const SizedBox(height: 2),
                         Text(
                           subtitle,
-                          style: const TextStyle(
-                            color: Color(0xFF8E9AA8),
+                          style: TextStyle(
+                            color: AppColors.textSecondary,
                             fontSize: 11.5,
                           ),
                         ),
@@ -293,13 +290,13 @@ class _TgTile extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF232E3C),
+                        color: AppColors.chipBg,
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
                         trailingBadge!,
-                        style: const TextStyle(
-                          color: Color(0xFF2AABEE),
+                        style: TextStyle(
+                          color: AppColors.accent,
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
                         ),
@@ -308,14 +305,14 @@ class _TgTile extends StatelessWidget {
                   ],
                   if (onTap != null) ...[
                     const SizedBox(width: 8),
-                    const Icon(Icons.chevron_right_rounded, color: Color(0xFF5E6B78), size: 19),
+                    Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary, size: 19),
                   ],
                 ],
               ),
             ),
             if (!isLast)
-              const Divider(
-                color: Color(0xFF232E3C),
+              Divider(
+                color: AppColors.border,
                 height: 1,
                 indent: 60,
                 endIndent: 0,

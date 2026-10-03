@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../models/channel_model.dart';
 import '../../models/link_model.dart';
@@ -11,6 +12,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/album_provider.dart';
 import '../../providers/favourite_channels_provider.dart';
 import '../../providers/theme_provider.dart';
+import '../../providers/direct_chat_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/cloudflare_db_service.dart';
 import '../../services/iptv_service.dart';
@@ -30,10 +32,14 @@ import '../player/video_player_screen.dart';
 import '../watch_party/watch_party_lobby_screen.dart';
 import '../chat/direct_chat_list_screen.dart';
 import '../hd_movies/hd_movies_screen.dart';
+import '../study/study_home_screen.dart';
+import '../study/batch_detail_screen.dart';
+import '../../providers/study_course_provider.dart';
+import '../../models/study_models.dart';
 import 'history_screen.dart';
 
 class HomeFeedScreen extends StatefulWidget {
-  final Function(int)? onSelectTab;
+  final void Function(int)? onSelectTab;
   const HomeFeedScreen({super.key, this.onSelectTab});
 
   @override
@@ -144,9 +150,9 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
+        title: Text(
           "Delete Uploaded Link?",
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+          style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold),
         ),
         content: Text(
           "Are you sure you want to delete '${item.title}'? This action cannot be undone.",
@@ -184,6 +190,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
   Widget build(BuildContext context) {
     final linkProvider = context.watch<LinkProvider>();
     final authUser = context.watch<AuthProvider>().userModel;
+    final isAdmin = context.watch<AuthProvider>().isAdmin;
     final publicLinks = linkProvider.filteredPublicLinks;
     final history = linkProvider.watchHistoryLinks.take(10).toList();
 
@@ -194,6 +201,68 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
     final isDesktop = ResponsiveUtil.isDesktop(context);
     final bool isSearchActive = linkProvider.searchQuery.isNotEmpty ||
         (_isSearching && _searchController.text.trim().isNotEmpty);
+
+    // Filter root public albums (excluding sub-albums) by search query if active and deduplicate by ID
+    final Set<String> seenAlbumIds = {};
+    final List<AlbumModel> filteredPublicAlbums = [];
+    for (final album in albumProvider.getFilteredRootPublicAlbums(linkProvider.allRawLinks)) {
+      if (!seenAlbumIds.contains(album.id)) {
+        seenAlbumIds.add(album.id);
+        if (linkProvider.searchQuery.isNotEmpty) {
+          final query = linkProvider.searchQuery.toLowerCase();
+          final matches = album.title.toLowerCase().contains(query) ||
+              album.userName.toLowerCase().contains(query) ||
+              album.description.toLowerCase().contains(query);
+          if (matches) filteredPublicAlbums.add(album);
+        } else {
+          filteredPublicAlbums.add(album);
+        }
+      }
+    }
+
+    // Sort: Pinned items bubble to TOP
+    final sortedLinks = [...publicLinks];
+    sortedLinks.sort((a, b) {
+      final aPinned = _pinnedFeedIds.contains(a.id);
+      final bPinned = _pinnedFeedIds.contains(b.id);
+      if (aPinned && !bPinned) return -1;
+      if (!aPinned && bPinned) return 1;
+      if (aPinned && bPinned) {
+        return _pinnedFeedIds.indexOf(a.id).compareTo(_pinnedFeedIds.indexOf(b.id));
+      }
+      return 0;
+    });
+
+    final sortedAlbums = [...filteredPublicAlbums];
+    sortedAlbums.sort((a, b) {
+      final aPinned = _pinnedFeedIds.contains(a.id);
+      final bPinned = _pinnedFeedIds.contains(b.id);
+      if (aPinned && !bPinned) return -1;
+      if (!aPinned && bPinned) return 1;
+      if (aPinned && bPinned) {
+        return _pinnedFeedIds.indexOf(a.id).compareTo(_pinnedFeedIds.indexOf(b.id));
+      }
+      return 0;
+    });
+
+    // Build interleaved feed items (videos + public albums)
+    final List<_FeedEntry> feedEntries = [];
+    int linkIdx = 0;
+    int albumIdx = 0;
+    while (linkIdx < sortedLinks.length || albumIdx < sortedAlbums.length) {
+      for (int i = 0; i < 3 && linkIdx < sortedLinks.length; i++) {
+        feedEntries.add(_FeedEntry(link: sortedLinks[linkIdx++]));
+      }
+      if (albumIdx < sortedAlbums.length) {
+        feedEntries.add(_FeedEntry(album: sortedAlbums[albumIdx++]));
+      }
+      if (linkIdx >= sortedLinks.length && albumIdx < sortedAlbums.length) {
+        feedEntries.add(_FeedEntry(album: sortedAlbums[albumIdx++]));
+      }
+    }
+
+    final int columns = ResponsiveUtil.getFeedGridColumns(context);
+    final double hPad = ResponsiveUtil.horizontalPadding(context);
 
     return PopScope(
       canPop: !_isSearching && linkProvider.searchQuery.isEmpty && _searchController.text.trim().isEmpty,
@@ -213,7 +282,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
         body: SafeArea(
           child: Stack(
           children: [
-            // â”€â”€ Scrollable Feed â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+            // ── Scrollable Feed ──────────────────────────────────────────
             NotificationListener<ScrollNotification>(
               onNotification: (scrollNotification) {
                 if (scrollNotification is ScrollEndNotification) {
@@ -231,10 +300,10 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                 scrollCacheExtent: const ScrollCacheExtent.pixels(1000.0),
                 controller: _scrollController,
                 slivers: [
-                // Spacer for floating header on mobile, or compact top spacing on desktop
-                SliverToBoxAdapter(child: SizedBox(height: isDesktop ? 14 : (_isSearching ? 68 : 64))),
+                // Spacer for normal top header on mobile, or compact top spacing on desktop
+                SliverToBoxAdapter(child: SizedBox(height: isDesktop ? 16 : 60)),
 
-                // â”€â”€ Stationary Desktop Category Pills Bar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+                // ── Stationary Desktop Category Pills Bar ──────────────────
                 if (isDesktop && !isSearchActive)
                   SliverToBoxAdapter(
                     child: Padding(
@@ -284,13 +353,13 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                     ),
                   ),
 
-                // â”€â”€ Instagram-Style Story Bar (YouTube & Live TV Channels) â”€â”€
+                // ── Instagram-Style Story Bar (YouTube & Live TV Channels) ──
                 if (!isSearchActive)
                   const SliverToBoxAdapter(
                     child: _InstagramStoryBar(),
                   ),
 
-                // â”€â”€ Quick Feature Navigation Grid (Albums & My Recent Added) â”€â”€
+                // ── Quick Feature Navigation Grid (Albums & My Recent Added) ──
                 if (!isSearchActive) ...[
                   SliverToBoxAdapter(
                     child: _HomeNavigationGrid(onSelectTab: widget.onSelectTab),
@@ -298,14 +367,22 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                   const SliverToBoxAdapter(child: SizedBox(height: 4)),
                 ],
 
-                // â”€â”€ Favourite Channels Section â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+                // ── Featured PW Study Courses & Batches ─────────────────────
+                if (!isSearchActive) ...[
+                  const SliverToBoxAdapter(
+                    child: _FeaturedPwBatchesSection(),
+                  ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 6)),
+                ],
+
+                // ── Favourite Channels Section ──────────────────────────────
                 if (!isSearchActive && favouriteChannels.isNotEmpty) ...[
                   SliverToBoxAdapter(
                     child: _SectionHeader(
                       icon: Icons.favorite_rounded,
                       title: "Favourite Channels",
-                      subtitle: "${favouriteChannels.length} channels",
-                      color: AppColors.primary,
+                      subtitle: "${favouriteChannels.length} saved channels",
+                      color: const Color(0xFFF43F5E),
                     ),
                   ),
                   SliverToBoxAdapter(
@@ -328,14 +405,16 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                   const SliverToBoxAdapter(child: SizedBox(height: 6)),
                 ],
 
-                // â”€â”€ History Section â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+                // ── History Section ──────────────────────────────────────────
                 if (!isSearchActive && history.isNotEmpty) ...[
                   SliverToBoxAdapter(
                     child: _SectionHeader(
                       icon: Icons.history_rounded,
                       title: "Recently Viewed",
-                      subtitle: "${history.length} videos",
-                      color: AppColors.primary,
+                      subtitle: "${history.length} recent streams",
+                      color: const Color(0xFF818CF8),
+                      actionLabel: "History",
+                      actionIcon: Icons.history_rounded,
                       onViewAll: () => Navigator.push(
                         context,
                         MaterialPageRoute(
@@ -355,7 +434,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                           link: history[index],
                           badge: "WATCH",
                           badgeIcon: Icons.play_arrow_rounded,
-                          badgeColor: AppColors.primary,
+                          badgeColor: const Color(0xFF38BDF8),
                           onTap: () => _openPlayer(context, history[index]),
                         ),
                       ),
@@ -364,15 +443,15 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                   const SliverToBoxAdapter(child: SizedBox(height: 6)),
                 ],
 
-                // â”€â”€ All Links / Search Results Section Header â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+                // ── All Links / Search Results Section Header ────────────────────────
                 SliverToBoxAdapter(
                   child: _SectionHeader(
                     icon: isSearchActive ? Icons.search_rounded : Icons.public_rounded,
                     title: isSearchActive ? "Search Results" : "Public Feed",
                     subtitle: isSearchActive
                         ? "Showing ${publicLinks.length} items matching '${linkProvider.searchQuery}'"
-                        : "${publicLinks.length} items â€¢ Random Mix",
-                    color: AppColors.primary,
+                        : "${publicLinks.length} items • Fresh Stream Mix",
+                    color: const Color(0xFF38BDF8),
                     actionLabel: isSearchActive ? null : "Shuffle",
                     actionIcon: isSearchActive ? null : Icons.shuffle_rounded,
                     onViewAll: isSearchActive
@@ -389,570 +468,551 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                   ),
                 ),
 
-                // â”€â”€ Public Feed List (Video Links + Public Albums Interspersed) â”€â”€
-                Builder(
-                  builder: (context) {
-                    final isAdmin = context.watch<AuthProvider>().isAdmin;
-
-                    // Filter root public albums (excluding sub-albums) by search query if active and deduplicate by ID
-                    final Set<String> seenAlbumIds = {};
-                    final List<AlbumModel> filteredPublicAlbums = [];
-                    for (final album in albumProvider.getFilteredRootPublicAlbums(linkProvider.allRawLinks)) {
-                      if (!seenAlbumIds.contains(album.id)) {
-                        seenAlbumIds.add(album.id);
-                        if (linkProvider.searchQuery.isNotEmpty) {
-                          final query = linkProvider.searchQuery.toLowerCase();
-                          final matches = album.title.toLowerCase().contains(query) ||
-                              album.userName.toLowerCase().contains(query) ||
-                              album.description.toLowerCase().contains(query);
-                          if (matches) filteredPublicAlbums.add(album);
-                        } else {
-                          filteredPublicAlbums.add(album);
-                        }
-                      }
-                    }
-
-                    if (linkProvider.isLoading && publicLinks.isEmpty && filteredPublicAlbums.isEmpty) {
-                      return SliverPadding(
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        sliver: SliverList(
-                          delegate: SliverChildListDelegate(
-                            const [
-                              SkeletonLinkCard(),
-                              SkeletonAlbumCard(),
-                              SkeletonLinkCard(),
-                              SkeletonLinkCard(),
+                // ── Public Feed List (Video Links + Public Albums Interspersed) ──
+                if (linkProvider.isLoading && publicLinks.isEmpty && filteredPublicAlbums.isEmpty)
+                  SliverPadding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    sliver: SliverList(
+                      delegate: SliverChildListDelegate(
+                        const [
+                          SkeletonLinkCard(),
+                          SkeletonAlbumCard(),
+                          SkeletonLinkCard(),
+                          SkeletonLinkCard(),
+                        ],
+                      ),
+                    ),
+                  )
+                else if (feedEntries.isEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isDesktop ? hPad : 16,
+                        vertical: isDesktop ? 32 : 36,
+                      ),
+                      child: Center(
+                        child: Container(
+                          constraints: const BoxConstraints(maxWidth: 540),
+                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+                          decoration: BoxDecoration(
+                            color: AppColors.cardBg,
+                            borderRadius: BorderRadius.circular(24),
+                            border: Border.all(
+                              color: AppColors.glassBorder,
+                              width: 1.2,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppColors.shadowColor,
+                                blurRadius: 20,
+                                offset: const Offset(0, 8),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 64,
+                                height: 64,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      const Color(0xFF38BDF8).withValues(alpha: 0.2),
+                                      const Color(0xFF0284C7).withValues(alpha: 0.08),
+                                    ],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  ),
+                                  border: Border.all(
+                                    color: const Color(0xFF38BDF8).withValues(alpha: 0.35),
+                                    width: 1.2,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: const Color(0xFF38BDF8).withValues(alpha: 0.2),
+                                      blurRadius: 16,
+                                      spreadRadius: 1,
+                                    ),
+                                  ],
+                                ),
+                                child: const Center(
+                                  child: Icon(
+                                    Icons.play_circle_outline_rounded,
+                                    size: 32,
+                                    color: Color(0xFF38BDF8),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              Text(
+                                "No items available in '${linkProvider.selectedCategory}'",
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: AppColors.textPrimary,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                "Explore HD Movies, stream Live TV channels, or extract your own video streams to get started.",
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: AppColors.textSecondary,
+                                  fontSize: 13,
+                                  height: 1.45,
+                                ),
+                              ),
+                              const SizedBox(height: 22),
+                              Wrap(
+                                spacing: 12,
+                                runSpacing: 10,
+                                alignment: WrapAlignment.center,
+                                children: [
+                                  ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFFE50914),
+                                      foregroundColor: Colors.white,
+                                      elevation: 4,
+                                      shadowColor: const Color(0xFFE50914).withValues(alpha: 0.4),
+                                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                    ),
+                                    icon: const Icon(Icons.movie_filter_rounded, size: 18),
+                                    label: const Text(
+                                      "HD Movies",
+                                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                                    ),
+                                    onPressed: () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(builder: (_) => const HdMoviesScreen()),
+                                    ),
+                                  ),
+                                  ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFFFF8C00),
+                                      foregroundColor: Colors.white,
+                                      elevation: 4,
+                                      shadowColor: const Color(0xFFFF8C00).withValues(alpha: 0.4),
+                                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                    ),
+                                    icon: const Icon(Icons.live_tv_rounded, size: 18),
+                                    label: const Text(
+                                      "Live TV",
+                                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                                    ),
+                                    onPressed: () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(builder: (_) => const LiveTvScreen()),
+                                    ),
+                                  ),
+                                  if (linkProvider.selectedCategory != "All")
+                                    OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: const Color(0xFF38BDF8),
+                                        side: const BorderSide(color: Color(0xFF38BDF8), width: 1.2),
+                                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                      ),
+                                      icon: const Icon(Icons.refresh_rounded, size: 17),
+                                      label: const Text(
+                                        "Show All",
+                                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                                      ),
+                                      onPressed: () => linkProvider.setCategory("All"),
+                                    ),
+                                ],
+                              ),
                             ],
                           ),
                         ),
-                      );
-                    }
-
-                    // â”€â”€ Sort: Pinned items bubble to TOP â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-                    final sortedLinks = [...publicLinks];
-                    sortedLinks.sort((a, b) {
-                      final aPinned = _pinnedFeedIds.contains(a.id);
-                      final bPinned = _pinnedFeedIds.contains(b.id);
-                      if (aPinned && !bPinned) return -1;
-                      if (!aPinned && bPinned) return 1;
-                      // Within pinned, respect insertion order (first pinned = first in list)
-                      if (aPinned && bPinned) {
-                        return _pinnedFeedIds.indexOf(a.id).compareTo(_pinnedFeedIds.indexOf(b.id));
-                      }
-                      return 0;
-                    });
-                    final sortedAlbums = [...filteredPublicAlbums];
-                    sortedAlbums.sort((a, b) {
-                      final aPinned = _pinnedFeedIds.contains(a.id);
-                      final bPinned = _pinnedFeedIds.contains(b.id);
-                      if (aPinned && !bPinned) return -1;
-                      if (!aPinned && bPinned) return 1;
-                      if (aPinned && bPinned) {
-                        return _pinnedFeedIds.indexOf(a.id).compareTo(_pinnedFeedIds.indexOf(b.id));
-                      }
-                      return 0;
-                    });
-
-                    // Build feed entries list (links + albums interspersed)
-                    final List<_FeedEntry> feedEntries = [];
-
-                    if (linkProvider.selectedCategory == "Albums") {
-                      for (final album in sortedAlbums) {
-                        feedEntries.add(_FeedEntry(album: album));
-                      }
-                    } else {
-                      int albumIdx = 0;
-                      for (int i = 0; i < sortedLinks.length; i++) {
-                        feedEntries.add(_FeedEntry(link: sortedLinks[i]));
-                        if ((i + 1) % 4 == 0 && albumIdx < sortedAlbums.length) {
-                          feedEntries.add(_FeedEntry(album: sortedAlbums[albumIdx]));
-                          albumIdx++;
-                        }
-                      }
-                      if (sortedLinks.isEmpty && sortedAlbums.isNotEmpty) {
-                        for (final album in sortedAlbums) {
-                          feedEntries.add(_FeedEntry(album: album));
-                        }
-                      }
-                    }
-
-                    if (feedEntries.isEmpty) {
-                      final double hPad = ResponsiveUtil.horizontalPadding(context);
-                      return SliverToBoxAdapter(
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: isDesktop ? hPad : 20,
-                            vertical: isDesktop ? 32 : 40,
-                          ),
-                          child: Center(
-                            child: Container(
-                              constraints: const BoxConstraints(maxWidth: 560),
-                              padding: EdgeInsets.all(isDesktop ? 28 : 20),
-                              decoration: BoxDecoration(
-                                color: isDesktop ? const Color(0xFF141824) : Colors.transparent,
-                                borderRadius: BorderRadius.circular(20),
-                                border: isDesktop
-                                    ? Border.all(color: const Color(0xFF232E3C), width: 1)
-                                    : null,
-                              ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 58,
-                                    height: 58,
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF2AABEE).withValues(alpha: 0.15),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: const Center(
-                                      child: Icon(Icons.video_library_rounded, size: 28, color: Color(0xFF2AABEE)),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 14),
-                                  Text(
-                                    "No items available in '${linkProvider.selectedCategory}'",
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 15.5,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    "Explore HD Movies, stream Live TV channels, or extract your own video links.",
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      color: AppColors.textSecondary,
-                                      fontSize: 12.5,
-                                      height: 1.4,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 18),
-                                  Wrap(
-                                    spacing: 10,
-                                    runSpacing: 10,
-                                    alignment: WrapAlignment.center,
-                                    children: [
-                                      ElevatedButton.icon(
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: const Color(0xFFE50914),
-                                          foregroundColor: Colors.white,
-                                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                        ),
-                                        icon: const Icon(Icons.movie_filter_rounded, size: 17),
-                                        label: const Text("HD Movies", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
-                                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HdMoviesScreen())),
-                                      ),
-                                      
-                                      ElevatedButton.icon(
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: const Color(0xFFFF8C00),
-                                          foregroundColor: Colors.white,
-                                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                        ),
-                                        icon: const Icon(Icons.live_tv_rounded, size: 17),
-                                        label: const Text("Live TV", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
-                                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LiveTvScreen())),
-                                      ),
-                                      if (linkProvider.selectedCategory != "All")
-                                        OutlinedButton.icon(
-                                          style: OutlinedButton.styleFrom(
-                                            foregroundColor: const Color(0xFF2AABEE),
-                                            side: const BorderSide(color: Color(0xFF2AABEE)),
-                                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                          ),
-                                          icon: const Icon(Icons.refresh_rounded, size: 16),
-                                          label: const Text("Show All", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
-                                          onPressed: () => linkProvider.setCategory("All"),
-                                        ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    }
-
-                    final int columns = ResponsiveUtil.getFeedGridColumns(context);
-                    final double hPad = ResponsiveUtil.horizontalPadding(context);
-
-                    if (columns > 1) {
-                      return SliverPadding(
-                        padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 8),
-                        sliver: SliverGrid(
-                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: columns,
-                            crossAxisSpacing: 16,
-                            mainAxisSpacing: 16,
-                            mainAxisExtent: ResponsiveUtil.getFeedCardMainAxisExtent(context),
-                          ),
-                          delegate: SliverChildBuilderDelegate(
-                            (context, index) {
-                              final entry = feedEntries[index];
-                              Widget child;
-                              if (entry.link != null) {
-                                final item = entry.link!;
-                                final isPinned = _pinnedFeedIds.contains(item.id);
-                                final isOwner = item.userId == authUser.uid;
-                                child = LinkCard(
-                                  link: item,
-                                  inGrid: true,
-                                  isOwner: isOwner,
-                                  showManagementOptions: isOwner,
-                                  onExtractTap: () => _triggerExtract(context, item),
-                                  onEditTap: isOwner ? () => showEditLinkDialog(context, item) : null,
-                                  onDeleteTap: isOwner ? () => _confirmDeleteLink(context, item) : null,
-                                  showPublicPinOption: isAdmin,
-                                  isPublicPinned: isPinned,
-                                  onTogglePublicPin: isAdmin
-                                      ? () => _togglePinFeedItem(context, item.id)
-                                      : null,
-                                );
-                              } else {
-                                final album = entry.album!;
-                                final isPinned = _pinnedFeedIds.contains(album.id);
-                                child = AlbumCard(
-                                  album: album,
-                                  isGrid: true,
-                                  showPublicPinOption: isAdmin,
-                                  isPublicPinned: isPinned,
-                                  onTogglePublicPin: isAdmin
-                                      ? () => _togglePinFeedItem(context, album.id)
-                                      : null,
-                                );
-                              }
-                              return _FeedItemAnimator(
-                                index: index,
-                                child: child,
-                              );
-                            },
-                            childCount: feedEntries.length,
-                            addAutomaticKeepAlives: true,
-                            addRepaintBoundaries: true,
-                          ),
-                        ),
-                      );
-                    }
-
-                    return SliverPadding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                      sliver: SliverList(
-                        delegate: SliverChildBuilderDelegate(
-                          (context, index) {
-                            final entry = feedEntries[index];
-                            Widget child;
-                            if (entry.link != null) {
-                              final item = entry.link!;
-                              final isPinned = _pinnedFeedIds.contains(item.id);
-                              final isOwner = item.userId == authUser.uid;
-                              child = LinkCard(
-                                link: item,
-                                isOwner: isOwner,
-                                showManagementOptions: isOwner,
-                                onExtractTap: () => _triggerExtract(context, item),
-                                onEditTap: isOwner ? () => showEditLinkDialog(context, item) : null,
-                                onDeleteTap: isOwner ? () => _confirmDeleteLink(context, item) : null,
+                      ),
+                    ),
+                  )
+                else if (columns > 1)
+                  SliverPadding(
+                    padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 8),
+                    sliver: SliverGrid(
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: columns,
+                        crossAxisSpacing: 16,
+                        mainAxisSpacing: 16,
+                        mainAxisExtent: ResponsiveUtil.getFeedCardMainAxisExtent(context),
+                      ),
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) {
+                          final entry = feedEntries[index];
+                          Widget child;
+                          if (entry.link != null) {
+                            final item = entry.link!;
+                            final isPinned = _pinnedFeedIds.contains(item.id);
+                            final isOwner = item.userId == authUser.uid;
+                            child = LinkCard(
+                              link: item,
+                              inGrid: true,
+                              isOwner: isOwner,
+                              showManagementOptions: isOwner,
+                              onExtractTap: () => _triggerExtract(context, item),
+                              onEditTap: isOwner ? () => showEditLinkDialog(context, item) : null,
+                              onDeleteTap: isOwner ? () => _confirmDeleteLink(context, item) : null,
+                              showPublicPinOption: isAdmin,
+                              isPublicPinned: isPinned,
+                              onTogglePublicPin: isAdmin
+                                  ? () => _togglePinFeedItem(context, item.id)
+                                  : null,
+                            );
+                          } else {
+                            final album = entry.album!;
+                            final isPinned = _pinnedFeedIds.contains(album.id);
+                            child = AlbumCard(
+                              album: album,
+                              isGrid: true,
+                              showPublicPinOption: isAdmin,
+                              isPublicPinned: isPinned,
+                              onTogglePublicPin: isAdmin
+                                  ? () => _togglePinFeedItem(context, album.id)
+                                  : null,
+                            );
+                          }
+                          return _FeedItemAnimator(
+                            index: index,
+                            child: child,
+                          );
+                        },
+                        childCount: feedEntries.length,
+                        addAutomaticKeepAlives: true,
+                        addRepaintBoundaries: true,
+                      ),
+                    ),
+                  )
+                else
+                  SliverPadding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                    sliver: SliverList(
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) {
+                          final entry = feedEntries[index];
+                          Widget child;
+                          if (entry.link != null) {
+                            final item = entry.link!;
+                            final isPinned = _pinnedFeedIds.contains(item.id);
+                            final isOwner = item.userId == authUser.uid;
+                            child = LinkCard(
+                              link: item,
+                              isOwner: isOwner,
+                              showManagementOptions: isOwner,
+                              onExtractTap: () => _triggerExtract(context, item),
+                              onEditTap: isOwner ? () => showEditLinkDialog(context, item) : null,
+                              onDeleteTap: isOwner ? () => _confirmDeleteLink(context, item) : null,
+                              showPublicPinOption: isAdmin,
+                              isPublicPinned: isPinned,
+                              onTogglePublicPin: isAdmin
+                                  ? () => _togglePinFeedItem(context, item.id)
+                                  : null,
+                            );
+                          } else {
+                            final album = entry.album!;
+                            final isPinned = _pinnedFeedIds.contains(album.id);
+                            child = Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: AlbumCard(
+                                album: album,
                                 showPublicPinOption: isAdmin,
                                 isPublicPinned: isPinned,
                                 onTogglePublicPin: isAdmin
-                                    ? () => _togglePinFeedItem(context, item.id)
+                                    ? () => _togglePinFeedItem(context, album.id)
                                     : null,
-                              );
-                            } else {
-                              final album = entry.album!;
-                              final isPinned = _pinnedFeedIds.contains(album.id);
-                              child = Padding(
-                                padding: const EdgeInsets.only(bottom: 12),
-                                child: AlbumCard(
-                                  album: album,
-                                  showPublicPinOption: isAdmin,
-                                  isPublicPinned: isPinned,
-                                  onTogglePublicPin: isAdmin
-                                      ? () => _togglePinFeedItem(context, album.id)
-                                      : null,
-                                ),
-                              );
-                            }
-                            // Staggered fade-in animation
-                            return _FeedItemAnimator(
-                              index: index,
-                              child: child,
+                              ),
                             );
-                          },
-                          childCount: feedEntries.length,
-                          addAutomaticKeepAlives: true,
-                          addRepaintBoundaries: true,
-                        ),
+                          }
+                          return _FeedItemAnimator(
+                            index: index,
+                            child: child,
+                          );
+                        },
+                        childCount: feedEntries.length,
+                        addAutomaticKeepAlives: true,
+                        addRepaintBoundaries: true,
                       ),
-                    );
-                  },
-                ),
+                    ),
+                  ),
 
                 const SliverToBoxAdapter(child: SizedBox(height: 20)),
               ],
             ),
           ),
 
-            // â”€â”€ Floating Glassmorphic Dynamic Island Header (Mobile Only) â”€â”€
+            // ── Standard Full-Width Top Header (Mobile Only) ────────
             if (!isDesktop)
               ValueListenableBuilder<bool>(
                 valueListenable: _headerVisibleNotifier,
                 builder: (context, isHeaderVisible, child) {
-                return AnimatedPositioned(
-                  duration: const Duration(milliseconds: 250),
-                  curve: Curves.easeInOut,
-                  top: isHeaderVisible ? 6 : -140,
-                  left: 12,
-                  right: 12,
-                  child: child!,
-                );
-              },
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(22),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 9),
-                    decoration: BoxDecoration(
-                      color: AppColors.surface.withValues(alpha: 0.85),
-                      borderRadius: BorderRadius.circular(22),
-                      border: Border.all(
-                        color: AppColors.primaryLight.withValues(alpha: 0.35),
-                        width: 1,
+                  return AnimatedPositioned(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeInOut,
+                    top: isHeaderVisible ? 0 : -75,
+                    left: 0,
+                    right: 0,
+                    child: child!,
+                  );
+                },
+                child: ClipRect(
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                    child: Container(
+                      height: 58,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: theme.backgroundColor.withValues(alpha: 0.94),
+                        border: Border(
+                          bottom: BorderSide(
+                            color: theme.glassBorderColor.withValues(alpha: 0.5),
+                            width: 1.0,
+                          ),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.shadowColor,
+                            blurRadius: 14,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
                       ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.5),
-                          blurRadius: 20,
-                          spreadRadius: 1,
-                          offset: const Offset(0, 6),
-                        ),
-                        BoxShadow(
-                          color: AppColors.primary.withValues(alpha: 0.25),
-                          blurRadius: 12,
-                          spreadRadius: -2,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // Dynamic Animated Header Row (Title vs Styled Search Bar)
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 250),
-                          transitionBuilder: (Widget child, Animation<double> animation) {
-                            return FadeTransition(
-                              opacity: animation,
-                              child: SizeTransition(
-                                sizeFactor: animation,
-                                alignment: Alignment.center,
-                                child: child,
-                              ),
-                            );
-                          },
-                          child: _isSearching
-                              ? KeyedSubtree(
-                                  key: const ValueKey('search_active'),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(vertical: 2),
-                                    child: Row(
-                                      children: [
-                                        const Icon(
-                                          Icons.search_rounded,
-                                          color: Color(0xFF2AABEE),
-                                          size: 20,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: TextField(
-                                            controller: _searchController,
-                                            autofocus: true,
-                                            onChanged: (val) {
-                                              setState(() {
-                                                linkProvider.setSearchQuery(val);
-                                              });
-                                              if (val.trim().isNotEmpty &&
-                                                  _scrollController.hasClients &&
-                                                  _scrollController.offset > 0) {
-                                                _scrollController.animateTo(
-                                                  0,
-                                                  duration: const Duration(milliseconds: 250),
-                                                  curve: Curves.easeOut,
-                                                );
-                                              }
-                                            },
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 13.5,
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                            decoration: const InputDecoration(
-                                              hintText: "Search videos, MP4 links, albums...",
-                                              hintStyle: TextStyle(
-                                                color: Color(0xFF8E9BAE),
-                                                fontSize: 12.5,
-                                              ),
-                                              border: InputBorder.none,
-                                              enabledBorder: InputBorder.none,
-                                              focusedBorder: InputBorder.none,
-                                              isDense: true,
-                                              contentPadding: EdgeInsets.symmetric(vertical: 6),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 220),
+                            transitionBuilder: (Widget child, Animation<double> animation) {
+                              return FadeTransition(
+                                opacity: animation,
+                                child: SizeTransition(
+                                  sizeFactor: animation,
+                                  alignment: Alignment.center,
+                                  child: child,
+                                ),
+                              );
+                            },
+                            child: _isSearching
+                                ? KeyedSubtree(
+                                    key: const ValueKey('search_active'),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(vertical: 2),
+                                      child: Row(
+                                        children: [
+                                          Padding(
+                                            padding: const EdgeInsets.only(left: 2, right: 8),
+                                            child: Icon(
+                                              Icons.search_rounded,
+                                              color: theme.primaryColor,
+                                              size: 20,
                                             ),
                                           ),
-                                        ),
-                                        if (_searchController.text.isNotEmpty)
+                                          Expanded(
+                                            child: TextField(
+                                              controller: _searchController,
+                                              autofocus: true,
+                                              onChanged: (val) {
+                                                setState(() {
+                                                  linkProvider.setSearchQuery(val);
+                                                });
+                                                if (val.trim().isNotEmpty &&
+                                                    _scrollController.hasClients &&
+                                                    _scrollController.offset > 0) {
+                                                  _scrollController.animateTo(
+                                                    0,
+                                                    duration: const Duration(milliseconds: 250),
+                                                    curve: Curves.easeOut,
+                                                  );
+                                                }
+                                              },
+                                              style: TextStyle(
+                                                color: AppColors.textPrimary,
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                              decoration: InputDecoration(
+                                                hintText: "Search videos, MP4 links, albums...",
+                                                hintStyle: TextStyle(
+                                                  color: AppColors.textMuted,
+                                                  fontSize: 13,
+                                                ),
+                                                border: InputBorder.none,
+                                                enabledBorder: InputBorder.none,
+                                                focusedBorder: InputBorder.none,
+                                                isDense: true,
+                                                contentPadding: const EdgeInsets.symmetric(vertical: 6),
+                                              ),
+                                            ),
+                                          ),
+                                          if (_searchController.text.isNotEmpty)
+                                            GestureDetector(
+                                              onTap: () {
+                                                _searchController.clear();
+                                                linkProvider.setSearchQuery("");
+                                                setState(() {});
+                                              },
+                                              child: Padding(
+                                                padding: const EdgeInsets.symmetric(horizontal: 6),
+                                                child: Icon(
+                                                  Icons.close_rounded,
+                                                  color: AppColors.textMuted,
+                                                  size: 18,
+                                                ),
+                                              ),
+                                            ),
+                                          const SizedBox(width: 4),
                                           GestureDetector(
                                             onTap: () {
-                                              _searchController.clear();
+                                              FocusScope.of(context).unfocus();
+                                              setState(() {
+                                                _isSearching = false;
+                                                _searchController.clear();
+                                              });
                                               linkProvider.setSearchQuery("");
-                                              setState(() {});
                                             },
-                                            child: const Padding(
-                                              padding: EdgeInsets.symmetric(horizontal: 6),
-                                              child: Icon(
-                                                Icons.close_rounded,
-                                                color: Color(0xFF8E9BAE),
-                                                size: 18,
+                                            child: Padding(
+                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                              child: Text(
+                                                "Cancel",
+                                                style: TextStyle(
+                                                  color: theme.primaryColor,
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
                                               ),
                                             ),
                                           ),
-                                        const SizedBox(width: 6),
+                                        ],
+                                      ),
+                                    ),
+                                  )
+                                : KeyedSubtree(
+                                    key: const ValueKey('header_normal'),
+                                    child: Row(
+                                      children: [
+                                        const _StylishHeyEVTitle(),
+                                        const Spacer(),
+                                        // Search Button
                                         GestureDetector(
-                                          onTap: () {
-                                            FocusScope.of(context).unfocus();
-                                            setState(() {
-                                              _isSearching = false;
-                                              _searchController.clear();
-                                            });
-                                            linkProvider.setSearchQuery("");
-                                          },
+                                          onTap: () => setState(() => _isSearching = true),
                                           child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                                horizontal: 12, vertical: 5),
+                                            width: 38,
+                                            height: 38,
+                                            margin: const EdgeInsets.only(right: 8),
                                             decoration: BoxDecoration(
-                                              color: const Color(0xFF0E1621),
-                                              borderRadius: BorderRadius.circular(14),
+                                              color: theme.cardBgColor,
+                                              borderRadius: BorderRadius.circular(12),
                                               border: Border.all(
-                                                color: const Color(0xFF232E3C),
-                                                width: 0.8,
+                                                color: theme.glassBorderColor,
+                                                width: 1.0,
                                               ),
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: theme.primaryColor.withValues(alpha: 0.12),
+                                                  blurRadius: 8,
+                                                  offset: const Offset(0, 2),
+                                                ),
+                                              ],
                                             ),
-                                            child: const Text(
-                                              "Cancel",
-                                              style: TextStyle(
-                                                color: Color(0xFF2AABEE),
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.bold,
+                                            child: Center(
+                                              child: Icon(
+                                                Icons.search_rounded,
+                                                color: theme.primaryColor,
+                                                size: 20,
                                               ),
                                             ),
                                           ),
+                                        ),
+                                        // Direct Chat Button with Realtime Unread Count Badge
+                                        Consumer<DirectChatProvider>(
+                                          builder: (context, chatProv, _) {
+                                            final unreadCount = chatProv.getTotalUnreadCount(authUser.uid);
+                                            return GestureDetector(
+                                              onTap: () {
+                                                Navigator.of(context).push(
+                                                  MaterialPageRoute(
+                                                    builder: (_) => const DirectChatListScreen(),
+                                                  ),
+                                                );
+                                              },
+                                              child: Stack(
+                                                clipBehavior: Clip.none,
+                                                children: [
+                                                  Container(
+                                                    width: 38,
+                                                    height: 38,
+                                                    decoration: BoxDecoration(
+                                                      color: theme.cardBgColor,
+                                                      borderRadius: BorderRadius.circular(12),
+                                                      border: Border.all(
+                                                        color: theme.glassBorderColor,
+                                                        width: 1.0,
+                                                      ),
+                                                      boxShadow: [
+                                                        BoxShadow(
+                                                          color: theme.primaryColor.withValues(alpha: 0.12),
+                                                          blurRadius: 8,
+                                                          offset: const Offset(0, 2),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                    child: Center(
+                                                      child: Icon(
+                                                        Icons.chat_bubble_rounded,
+                                                        color: theme.primaryColor,
+                                                        size: 19,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  if (unreadCount > 0)
+                                                    Positioned(
+                                                      top: -3,
+                                                      right: -3,
+                                                      child: Container(
+                                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                                        decoration: BoxDecoration(
+                                                          color: const Color(0xFFEF4444),
+                                                          borderRadius: BorderRadius.circular(10),
+                                                          border: Border.all(color: theme.cardBgColor, width: 1.5),
+                                                          boxShadow: [
+                                                            BoxShadow(
+                                                              color: Colors.redAccent.withValues(alpha: 0.5),
+                                                              blurRadius: 6,
+                                                            ),
+                                                          ],
+                                                        ),
+                                                        child: Text(
+                                                          unreadCount > 99 ? "99+" : "$unreadCount",
+                                                          style: const TextStyle(
+                                                            color: Colors.white,
+                                                            fontSize: 9,
+                                                            fontWeight: FontWeight.w900,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                ],
+                                              ),
+                                            );
+                                          },
                                         ),
                                       ],
                                     ),
                                   ),
-                                )
-                              : KeyedSubtree(
-                                  key: const ValueKey('header_normal'),
-                                  child: Row(
-                                    children: [
-                                      ClipRRect(
-                                        borderRadius: BorderRadius.circular(8),
-                                        child: Image.asset(
-                                          'assets/images/image.png',
-                                          width: 28,
-                                          height: 28,
-                                          fit: BoxFit.contain,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 9),
-                                      const _AnimatedHeyEVTitle(),
-                                      const Spacer(),
-                                      // Search Button (Slightly bigger icon)
-                                      GestureDetector(
-                                        onTap: () => setState(() => _isSearching = true),
-                                        child: Container(
-                                          width: 38,
-                                          height: 38,
-                                          margin: const EdgeInsets.only(right: 8),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFF0E1621),
-                                            shape: BoxShape.circle,
-                                            border: Border.all(
-                                              color: const Color(0xFF232E3C),
-                                              width: 1.0,
-                                            ),
-                                            boxShadow: [
-                                              BoxShadow(
-                                                color: const Color(0xFF2AABEE).withValues(alpha: 0.15),
-                                                blurRadius: 6,
-                                                offset: const Offset(0, 2),
-                                              ),
-                                            ],
-                                          ),
-                                          child: const Center(
-                                            child: Icon(
-                                              Icons.search_rounded,
-                                              color: Color(0xFF2AABEE),
-                                              size: 21,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      // Direct Chat Button (Slightly bigger icon)
-                                      GestureDetector(
-                                        onTap: () {
-                                          Navigator.of(context).push(
-                                            MaterialPageRoute(builder: (_) => const DirectChatListScreen()),
-                                          );
-                                        },
-                                        child: Container(
-                                          width: 38,
-                                          height: 38,
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFF0E1621),
-                                            shape: BoxShape.circle,
-                                            border: Border.all(
-                                              color: const Color(0xFF232E3C),
-                                              width: 1.0,
-                                            ),
-                                            boxShadow: [
-                                              BoxShadow(
-                                                color: const Color(0xFF2AABEE).withValues(alpha: 0.15),
-                                                blurRadius: 6,
-                                                offset: const Offset(0, 2),
-                                              ),
-                                            ],
-                                          ),
-                                          child: const Center(
-                                            child: Icon(
-                                              Icons.chat_bubble_rounded,
-                                              color: Color(0xFF2AABEE),
-                                              size: 20,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                        ),
-                      ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
       ),
     ),
   );
@@ -1050,7 +1110,7 @@ class _FeedItemAnimatorState extends State<_FeedItemAnimator>
   }
 }
 
-// â”€â”€ Section Header Widget (Telegram Style) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Section Header Widget ──────────────────────────────────────────────
 class _SectionHeader extends StatelessWidget {
   final IconData icon;
   final String title;
@@ -1073,42 +1133,58 @@ class _SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Container(
-            width: 28,
-            height: 28,
+            width: 32,
+            height: 32,
             decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.15),
-              shape: BoxShape.circle,
+              gradient: LinearGradient(
+                colors: [
+                  color.withValues(alpha: 0.25),
+                  color.withValues(alpha: 0.08),
+                ],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: color.withValues(alpha: 0.35),
+                width: 1,
+              ),
             ),
             child: Center(
-              child: Icon(icon, color: color, size: 15),
+              child: Icon(icon, color: color, size: 16),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  title.toUpperCase(),
-                  style: const TextStyle(
-                    color: Color(0xFF2AABEE),
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 0.3,
+                  title,
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.2,
                   ),
                 ),
                 if (subtitle.isNotEmpty)
-                  Text(
-                    subtitle,
-                    style: const TextStyle(
-                      color: Color(0xFF8E9BAE),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w400,
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      subtitle,
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w400,
+                        letterSpacing: 0.1,
+                      ),
                     ),
                   ),
               ],
@@ -1118,33 +1194,40 @@ class _SectionHeader extends StatelessWidget {
             GestureDetector(
               onTap: onViewAll,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF17212B),
-                  borderRadius: BorderRadius.circular(14),
+                  color: AppColors.cardBg,
+                  borderRadius: BorderRadius.circular(18),
                   border: Border.all(
-                    color: const Color(0xFF232E3C),
-                    width: 0.8,
+                    color: color.withValues(alpha: 0.35),
+                    width: 1,
                   ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: color.withValues(alpha: 0.1),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (actionIcon != null) ...[
-                      Icon(actionIcon, color: const Color(0xFF2AABEE), size: 12),
-                      const SizedBox(width: 4),
+                      Icon(actionIcon, color: color, size: 13),
+                      const SizedBox(width: 5),
                     ],
                     Text(
                       actionLabel!,
-                      style: const TextStyle(
-                        color: Color(0xFF2AABEE),
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
+                      style: TextStyle(
+                        color: color,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     if (actionIcon == null) ...[
-                      const SizedBox(width: 3),
-                      const Icon(Icons.chevron_right_rounded, color: Color(0xFF2AABEE), size: 14),
+                      const SizedBox(width: 4),
+                      Icon(Icons.chevron_right_rounded, color: color, size: 15),
                     ],
                   ],
                 ),
@@ -1156,7 +1239,7 @@ class _SectionHeader extends StatelessWidget {
   }
 }
 
-// â”€â”€ Horizontal Scroll Card Widget (Telegram Card Style) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Horizontal Scroll Card Widget (History) ──────────────────────────
 class _HorizontalCard extends StatelessWidget {
   final LinkModel link;
   final String badge;
@@ -1179,20 +1262,20 @@ class _HorizontalCard extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 152,
+        width: 156,
         margin: const EdgeInsets.only(right: 12, bottom: 4),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(16),
-          color: const Color(0xFF17212B),
+          color: AppColors.cardBg,
           border: Border.all(
-            color: const Color(0xFF232E3C),
-            width: 0.8,
+            color: AppColors.glassBorder,
+            width: 1.0,
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.25),
+              color: AppColors.shadowColor,
               blurRadius: 8,
-              offset: const Offset(0, 3),
+              offset: const Offset(0, 4),
             ),
           ],
         ),
@@ -1212,7 +1295,6 @@ class _HorizontalCard extends StatelessWidget {
                             memCacheWidth: 400,
                           )
                         : _PlaceholderThumb(color: badgeColor),
-                    // Gradient overlay
                     Positioned.fill(
                       child: DecoratedBox(
                         decoration: BoxDecoration(
@@ -1221,14 +1303,13 @@ class _HorizontalCard extends StatelessWidget {
                             end: Alignment.bottomCenter,
                             colors: [
                               Colors.transparent,
-                              Colors.black.withValues(alpha: 0.7),
+                              Colors.black.withValues(alpha: 0.75),
                             ],
-                            stops: const [0.5, 1.0],
+                            stops: const [0.45, 1.0],
                           ),
                         ),
                       ),
                     ),
-                    // Top badge
                     Positioned(
                       top: 6,
                       left: 6,
@@ -1242,11 +1323,7 @@ class _HorizontalCard extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             if (badgeIcon != null) ...[
-                              Icon(
-                                badgeIcon,
-                                color: Colors.white,
-                                size: 9,
-                              ),
+                              Icon(badgeIcon, color: Colors.white, size: 10),
                               const SizedBox(width: 3),
                             ],
                             Text(
@@ -1262,13 +1339,13 @@ class _HorizontalCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    // Center play icon overlay
                     Center(
                       child: Container(
-                        padding: const EdgeInsets.all(6),
+                        padding: const EdgeInsets.all(7),
                         decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.5),
+                          color: Colors.black.withValues(alpha: 0.55),
                           shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white.withValues(alpha: 0.3), width: 1),
                         ),
                         child: const Icon(
                           Icons.play_arrow_rounded,
@@ -1286,9 +1363,9 @@ class _HorizontalCard extends StatelessWidget {
                   link.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 11.5,
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -1301,7 +1378,7 @@ class _HorizontalCard extends StatelessWidget {
   }
 }
 
-// â”€â”€ Placeholder Thumbnail â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Placeholder Thumbnail ─────────────────────────────────────────────
 class _PlaceholderThumb extends StatelessWidget {
   final Color color;
   const _PlaceholderThumb({required this.color});
@@ -1310,12 +1387,12 @@ class _PlaceholderThumb extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF0E1621),
+        color: AppColors.surfaceLight,
       ),
       child: Center(
         child: Icon(
           Icons.video_library_rounded,
-          color: color.withValues(alpha: 0.5),
+          color: color.withValues(alpha: 0.4),
           size: 30,
         ),
       ),
@@ -1323,7 +1400,7 @@ class _PlaceholderThumb extends StatelessWidget {
   }
 }
 
-// ── Favourite Channel Card (Modern Glassmorphic with Desktop Hover) ────────
+// ── Favourite Channel Card ────────────────────────────────────────────
 class _FavChannelCard extends StatefulWidget {
   final ChannelModel channel;
   final VoidCallback onTap;
@@ -1351,22 +1428,22 @@ class _FavChannelCardState extends State<_FavChannelCard> {
           transform: _isHovered
               ? Matrix4.translationValues(0.0, -3.0, 0.0)
               : Matrix4.identity(),
-          width: 104,
+          width: 106,
           margin: const EdgeInsets.only(right: 12, bottom: 4),
           decoration: BoxDecoration(
-            color: _isHovered ? const Color(0xFF1E2838) : const Color(0xFF131926),
+            color: _isHovered ? AppColors.surfaceLight : AppColors.cardBg,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
               color: _isHovered
                   ? Colors.orangeAccent.withValues(alpha: 0.8)
-                  : const Color(0xFF232E3C),
+                  : AppColors.glassBorder,
               width: _isHovered ? 1.4 : 0.8,
             ),
             boxShadow: [
               BoxShadow(
                 color: _isHovered
                     ? Colors.orange.withValues(alpha: 0.25)
-                    : Colors.black.withValues(alpha: 0.25),
+                    : AppColors.shadowColor,
                 blurRadius: _isHovered ? 12 : 6,
                 offset: _isHovered ? const Offset(0, 5) : const Offset(0, 3),
               ),
@@ -1384,10 +1461,10 @@ class _FavChannelCardState extends State<_FavChannelCard> {
                       Container(
                         padding: const EdgeInsets.all(5),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF0A0F1D),
+                          color: AppColors.surface,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.08),
+                            color: AppColors.glassBorder,
                             width: 0.8,
                           ),
                         ),
@@ -1409,7 +1486,7 @@ class _FavChannelCardState extends State<_FavChannelCard> {
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          color: _isHovered ? Colors.orangeAccent : Colors.white,
+                          color: _isHovered ? Colors.orangeAccent : AppColors.textPrimary,
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                         ),
@@ -1461,9 +1538,9 @@ class _FavChannelCardState extends State<_FavChannelCard> {
   }
 }
 
-// â”€â”€ Quick Feature Navigation Grid Widget (Telegram Systematic Style) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Quick Feature Navigation Grid Widget ─────────────────────────────
 class _HomeNavigationGrid extends StatelessWidget {
-  final Function(int)? onSelectTab;
+  final void Function(int)? onSelectTab;
   const _HomeNavigationGrid({this.onSelectTab});
 
   @override
@@ -1484,9 +1561,19 @@ class _HomeNavigationGrid extends StatelessWidget {
         : linkProvider.extractedVideos.length;
 
     if (isDesktop) {
-      final int cols = width >= 1450 ? 6 : 3;
+      final int cols = width >= 1500 ? 7 : (width >= 1050 ? 4 : 3);
       final features = [
-
+        _BigFeatureCard(
+          title: "PW Study Courses",
+          subtitle: "Batches, Lectures & DPPs",
+          icon: Icons.school_rounded,
+          badgeText: "PW Live",
+          gradientColors: const [Color(0xFF6366F1)],
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const StudyHomeScreen()),
+          ),
+        ),
         _BigFeatureCard(
           title: "HD Movies & Shows",
           subtitle: "1080p & 4K Direct Streams",
@@ -1525,7 +1612,7 @@ class _HomeNavigationGrid extends StatelessWidget {
           subtitle: "$userAlbumCount Collections",
           icon: Icons.folder_special_rounded,
           badgeText: "Public & Private",
-          gradientColors: const [Color(0xFF6366F1)],
+          gradientColors: const [Color(0xFF06B6D4)],
           onTap: () => Navigator.push(
             context,
             MaterialPageRoute(builder: (_) => const AlbumsScreen()),
@@ -1553,7 +1640,7 @@ class _HomeNavigationGrid extends StatelessWidget {
           subtitle: "E2EE Encrypted Messaging",
           icon: Icons.chat_rounded,
           badgeText: "Chat & Call",
-          gradientColors: const [Color(0xFF2AABEE)],
+          gradientColors: const [Color(0xFF38BDF8)],
           onTap: () {
             if (onSelectTab != null) {
               onSelectTab!(1);
@@ -1572,33 +1659,11 @@ class _HomeNavigationGrid extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10, left: 2),
-              child: Row(
-                children: [
-                  Container(
-                    width: 26,
-                    height: 26,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF2AABEE).withValues(alpha: 0.15),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Center(
-                      child: Icon(Icons.dashboard_customize_rounded, color: Color(0xFF2AABEE), size: 14),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  const Text(
-                    "QUICK ACCESS & FEATURES",
-                    style: TextStyle(
-                      color: Color(0xFF2AABEE),
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.4,
-                    ),
-                  ),
-                ],
-              ),
+            const _SectionHeader(
+              icon: Icons.dashboard_customize_rounded,
+              title: "Quick Access & Features",
+              subtitle: "Explore features & libraries",
+              color: Color(0xFF38BDF8),
             ),
             GridView.builder(
               shrinkWrap: true,
@@ -1606,9 +1671,9 @@ class _HomeNavigationGrid extends StatelessWidget {
               itemCount: features.length,
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: cols,
-                crossAxisSpacing: 14,
-                mainAxisSpacing: 14,
-                mainAxisExtent: 96,
+                crossAxisSpacing: 12,
+                mainAxisSpacing: 12,
+                mainAxisExtent: 114,
               ),
               itemBuilder: (context, index) => features[index],
             ),
@@ -1622,36 +1687,33 @@ class _HomeNavigationGrid extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8, left: 2),
-            child: Row(
-              children: [
-                Container(
-                  width: 24,
-                  height: 24,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF2AABEE).withValues(alpha: 0.15),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Center(
-                    child: Icon(Icons.widgets_rounded, color: Color(0xFF2AABEE), size: 13),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                const Text(
-                  "QUICK LIBRARY & FEATURES",
-                  style: TextStyle(
-                    color: Color(0xFF2AABEE),
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 0.3,
-                  ),
-                ),
-              ],
-            ),
+          const _SectionHeader(
+            icon: Icons.widgets_rounded,
+            title: "Quick Library & Features",
+            subtitle: "Access saved collections & shortcuts",
+            color: Color(0xFF38BDF8),
           ),
           Row(
             children: [
+              // 0. PW Study Courses Card
+              Expanded(
+                child: _BigFeatureCard(
+                  title: "PW Courses",
+                  subtitle: "Live Batches & DPPs",
+                  icon: Icons.school_rounded,
+                  badgeText: "PW Live",
+                  gradientColors: const [Color(0xFF6366F1)],
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const StudyHomeScreen(),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
               // 1. Albums Card
               Expanded(
                 child: _BigFeatureCard(
@@ -1670,11 +1732,15 @@ class _HomeNavigationGrid extends StatelessWidget {
                   },
                 ),
               ),
-              const SizedBox(width: 10),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
               // 2. My Recent Added Card
               Expanded(
                 child: _BigFeatureCard(
-                  title: "My Recent Added",
+                  title: "Recent Added",
                   subtitle: "$extractedCount Extracted",
                   icon: Icons.flash_on_rounded,
                   badgeText: "Direct MP4s",
@@ -1693,11 +1759,7 @@ class _HomeNavigationGrid extends StatelessWidget {
                   },
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
+              const SizedBox(width: 10),
               // 3. Direct Chats & Calling Card
               Expanded(
                 child: _BigFeatureCard(
@@ -1705,7 +1767,7 @@ class _HomeNavigationGrid extends StatelessWidget {
                   subtitle: "E2EE Encrypted",
                   icon: Icons.chat_rounded,
                   badgeText: "Chat & Call",
-                  gradientColors: const [Color(0xFF2AABEE)],
+                  gradientColors: const [Color(0xFF38BDF8)],
                   onTap: () {
                     if (onSelectTab != null) {
                       onSelectTab!(1);
@@ -1720,13 +1782,17 @@ class _HomeNavigationGrid extends StatelessWidget {
                   },
                 ),
               ),
-              const SizedBox(width: 10),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
               // 4. Watch Party Card
               Expanded(
                 child: _BigFeatureCard(
                   title: "Watch Party",
                   subtitle: "Live Stream Sync",
-                  icon: Icons.video_camera_front_rounded,
+                  icon: Icons.groups_rounded,
                   badgeText: "Party Room",
                   gradientColors: const [Color(0xFFF97316)],
                   onTap: () {
@@ -1734,6 +1800,25 @@ class _HomeNavigationGrid extends StatelessWidget {
                       context,
                       MaterialPageRoute(
                         builder: (_) => const WatchPartyLobbyScreen(),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
+              // 5. HD Movies Card
+              Expanded(
+                child: _BigFeatureCard(
+                  title: "HD Movies",
+                  subtitle: "4K & 1080p Shows",
+                  icon: Icons.movie_filter_rounded,
+                  badgeText: "Direct CDN",
+                  gradientColors: const [Color(0xFFE50914)],
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const HdMoviesScreen(),
                       ),
                     );
                   },
@@ -1786,21 +1871,21 @@ class _BigFeatureCardState extends State<_BigFeatureCard> {
           transform: _isHovered
               ? Matrix4.translationValues(0.0, -3.0, 0.0)
               : Matrix4.identity(),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            color: const Color(0xFF17212B),
+            color: AppColors.cardBg,
             border: Border.all(
               color: _isHovered
                   ? color.withValues(alpha: 0.8)
-                  : const Color(0xFF232E3C),
-              width: _isHovered ? 1.4 : 0.8,
+                  : AppColors.glassBorder,
+              width: _isHovered ? 1.4 : 1.0,
             ),
             boxShadow: [
               BoxShadow(
                 color: _isHovered
                     ? color.withValues(alpha: 0.25)
-                    : Colors.black.withValues(alpha: 0.25),
+                    : AppColors.shadowColor,
                 blurRadius: _isHovered ? 14 : 8,
                 offset: _isHovered ? const Offset(0, 6) : const Offset(0, 3),
               ),
@@ -1817,12 +1902,18 @@ class _BigFeatureCardState extends State<_BigFeatureCard> {
                     width: 34,
                     height: 34,
                     decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.2),
+                      color: color.withValues(alpha: 0.18),
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
                         color: color.withValues(alpha: 0.4),
-                        width: 0.8,
+                        width: 1.0,
                       ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: color.withValues(alpha: 0.15),
+                          blurRadius: 8,
+                        ),
+                      ],
                     ),
                     child: Center(
                       child: Icon(widget.icon, color: color, size: 18),
@@ -1831,12 +1922,10 @@ class _BigFeatureCardState extends State<_BigFeatureCard> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF0E1621),
-                      borderRadius: BorderRadius.circular(10),
+                      color: color.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
                       border: Border.all(
-                        color: _isHovered
-                            ? color.withValues(alpha: 0.4)
-                            : const Color(0xFF232E3C),
+                        color: color.withValues(alpha: 0.35),
                         width: 0.8,
                       ),
                     ),
@@ -1844,34 +1933,37 @@ class _BigFeatureCardState extends State<_BigFeatureCard> {
                       widget.badgeText,
                       style: TextStyle(
                         color: color,
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.bold,
+                        fontSize: 9.0,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.2,
                       ),
                     ),
                   ),
                 ],
               ),
+              const SizedBox(height: 6),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
                     widget.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: _isHovered ? color : Colors.white,
-                      fontWeight: FontWeight.bold,
+                      color: _isHovered ? color : AppColors.textPrimary,
+                      fontWeight: FontWeight.w700,
                       fontSize: 13.5,
-                      letterSpacing: 0.2,
+                      letterSpacing: 0.1,
                     ),
                   ),
-                  const SizedBox(height: 1),
+                  const SizedBox(height: 1.5),
                   Text(
                     widget.subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFF8E9BAE),
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
                       fontSize: 10.5,
                       fontWeight: FontWeight.w400,
                     ),
@@ -1886,7 +1978,243 @@ class _BigFeatureCardState extends State<_BigFeatureCard> {
   }
 }
 
-// â”€â”€ Instagram-Style Story Bar Component â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Featured PW Study Courses Section ────────────────────────────────
+class _FeaturedPwBatchesSection extends StatelessWidget {
+  const _FeaturedPwBatchesSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final studyProvider = context.watch<StudyCourseProvider>();
+    final batches = studyProvider.batches;
+
+    if (batches.isEmpty && !studyProvider.isLoading) {
+      return const SizedBox.shrink();
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SectionHeader(
+          icon: Icons.school_rounded,
+          title: "PW Study Courses & Batches",
+          subtitle: "Live NEET, JEE, Dropper & Class Batches",
+          color: const Color(0xFF6366F1),
+          actionLabel: "View All",
+          actionIcon: Icons.arrow_forward_rounded,
+          onViewAll: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const StudyHomeScreen()),
+          ),
+        ),
+        SizedBox(
+          height: 180,
+          child: studyProvider.isLoading && batches.isEmpty
+              ? ListView.builder(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.only(left: 14, right: 6),
+                  itemCount: 4,
+                  itemBuilder: (_, __) => Container(
+                    width: 220,
+                    margin: const EdgeInsets.only(right: 12, bottom: 6),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppColors.glassBorder),
+                    ),
+                    child: const Center(
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Color(0xFF6366F1),
+                      ),
+                    ),
+                  ),
+                )
+              : ListView.builder(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.only(left: 14, right: 6),
+                  itemCount: batches.take(12).length,
+                  itemBuilder: (context, index) {
+                    final batch = batches[index];
+                    return _PwBatchCard(
+                      batch: batch,
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => BatchDetailScreen(batch: batch),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+        const SizedBox(height: 6),
+      ],
+    );
+  }
+}
+
+class _PwBatchCard extends StatefulWidget {
+  final StudyBatch batch;
+  final VoidCallback onTap;
+
+  const _PwBatchCard({required this.batch, required this.onTap});
+
+  @override
+  State<_PwBatchCard> createState() => _PwBatchCardState();
+}
+
+class _PwBatchCardState extends State<_PwBatchCard> {
+  bool _isHovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final batch = widget.batch;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() => _isHovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          transform: _isHovered
+              ? Matrix4.translationValues(0.0, -4.0, 0.0)
+              : Matrix4.identity(),
+          width: 220,
+          margin: const EdgeInsets.only(right: 12, bottom: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            color: AppColors.cardBg,
+            border: Border.all(
+              color: _isHovered
+                  ? const Color(0xFF6366F1).withValues(alpha: 0.8)
+                  : AppColors.glassBorder,
+              width: _isHovered ? 1.4 : 1.0,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: _isHovered
+                    ? const Color(0xFF6366F1).withValues(alpha: 0.25)
+                    : AppColors.shadowColor,
+                blurRadius: _isHovered ? 12 : 8,
+                offset: _isHovered ? const Offset(0, 6) : const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      FastNetworkImage(
+                        imageUrl: batch.thumbnail,
+                        fit: BoxFit.cover,
+                        memCacheWidth: 400,
+                      ),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.transparent,
+                              Colors.black.withValues(alpha: 0.75),
+                            ],
+                            stops: const [0.4, 1.0],
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        top: 8,
+                        left: 8,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF6366F1),
+                            borderRadius: BorderRadius.circular(8),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.4),
+                                blurRadius: 4,
+                              ),
+                            ],
+                          ),
+                          child: Text(
+                            batch.category,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        bottom: 6,
+                        left: 8,
+                        right: 8,
+                        child: Row(
+                          children: [
+                            const Icon(Icons.language_rounded, color: Colors.white70, size: 12),
+                            const SizedBox(width: 4),
+                            Text(
+                              batch.language,
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        batch.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: _isHovered ? const Color(0xFF818CF8) : AppColors.textPrimary,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        batch.instructor.isNotEmpty ? batch.instructor : "PW Star Faculty",
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 10.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Instagram-Style Story Bar Component ──────────────────────────────
 class _InstagramStoryBar extends StatefulWidget {
   const _InstagramStoryBar();
 
@@ -1965,7 +2293,7 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
       final List<ChannelModel> finalStoryList = [];
       final Set<String> addedKeys = {};
 
-      // 0. User's Favourite Channels FIRST at ABSOLUTE TOP #1 (Only for this logged-in user!)
+      // 0. User's Favourite Channels FIRST
       for (final favCh in favList) {
         final key = favCh.name.toLowerCase();
         if (!addedKeys.contains(key)) {
@@ -1974,7 +2302,7 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
         }
       }
 
-      // 1. Pinned Channels SECOND (LIFO order: Most Recently Pinned FIRST!)
+      // 1. Pinned Channels SECOND
       for (final pinnedName in homePinnedList) {
         final key = pinnedName.toLowerCase();
         if (!addedKeys.contains(key) && channelMap.containsKey(key)) {
@@ -1983,7 +2311,7 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
         }
       }
 
-      // 2. Admin Custom Channels THIRD (Unpinned admin channels)
+      // 2. Admin Custom Channels THIRD
       for (final adminCh in customAdminChannels) {
         final key = adminCh.name.toLowerCase();
         if (!addedKeys.contains(key)) {
@@ -1992,7 +2320,7 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
         }
       }
 
-      // 3. Remaining Server Channels FOURTH (Indian Channels top priority)
+      // 3. Remaining Server Channels
       final indianChannels = channels.where((c) => _isIndianChannel(c)).toList();
       final otherChannels = channels.where((c) => !_isIndianChannel(c)).toList();
 
@@ -2020,7 +2348,6 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
 
   @override
   Widget build(BuildContext context) {
-    // Watch favourite channels provider so story bar updates in real-time on favourite toggle
     context.watch<FavouriteChannelsProvider>();
     final isDesktop = ResponsiveUtil.isDesktop(context);
     final double hPad = ResponsiveUtil.horizontalPadding(context);
@@ -2035,7 +2362,7 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
           _SectionHeader(
             icon: Icons.live_tv_rounded,
             title: "Featured Live TV Channels",
-            subtitle: "${_storyChannels.length} Channels â€¢ Instant Live Stream",
+            subtitle: "${_storyChannels.length} Channels • Instant Live Stream",
             color: const Color(0xFFFF8C00),
             onViewAll: () async {
               await Navigator.push(
@@ -2057,7 +2384,7 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
                     width: 96,
                     margin: const EdgeInsets.only(right: 10, bottom: 4),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF17212B),
+                      color: AppColors.cardBg,
                       borderRadius: BorderRadius.circular(16),
                     ),
                   );
@@ -2086,11 +2413,11 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
     }
 
     return Container(
-      height: 98,
-      margin: const EdgeInsets.only(bottom: 8),
+      height: 106,
+      margin: const EdgeInsets.only(top: 4, bottom: 8),
       child: ListView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
         children: [
           // 1. Watch Party Story Avatar
           _StoryAvatar(
@@ -2139,6 +2466,20 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
             },
           ),
 
+          // 4. PW Study Story Avatar
+          _StoryAvatar(
+            title: "PW Study",
+            icon: Icons.school_rounded,
+            gradientColors: const [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const StudyHomeScreen(),
+                ),
+              );
+            },
+          ),
 
           // 4..N Channels Story Avatars
           if (_isLoading)
@@ -2188,7 +2529,7 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
   }
 }
 
-// â”€â”€ Instagram Story Avatar Item Widget â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Instagram Story Avatar Item Widget ───────────────────────────────
 class _StoryAvatar extends StatefulWidget {
   final String title;
   final IconData? icon;
@@ -2251,16 +2592,15 @@ class _StoryAvatarState extends State<_StoryAvatar> with SingleTickerProviderSta
         duration: const Duration(milliseconds: 120),
         curve: Curves.easeOut,
         child: Container(
-          width: 76,
-          margin: const EdgeInsets.only(right: 10),
+          width: 74,
+          margin: const EdgeInsets.only(right: 12),
           child: Column(
             children: [
-              // Instagram-Style Circular Story Ring with Multi-Color Glow
               Stack(
                 clipBehavior: Clip.none,
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(2.8),
+                    padding: const EdgeInsets.all(2.5),
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       gradient: LinearGradient(
@@ -2270,20 +2610,20 @@ class _StoryAvatarState extends State<_StoryAvatar> with SingleTickerProviderSta
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: widget.gradientColors.first.withValues(alpha: 0.45),
-                          blurRadius: 10,
-                          spreadRadius: 1.5,
+                          color: widget.gradientColors.first.withValues(alpha: 0.4),
+                          blurRadius: 8,
+                          spreadRadius: 1,
                         ),
                       ],
                     ),
                     child: Container(
-                      padding: const EdgeInsets.all(2.5),
+                      padding: const EdgeInsets.all(2.2),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: AppColors.background,
                       ),
                       child: CircleAvatar(
-                        radius: 27,
+                        radius: 26,
                         backgroundColor: widget.isParty
                             ? const Color(0xFF1E1035)
                             : AppColors.surface,
@@ -2309,19 +2649,18 @@ class _StoryAvatarState extends State<_StoryAvatar> with SingleTickerProviderSta
                                   child: Icon(
                                     Icons.groups_rounded,
                                     color: Colors.white,
-                                    size: 22,
+                                    size: 20,
                                   ),
                                 ),
                               )
-                            
                             : isLiveTvAll
                                 ? ClipOval(
                                     child: Container(
                                       color: Colors.white.withValues(alpha: 0.12),
                                       child: Image.asset(
                                         'assets/images/Live_TV.png',
-                                        width: 54,
-                                        height: 54,
+                                        width: 52,
+                                        height: 52,
                                         fit: BoxFit.cover,
                                         errorBuilder: (context, error, stackTrace) {
                                           return Container(
@@ -2352,8 +2691,8 @@ class _StoryAvatarState extends State<_StoryAvatar> with SingleTickerProviderSta
                                           color: Colors.white.withValues(alpha: 0.12),
                                           child: FastNetworkImage(
                                             imageUrl: widget.imageUrl!,
-                                            width: 54,
-                                            height: 54,
+                                            width: 52,
+                                            height: 52,
                                             memCacheWidth: 120,
                                             fit: BoxFit.cover,
                                           ),
@@ -2362,13 +2701,11 @@ class _StoryAvatarState extends State<_StoryAvatar> with SingleTickerProviderSta
                                     : Icon(
                                         widget.icon ?? Icons.tv_rounded,
                                         color: Colors.orangeAccent,
-                                        size: 26,
+                                        size: 24,
                                       ),
                       ),
                     ),
                   ),
-
-                  // Top-Right Pulsing LIVE Badge for Live TV channels
                   if (isChannel)
                     Positioned(
                       top: -1,
@@ -2442,72 +2779,65 @@ class _StoryAvatarState extends State<_StoryAvatar> with SingleTickerProviderSta
   }
 }
 
-/// Continuous Shimmer / Pulse Animated "HeyEV" Logo Title in Header
-class _AnimatedHeyEVTitle extends StatefulWidget {
-  const _AnimatedHeyEVTitle();
-
-  @override
-  State<_AnimatedHeyEVTitle> createState() => _AnimatedHeyEVTitleState();
-}
-
-class _AnimatedHeyEVTitleState extends State<_AnimatedHeyEVTitle>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2600),
-    )..repeat();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
+/// Stylish "HeyEV" Title in Header
+class _StylishHeyEVTitle extends StatelessWidget {
+  const _StylishHeyEVTitle();
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        final double progress = _controller.value;
-        return ShaderMask(
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Text(
+          "Hey",
+          style: GoogleFonts.syne(
+            fontSize: 22.5,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.4,
+            color: AppColors.textPrimary,
+          ),
+        ),
+        ShaderMask(
           blendMode: BlendMode.srcIn,
-          shaderCallback: (bounds) {
-            return LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: const [
-                Color(0xFFFFFFFF),
-                Color(0xFF2AABEE),
-                Color(0xFF00E5FF),
-                Color(0xFFA855F7),
-                Color(0xFFFFFFFF),
-              ],
-              stops: [
-                (progress - 0.40).clamp(0.0, 1.0),
-                (progress - 0.20).clamp(0.0, 1.0),
-                progress.clamp(0.0, 1.0),
-                (progress + 0.20).clamp(0.0, 1.0),
-                (progress + 0.40).clamp(0.0, 1.0),
-              ],
-            ).createShader(bounds);
-          },
-          child: const Text(
-            AppConstants.appName,
-            style: TextStyle(
+          shaderCallback: (bounds) => const LinearGradient(
+            colors: [
+              Color(0xFF38BDF8),
+              Color(0xFF818CF8),
+              Color(0xFFC084FC),
+            ],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ).createShader(bounds),
+          child: Text(
+            "EV",
+            style: GoogleFonts.syne(
+              fontSize: 24,
               fontWeight: FontWeight.w900,
-              fontSize: 18,
-              letterSpacing: 0.5,
-              color: Colors.white,
+              letterSpacing: 0.8,
             ),
           ),
-        );
-      },
+        ),
+        Container(
+          margin: const EdgeInsets.only(left: 3.5, bottom: 8),
+          width: 5,
+          height: 5,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: const LinearGradient(
+              colors: [Color(0xFF38BDF8), Color(0xFFC084FC)],
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF38BDF8).withValues(alpha: 0.8),
+                blurRadius: 6,
+                spreadRadius: 1,
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
+

@@ -17,6 +17,7 @@ import 'providers/theme_provider.dart';
 import 'providers/direct_chat_provider.dart';
 import 'providers/direct_call_provider.dart';
 import 'providers/hd_movies_provider.dart';
+import 'providers/study_course_provider.dart';
 import 'models/direct_connection_model.dart';
 import 'models/call_session_model.dart';
 import 'services/local_db_cache_service.dart';
@@ -43,7 +44,6 @@ import 'utils/constants.dart';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:permission_handler/permission_handler.dart';
 
 class _MyHttpOverrides extends HttpOverrides {
   @override
@@ -127,19 +127,15 @@ void _handleNotificationPayload(String payload) async {
   }
 }
 
-Future<void> requestMediaPermissions() async {
-  try {
-    await Permission.camera.request();
-    await Permission.microphone.request();
-  } catch (e) {
-    debugPrint("Media permission request note: $e");
-  }
-}
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  PaintingBinding.instance.imageCache.maximumSize = 1000;
-  PaintingBinding.instance.imageCache.maximumSizeBytes = 150 << 20; // 150 MB
+
+  // Boost image cache capacity for butter-smooth scrolling & instant rendering
+  try {
+    PaintingBinding.instance.imageCache.maximumSize = 500;
+    PaintingBinding.instance.imageCache.maximumSizeBytes = 200 * 1024 * 1024; // 200 MB
+  } catch (_) {}
 
   // Initialize Firebase & FCM Background Handler on mobile platforms
   if (!kIsWeb && (Platform.isAndroid || Platform.isIOS || Platform.isMacOS)) {
@@ -173,18 +169,14 @@ void main() async {
     HttpOverrides.global = _MyHttpOverrides();
   }
 
-  // Boost image cache capacity for butter-smooth scrolling & instant rendering
+  // Safe fast parallel local startup initializations with error handling
   try {
-    PaintingBinding.instance.imageCache.maximumSize = 500;
-    PaintingBinding.instance.imageCache.maximumSizeBytes = 250 * 1024 * 1024;
-  } catch (_) {}
-
-  // Safe fast local startup initializations with error handling
-  try {
-    await LocalDbCacheService.instance.prewarm();
-    await PlaybackSettingsService.loadSettings();
-    await WatchHistoryService.loadAll();
-    await ChatThemeService.instance.init();
+    await Future.wait([
+      LocalDbCacheService.instance.prewarm(),
+      PlaybackSettingsService.loadSettings(),
+      WatchHistoryService.loadAll(),
+      ChatThemeService.instance.init(),
+    ]);
 
     // Hook real-time live profile updates across all views & feeds
     DirectChatService.onGlobalUserProfileUpdated = (userId, newName, newPhoto) {
@@ -214,10 +206,6 @@ void main() async {
 
   // Non-blocking background initializations so Windows PC & Mobile render UI instantly
   Future.microtask(() async {
-    try {
-      await requestMediaPermissions();
-    } catch (_) {}
-
     try {
       await MediaNotificationService.init();
     } catch (e) {
@@ -311,6 +299,7 @@ class LinkSaverApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => DirectChatProvider()),
         ChangeNotifierProvider(create: (_) => DirectCallProvider()),
         ChangeNotifierProvider(create: (_) => HdMoviesProvider()),
+        ChangeNotifierProvider(create: (_) => StudyCourseProvider()),
       ],
       child: Consumer<ThemeProvider>(
         builder: (context, themeProvider, _) {

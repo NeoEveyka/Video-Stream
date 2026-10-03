@@ -1,13 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../../utils/constants.dart';
 import '../../../providers/auth_provider.dart';
 
 class SecurityScreen extends StatelessWidget {
   const SecurityScreen({super.key});
-
-  static const cardBg = Color(0xFF17212B);
-  static const cardBorder = Color(0xFF232E3C);
-  static const tgCyan = Color(0xFF2AABEE);
 
   @override
   Widget build(BuildContext context) {
@@ -16,16 +13,16 @@ class SecurityScreen extends StatelessWidget {
     final user = auth.userModel;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0E1621),
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           "Privacy & Security",
-          style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+          style: TextStyle(color: AppColors.textPrimary, fontSize: 18, fontWeight: FontWeight.bold),
         ),
-        backgroundColor: const Color(0xFF0E1621),
+        backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          icon: Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary),
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),
@@ -42,7 +39,7 @@ class SecurityScreen extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: cardBg,
+                    color: AppColors.cardBg,
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.4), width: 1),
                     boxShadow: [
@@ -67,22 +64,22 @@ class SecurityScreen extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 14),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               "Account Security Active",
                               style: TextStyle(
-                                color: Colors.white,
+                                color: AppColors.textPrimary,
                                 fontWeight: FontWeight.bold,
                                 fontSize: 15,
                               ),
                             ),
-                            SizedBox(height: 2),
+                            const SizedBox(height: 2),
                             Text(
                               "Cloudflare R2 storage & SSL/TLS 1.3 encryption enabled",
-                              style: TextStyle(color: Color(0xFF8E9AA8), fontSize: 12),
+                              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                             ),
                           ],
                         ),
@@ -94,12 +91,12 @@ class SecurityScreen extends StatelessWidget {
                 const SizedBox(height: 20),
 
                 // 📱 Section 1: Active Sessions
-                const Padding(
-                  padding: EdgeInsets.only(left: 8, bottom: 6),
+                Padding(
+                  padding: const EdgeInsets.only(left: 8, bottom: 6),
                   child: Text(
                     "Active Session",
                     style: TextStyle(
-                      color: tgCyan,
+                      color: AppColors.accent,
                       fontSize: 12.5,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 0.3,
@@ -110,7 +107,7 @@ class SecurityScreen extends StatelessWidget {
                   children: [
                     _TgTile(
                       icon: Icons.smartphone_rounded,
-                      iconColor: const Color(0xFF2AABEE),
+                      iconColor: AppColors.accent,
                       title: "Current Device",
                       subtitle: "Active session on this phone",
                       trailing: Container(
@@ -139,20 +136,20 @@ class SecurityScreen extends StatelessWidget {
                 const SizedBox(height: 20),
 
                 // 🔒 Section 2: Privacy Policies
-                const Padding(
-                  padding: EdgeInsets.only(left: 8, bottom: 6),
+                Padding(
+                  padding: const EdgeInsets.only(left: 8, bottom: 6),
                   child: Text(
                     "Privacy & Protection",
                     style: TextStyle(
-                      color: tgCyan,
+                      color: AppColors.accent,
                       fontSize: 12.5,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 0.3,
                     ),
                   ),
                 ),
-                _TgCard(
-                  children: const [
+                const _TgCard(
+                  children: [
                     _TgTile(
                       icon: Icons.lock_outline_rounded,
                       iconColor: Color(0xFF10B981),
@@ -192,9 +189,9 @@ class _TgCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF17212B),
+        color: AppColors.cardBg,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+        border: Border.all(color: AppColors.border, width: 0.8),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(16),
@@ -250,8 +247,8 @@ class _TgTile extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
                       ),
@@ -259,8 +256,8 @@ class _TgTile extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       subtitle,
-                      style: const TextStyle(
-                        color: Color(0xFF8E9AA8),
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
                         fontSize: 11.5,
                       ),
                     ),
@@ -272,8 +269,8 @@ class _TgTile extends StatelessWidget {
           ),
         ),
         if (!isLast)
-          const Divider(
-            color: Color(0xFF232E3C),
+          Divider(
+            color: AppColors.border,
             height: 1,
             indent: 60,
             endIndent: 0,

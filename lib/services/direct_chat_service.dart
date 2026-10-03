@@ -1685,17 +1685,36 @@ class DirectChatService {
   Future<bool> markAsRead(String connectionId, String currentUserId,
       {bool? isUser1}) async {
     await _ensureConnectionsLoaded();
-    final idx = _connectionsCache.indexWhere((c) =>
-        c.connectionId == connectionId ||
-        DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id) == connectionId ||
-        c.user1Id == connectionId ||
-        c.user2Id == connectionId ||
-        c.getOtherUserId(currentUserId) == connectionId);
-    if (idx < 0) return false;
+    final matchingIndices = <int>[];
+    String targetConnId = connectionId;
+    String otherUserId = '';
 
-    final conn = _connectionsCache[idx];
-    final targetConnId = conn.connectionId;
-    final hadUnread = conn.getUnreadCount(currentUserId) > 0;
+    for (int i = 0; i < _connectionsCache.length; i++) {
+      final c = _connectionsCache[i];
+      if (c.connectionId == connectionId ||
+          DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id) == connectionId ||
+          c.user1Id == connectionId ||
+          c.user2Id == connectionId ||
+          c.getOtherUserId(currentUserId) == connectionId ||
+          connectionId.contains(c.getOtherUserId(currentUserId))) {
+        matchingIndices.add(i);
+        targetConnId = c.connectionId;
+        if (otherUserId.isEmpty) {
+          otherUserId = c.getOtherUserId(currentUserId);
+        }
+      }
+    }
+
+    if (matchingIndices.isEmpty) return false;
+
+    bool hadUnread = false;
+    for (final i in matchingIndices) {
+      final conn = _connectionsCache[i];
+      if (conn.getUnreadCount(currentUserId) > 0) {
+        hadUnread = true;
+        _connectionsCache[i] = conn.copyWithResetUnread(currentUserId);
+      }
+    }
 
     // Mark all incoming messages as read in chat memory & local cache
     final messages = await _getOrLoadMessages(targetConnId);
@@ -1713,8 +1732,6 @@ class DirectChatService {
     }
 
     if (hadUnread) {
-      final updatedConn = conn.copyWithResetUnread(currentUserId);
-      _connectionsCache[idx] = updatedConn;
       await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
       _connectionsStreamController.add(List.from(_connectionsCache));
     }
@@ -1730,7 +1747,6 @@ class DirectChatService {
     }
 
     // Notify peer over WebSocket that all messages in this chat are read
-    final otherUserId = conn.getOtherUserId(currentUserId);
     if (otherUserId.isNotEmpty) {
       _relay.sendMessageStatus('message_read', {
         'chatId': targetConnId,

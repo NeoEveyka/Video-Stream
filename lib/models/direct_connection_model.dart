@@ -78,7 +78,12 @@ class DirectConnectionModel {
   String getOtherUserId(String myId) => myId == user1Id ? user2Id : user1Id;
   String getOtherUserName(String myId) => myId == user1Id ? user2Name : user1Name;
   String getOtherUserPhoto(String myId) => myId == user1Id ? user2Photo : user1Photo;
-  int getUnreadCount(String myId) => myId == user1Id ? unreadCountUser1 : unreadCountUser2;
+  int getUnreadCount(String myId) {
+    if (myId.isEmpty) return 0;
+    if (myId == user1Id) return unreadCountUser1;
+    if (myId == user2Id) return unreadCountUser2;
+    return 0;
+  }
 
   bool isOtherUserTyping(String myId) {
     if (myId == user1Id) return user2Typing;

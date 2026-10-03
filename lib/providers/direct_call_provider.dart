@@ -90,7 +90,6 @@ class DirectCallProvider extends ChangeNotifier {
   /// Initialize Call Listener for Current User
   Future<void> init(UserModel user) async {
     _currentUser = user;
-    await callService.initRenderers();
     _listenToIncomingCalls();
   }
 
@@ -234,6 +233,9 @@ class DirectCallProvider extends ChangeNotifier {
 
   /// End Active Call
   Future<void> endCall([String? reason]) async {
+    // 🛑 Immediately kill microphone and camera hardware so nothing runs in background
+    await callService.stopLocalMedia();
+
     if (_currentCall != null) {
       _recordCallLog(_currentCall!);
     }
@@ -274,9 +276,11 @@ class DirectCallProvider extends ChangeNotifier {
         _durationTimer?.cancel();
         _durationTimer = null;
         _recordCallLog(session);
+        // 🛑 Kill microphone and camera capture IMMEDIATELY so nothing remains active in background!
+        unawaited(callService.stopLocalMedia());
         notifyListeners();
-        // Give 2.5s for user to see the end/offline/declined status before closing
-        Future.delayed(const Duration(milliseconds: 2500), () {
+        // Give 1.5s for user to see the end/offline/declined status before closing
+        Future.delayed(const Duration(milliseconds: 1500), () {
           if (_currentCall?.callId == callId &&
               (_currentCall?.status == DirectCallStatus.ended ||
                   _currentCall?.status == DirectCallStatus.declined ||

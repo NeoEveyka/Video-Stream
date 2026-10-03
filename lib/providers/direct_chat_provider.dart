@@ -37,8 +37,12 @@ class DirectChatProvider extends ChangeNotifier {
   int getTotalUnreadCount(String myId) {
     if (myId.isEmpty) return 0;
     int sum = 0;
+    final Set<String> countedPeers = {};
     for (final conn in _connections) {
-      if (conn.isConnected) {
+      if (conn.isConnected && (conn.user1Id == myId || conn.user2Id == myId)) {
+        final peerId = conn.getOtherUserId(myId);
+        if (countedPeers.contains(peerId)) continue;
+        countedPeers.add(peerId);
         sum += conn.getUnreadCount(myId);
       }
     }
@@ -408,12 +412,32 @@ class DirectChatProvider extends ChangeNotifier {
   /// Manually trigger mark conversation as read
   Future<void> markConversationAsRead(String connectionId) async {
     if (_currentUser != null) {
+      final myUid = _currentUser!.uid;
+      bool localChanged = false;
+      for (int i = 0; i < _connections.length; i++) {
+        final c = _connections[i];
+        if (c.connectionId == connectionId ||
+            DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id) == connectionId ||
+            c.user1Id == connectionId ||
+            c.user2Id == connectionId ||
+            c.getOtherUserId(myUid) == connectionId ||
+            connectionId.contains(c.getOtherUserId(myUid))) {
+          if (c.getUnreadCount(myUid) > 0) {
+            _connections[i] = c.copyWithResetUnread(myUid);
+            localChanged = true;
+          }
+        }
+      }
+      if (localChanged) {
+        notifyListeners();
+      }
+
       final changed = await _chatService.markAsRead(
         connectionId,
         _currentUser!.uid,
         isUser1: _isActiveChatIsUser1,
       );
-      if (changed) {
+      if (changed && !localChanged) {
         notifyListeners();
       }
     }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:provider/provider.dart';
+import '../../../utils/constants.dart';
 import '../../../models/call_session_model.dart';
 import '../../../models/direct_chat_message_model.dart';
 import '../../../models/direct_connection_model.dart';
@@ -594,12 +595,12 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
         "@${cleanHandle.isNotEmpty ? cleanHandle.toLowerCase() : 'user'}";
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0E1621),
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0E1621),
+        backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          icon: Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary),
           onPressed: () => Navigator.of(context).pop(),
         ),
         actions: [

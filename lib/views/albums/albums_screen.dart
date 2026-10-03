@@ -325,9 +325,9 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
     }).toList();
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0E1621),
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0E1621),
+        backgroundColor: AppColors.surface,
         elevation: 0,
         titleSpacing: 16,
         title: Row(
@@ -353,22 +353,22 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text(
+                  Text(
                     "Collections & Albums",
                     overflow: TextOverflow.ellipsis,
                     maxLines: 1,
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 16,
-                      color: Colors.white,
+                      color: AppColors.textPrimary,
                     ),
                   ),
                   Text(
                     "$totalCount Collections Available",
                     overflow: TextOverflow.ellipsis,
                     maxLines: 1,
-                    style: const TextStyle(
-                      color: Color(0xFF2AABEE),
+                    style: TextStyle(
+                      color: AppColors.primary,
                       fontSize: 11,
                       fontWeight: FontWeight.w500,
                     ),
@@ -383,9 +383,9 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: IconButton(
-              icon: const Icon(
+              icon: Icon(
                 Icons.add_circle_outline_rounded,
-                color: Color(0xFF2AABEE),
+                color: AppColors.primary,
                 size: 24,
               ),
               tooltip: "Create New Album",
@@ -393,9 +393,9 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
             ),
           ),
         ],
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(1),
-          child: Divider(height: 1, thickness: 0.8, color: Color(0xFF232E3C)),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(height: 1, thickness: 0.8, color: AppColors.glassBorder),
         ),
       ),
 
@@ -411,44 +411,38 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF17212B),
+                        color: AppColors.cardBg,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.25),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
+                        border: Border.all(color: AppColors.glassBorder, width: 0.8),
+                        boxShadow: AppColors.glassShadow,
                       ),
                       child: Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.search_rounded,
-                            color: Color(0xFF2AABEE),
+                            color: AppColors.primary,
                             size: 18,
                           ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: TextField(
                               controller: _searchController,
-                              style: const TextStyle(
-                                color: Colors.white,
+                              style: TextStyle(
+                                color: AppColors.textPrimary,
                                 fontSize: 13.5,
                               ),
                               onChanged: (val) {
                                 setState(() => _searchQuery = val.trim());
                               },
-                              decoration: const InputDecoration(
+                              decoration: InputDecoration(
                                 hintText: "Search albums by title or creator...",
                                 hintStyle: TextStyle(
-                                  color: Color(0xFF8E9BAE),
+                                  color: AppColors.textMuted,
                                   fontSize: 13,
                                 ),
                                 border: InputBorder.none,
                                 isDense: true,
-                                contentPadding: EdgeInsets.symmetric(vertical: 12),
+                                contentPadding: const EdgeInsets.symmetric(vertical: 12),
                               ),
                             ),
                           ),
@@ -458,11 +452,11 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
                                 _searchController.clear();
                                 setState(() => _searchQuery = '');
                               },
-                              child: const Padding(
-                                padding: EdgeInsets.all(4),
+                              child: Padding(
+                                padding: const EdgeInsets.all(4),
                                 child: Icon(
                                   Icons.close_rounded,
-                                  color: Color(0xFF8E9BAE),
+                                  color: AppColors.textMuted,
                                   size: 16,
                                 ),
                               ),
@@ -479,13 +473,13 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
                       width: 46,
                       decoration: BoxDecoration(
                         color: (_currentSortMode != 'random' || _selectedFilter != 'All')
-                            ? const Color(0xFF2AABEE).withValues(alpha: 0.15)
-                            : const Color(0xFF17212B),
+                            ? AppColors.primary.withValues(alpha: 0.15)
+                            : AppColors.cardBg,
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(
                           color: (_currentSortMode != 'random' || _selectedFilter != 'All')
-                              ? const Color(0xFF2AABEE)
-                              : const Color(0xFF232E3C),
+                              ? AppColors.primary
+                              : AppColors.glassBorder,
                           width: 0.8,
                         ),
                       ),
@@ -495,8 +489,8 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
                           Icon(
                             Icons.tune_rounded,
                             color: (_currentSortMode != 'random' || _selectedFilter != 'All')
-                                ? const Color(0xFF2AABEE)
-                                : const Color(0xFF8E9BAE),
+                                ? AppColors.primary
+                                : AppColors.textMuted,
                             size: 18,
                           ),
                           if (_currentSortMode != 'random' || _selectedFilter != 'All')
@@ -506,8 +500,8 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
                               child: Container(
                                 width: 6,
                                 height: 6,
-                                decoration: const BoxDecoration(
-                                  color: Color(0xFF2AABEE),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primary,
                                   shape: BoxShape.circle,
                                 ),
                               ),
@@ -740,13 +734,13 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
             color: isSelected
-                ? const Color(0xFF2AABEE)
-                : const Color(0xFF17212B),
+                ? AppColors.primary
+                : AppColors.cardBg,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
               color: isSelected
-                  ? const Color(0xFF2AABEE)
-                  : const Color(0xFF232E3C),
+                  ? AppColors.primary
+                  : AppColors.glassBorder,
               width: 0.8,
             ),
           ),
@@ -756,13 +750,13 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
               Icon(
                 icon,
                 size: 13,
-                color: isSelected ? Colors.white : const Color(0xFF8E9BAE),
+                color: isSelected ? Colors.white : AppColors.textMuted,
               ),
               const SizedBox(width: 5),
               Text(
                 label,
                 style: TextStyle(
-                  color: isSelected ? Colors.white : const Color(0xFF8E9BAE),
+                  color: isSelected ? Colors.white : AppColors.textMuted,
                   fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                   fontSize: 12,
                 ),
@@ -773,13 +767,13 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
                 decoration: BoxDecoration(
                   color: isSelected
                       ? Colors.white.withValues(alpha: 0.25)
-                      : const Color(0xFF0E1621),
+                      : AppColors.background,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
                   "$count",
                   style: TextStyle(
-                    color: isSelected ? Colors.white : const Color(0xFF2AABEE),
+                    color: isSelected ? Colors.white : AppColors.primaryLight,
                     fontSize: 10,
                     fontWeight: FontWeight.bold,
                   ),

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../../utils/constants.dart';
 import '../../../services/cloudflare_auth_service.dart';
 import '../../../services/cloudflare_db_service.dart';
 import '../../../services/r2_storage_service.dart';
@@ -35,7 +36,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     final picker = ImagePicker();
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
-      backgroundColor: const Color(0xFF17212B),
+      backgroundColor: AppColors.cardBg,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -46,16 +47,16 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
               leading: Container(
                 width: 32,
                 height: 32,
-                decoration: const BoxDecoration(
-                  color: Color(0xFF2AABEE),
+                decoration: BoxDecoration(
+                  color: AppColors.accent,
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(Icons.photo_library_rounded, color: Colors.white, size: 17),
               ),
-              title: const Text("Choose from Gallery", style: TextStyle(color: Colors.white, fontSize: 14.5)),
+              title: Text("Choose from Gallery", style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5)),
               onTap: () => Navigator.pop(ctx, ImageSource.gallery),
             ),
-            const Divider(color: Color(0xFF232E3C), height: 1, indent: 60),
+            Divider(color: AppColors.border, height: 1, indent: 60),
             ListTile(
               leading: Container(
                 width: 32,
@@ -66,7 +67,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                 ),
                 child: const Icon(Icons.camera_alt_rounded, color: Colors.white, size: 17),
               ),
-              title: const Text("Take a Screenshot / Photo", style: TextStyle(color: Colors.white, fontSize: 14.5)),
+              title: Text("Take a Screenshot / Photo", style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5)),
               onTap: () => Navigator.pop(ctx, ImageSource.camera),
             ),
           ],
@@ -137,9 +138,9 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("Thank you! Your feedback has been sent to our team."),
-            backgroundColor: Color(0xFF10B981),
+          SnackBar(
+            content: const Text("Thank you! Your feedback has been sent to our team."),
+            backgroundColor: AppColors.accent,
           ),
         );
         Navigator.pop(context);
@@ -170,20 +171,20 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF0E1621),
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           "Send Feedback",
           style: TextStyle(
-            color: Colors.white,
+            color: AppColors.textPrimary,
             fontSize: 18,
             fontWeight: FontWeight.w600,
           ),
         ),
-        backgroundColor: const Color(0xFF17212B),
+        backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          icon: Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -192,12 +193,12 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // ── Section 1: Category ──────────────────────────────────────────
-            const Padding(
-              padding: EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
+            Padding(
+              padding: const EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
               child: Text(
                 "SELECT CATEGORY",
                 style: TextStyle(
-                  color: Color(0xFF2AABEE),
+                  color: AppColors.accent,
                   fontSize: 12.5,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.3,
@@ -210,9 +211,9 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF17212B),
+                  color: AppColors.cardBg,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                  border: Border.all(color: AppColors.border, width: 0.8),
                 ),
                 child: Wrap(
                   spacing: 8,
@@ -225,17 +226,17 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                         decoration: BoxDecoration(
-                          color: isSelected ? const Color(0xFF2AABEE) : const Color(0xFF0E1621),
+                          color: isSelected ? AppColors.accent : AppColors.chipBg,
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(
-                            color: isSelected ? const Color(0xFF2AABEE) : const Color(0xFF232E3C),
+                            color: isSelected ? AppColors.accent : AppColors.border,
                             width: 0.8,
                           ),
                         ),
                         child: Text(
                           cat,
                           style: TextStyle(
-                            color: isSelected ? Colors.white : const Color(0xFF8E9BA7),
+                            color: isSelected ? Colors.white : AppColors.textSecondary,
                             fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                             fontSize: 12.5,
                           ),
@@ -248,12 +249,12 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
             ),
 
             // ── Section 2: Details & Message ─────────────────────────────────
-            const Padding(
-              padding: EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
+            Padding(
+              padding: const EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
               child: Text(
                 "MESSAGE & CONTACT",
                 style: TextStyle(
-                  color: Color(0xFF2AABEE),
+                  color: AppColors.accent,
                   fontSize: 12.5,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.3,
@@ -264,33 +265,33 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Container(
                 decoration: BoxDecoration(
-                  color: const Color(0xFF17212B),
+                  color: AppColors.cardBg,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                  border: Border.all(color: AppColors.border, width: 0.8),
                 ),
                 child: Column(
                   children: [
                     TextField(
                       controller: _msgController,
                       maxLines: 5,
-                      style: const TextStyle(color: Colors.white, fontSize: 13.5),
-                      decoration: const InputDecoration(
+                      style: TextStyle(color: AppColors.textPrimary, fontSize: 13.5),
+                      decoration: InputDecoration(
                         hintText: "Describe the issue or share your suggestion in detail...",
-                        hintStyle: TextStyle(color: Color(0xFF6C7883), fontSize: 13),
-                        contentPadding: EdgeInsets.all(16),
+                        hintStyle: TextStyle(color: AppColors.textSecondary.withValues(alpha: 0.6), fontSize: 13),
+                        contentPadding: const EdgeInsets.all(16),
                         border: InputBorder.none,
                       ),
                     ),
-                    const Divider(color: Color(0xFF232E3C), height: 1),
+                    Divider(color: AppColors.border, height: 1),
                     TextField(
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
-                      style: const TextStyle(color: Colors.white, fontSize: 13.5),
-                      decoration: const InputDecoration(
+                      style: TextStyle(color: AppColors.textPrimary, fontSize: 13.5),
+                      decoration: InputDecoration(
                         hintText: "Contact email for follow up (Optional)",
-                        hintStyle: TextStyle(color: Color(0xFF6C7883), fontSize: 13),
-                        prefixIcon: Icon(Icons.email_outlined, color: Color(0xFF2AABEE), size: 18),
-                        contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                        hintStyle: TextStyle(color: AppColors.textSecondary.withValues(alpha: 0.6), fontSize: 13),
+                        prefixIcon: Icon(Icons.email_outlined, color: AppColors.accent, size: 18),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                         border: InputBorder.none,
                       ),
                     ),
@@ -300,12 +301,12 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
             ),
 
             // ── Section 3: Attachment ─────────────────────────────────────────
-            const Padding(
-              padding: EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
+            Padding(
+              padding: const EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
               child: Text(
                 "ATTACH SCREENSHOT (OPTIONAL)",
                 style: TextStyle(
-                  color: Color(0xFF2AABEE),
+                  color: AppColors.accent,
                   fontSize: 12.5,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.3,
@@ -322,19 +323,19 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                         width: double.infinity,
                         padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF17212B),
+                          color: AppColors.cardBg,
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                          border: Border.all(color: AppColors.border, width: 0.8),
                         ),
-                        child: const Row(
+                        child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Icon(Icons.add_photo_alternate_rounded, color: Color(0xFF2AABEE), size: 20),
-                            SizedBox(width: 8),
+                            Icon(Icons.add_photo_alternate_rounded, color: AppColors.accent, size: 20),
+                            const SizedBox(width: 8),
                             Text(
                               "Attach Screenshot or Image",
                               style: TextStyle(
-                                color: Color(0xFF8E9BA7),
+                                color: AppColors.textSecondary,
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.w500,
                               ),
@@ -347,9 +348,9 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                       width: double.infinity,
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF17212B),
+                        color: AppColors.cardBg,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: const Color(0xFF2AABEE), width: 0.8),
+                        border: Border.all(color: AppColors.accent, width: 0.8),
                       ),
                       child: Row(
                         children: [
@@ -371,8 +372,8 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                                   _screenshotName ?? "Screenshot attached",
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white,
+                                  style: TextStyle(
+                                    color: AppColors.textPrimary,
                                     fontWeight: FontWeight.w600,
                                     fontSize: 13,
                                   ),
@@ -380,8 +381,8 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                                 const SizedBox(height: 4),
                                 Text(
                                   "${(_screenshotBytes!.lengthInBytes / 1024).toStringAsFixed(1)} KB",
-                                  style: const TextStyle(
-                                    color: Color(0xFF6C7883),
+                                  style: TextStyle(
+                                    color: AppColors.textSecondary,
                                     fontSize: 11.5,
                                   ),
                                 ),
@@ -423,7 +424,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
                   ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF2AABEE),
+                    backgroundColor: AppColors.accent,
                     foregroundColor: Colors.white,
                     elevation: 0,
                     shape: RoundedRectangleBorder(

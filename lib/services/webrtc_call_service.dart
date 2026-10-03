@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:permission_handler/permission_handler.dart';
 import '../models/watch_party_participant_model.dart';
 import 'go_relay_service.dart';
 
@@ -154,6 +155,15 @@ class WebRTCCallService {
     await initRenderers();
     final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
     final isWindows = !kIsWeb && Platform.isWindows;
+
+    if (isMobile) {
+      try {
+        if (audio) await Permission.microphone.request();
+        if (video) await Permission.camera.request();
+      } catch (e) {
+        debugPrint("WebRTCCallService permission request error: $e");
+      }
+    }
 
     try {
       // 1. Hardware device discovery probe (especially critical on Windows PC)
@@ -620,6 +630,11 @@ class WebRTCCallService {
       try {
         final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
         final isWindows = !kIsWeb && Platform.isWindows;
+        if (isMobile) {
+          try {
+            await Permission.camera.request();
+          } catch (_) {}
+        }
         final Map<String, dynamic> videoConstraints = {
           'audio': false,
           'video': isMobile
@@ -771,6 +786,21 @@ class WebRTCCallService {
     } catch (_) {}
   }
 
+  /// Immediately stop microphone, camera, and local capture
+  Future<void> stopLocalMedia() async {
+    try {
+      _localRenderer.srcObject = null;
+      _localStream?.getTracks().forEach((track) {
+        try {
+          track.enabled = false;
+          track.stop();
+        } catch (_) {}
+      });
+      await _localStream?.dispose();
+      _localStream = null;
+    } catch (_) {}
+  }
+
   Future<void> dispose() async {
     _audioLevelMonitorTimer?.cancel();
     _audioLevelMonitorTimer = null;
@@ -782,21 +812,27 @@ class WebRTCCallService {
     _hasRemoteDescriptions.clear();
     _connectingPeers.clear();
 
-    try {
-      _localStream?.getTracks().forEach((track) => track.stop());
-      await _localStream?.dispose();
-      _localStream = null;
-    } catch (_) {}
+    await stopLocalMedia();
 
     try {
-      _remoteStream?.getTracks().forEach((track) => track.stop());
+      _remoteStream?.getTracks().forEach((track) {
+        try {
+          track.enabled = false;
+          track.stop();
+        } catch (_) {}
+      });
       await _remoteStream?.dispose();
       _remoteStream = null;
     } catch (_) {}
 
     for (var stream in _remoteStreams.values) {
       try {
-        stream.getTracks().forEach((t) => t.stop());
+        stream.getTracks().forEach((t) {
+          try {
+            t.enabled = false;
+            t.stop();
+          } catch (_) {}
+        });
         await stream.dispose();
       } catch (_) {}
     }

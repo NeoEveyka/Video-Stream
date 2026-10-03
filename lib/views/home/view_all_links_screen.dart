@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../models/link_model.dart';
+import '../../utils/constants.dart';
 import '../../widgets/fast_network_image.dart';
 import '../player/video_player_screen.dart';
 
@@ -30,13 +31,13 @@ class ViewAllLinksScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF0E1621),
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0E1621),
+        backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded,
-              color: Colors.white, size: 18),
+          icon: Icon(Icons.arrow_back_ios_new_rounded,
+              color: AppColors.textPrimary, size: 18),
           onPressed: () => Navigator.pop(context),
         ),
         title: Row(
@@ -56,8 +57,8 @@ class ViewAllLinksScreen extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
                     fontSize: 15,
                     fontWeight: FontWeight.bold,
                   ),
@@ -74,12 +75,12 @@ class ViewAllLinksScreen extends StatelessWidget {
             ),
           ],
         ),
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(1),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
           child: Divider(
             height: 1,
             thickness: 0.8,
-            color: Color(0xFF232E3C),
+            color: AppColors.glassBorder,
           ),
         ),
       ),
@@ -92,9 +93,9 @@ class ViewAllLinksScreen extends StatelessWidget {
                     width: 72,
                     height: 72,
                     decoration: BoxDecoration(
-                      color: const Color(0xFF17212B),
+                      color: AppColors.cardBg,
                       shape: BoxShape.circle,
-                      border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                      border: Border.all(color: AppColors.glassBorder, width: 0.8),
                     ),
                     child: Center(
                       child: Icon(icon, size: 36, color: color),
@@ -103,17 +104,17 @@ class ViewAllLinksScreen extends StatelessWidget {
                   const SizedBox(height: 14),
                   Text(
                     "No $title yet",
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                   const SizedBox(height: 6),
-                  const Text(
+                  Text(
                     "Play some videos to see them here",
                     style: TextStyle(
-                      color: Color(0xFF8E9BAE),
+                      color: AppColors.textMuted,
                       fontSize: 12,
                     ),
                   ),
@@ -156,19 +157,13 @@ class _ViewAllCard extends StatelessWidget {
         child: Container(
           margin: const EdgeInsets.only(bottom: 10),
           decoration: BoxDecoration(
-            color: const Color(0xFF17212B),
+            color: AppColors.cardBg,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: const Color(0xFF232E3C),
+              color: AppColors.glassBorder,
               width: 0.8,
             ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.25),
-                blurRadius: 6,
-                offset: const Offset(0, 2),
-              ),
-            ],
+            boxShadow: AppColors.glassShadow,
           ),
           child: Row(
             children: [
@@ -201,8 +196,8 @@ class _ViewAllCard extends StatelessWidget {
                         link.title,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: AppColors.textPrimary,
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
                           height: 1.3,
@@ -212,26 +207,26 @@ class _ViewAllCard extends StatelessWidget {
                       Row(
                         children: [
                         if (!link.isPublic) ...[
-                          const Icon(Icons.lock_rounded,
+                          Icon(Icons.lock_rounded,
                               size: 11,
-                              color: Color(0xFF8E9BAE)),
+                              color: AppColors.textMuted),
                           const SizedBox(width: 3),
-                          const Text(
+                          Text(
                             "Private",
                             style: TextStyle(
-                              color: Color(0xFF8E9BAE),
+                              color: AppColors.textMuted,
                               fontSize: 10,
                             ),
                           ),
                         ] else ...[
-                          const Icon(Icons.public_rounded,
+                          Icon(Icons.public_rounded,
                               size: 11,
-                              color: Color(0xFF8E9BAE)),
+                              color: AppColors.textMuted),
                           const SizedBox(width: 3),
-                          const Text(
+                          Text(
                             "Public",
                             style: TextStyle(
-                              color: Color(0xFF8E9BAE),
+                              color: AppColors.textMuted,
                               fontSize: 10,
                             ),
                           ),

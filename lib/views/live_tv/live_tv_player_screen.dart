@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 import 'package:chewie/chewie.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -43,10 +45,29 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
   String? _errorMessage;
   String _statusMessage = "Connecting to live stream...";
   int _retryAttempts = 0;
+  bool _hasReExtracted = false;
+  bool _isReExtractingOnRuntimeError = false;
 
   bool _isInPip = false;
   void Function()? _pipModeUnsubscribe;
   void Function()? _pipActionUnsubscribe;
+
+  // Sidebar search & category filter on PC/Desktop
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+  String _selectedCategory = 'All';
+
+  final List<String> _categories = [
+    'All',
+    'India 🇮🇳',
+    'News',
+    'Entertainment',
+    'Movies',
+    'Music',
+    'Sports',
+    'Religious',
+    'Kids',
+  ];
 
   void _updatePipEnabledState() {
     final isPlaying = (_videoController?.value.isPlaying ?? false) ||
@@ -104,6 +125,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
       WakelockPlus.disable();
     } catch (_) {}
     WidgetsBinding.instance.removeObserver(this);
+    _searchController.dispose();
     _pipModeUnsubscribe?.call();
     _pipActionUnsubscribe?.call();
     PipService.setPipEnabled(enabled: false, isPlaying: false);
@@ -188,21 +210,20 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
     setState(() {
       _isInitializing = true;
       _errorMessage = null;
-      _isVpnActive = forceVpn || _currentChannel.country != 'IN';
+      _isVpnActive = forceVpn || (_currentChannel.country.isNotEmpty && _currentChannel.country != 'IN');
       _statusMessage = _isVpnActive
-          ? "Routing through Smart In-Build VPN Tunnel..."
-          : "Establishing direct high-speed stream connection...";
+          ? "Routing through Fast Smart VPN Tunnel..."
+          : "Establishing direct high-speed live stream connection...";
     });
 
     final channel = _currentChannel;
-
     String cleanUrl = channel.streamUrl.trim();
 
-    // YouTube channel optimization
+    // YouTube channel playback
     if (channel.isYouTube) {
       if (!kIsWeb && Platform.isWindows) {
         if (mounted) {
-          setState(() => _statusMessage = "Connecting to YouTube live stream on Windows...");
+          setState(() => _statusMessage = "Resolving YouTube live stream on Windows...");
         }
         final streamUrl = await YoutubeDownloaderService.getDirectPlayableStream(channel.streamUrl);
         if (streamUrl != null && streamUrl.isNotEmpty) {
@@ -236,8 +257,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
       cleanUrl = IptvService.getProxiedStreamUrl(channel).trim();
     }
 
-
-    // If stream URL is a web link / YuppTV page instead of direct stream, extract playable media URL first!
+    // Web stream URL re-extraction
     if (!cleanUrl.contains('.m3u8') && !cleanUrl.contains('.mp4') && cleanUrl.startsWith('http')) {
       try {
         final extResult = await UrlExtractorService.extractMediaUrl(cleanUrl);
@@ -277,65 +297,66 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
       }
     } catch (_) {}
 
-    final Map<String, String> headers = {
+    final Map<String, String> finalHeaders = {
       'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
       'Accept': '*/*',
       if (referer.isNotEmpty) 'Referer': referer,
       if (origin.isNotEmpty) 'Origin': origin,
     };
 
-    final Map<String, String> finalHeaders = Map.from(headers);
-    if (!kIsWeb && Platform.isWindows) {
-      finalHeaders.clear();
-    }
-
-    // HLS / M3U8 Direct Stream with Standard Headers
     try {
       if (mounted) {
         setState(() => _statusMessage = "Pre-buffering live stream...");
       }
 
-      _videoController = VideoPlayerController.networkUrl(
+      final controller = VideoPlayerController.networkUrl(
         Uri.parse(cleanUrl),
         formatHint: formatHint,
-        httpHeaders: finalHeaders.isNotEmpty ? finalHeaders : const {},
+        httpHeaders: finalHeaders,
         videoPlayerOptions: VideoPlayerOptions(
           allowBackgroundPlayback: PlaybackSettingsService.backgroundPlay,
           mixWithOthers: true,
         ),
       );
 
-      _videoController!.addListener(_onVideoControllerUpdate);
-      await _videoController!.initialize();
+      _videoController = controller;
+      controller.addListener(_onVideoControllerUpdate);
+
+      // Fast 6-second timeout race to prevent infinite buffering hang on dead/CORS streams
+      await controller.initialize().timeout(
+        const Duration(seconds: 6),
+        onTimeout: () {
+          throw TimeoutException("Stream pre-buffering timed out.");
+        },
+      );
 
       if (PlaybackSettingsService.muteOnStart) {
-        await _videoController!.setVolume(0.0);
+        await controller.setVolume(0.0);
       }
 
+      if (!mounted) return;
+
       _chewieController = ChewieController(
-        videoPlayerController: _videoController!,
-        aspectRatio: _videoController!.value.aspectRatio > 0
-            ? _videoController!.value.aspectRatio
+        videoPlayerController: controller,
+        aspectRatio: controller.value.aspectRatio > 0
+            ? controller.value.aspectRatio
             : 16 / 9,
         autoPlay: PlaybackSettingsService.autoPlayNext,
         looping: true,
         isLive: true,
         allowedScreenSleep: false,
         routePageBuilder: (context, animation, secondaryAnimation, controllerProvider) {
-          final isPortrait = _videoController!.value.isInitialized &&
-              (_videoController!.value.size.height > _videoController!.value.size.width ||
-                  (_videoController!.value.aspectRatio > 0 &&
-                      _videoController!.value.aspectRatio < 0.98));
+          final isPortrait = controller.value.isInitialized &&
+              (controller.value.size.height > controller.value.size.width ||
+                  (controller.value.aspectRatio > 0 && controller.value.aspectRatio < 0.98));
           return FullScreenVideoPlayer(
-            controller: _videoController!,
+            controller: controller,
             isPortrait: isPortrait,
           );
         },
         bufferingBuilder: (context) => const Center(
-          child: CircularProgressIndicator(
-            color: Colors.red,
-          ),
+          child: CircularProgressIndicator(color: Colors.redAccent, strokeWidth: 3),
         ),
         materialProgressColors: ChewieProgressColors(
           playedColor: Colors.red,
@@ -349,7 +370,21 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
         setState(() => _isInitializing = false);
       }
     } catch (e) {
-      // 1. Automatic Web Stream Re-Extraction Fallback Trigger if originalUrl or web URL exists!
+      debugPrint("Live TV init error: $e");
+
+      // 1. Automatic Smart Proxy VPN Fallback if direct connection failed / timed out
+      if (!forceVpn && !channel.isYouTube) {
+        if (mounted) {
+          setState(() {
+            _statusMessage = "Direct stream slow. Activating Smart VPN Tunnel...";
+          });
+        }
+        await Future.delayed(const Duration(milliseconds: 300));
+        await _initPlayer(forceVpn: true);
+        return;
+      }
+
+      // 2. Web Stream Re-Extraction Fallback if original URL exists
       final targetWebUrl = (_currentChannel.originalUrl != null && _currentChannel.originalUrl!.isNotEmpty)
           ? _currentChannel.originalUrl
           : (!_currentChannel.streamUrl.contains('.m3u8') && _currentChannel.streamUrl.startsWith('http')
@@ -360,7 +395,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
         _hasReExtracted = true;
         if (mounted) {
           setState(() {
-            _statusMessage = "Re-extracting fresh playing stream URL from web link...";
+            _statusMessage = "Re-resolving high-speed stream URL...";
           });
         }
         try {
@@ -379,22 +414,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
         } catch (_) {}
       }
 
-      // 2. Automatic Smart VPN Fallback Trigger if direct connection failed!
-      if (!forceVpn && !channel.isYouTube) {
-        if (mounted) {
-          setState(() {
-            _statusMessage = "Direct stream failed. Activating Smart VPN Tunnel...";
-          });
-        }
-        await Future.delayed(const Duration(milliseconds: 500));
-        await _initPlayer(forceVpn: true);
-        return;
-      }
-
       if (_retryAttempts < 2) {
         _retryAttempts++;
-        await Future.delayed(const Duration(milliseconds: 800));
-        await _initPlayer(forceVpn: forceVpn);
+        await Future.delayed(const Duration(milliseconds: 600));
+        await _initPlayer(forceVpn: true);
         return;
       }
 
@@ -402,7 +425,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
         setState(() {
           _isInitializing = false;
           _errorMessage =
-              "Could not connect to this live stream.\n\nThe channel may be temporarily offline.\n\n${e.toString().split('\n').first}";
+              "Could not connect to this live channel stream.\n\nThe broadcast feed may be temporarily offline or restricted by provider.";
         });
       }
     }
@@ -415,7 +438,6 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
 
     if (value.hasError && !_isReExtractingOnRuntimeError) {
       _handlePlaybackRuntimeError();
-      return;
     }
   }
 
@@ -431,7 +453,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
       if (mounted) {
         setState(() {
           _isInitializing = true;
-          _statusMessage = "Stream connection lost. Re-extracting fresh playing URL...";
+          _statusMessage = "Stream lost. Re-establishing connection...";
         });
       }
       try {
@@ -458,11 +480,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
     }
   }
 
-  bool _hasReExtracted = false;
-  bool _isReExtractingOnRuntimeError = false;
-
   void _switchChannel(ChannelModel newChannel) {
     if (_currentChannel.streamUrl == newChannel.streamUrl) return;
+    HapticFeedback.lightImpact();
     setState(() {
       _currentChannel = newChannel;
       _retryAttempts = 0;
@@ -478,9 +498,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: const Color(0xFF161922),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.glassBorder),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(8),
@@ -495,7 +515,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
                   decoration: BoxDecoration(gradient: AppColors.primaryGradient),
                   child: Text(
                     initials.isNotEmpty ? initials : "TV",
-                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: size * 0.4),
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: size * 0.38),
                   ),
                 ),
               )
@@ -504,32 +524,71 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
                 decoration: BoxDecoration(gradient: AppColors.primaryGradient),
                 child: Text(
                   initials.isNotEmpty ? initials : "TV",
-                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: size * 0.4),
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: size * 0.38),
                 ),
               ),
       ),
     );
   }
 
+  List<ChannelModel> _getFilteredChannels() {
+    if (widget.channelList.isEmpty) return [];
+
+    return widget.channelList.where((ch) {
+      final matchesSearch = _searchQuery.isEmpty ||
+          ch.name.toLowerCase().contains(_searchQuery.toLowerCase()) ||
+          ch.groupTitle.toLowerCase().contains(_searchQuery.toLowerCase());
+
+      if (!matchesSearch) return false;
+
+      if (_selectedCategory == 'All') return true;
+      if (_selectedCategory == 'India 🇮🇳') return IptvService.isIndianChannel(ch);
+
+      return ch.groupTitle.toLowerCase().contains(_selectedCategory.toLowerCase()) ||
+          ch.name.toLowerCase().contains(_selectedCategory.toLowerCase());
+    }).toList();
+  }
+
   @override
   Widget build(BuildContext context) {
     final channel = _currentChannel;
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isDesktop = screenWidth >= 920;
 
     Widget playerWidget;
 
     if (_isInitializing) {
       playerWidget = Container(
-        height: 230,
-        color: Colors.black,
+        color: const Color(0xFF0C0E14),
         child: Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const CircularProgressIndicator(color: Colors.red),
-              const SizedBox(height: 12),
+              const SizedBox(
+                width: 44,
+                height: 44,
+                child: CircularProgressIndicator(
+                  color: Colors.redAccent,
+                  strokeWidth: 3,
+                ),
+              ),
+              const SizedBox(height: 16),
               Text(
                 _statusMessage,
-                style: const TextStyle(color: Colors.white70, fontSize: 13),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.2,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                "Connecting live video pipeline...",
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.5),
+                  fontSize: 11.5,
+                ),
               ),
             ],
           ),
@@ -537,33 +596,58 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
       );
     } else if (_errorMessage != null) {
       playerWidget = Container(
-        height: 230,
-        color: Colors.black,
-        padding: const EdgeInsets.all(20),
+        color: const Color(0xFF0C0E14),
+        padding: const EdgeInsets.all(24),
         child: Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.error_outline, color: Colors.redAccent, size: 36),
-              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.redAccent.withValues(alpha: 0.15),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.cloud_off_rounded, color: Colors.redAccent, size: 36),
+              ),
+              const SizedBox(height: 12),
               Text(
                 _errorMessage!,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white70, fontSize: 12),
+                style: const TextStyle(color: Colors.white70, fontSize: 12.5),
               ),
-              const SizedBox(height: 10),
-              ElevatedButton.icon(
-                onPressed: () {
-                  _retryAttempts = 0;
-                  _initPlayer(forceVpn: true);
-                },
-                icon: const Icon(Icons.shield_rounded, size: 16),
-                label: const Text("Retry via Smart VPN"),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.indigo,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                ),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ElevatedButton.icon(
+                    onPressed: () {
+                      _retryAttempts = 0;
+                      _initPlayer(forceVpn: false);
+                    },
+                    icon: const Icon(Icons.refresh_rounded, size: 16),
+                    label: const Text("Retry Direct"),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF262A36),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  ElevatedButton.icon(
+                    onPressed: () {
+                      _retryAttempts = 0;
+                      _initPlayer(forceVpn: true);
+                    },
+                    icon: const Icon(Icons.shield_rounded, size: 16),
+                    label: const Text("Smart VPN Proxy"),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.indigoAccent,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -572,7 +656,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
     } else if (_isYouTube && _youtubeController != null) {
       if (!kIsWeb && Platform.isWindows) {
         playerWidget = const Center(
-          child: CircularProgressIndicator(color: Colors.red),
+          child: CircularProgressIndicator(color: Colors.redAccent),
         );
       } else {
         playerWidget = YoutubePlayerBuilder(
@@ -597,7 +681,6 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
           minScale: 1.0,
           maxScale: 4.0,
           child: Container(
-            height: 230,
             color: Colors.black,
             child: Chewie(controller: _chewieController!),
           ),
@@ -635,11 +718,12 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
         }
       },
       child: Scaffold(
-        backgroundColor: Colors.black,
+        backgroundColor: const Color(0xFF080A0F),
         appBar: AppBar(
-          backgroundColor: Colors.black,
+          backgroundColor: const Color(0xFF0F1118),
+          elevation: 0,
           leading: IconButton(
-            icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 20),
+            icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 19),
             onPressed: _handleBackPress,
           ),
           title: Row(
@@ -657,24 +741,32 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
             ],
           ),
           actions: [
+            // Live Red Badge
             Container(
-              margin: const EdgeInsets.only(right: 10),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              margin: const EdgeInsets.only(right: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
               decoration: BoxDecoration(
                 color: Colors.red,
                 borderRadius: BorderRadius.circular(6),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.red.withValues(alpha: 0.4),
+                    blurRadius: 8,
+                  ),
+                ],
               ),
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.circle, color: Colors.white, size: 8),
+                  Icon(Icons.circle, color: Colors.white, size: 7),
                   SizedBox(width: 4),
                   Text(
                     "LIVE",
                     style: TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.bold,
-                      fontSize: 11,
+                      fontSize: 10.5,
+                      letterSpacing: 0.5,
                     ),
                   ),
                 ],
@@ -683,213 +775,576 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
           ],
         ),
         body: SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              playerWidget,
+          child: isDesktop
+              ? _buildDesktopCinemaLayout(playerWidget, channel)
+              : _buildMobileLayout(playerWidget, channel),
+        ),
+      ),
+    );
+  }
 
-              // Channel Header Banner with Large Icon & Information
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        _buildChannelIconWidget(channel.logoUrl, channel.name, 56),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                channel.name,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                ),
+  /// 🖥️ Modern Desktop PC / Cinema Split Layout
+  Widget _buildDesktopCinemaLayout(Widget playerWidget, ChannelModel channel) {
+    final filteredChannels = _getFilteredChannels();
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // ── LEFT PANE: Video Cinema Stage & Channel Info (70%) ──
+        Expanded(
+          flex: 7,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 16:9 Cinema Player Screen
+                AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.black,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.8),
+                          blurRadius: 24,
+                          offset: const Offset(0, 10),
+                        ),
+                      ],
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: playerWidget,
+                  ),
+                ),
+                const SizedBox(height: 18),
+
+                // Channel Info Card
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF12151E),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                  ),
+                  child: Row(
+                    children: [
+                      _buildChannelIconWidget(channel.logoUrl, channel.name, 56),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              channel.name,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 19,
+                                fontWeight: FontWeight.bold,
                               ),
-                              const SizedBox(height: 4),
-                              Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: Colors.red.withValues(alpha: 0.2),
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                    child: Text(
-                                      channel.groupTitle.isNotEmpty ? channel.groupTitle : "LIVE TV",
-                                      style: const TextStyle(color: Colors.redAccent, fontSize: 10, fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: Colors.red.withValues(alpha: 0.2),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: Colors.red.withValues(alpha: 0.4)),
+                                  ),
+                                  child: Text(
+                                    channel.groupTitle.isNotEmpty ? channel.groupTitle.toUpperCase() : "LIVE TV",
+                                    style: const TextStyle(
+                                      color: Colors.redAccent,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
-                                  Text(
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.08),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
                                     channel.country.isNotEmpty ? "[${channel.country}]" : "[IN]",
                                     style: TextStyle(color: AppColors.textMuted, fontSize: 11),
                                   ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.send_rounded, color: Color(0xFF2AABEE), size: 20),
-                          tooltip: "Share Channel to Direct Chat",
-                          onPressed: () {
-                            DirectMediaShareSheet.showForChannel(context, channel);
-                          },
-                        ),
-                      ],
-                    ),
-
-                    const SizedBox(height: 16),
-                    Divider(color: AppColors.glassBorder),
-                    const SizedBox(height: 10),
-
-                    // Quick Stream Info Row with Smart VPN Status Badge
-                    Row(
-                      children: [
-                        _isVpnActive
-                            ? Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                decoration: BoxDecoration(
-                                  color: Colors.indigo.withValues(alpha: 0.25),
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: Colors.indigoAccent.withValues(alpha: 0.5)),
                                 ),
-                                child: Row(
-                                  children: [
-                                    const Icon(Icons.shield_rounded, color: Colors.indigoAccent, size: 14),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      "SMART VPN ACTIVE (${channel.country.isNotEmpty ? channel.country : 'US'} TUNNEL)",
-                                      style: const TextStyle(color: Colors.indigoAccent, fontSize: 10, fontWeight: FontWeight.bold),
-                                    ),
-                                  ],
-                                ),
-                              )
-                            : Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                decoration: BoxDecoration(
-                                  color: Colors.green.withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: Colors.green.withValues(alpha: 0.4)),
-                                ),
-                                child: const Row(
-                                  children: [
-                                    Icon(Icons.bolt_rounded, color: Colors.greenAccent, size: 14),
-                                    SizedBox(width: 4),
-                                    Text(
-                                      "DIRECT FAST PLAY",
-                                      style: TextStyle(color: Colors.greenAccent, fontSize: 10, fontWeight: FontWeight.bold),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                        const Spacer(),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                          decoration: BoxDecoration(
-                            color: AppColors.surface,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: AppColors.glassBorder),
-                          ),
-                          child: Text(
-                            channel.quality,
-                            style: TextStyle(color: AppColors.textSecondary, fontSize: 10, fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    const SizedBox(height: 20),
-
-                    // ── EPG Live Program Guide Widget ─────────────────────────────
-                    EpgGuideCard(
-                      channel: _currentChannel,
-                      onViewFullSchedule: () => EpgScheduleSheet.show(context, _currentChannel),
-                    ),
-
-                    // Quick Channel Switcher (If channels list provided)
-                    if (widget.channelList.isNotEmpty) ...[
-                      const SizedBox(height: 24),
-                      Text(
-                        "MORE LIVE CHANNELS",
-                        style: TextStyle(
-                          color: AppColors.primaryAccent,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.1,
+                                const SizedBox(width: 8),
+                                _isVpnActive
+                                    ? Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: Colors.indigo.withValues(alpha: 0.25),
+                                          borderRadius: BorderRadius.circular(6),
+                                          border: Border.all(color: Colors.indigoAccent.withValues(alpha: 0.5)),
+                                        ),
+                                        child: const Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(Icons.shield_rounded, color: Colors.indigoAccent, size: 12),
+                                            SizedBox(width: 4),
+                                            Text(
+                                              "SMART VPN ACTIVE",
+                                              style: TextStyle(color: Colors.indigoAccent, fontSize: 10, fontWeight: FontWeight.bold),
+                                            ),
+                                          ],
+                                        ),
+                                      )
+                                    : Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: Colors.green.withValues(alpha: 0.15),
+                                          borderRadius: BorderRadius.circular(6),
+                                          border: Border.all(color: Colors.green.withValues(alpha: 0.4)),
+                                        ),
+                                        child: const Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(Icons.bolt_rounded, color: Colors.greenAccent, size: 12),
+                                            SizedBox(width: 4),
+                                            Text(
+                                              "DIRECT FAST PLAY",
+                                              style: TextStyle(color: Colors.greenAccent, fontSize: 10, fontWeight: FontWeight.bold),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        height: 90,
-                        child: ListView.builder(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: widget.channelList.length,
-                          itemBuilder: (context, idx) {
-                            final item = widget.channelList[idx];
-                            final isCurrent = item.streamUrl == _currentChannel.streamUrl;
-                            return GestureDetector(
-                              onTap: () => _switchChannel(item),
-                              child: Container(
-                                width: 80,
-                                margin: const EdgeInsets.only(right: 10),
-                                padding: const EdgeInsets.all(6),
-                                decoration: BoxDecoration(
-                                  color: isCurrent ? Colors.red.withValues(alpha: 0.2) : AppColors.surface,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: isCurrent ? Colors.red : AppColors.glassBorder,
-                                    width: isCurrent ? 1.5 : 1.0,
-                                  ),
-                                ),
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    _buildChannelIconWidget(item.logoUrl, item.name, 36),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      item.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: isCurrent ? Colors.redAccent : AppColors.textPrimary,
-                                        fontSize: 10,
-                                        fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
+                      IconButton(
+                        icon: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF2AABEE).withValues(alpha: 0.15),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.send_rounded, color: Color(0xFF2AABEE), size: 18),
                         ),
+                        tooltip: "Share Channel to Direct Chat",
+                        onPressed: () {
+                          DirectMediaShareSheet.showForChannel(context, channel);
+                        },
                       ),
                     ],
+                  ),
+                ),
+                const SizedBox(height: 16),
 
-                    const SizedBox(height: 20),
-                    Text(
-                      "Stream URL:",
-                      style: TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600),
+                // EPG Live Program Guide Widget
+                EpgGuideCard(
+                  channel: _currentChannel,
+                  onViewFullSchedule: () => EpgScheduleSheet.show(context, _currentChannel),
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        // ── RIGHT PANE: Channel Guide & Quick Zapper (30%) ──
+        Container(
+          width: 360,
+          decoration: BoxDecoration(
+            color: const Color(0xFF0E1118),
+            border: Border(left: BorderSide(color: Colors.white.withValues(alpha: 0.08))),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Sidebar Header
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: const BoxDecoration(
+                            color: Colors.redAccent,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Text(
+                          "LIVE CHANNELS",
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.8,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 4),
-                    SelectableText(
-                      channel.streamUrl,
-                      style: TextStyle(color: AppColors.primaryLight, fontSize: 12),
+                    Text(
+                      "${filteredChannels.length} Available",
+                      style: TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ],
                 ),
               ),
+
+              // Search Box
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: TextField(
+                  controller: _searchController,
+                  style: const TextStyle(color: Colors.white, fontSize: 13),
+                  decoration: InputDecoration(
+                    hintText: "Search channels or genres...",
+                    hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.4), fontSize: 12.5),
+                    prefixIcon: const Icon(Icons.search_rounded, color: Colors.white54, size: 18),
+                    filled: true,
+                    fillColor: const Color(0xFF161A24),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                  onChanged: (val) {
+                    setState(() {
+                      _searchQuery = val.trim();
+                    });
+                  },
+                ),
+              ),
+              const SizedBox(height: 10),
+
+              // Category Filter Pills (Horizontal Scroll)
+              SizedBox(
+                height: 32,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  itemCount: _categories.length,
+                  separatorBuilder: (context, index) => const SizedBox(width: 6),
+                  itemBuilder: (context, index) {
+                    final cat = _categories[index];
+                    final isSelected = _selectedCategory == cat;
+                    return GestureDetector(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(() {
+                          _selectedCategory = cat;
+                        });
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: isSelected ? Colors.redAccent : const Color(0xFF181C26),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: isSelected ? Colors.transparent : Colors.white.withValues(alpha: 0.08),
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          cat,
+                          style: TextStyle(
+                            color: isSelected ? Colors.white : Colors.white70,
+                            fontSize: 11,
+                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 10),
+              Divider(color: Colors.white.withValues(alpha: 0.08), height: 1),
+
+              // Channel List
+              Expanded(
+                child: filteredChannels.isEmpty
+                    ? Center(
+                        child: Text(
+                          "No channels found",
+                          style: TextStyle(color: AppColors.textMuted, fontSize: 13),
+                        ),
+                      )
+                    : ListView.builder(
+                        itemCount: filteredChannels.length,
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        itemBuilder: (context, idx) {
+                          final item = filteredChannels[idx];
+                          final isCurrent = item.streamUrl == _currentChannel.streamUrl;
+                          return Container(
+                            margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: isCurrent
+                                  ? Colors.redAccent.withValues(alpha: 0.15)
+                                  : const Color(0xFF131620),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: isCurrent
+                                    ? Colors.redAccent
+                                    : Colors.white.withValues(alpha: 0.05),
+                                width: isCurrent ? 1.5 : 1.0,
+                              ),
+                            ),
+                            child: ListTile(
+                              dense: true,
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                              leading: _buildChannelIconWidget(item.logoUrl, item.name, 36),
+                              title: Text(
+                                item.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: isCurrent ? Colors.redAccent : Colors.white,
+                                  fontSize: 12.5,
+                                  fontWeight: isCurrent ? FontWeight.bold : FontWeight.w600,
+                                ),
+                              ),
+                              subtitle: Text(
+                                item.groupTitle.isNotEmpty ? item.groupTitle : "General",
+                                style: TextStyle(
+                                  color: AppColors.textMuted,
+                                  fontSize: 10.5,
+                                ),
+                              ),
+                              trailing: isCurrent
+                                  ? const Icon(Icons.graphic_eq_rounded, color: Colors.redAccent, size: 16)
+                                  : Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withValues(alpha: 0.06),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        item.quality,
+                                        style: const TextStyle(color: Colors.white70, fontSize: 9),
+                                      ),
+                                    ),
+                              onTap: () => _switchChannel(item),
+                            ),
+                          );
+                        },
+                      ),
+              ),
             ],
           ),
         ),
+      ],
+    );
+  }
+
+  /// 📱 Mobile Stacked Layout
+  Widget _buildMobileLayout(Widget playerWidget, ChannelModel channel) {
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 16:9 Aspect Ratio Player
+          AspectRatio(
+            aspectRatio: 16 / 9,
+            child: playerWidget,
+          ),
+
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Channel Header Row
+                Row(
+                  children: [
+                    _buildChannelIconWidget(channel.logoUrl, channel.name, 52),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            channel.name,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 17,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Colors.red.withValues(alpha: 0.2),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  channel.groupTitle.isNotEmpty ? channel.groupTitle : "LIVE TV",
+                                  style: const TextStyle(color: Colors.redAccent, fontSize: 10, fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                channel.country.isNotEmpty ? "[${channel.country}]" : "[IN]",
+                                style: TextStyle(color: AppColors.textMuted, fontSize: 11),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.send_rounded, color: Color(0xFF2AABEE), size: 20),
+                      tooltip: "Share Channel to Direct Chat",
+                      onPressed: () {
+                        DirectMediaShareSheet.showForChannel(context, channel);
+                      },
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 14),
+                Divider(color: AppColors.glassBorder),
+                const SizedBox(height: 8),
+
+                // Quick Stream Info Row
+                Row(
+                  children: [
+                    _isVpnActive
+                        ? Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: Colors.indigo.withValues(alpha: 0.25),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: Colors.indigoAccent.withValues(alpha: 0.5)),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.shield_rounded, color: Colors.indigoAccent, size: 14),
+                                const SizedBox(width: 4),
+                                Text(
+                                  "SMART VPN ACTIVE (${channel.country.isNotEmpty ? channel.country : 'US'})",
+                                  style: const TextStyle(color: Colors.indigoAccent, fontSize: 10, fontWeight: FontWeight.bold),
+                                ),
+                              ],
+                            ),
+                          )
+                        : Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: Colors.green.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: Colors.green.withValues(alpha: 0.4)),
+                            ),
+                            child: const Row(
+                              children: [
+                                Icon(Icons.bolt_rounded, color: Colors.greenAccent, size: 14),
+                                SizedBox(width: 4),
+                                Text(
+                                  "DIRECT FAST PLAY",
+                                  style: TextStyle(color: Colors.greenAccent, fontSize: 10, fontWeight: FontWeight.bold),
+                                ),
+                              ],
+                            ),
+                          ),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: AppColors.glassBorder),
+                      ),
+                      child: Text(
+                        channel.quality,
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 10, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 16),
+
+                // EPG Live Program Guide Card
+                EpgGuideCard(
+                  channel: _currentChannel,
+                  onViewFullSchedule: () => EpgScheduleSheet.show(context, _currentChannel),
+                ),
+
+                // Quick Channel Switcher (Horizontal scroll)
+                if (widget.channelList.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  Text(
+                    "MORE LIVE CHANNELS",
+                    style: TextStyle(
+                      color: AppColors.primaryAccent,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1.1,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    height: 90,
+                    child: ListView.builder(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: widget.channelList.length,
+                      itemBuilder: (context, idx) {
+                        final item = widget.channelList[idx];
+                        final isCurrent = item.streamUrl == _currentChannel.streamUrl;
+                        return GestureDetector(
+                          onTap: () => _switchChannel(item),
+                          child: Container(
+                            width: 80,
+                            margin: const EdgeInsets.only(right: 10),
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: isCurrent ? Colors.red.withValues(alpha: 0.2) : AppColors.surface,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: isCurrent ? Colors.red : AppColors.glassBorder,
+                                width: isCurrent ? 1.5 : 1.0,
+                              ),
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                _buildChannelIconWidget(item.logoUrl, item.name, 36),
+                                const SizedBox(height: 6),
+                                Text(
+                                  item.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: isCurrent ? Colors.redAccent : AppColors.textPrimary,
+                                    fontSize: 10,
+                                    fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
       ),
-    ),
-  );
-}
+    );
+  }
 }

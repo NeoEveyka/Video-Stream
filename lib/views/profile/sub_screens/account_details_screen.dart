@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import '../../../providers/auth_provider.dart';
+import '../../../utils/constants.dart';
 import '../../../widgets/edit_profile_dialog.dart';
 import '../../auth/login_screen.dart';
 
@@ -24,16 +25,16 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
     final formattedDate = DateFormat('MMM dd, yyyy - hh:mm a').format(user.createdAt);
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0E1621),
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           "Account Details",
-          style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+          style: TextStyle(color: AppColors.textPrimary, fontSize: 18, fontWeight: FontWeight.bold),
         ),
-        backgroundColor: const Color(0xFF0E1621),
+        backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          icon: Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary),
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),
@@ -94,7 +95,7 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
                               decoration: BoxDecoration(
                                 color: tgCyan,
                                 shape: BoxShape.circle,
-                                border: Border.all(color: const Color(0xFF0E1621), width: 2.2),
+                                border: Border.all(color: AppColors.background, width: 2.2),
                               ),
                               child: const Center(
                                 child: Icon(Icons.edit_rounded, size: 14, color: Colors.white),
@@ -105,9 +106,9 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        user.displayName.isNotEmpty ? user.displayName : "User",
-                        style: const TextStyle(
-                          color: Colors.white,
+                        user.displayName.isNotEmpty ? user.displayName : "EV User",
+                        style: TextStyle(
+                          color: AppColors.textPrimary,
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
                         ),
@@ -115,8 +116,8 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
                       const SizedBox(height: 3),
                       Text(
                         user.email.isNotEmpty ? user.email : "guest@linksaver.app",
-                        style: const TextStyle(
-                          color: Color(0xFF8E9AA8),
+                        style: TextStyle(
+                          color: AppColors.textSecondary,
                           fontSize: 13,
                         ),
                       ),
@@ -393,9 +394,10 @@ class _TgCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF17212B),
+        color: AppColors.cardBg,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+        border: Border.all(color: AppColors.glassBorder, width: 0.8),
+        boxShadow: AppColors.glassShadow,
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(16),
@@ -439,11 +441,11 @@ class _TgInfoTile extends StatelessWidget {
                 width: 32,
                 height: 32,
                 decoration: BoxDecoration(
-                  color: iconColor,
+                  color: iconColor.withValues(alpha: 0.18),
                   shape: BoxShape.circle,
                 ),
                 child: Center(
-                  child: Icon(icon, color: Colors.white, size: 17),
+                  child: Icon(icon, color: iconColor, size: 17),
                 ),
               ),
               const SizedBox(width: 14),
@@ -453,8 +455,8 @@ class _TgInfoTile extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: const TextStyle(
-                        color: Color(0xFF8E9AA8),
+                      style: TextStyle(
+                        color: AppColors.textMuted,
                         fontSize: 11.5,
                         fontWeight: FontWeight.w500,
                       ),
@@ -463,7 +465,7 @@ class _TgInfoTile extends StatelessWidget {
                     Text(
                       value,
                       style: TextStyle(
-                        color: Colors.white,
+                        color: AppColors.textPrimary,
                         fontSize: 13.5,
                         fontWeight: FontWeight.w600,
                         fontFamily: isMonospace ? 'monospace' : null,
@@ -479,8 +481,8 @@ class _TgInfoTile extends StatelessWidget {
           ),
         ),
         if (!isLast)
-          const Divider(
-            color: Color(0xFF232E3C),
+          Divider(
+            color: AppColors.glassBorder,
             height: 1,
             indent: 60,
             endIndent: 0,

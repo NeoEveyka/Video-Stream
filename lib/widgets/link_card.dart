@@ -460,7 +460,7 @@ class _LinkCardState extends State<LinkCard> {
             )
           else
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.2),
+              color: AppColors.shadowColor,
               blurRadius: 8,
               offset: const Offset(0, 2),
             ),
@@ -687,24 +687,24 @@ class _LinkCardState extends State<LinkCard> {
                                   }
                                 },
                                 itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
-                                  const PopupMenuItem<String>(
+                                  PopupMenuItem<String>(
                                     value: 'share',
                                     child: Row(
                                       children: [
-                                        Icon(Icons.send_rounded, color: Color(0xFF2AABEE), size: 18),
-                                        SizedBox(width: 10),
-                                        Text('Share to Chat 🚀', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
+                                        const Icon(Icons.send_rounded, color: Color(0xFF2AABEE), size: 18),
+                                        const SizedBox(width: 10),
+                                        Text('Share to Chat 🚀', style: TextStyle(color: AppColors.textPrimary, fontSize: 13, fontWeight: FontWeight.bold)),
                                       ],
                                     ),
                                   ),
                                   if (!link.isImage)
-                                    const PopupMenuItem<String>(
+                                    PopupMenuItem<String>(
                                       value: 'party',
                                       child: Row(
                                         children: [
-                                          Icon(Icons.groups_rounded, color: Color(0xFFEC4899), size: 18),
-                                          SizedBox(width: 10),
-                                          Text('Watch Party 🎬', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
+                                          const Icon(Icons.groups_rounded, color: Color(0xFFEC4899), size: 18),
+                                          const SizedBox(width: 10),
+                                          Text('Watch Party 🎬', style: TextStyle(color: AppColors.textPrimary, fontSize: 13, fontWeight: FontWeight.bold)),
                                         ],
                                       ),
                                     ),
@@ -715,18 +715,18 @@ class _LinkCardState extends State<LinkCard> {
                                         children: [
                                           Icon(widget.isDemoSelected ? Icons.star_rounded : Icons.star_border_rounded, color: Colors.amber, size: 18),
                                           const SizedBox(width: 10),
-                                          Text(widget.isDemoSelected ? 'Remove Free Demo' : 'Set as Free Demo Video', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                                          Text(widget.isDemoSelected ? 'Remove Free Demo' : 'Set as Free Demo Video', style: TextStyle(color: AppColors.textPrimary, fontSize: 13, fontWeight: FontWeight.w600)),
                                         ],
                                       ),
                                     ),
                                   if (widget.showSetCoverOption && widget.onSetCoverTap != null)
-                                    const PopupMenuItem<String>(
+                                    PopupMenuItem<String>(
                                       value: 'set_cover',
                                       child: Row(
                                         children: [
-                                          Icon(Icons.collections_rounded, color: Colors.cyanAccent, size: 18),
-                                          SizedBox(width: 10),
-                                          Text('Set as Album Cover', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                                          const Icon(Icons.collections_rounded, color: Colors.cyanAccent, size: 18),
+                                          const SizedBox(width: 10),
+                                          Text('Set as Album Cover', style: TextStyle(color: AppColors.textPrimary, fontSize: 13, fontWeight: FontWeight.w600)),
                                         ],
                                       ),
                                     ),
@@ -736,7 +736,7 @@ class _LinkCardState extends State<LinkCard> {
                                       children: [
                                         Icon(Icons.refresh_rounded, color: AppColors.primaryLight, size: 18),
                                         const SizedBox(width: 10),
-                                        const Text('Re-extract Stream', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                                        Text('Re-extract Stream', style: TextStyle(color: AppColors.textPrimary, fontSize: 13, fontWeight: FontWeight.w600)),
                                       ],
                                     ),
                                   ),
@@ -744,9 +744,9 @@ class _LinkCardState extends State<LinkCard> {
                                     value: 'bookmark',
                                     child: Row(
                                       children: [
-                                        Icon(isBookmarked ? Icons.bookmark_rounded : Icons.bookmark_outline_rounded, color: isBookmarked ? AppColors.primaryLight : Colors.white70, size: 18),
+                                        Icon(isBookmarked ? Icons.bookmark_rounded : Icons.bookmark_outline_rounded, color: isBookmarked ? AppColors.primaryLight : AppColors.textSecondary, size: 18),
                                         const SizedBox(width: 10),
-                                        Text(isBookmarked ? 'Remove Bookmark' : 'Save / Bookmark Link', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                                        Text(isBookmarked ? 'Remove Bookmark' : 'Save / Bookmark Link', style: TextStyle(color: AppColors.textPrimary, fontSize: 13, fontWeight: FontWeight.w600)),
                                       ],
                                     ),
                                   ),
@@ -757,7 +757,7 @@ class _LinkCardState extends State<LinkCard> {
                                         children: [
                                           Icon(widget.isPublicPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined, color: Colors.amber, size: 18),
                                           const SizedBox(width: 10),
-                                          Text(widget.isPublicPinned ? 'Unpin from Top' : 'Pin to Top', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                                          Text(widget.isPublicPinned ? 'Unpin from Top' : 'Pin to Top', style: TextStyle(color: AppColors.textPrimary, fontSize: 13, fontWeight: FontWeight.w600)),
                                         ],
                                       ),
                                     ),
@@ -768,18 +768,18 @@ class _LinkCardState extends State<LinkCard> {
                                         children: [
                                           Icon(Icons.edit_rounded, color: AppColors.secondary, size: 18),
                                           const SizedBox(width: 10),
-                                          const Text('Edit Video', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                                          Text('Edit Video', style: TextStyle(color: AppColors.textPrimary, fontSize: 13, fontWeight: FontWeight.w600)),
                                         ],
                                       ),
                                     ),
                                   if (widget.onDeleteTap != null)
-                                    const PopupMenuItem<String>(
+                                    PopupMenuItem<String>(
                                       value: 'delete',
                                       child: Row(
                                         children: [
                                           Icon(Icons.delete_outline_rounded, color: AppColors.danger, size: 18),
-                                          SizedBox(width: 10),
-                                          Text('Delete Video', style: TextStyle(color: Colors.redAccent, fontSize: 13, fontWeight: FontWeight.bold)),
+                                          const SizedBox(width: 10),
+                                          const Text('Delete Video', style: TextStyle(color: Colors.redAccent, fontSize: 13, fontWeight: FontWeight.bold)),
                                         ],
                                       ),
                                     ),

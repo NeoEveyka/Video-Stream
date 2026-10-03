@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../../utils/constants.dart';
 import '../../../providers/link_provider.dart';
 import '../../../providers/album_provider.dart';
 import '../../../services/playback_settings_service.dart';
@@ -31,20 +32,20 @@ class _AdultContentSettingsScreenState extends State<AdultContentSettingsScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF0E1621),
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           "18+ Adult Content Filter",
           style: TextStyle(
-            color: Colors.white,
+            color: AppColors.textPrimary,
             fontSize: 18,
             fontWeight: FontWeight.w600,
           ),
         ),
-        backgroundColor: const Color(0xFF17212B),
+        backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          icon: Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -58,9 +59,9 @@ class _AdultContentSettingsScreenState extends State<AdultContentSettingsScreen>
               child: Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF17212B),
+                  color: AppColors.cardBg,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                  border: Border.all(color: AppColors.border, width: 0.8),
                 ),
                 child: Row(
                   children: [
@@ -74,23 +75,23 @@ class _AdultContentSettingsScreenState extends State<AdultContentSettingsScreen>
                       child: const Icon(Icons.eighteen_up_rating_rounded, color: Colors.white, size: 24),
                     ),
                     const SizedBox(width: 14),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             "Content Safety & Filters",
                             style: TextStyle(
-                              color: Colors.white,
+                              color: AppColors.textPrimary,
                               fontSize: 15,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
-                          SizedBox(height: 3),
+                          const SizedBox(height: 3),
                           Text(
                             "Customize how mature 18+ links, videos, and NSFW albums are filtered across the app.",
                             style: TextStyle(
-                              color: Color(0xFF8E9BA7),
+                              color: AppColors.textSecondary,
                               fontSize: 12,
                             ),
                           ),
@@ -103,12 +104,12 @@ class _AdultContentSettingsScreenState extends State<AdultContentSettingsScreen>
             ),
 
             // ── Section 1: Visibility Filters ────────────────────────────────
-            const Padding(
-              padding: EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
+            Padding(
+              padding: const EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
               child: Text(
                 "VISIBILITY & FILTER MODES",
                 style: TextStyle(
-                  color: Color(0xFF2AABEE),
+                  color: AppColors.accent,
                   fontSize: 12.5,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.3,
@@ -119,20 +120,20 @@ class _AdultContentSettingsScreenState extends State<AdultContentSettingsScreen>
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Container(
                 decoration: BoxDecoration(
-                  color: const Color(0xFF17212B),
+                  color: AppColors.cardBg,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                  border: Border.all(color: AppColors.border, width: 0.8),
                 ),
                 child: Column(
                   children: [
                     // Switch 1: Hide from Public Feed
                     SwitchListTile(
-                      activeTrackColor: const Color(0xFF2AABEE),
+                      activeTrackColor: AppColors.accent,
                       secondary: Container(
                         width: 32,
                         height: 32,
                         decoration: BoxDecoration(
-                          color: _filterPublicFeed ? const Color(0xFF2AABEE) : const Color(0xFF6C7883),
+                          color: _filterPublicFeed ? AppColors.accent : AppColors.textSecondary,
                           shape: BoxShape.circle,
                         ),
                         child: Icon(
@@ -142,13 +143,13 @@ class _AdultContentSettingsScreenState extends State<AdultContentSettingsScreen>
                         ),
                       ),
                       value: _filterPublicFeed,
-                      title: const Text(
+                      title: Text(
                         "Hide from Public Feed",
-                        style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500),
+                        style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500),
                       ),
-                      subtitle: const Text(
+                      subtitle: Text(
                         "Filter adult links & NSFW albums out of public community exploration",
-                        style: TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                       ),
                       onChanged: (val) async {
                         setState(() => _filterPublicFeed = val);
@@ -156,7 +157,7 @@ class _AdultContentSettingsScreenState extends State<AdultContentSettingsScreen>
                         _notifyFeed();
                       },
                     ),
-                    const Divider(color: Color(0xFF232E3C), height: 1, indent: 60),
+                    Divider(color: AppColors.border, height: 1, indent: 60),
 
                     // Switch 2: Hide from Everywhere
                     SwitchListTile(
@@ -165,19 +166,19 @@ class _AdultContentSettingsScreenState extends State<AdultContentSettingsScreen>
                         width: 32,
                         height: 32,
                         decoration: BoxDecoration(
-                          color: _hideAllApp ? const Color(0xFFEF4444) : const Color(0xFF6C7883),
+                          color: _hideAllApp ? const Color(0xFFEF4444) : AppColors.textSecondary,
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(Icons.block_rounded, color: Colors.white, size: 17),
                       ),
                       value: _hideAllApp,
-                      title: const Text(
+                      title: Text(
                         "Hide from Everywhere",
-                        style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500),
+                        style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500),
                       ),
-                      subtitle: const Text(
+                      subtitle: Text(
                         "Strict family mode: completely conceal all 18+ content app-wide",
-                        style: TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                       ),
                       onChanged: (val) async {
                         setState(() => _hideAllApp = val);
@@ -189,21 +190,21 @@ class _AdultContentSettingsScreenState extends State<AdultContentSettingsScreen>
                 ),
               ),
             ),
-            const Padding(
-              padding: EdgeInsets.only(left: 16, right: 16, top: 6),
+            Padding(
+              padding: const EdgeInsets.only(left: 16, right: 16, top: 6),
               child: Text(
                 "When 'Hide from Everywhere' is ON, 18+ items are concealed across Saved Links, History, Feed, and Search results.",
-                style: TextStyle(color: Color(0xFF6C7883), fontSize: 11.5),
+                style: TextStyle(color: AppColors.textSecondary.withValues(alpha: 0.7), fontSize: 11.5),
               ),
             ),
 
             // ── Section 2: Detection Engine ──────────────────────────────────
-            const Padding(
-              padding: EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
+            Padding(
+              padding: const EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
               child: Text(
                 "SMART DETECTION ENGINE",
                 style: TextStyle(
-                  color: Color(0xFF2AABEE),
+                  color: AppColors.accent,
                   fontSize: 12.5,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.3,
@@ -214,9 +215,9 @@ class _AdultContentSettingsScreenState extends State<AdultContentSettingsScreen>
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Container(
                 decoration: BoxDecoration(
-                  color: const Color(0xFF17212B),
+                  color: AppColors.cardBg,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                  border: Border.all(color: AppColors.border, width: 0.8),
                 ),
                 child: Column(
                   children: [
@@ -226,14 +227,14 @@ class _AdultContentSettingsScreenState extends State<AdultContentSettingsScreen>
                       title: "Category Auto-Tagging",
                       subtitle: "Links categorized as '18+ / Adult' are automatically tagged and filtered.",
                     ),
-                    const Divider(color: Color(0xFF232E3C), height: 1, indent: 60),
+                    Divider(color: AppColors.border, height: 1, indent: 60),
                     _buildDetectionTile(
                       icon: Icons.language_rounded,
-                      color: const Color(0xFF2AABEE),
+                      color: AppColors.accent,
                       title: "Adult Domain Recognition",
                       subtitle: "URLs from major adult media networks are detected and tagged instantly.",
                     ),
-                    const Divider(color: Color(0xFF232E3C), height: 1, indent: 60),
+                    Divider(color: AppColors.border, height: 1, indent: 60),
                     _buildDetectionTile(
                       icon: Icons.text_fields_rounded,
                       color: const Color(0xFF10B981),
@@ -251,19 +252,19 @@ class _AdultContentSettingsScreenState extends State<AdultContentSettingsScreen>
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF17212B),
+                  color: AppColors.cardBg,
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                  border: Border.all(color: AppColors.border, width: 0.8),
                 ),
-                child: const Row(
+                child: Row(
                   children: [
-                    Icon(Icons.bolt_rounded, color: Color(0xFF2AABEE), size: 18),
-                    SizedBox(width: 10),
+                    Icon(Icons.bolt_rounded, color: AppColors.accent, size: 18),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Text(
                         "Changes take effect immediately across all feeds and search without requiring an app restart.",
                         style: TextStyle(
-                          color: Color(0xFF8E9BA7),
+                          color: AppColors.textSecondary,
                           fontSize: 12,
                         ),
                       ),
@@ -296,16 +297,16 @@ class _AdultContentSettingsScreenState extends State<AdultContentSettingsScreen>
       ),
       title: Text(
         title,
-        style: const TextStyle(
-          color: Colors.white,
+        style: TextStyle(
+          color: AppColors.textPrimary,
           fontSize: 14.5,
           fontWeight: FontWeight.w500,
         ),
       ),
       subtitle: Text(
         subtitle,
-        style: const TextStyle(
-          color: Color(0xFF8E9BA7),
+        style: TextStyle(
+          color: AppColors.textSecondary,
           fontSize: 12,
         ),
       ),

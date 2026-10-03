@@ -18,6 +18,17 @@ class WalletScreen extends StatefulWidget {
 }
 
 class _WalletScreenState extends State<WalletScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final user = context.read<AuthProvider>().userModel;
+      if (user.uid.isNotEmpty) {
+        context.read<WalletProvider>().listenToWallet(user.uid);
+      }
+    });
+  }
+
   void _showAddMoneyDialog() {
     final amountController = TextEditingController(text: "100");
     bool isProcessing = false;

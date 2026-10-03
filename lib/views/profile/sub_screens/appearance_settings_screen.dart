@@ -2,34 +2,37 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../../providers/theme_provider.dart';
+import '../../../utils/constants.dart';
 import '../../chat/widgets/chat_theme_picker_sheet.dart';
 
 class AppearanceSettingsScreen extends StatelessWidget {
   const AppearanceSettingsScreen({super.key});
 
-  static const cardBg = Color(0xFF17212B);
-  static const cardBorder = Color(0xFF232E3C);
-  static const tgCyan = Color(0xFF2AABEE);
-
   @override
   Widget build(BuildContext context) {
     final themeProvider = context.watch<ThemeProvider>();
+    final themeMode = themeProvider.themeMode;
     final selectedThemeIndex = themeProvider.selectedThemeIndex;
     final selectedColorIndex = themeProvider.selectedColorIndex;
     final enableAnimations = themeProvider.enableAnimations;
     final cornerRadius = themeProvider.cornerRadius;
+    final primaryColor = themeProvider.primaryColor;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0E1621),
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           "Appearance & Themes",
-          style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+          style: TextStyle(
+            color: AppColors.textPrimary,
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+          ),
         ),
-        backgroundColor: const Color(0xFF0E1621),
+        backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          icon: Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary),
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),
@@ -42,13 +45,81 @@ class AppearanceSettingsScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // ⚙️ Section 0: Theme Mode (System / Light / Dark)
+                Padding(
+                  padding: const EdgeInsets.only(left: 8, bottom: 8),
+                  child: Text(
+                    "Theme Mode",
+                    style: TextStyle(
+                      color: primaryColor,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.3,
+                    ),
+                  ),
+                ),
+                _TgCard(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _buildModeOption(
+                              context: context,
+                              title: "System",
+                              subtitle: "Auto match device",
+                              icon: Icons.brightness_auto_rounded,
+                              isSelected: themeMode == ThemeMode.system,
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                context.read<ThemeProvider>().setThemeMode(ThemeMode.system);
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _buildModeOption(
+                              context: context,
+                              title: "Light",
+                              subtitle: "Clean & bright",
+                              icon: Icons.light_mode_rounded,
+                              isSelected: themeMode == ThemeMode.light,
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                context.read<ThemeProvider>().setThemeMode(ThemeMode.light);
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _buildModeOption(
+                              context: context,
+                              title: "Dark",
+                              subtitle: "Easy on eyes",
+                              icon: Icons.dark_mode_rounded,
+                              isSelected: themeMode == ThemeMode.dark,
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                context.read<ThemeProvider>().setThemeMode(ThemeMode.dark);
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 20),
+
                 // 💬 Section 1: Chat Wallpaper & Custom Theme Sheet Trigger
-                const Padding(
-                  padding: EdgeInsets.only(left: 8, bottom: 6),
+                Padding(
+                  padding: const EdgeInsets.only(left: 8, bottom: 6),
                   child: Text(
                     "Chat Background & Wallpaper",
                     style: TextStyle(
-                      color: tgCyan,
+                      color: primaryColor,
                       fontSize: 12.5,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 0.3,
@@ -59,10 +130,10 @@ class AppearanceSettingsScreen extends StatelessWidget {
                   children: [
                     _TgTile(
                       icon: Icons.wallpaper_rounded,
-                      iconColor: const Color(0xFF2AABEE),
+                      iconColor: primaryColor,
                       title: "Chat Wallpaper & Brightness",
                       subtitle: "Change chat background, dimming & doodle patterns",
-                      trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF5E6B78), size: 20),
+                      trailing: Icon(Icons.chevron_right_rounded, color: AppColors.textMuted, size: 20),
                       onTap: () {
                         HapticFeedback.selectionClick();
                         ChatThemePickerSheet.show(context);
@@ -75,12 +146,12 @@ class AppearanceSettingsScreen extends StatelessWidget {
                 const SizedBox(height: 20),
 
                 // 🎨 Section 2: App Color Scheme & Presets
-                const Padding(
-                  padding: EdgeInsets.only(left: 8, bottom: 6),
+                Padding(
+                  padding: const EdgeInsets.only(left: 8, bottom: 6),
                   child: Text(
                     "App Theme Presets",
                     style: TextStyle(
-                      color: tgCyan,
+                      color: primaryColor,
                       fontSize: 12.5,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 0.3,
@@ -97,46 +168,59 @@ class AppearanceSettingsScreen extends StatelessWidget {
                       children: [
                         ListTile(
                           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                          leading: CircleAvatar(
-                            backgroundColor: theme.background,
-                            radius: 13,
+                          leading: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              color: theme.background,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: isSelected ? primaryColor : AppColors.glassBorder,
+                                width: isSelected ? 2 : 1,
+                              ),
+                            ),
                             child: isSelected
-                                ? Icon(Icons.check_rounded, size: 14, color: theme.name.contains("Light") ? Colors.black : Colors.white)
+                                ? Icon(
+                                    Icons.check_rounded,
+                                    size: 16,
+                                    color: theme.name.contains("Light") ? Colors.black : Colors.white,
+                                  )
                                 : null,
                           ),
                           title: Text(
                             theme.name,
                             style: TextStyle(
-                              color: isSelected ? Colors.white : const Color(0xFFE2E8F0),
+                              color: AppColors.textPrimary,
                               fontSize: 14,
                               fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                             ),
                           ),
                           subtitle: Text(
                             theme.desc,
-                            style: const TextStyle(color: Color(0xFF8E9AA8), fontSize: 11.5),
+                            style: TextStyle(color: AppColors.textMuted, fontSize: 11.5),
                           ),
                           trailing: isSelected
                               ? Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                   decoration: BoxDecoration(
-                                    color: tgCyan.withValues(alpha: 0.2),
+                                    color: primaryColor.withValues(alpha: 0.18),
                                     borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(color: tgCyan.withValues(alpha: 0.5)),
+                                    border: Border.all(color: primaryColor.withValues(alpha: 0.5)),
                                   ),
-                                  child: const Text(
+                                  child: Text(
                                     "ACTIVE",
-                                    style: TextStyle(color: tgCyan, fontSize: 10, fontWeight: FontWeight.bold),
+                                    style: TextStyle(color: primaryColor, fontSize: 10, fontWeight: FontWeight.bold),
                                   ),
                                 )
                               : null,
                           onTap: () {
+                            HapticFeedback.selectionClick();
                             context.read<ThemeProvider>().setThemeIndex(index);
                           },
                         ),
                         if (!isLast)
-                          const Divider(
-                            color: Color(0xFF232E3C),
+                          Divider(
+                            color: AppColors.glassBorder,
                             height: 1,
                             indent: 60,
                             endIndent: 0,
@@ -149,12 +233,12 @@ class AppearanceSettingsScreen extends StatelessWidget {
                 const SizedBox(height: 20),
 
                 // 🌈 Section 3: Accent Highlight Color
-                const Padding(
-                  padding: EdgeInsets.only(left: 8, bottom: 6),
+                Padding(
+                  padding: const EdgeInsets.only(left: 8, bottom: 6),
                   child: Text(
                     "Accent Highlight Color",
                     style: TextStyle(
-                      color: tgCyan,
+                      color: primaryColor,
                       fontSize: 12.5,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 0.3,
@@ -176,6 +260,7 @@ class AppearanceSettingsScreen extends StatelessWidget {
 
                           return GestureDetector(
                             onTap: () {
+                              HapticFeedback.selectionClick();
                               context.read<ThemeProvider>().setColorIndex(index);
                             },
                             child: Column(
@@ -201,7 +286,7 @@ class AppearanceSettingsScreen extends StatelessWidget {
                                 Text(
                                   item.name,
                                   style: TextStyle(
-                                    color: isSelected ? Colors.white : const Color(0xFF8E9AA8),
+                                    color: isSelected ? AppColors.textPrimary : AppColors.textMuted,
                                     fontSize: 10.5,
                                     fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                                   ),
@@ -222,8 +307,8 @@ class AppearanceSettingsScreen extends StatelessWidget {
                   padding: const EdgeInsets.only(left: 8, bottom: 6),
                   child: Text(
                     "Card Corner Radius (${cornerRadius.toInt()}px)",
-                    style: const TextStyle(
-                      color: tgCyan,
+                    style: TextStyle(
+                      color: primaryColor,
                       fontSize: 12.5,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 0.3,
@@ -238,9 +323,9 @@ class AppearanceSettingsScreen extends StatelessWidget {
                         children: [
                           SliderTheme(
                             data: SliderThemeData(
-                              activeTrackColor: tgCyan,
-                              thumbColor: tgCyan,
-                              inactiveTrackColor: Colors.white12,
+                              activeTrackColor: primaryColor,
+                              thumbColor: primaryColor,
+                              inactiveTrackColor: AppColors.glassBorder,
                             ),
                             child: Slider(
                               value: cornerRadius,
@@ -251,12 +336,12 @@ class AppearanceSettingsScreen extends StatelessWidget {
                               onChanged: (val) => context.read<ThemeProvider>().setCornerRadius(val),
                             ),
                           ),
-                          const Row(
+                          Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text("Sharp (4px)", style: TextStyle(color: Color(0xFF8E9AA8), fontSize: 10.5)),
-                              Text("Standard (14px)", style: TextStyle(color: Color(0xFF8E9AA8), fontSize: 10.5)),
-                              Text("Ultra Rounded (24px)", style: TextStyle(color: Color(0xFF8E9AA8), fontSize: 10.5)),
+                              Text("Sharp (4px)", style: TextStyle(color: AppColors.textMuted, fontSize: 10.5)),
+                              Text("Standard (14px)", style: TextStyle(color: AppColors.textMuted, fontSize: 10.5)),
+                              Text("Ultra Rounded (24px)", style: TextStyle(color: AppColors.textMuted, fontSize: 10.5)),
                             ],
                           ),
                         ],
@@ -268,12 +353,12 @@ class AppearanceSettingsScreen extends StatelessWidget {
                 const SizedBox(height: 20),
 
                 // ✨ Section 5: UI Animations
-                const Padding(
-                  padding: EdgeInsets.only(left: 8, bottom: 6),
+                Padding(
+                  padding: const EdgeInsets.only(left: 8, bottom: 6),
                   child: Text(
                     "Animations & Effects",
                     style: TextStyle(
-                      color: tgCyan,
+                      color: primaryColor,
                       fontSize: 12.5,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 0.3,
@@ -283,13 +368,16 @@ class AppearanceSettingsScreen extends StatelessWidget {
                 _TgCard(
                   children: [
                     SwitchListTile(
-                      activeTrackColor: tgCyan,
+                      activeTrackColor: primaryColor,
                       value: enableAnimations,
                       onChanged: (val) => context.read<ThemeProvider>().setEnableAnimations(val),
-                      title: const Text("UI Micro-Animations", style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600)),
-                      subtitle: const Text(
+                      title: Text(
+                        "UI Micro-Animations",
+                        style: TextStyle(color: AppColors.textPrimary, fontSize: 14, fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
                         "Smooth card entrance & button responsive transitions",
-                        style: TextStyle(color: Color(0xFF8E9AA8), fontSize: 11.5),
+                        style: TextStyle(color: AppColors.textMuted, fontSize: 11.5),
                       ),
                     ),
                   ],
@@ -298,6 +386,62 @@ class AppearanceSettingsScreen extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildModeOption({
+    required BuildContext context,
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    final theme = context.watch<ThemeProvider>();
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+        decoration: BoxDecoration(
+          color: isSelected ? theme.primaryColor.withValues(alpha: 0.15) : AppColors.background.withValues(alpha: 0.5),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSelected ? theme.primaryColor : AppColors.glassBorder,
+            width: isSelected ? 1.8 : 1,
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 24,
+              color: isSelected ? theme.primaryColor : AppColors.textMuted,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              title,
+              style: TextStyle(
+                color: isSelected ? AppColors.textPrimary : AppColors.textMuted,
+                fontSize: 13,
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: AppColors.textMuted,
+                fontSize: 9.5,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -312,9 +456,9 @@ class _TgCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF17212B),
+        color: AppColors.cardBg,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+        border: Border.all(color: AppColors.glassBorder, width: 0.8),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(16),
@@ -352,8 +496,8 @@ class _TgTile extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        splashColor: Colors.white.withValues(alpha: 0.08),
-        highlightColor: Colors.white.withValues(alpha: 0.04),
+        splashColor: AppColors.primary.withValues(alpha: 0.12),
+        highlightColor: AppColors.primary.withValues(alpha: 0.06),
         child: Column(
           children: [
             Padding(
@@ -364,11 +508,11 @@ class _TgTile extends StatelessWidget {
                     width: 32,
                     height: 32,
                     decoration: BoxDecoration(
-                      color: iconColor,
+                      color: iconColor.withValues(alpha: 0.18),
                       shape: BoxShape.circle,
                     ),
                     child: Center(
-                      child: Icon(icon, color: Colors.white, size: 17),
+                      child: Icon(icon, color: iconColor, size: 17),
                     ),
                   ),
                   const SizedBox(width: 14),
@@ -378,8 +522,8 @@ class _TgTile extends StatelessWidget {
                       children: [
                         Text(
                           title,
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: AppColors.textPrimary,
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
                           ),
@@ -387,8 +531,8 @@ class _TgTile extends StatelessWidget {
                         const SizedBox(height: 2),
                         Text(
                           subtitle,
-                          style: const TextStyle(
-                            color: Color(0xFF8E9AA8),
+                          style: TextStyle(
+                            color: AppColors.textMuted,
                             fontSize: 11.5,
                           ),
                         ),
@@ -400,8 +544,8 @@ class _TgTile extends StatelessWidget {
               ),
             ),
             if (!isLast)
-              const Divider(
-                color: Color(0xFF232E3C),
+              Divider(
+                color: AppColors.glassBorder,
                 height: 1,
                 indent: 60,
                 endIndent: 0,

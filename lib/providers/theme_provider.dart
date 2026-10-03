@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/constants.dart';
@@ -33,7 +34,7 @@ class ColorPreset {
   });
 }
 
-class ThemeProvider extends ChangeNotifier {
+class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
   static const String _prefThemeKey = 'pref_theme_preset_index';
   static const String _prefColorKey = 'pref_color_preset_index';
   static const String _prefAnimKey = 'pref_enable_animations';
@@ -43,7 +44,7 @@ class ThemeProvider extends ChangeNotifier {
   int _selectedThemeIndex = 0;
   int _selectedColorIndex = 0;
   bool _enableAnimations = true;
-  ThemeMode _themeMode = ThemeMode.dark;
+  ThemeMode _themeMode = ThemeMode.system;
   double _cornerRadius = 14.0;
 
   int get selectedThemeIndex => _selectedThemeIndex;
@@ -55,34 +56,34 @@ class ThemeProvider extends ChangeNotifier {
   static const List<ThemePreset> themes = [
     ThemePreset(
       name: "Dark Charcoal (Default)",
-      background: Color(0xFF26282B),
-      surface: Color(0xFF353941),
-      cardBg: Color(0xFF353941),
-      glassBorder: Color(0xFF424752),
-      desc: "Custom dark charcoal background with modern slate cards",
+      background: Color(0xFF131519),
+      surface: Color(0xFF1C2028),
+      cardBg: Color(0xFF1C2028),
+      glassBorder: Color(0xFF2B3240),
+      desc: "Sleek modern dark charcoal with crisp slate cards",
     ),
     ThemePreset(
       name: "OLED Pitch Black",
       background: Color(0xFF000000),
-      surface: Color(0xFF121212),
-      cardBg: Color(0xFF121212),
-      glassBorder: Color(0xFF262626),
+      surface: Color(0xFF101012),
+      cardBg: Color(0xFF141417),
+      glassBorder: Color(0xFF222226),
       desc: "Pure black for OLED battery saving & deep contrast",
     ),
     ThemePreset(
       name: "Midnight Blue",
       background: Color(0xFF0A0F1D),
-      surface: Color(0xFF141C33),
-      cardBg: Color(0xFF141C33),
-      glassBorder: Color(0xFF1E294B),
+      surface: Color(0xFF121B2F),
+      cardBg: Color(0xFF15213A),
+      glassBorder: Color(0xFF213254),
       desc: "Deep space blue palette with subtle ambient glow",
     ),
     ThemePreset(
       name: "Cyberpunk Purple",
-      background: Color(0xFF13091D),
-      surface: Color(0xFF1F1030),
-      cardBg: Color(0xFF1F1030),
-      glassBorder: Color(0xFF361C52),
+      background: Color(0xFF0E071A),
+      surface: Color(0xFF1A0E2E),
+      cardBg: Color(0xFF21133A),
+      glassBorder: Color(0xFF3B1E5E),
       desc: "Futuristic deep violet glow with neon vibrancy",
     ),
     ThemePreset(
@@ -91,20 +92,20 @@ class ThemeProvider extends ChangeNotifier {
       surface: Color(0xFFFFFFFF),
       cardBg: Color(0xFFFFFFFF),
       glassBorder: Color(0xFFE2E8F0),
-      desc: "Clean, bright, high readability light mode",
+      desc: "Clean, ultra-bright, high readability light mode",
     ),
   ];
 
   static const List<ColorPreset> colorPresets = [
     ColorPreset(
-      name: "Periwinkle Blue (Default)",
-      primary: Color(0xFF5F85DB),
-      primaryLight: Color(0xFF90B8F8),
+      name: "Royal Blue (Default)",
+      primary: Color(0xFF3B82F6),
+      primaryLight: Color(0xFF60A5FA),
     ),
     ColorPreset(
       name: "Electric Cyan",
-      primary: Color(0xFF0891B2),
-      primaryLight: Color(0xFF06B6D4),
+      primary: Color(0xFF0284C7),
+      primaryLight: Color(0xFF38BDF8),
     ),
     ColorPreset(
       name: "Emerald Green",
@@ -114,12 +115,12 @@ class ThemeProvider extends ChangeNotifier {
     ColorPreset(
       name: "Sunset Violet",
       primary: Color(0xFF7C3AED),
-      primaryLight: Color(0xFF8B5CF6),
+      primaryLight: Color(0xFFA78BFA),
     ),
     ColorPreset(
-      name: "Coral Pink",
-      primary: Color(0xFFDC2626),
-      primaryLight: Color(0xFFEF4444),
+      name: "Coral Rose",
+      primary: Color(0xFFE11D48),
+      primaryLight: Color(0xFFFB7185),
     ),
     ColorPreset(
       name: "Amber Gold",
@@ -129,21 +130,24 @@ class ThemeProvider extends ChangeNotifier {
   ];
 
   // Static Active Properties for instant AppColors & AppConstants binding
-  static Color currentBackground = const Color(0xFF26282B);
-  static Color currentSurface = const Color(0xFF353941);
-  static Color currentSurfaceLight = const Color(0xFF424752);
-  static Color currentCardBg = const Color(0xFF353941);
-  static Color currentGlassBorder = const Color(0xFF424752);
-  static Color currentNavBarBg = const Color(0xD926282B);
+  static bool isCurrentLight = false;
+  static Color currentBackground = const Color(0xFF131519);
+  static Color currentSurface = const Color(0xFF1C2028);
+  static Color currentSurfaceLight = const Color(0xFF2B3240);
+  static Color currentCardBg = const Color(0xFF1C2028);
+  static Color currentGlassBorder = const Color(0xFF2B3240);
+  static Color currentGlassSurface = const Color(0x1AFFFFFF);
+  static Color currentShadowColor = const Color(0x59000000);
+  static Color currentNavBarBg = const Color(0xD91C2028);
 
-  static Color currentPrimary = const Color(0xFF5F85DB);
-  static Color currentPrimaryLight = const Color(0xFF90B8F8);
-  static Color currentPrimaryAccent = const Color(0xFFA5C4F9);
-  static Color currentSecondary = const Color(0xFF90B8F8);
+  static Color currentPrimary = const Color(0xFF3B82F6);
+  static Color currentPrimaryLight = const Color(0xFF60A5FA);
+  static Color currentPrimaryAccent = const Color(0xFF93C5FD);
+  static Color currentSecondary = const Color(0xFF60A5FA);
 
   static Color currentTextPrimary = const Color(0xFFF8FAFC);
-  static Color currentTextSecondary = const Color(0xFF90B8F8);
-  static Color currentTextMuted = const Color(0xFF8E96A4);
+  static Color currentTextSecondary = const Color(0xFF94A3B8);
+  static Color currentTextMuted = const Color(0xFF64748B);
 
   static double currentCornerRadius = 14.0;
   static bool currentEnableAnimations = true;
@@ -152,34 +156,91 @@ class ThemeProvider extends ChangeNotifier {
     final theme = currentThemePreset;
     final accent = currentColorPreset;
     final isLight = isLightTheme;
+    isCurrentLight = isLight;
 
     currentBackground = theme.background;
     currentSurface = theme.surface;
-    currentSurfaceLight = isLight ? const Color(0xFFE2E8F0) : (Color.lerp(theme.surface, Colors.white, 0.08) ?? const Color(0xFF3E434E));
+    currentSurfaceLight = isLight
+        ? const Color(0xFFF1F5F9)
+        : (Color.lerp(theme.surface, Colors.white, 0.08) ?? const Color(0xFF282E3A));
     currentCardBg = theme.cardBg;
     currentGlassBorder = theme.glassBorder;
-    currentNavBarBg = isLight ? const Color(0xF0FFFFFF) : theme.surface.withValues(alpha: 0.88);
+    currentGlassSurface = isLight
+        ? Colors.black.withValues(alpha: 0.035)
+        : Colors.white.withValues(alpha: 0.08);
+    currentShadowColor = isLight
+        ? Colors.black.withValues(alpha: 0.06)
+        : Colors.black.withValues(alpha: 0.35);
+    currentNavBarBg = isLight
+        ? const Color(0xF2FFFFFF)
+        : theme.surface.withValues(alpha: 0.90);
 
     currentPrimary = accent.primary;
-    currentPrimaryLight = accent.primaryLight;
-    currentPrimaryAccent = Color.lerp(accent.primaryLight, Colors.white, 0.15) ?? accent.primaryLight;
-    currentSecondary = accent.primaryLight;
+    // In Light Mode, primaryLight adapts to high contrast accent so it is crystal clear on light surfaces
+    // In Dark Mode, primaryLight remains luminous and glowing on dark surfaces
+    currentPrimaryLight = isLight ? accent.primary : accent.primaryLight;
+    currentPrimaryAccent = isLight
+        ? accent.primary
+        : (Color.lerp(accent.primaryLight, Colors.white, 0.15) ?? accent.primaryLight);
+    currentSecondary = isLight ? accent.primary : accent.primaryLight;
 
     currentTextPrimary = isLight ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
-    currentTextSecondary = isLight ? const Color(0xFF475569) : accent.primaryLight;
-    currentTextMuted = isLight ? const Color(0xFF94A3B8) : const Color(0xFF8E96A4);
+    currentTextSecondary = isLight ? const Color(0xFF475569) : const Color(0xFF94A3B8);
+    currentTextMuted = isLight ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
 
     currentCornerRadius = _cornerRadius;
     currentEnableAnimations = _enableAnimations;
+
+    try {
+      SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: isLight ? Brightness.dark : Brightness.light,
+        systemNavigationBarColor: theme.background,
+        systemNavigationBarIconBrightness: isLight ? Brightness.dark : Brightness.light,
+      ));
+    } catch (_) {}
   }
 
   ThemeProvider() {
+    try {
+      WidgetsBinding.instance.addObserver(this);
+    } catch (_) {}
     _syncStaticValues();
     _loadFromPrefs();
   }
 
-  ThemePreset get currentThemePreset =>
-      themes[_selectedThemeIndex.clamp(0, themes.length - 1)];
+  @override
+  void didChangePlatformBrightness() {
+    if (_themeMode == ThemeMode.system) {
+      _syncStaticValues();
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    try {
+      WidgetsBinding.instance.removeObserver(this);
+    } catch (_) {}
+    super.dispose();
+  }
+
+  ThemePreset get currentThemePreset {
+    if (_themeMode == ThemeMode.system) {
+      final brightness = WidgetsBinding.instance.platformDispatcher.platformBrightness;
+      if (brightness == Brightness.light) {
+        return themes[4]; // Light Minimalist
+      } else {
+        final darkIdx = (_selectedThemeIndex == 4) ? 0 : _selectedThemeIndex;
+        return themes[darkIdx.clamp(0, themes.length - 1)];
+      }
+    } else if (_themeMode == ThemeMode.light) {
+      return themes[4];
+    } else {
+      final darkIdx = (_selectedThemeIndex == 4) ? 0 : _selectedThemeIndex;
+      return themes[darkIdx.clamp(0, themes.length - 1)];
+    }
+  }
 
   ColorPreset get currentColorPreset =>
       colorPresets[_selectedColorIndex.clamp(0, colorPresets.length - 1)];
@@ -189,13 +250,18 @@ class ThemeProvider extends ChangeNotifier {
   Color get cardBgColor => currentThemePreset.cardBg;
   Color get glassBorderColor => currentThemePreset.glassBorder;
   Color get primaryColor => currentColorPreset.primary;
-  Color get primaryLightColor => currentColorPreset.primaryLight;
+  Color get primaryLightColor => isLightTheme ? currentColorPreset.primary : currentColorPreset.primaryLight;
 
-  bool get isLightTheme => _selectedThemeIndex == 4;
+  bool get isLightTheme {
+    if (_themeMode == ThemeMode.light) return true;
+    if (_themeMode == ThemeMode.dark) return false;
+    final brightness = WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    return brightness == Brightness.light;
+  }
 
   Color get textPrimaryColor => isLightTheme ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
-  Color get textSecondaryColor => isLightTheme ? const Color(0xFF475569) : currentColorPreset.primaryLight;
-  Color get textMutedColor => isLightTheme ? const Color(0xFF94A3B8) : const Color(0xFF8E96A4);
+  Color get textSecondaryColor => isLightTheme ? const Color(0xFF475569) : const Color(0xFF94A3B8);
+  Color get textMutedColor => isLightTheme ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
 
   Future<void> _loadFromPrefs() async {
     try {
@@ -204,13 +270,13 @@ class ThemeProvider extends ChangeNotifier {
       _selectedColorIndex = prefs.getInt(_prefColorKey) ?? 0;
       _enableAnimations = prefs.getBool(_prefAnimKey) ?? true;
       _cornerRadius = prefs.getDouble(_prefCornerRadiusKey) ?? 14.0;
-      final modeStr = prefs.getString(_prefThemeModeKey) ?? 'dark';
+      final modeStr = prefs.getString(_prefThemeModeKey) ?? 'system';
       if (modeStr == 'light') {
         _themeMode = ThemeMode.light;
-      } else if (modeStr == 'system') {
-        _themeMode = ThemeMode.system;
-      } else {
+      } else if (modeStr == 'dark') {
         _themeMode = ThemeMode.dark;
+      } else {
+        _themeMode = ThemeMode.system;
       }
       _syncStaticValues();
       notifyListeners();
@@ -222,10 +288,16 @@ class ThemeProvider extends ChangeNotifier {
   Future<void> setThemeIndex(int index) async {
     if (index < 0 || index >= themes.length) return;
     _selectedThemeIndex = index;
+    if (index == 4) {
+      _themeMode = ThemeMode.light;
+    } else {
+      _themeMode = ThemeMode.dark;
+    }
     _syncStaticValues();
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_prefThemeKey, index);
+    await prefs.setString(_prefThemeModeKey, _themeMode.name);
   }
 
   Future<void> setColorIndex(int index) async {
@@ -255,10 +327,16 @@ class ThemeProvider extends ChangeNotifier {
 
   Future<void> setThemeMode(ThemeMode mode) async {
     _themeMode = mode;
+    if (mode == ThemeMode.light) {
+      _selectedThemeIndex = 4;
+    } else if (mode == ThemeMode.dark && _selectedThemeIndex == 4) {
+      _selectedThemeIndex = 0;
+    }
     _syncStaticValues();
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_prefThemeModeKey, mode.name);
+    await prefs.setInt(_prefThemeKey, _selectedThemeIndex);
   }
 
   ThemeData get themeData {
@@ -369,10 +447,45 @@ class ThemeProvider extends ChangeNotifier {
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: theme.surface,
+        titleTextStyle: GoogleFonts.outfit(
+          color: primaryTxt,
+          fontWeight: FontWeight.bold,
+          fontSize: 18,
+        ),
+        contentTextStyle: GoogleFonts.inter(
+          color: secondaryTxt,
+          fontSize: 13.5,
+        ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(_cornerRadius + 4),
           side: BorderSide(color: theme.glassBorder),
         ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: theme.surface,
+        elevation: isLight ? 4 : 8,
+        shadowColor: isLight ? Colors.black12 : Colors.black54,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: theme.glassBorder, width: 1),
+        ),
+        textStyle: GoogleFonts.inter(
+          color: primaryTxt,
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: theme.surface,
+        modalBackgroundColor: theme.surface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        ),
+      ),
+      dividerTheme: DividerThemeData(
+        color: theme.glassBorder,
+        thickness: 1,
+        space: 1,
       ),
     );
   }

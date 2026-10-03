@@ -3,7 +3,7 @@ import '../providers/theme_provider.dart';
 
 class AppConstants {
   static const String appName = "HeyEV";
-  static const String appVersion = "1.0.0";
+  static const String appVersion = "1.0.2";
 
   // ── GitHub Public Releases & In-App Auto-Update ────────────────────────
   static const String githubOwner = "Rohanbania009";
@@ -111,9 +111,7 @@ class AppColors {
 
   // Floating Bar & Glassmorphism Surfaces
   static Color get navBarBg => ThemeProvider.currentNavBarBg;
-  static const Color glassSurface = Color(
-    0x26FFFFFF,
-  ); // Ultra translucent glass surface
+  static Color get glassSurface => ThemeProvider.currentGlassSurface;
 
   // Dynamic Accent Palette
   static Color get primary => ThemeProvider.currentPrimary;
@@ -126,6 +124,11 @@ class AppColors {
   static const Color danger = Color(0xFFEF4444); // Coral Red
 
   // Aliases for smooth compatibility
+  static Color get accent => primaryLight;
+  static Color get border => glassBorder;
+  static Color get card => cardBg;
+  static Color get cardBorder => glassBorder;
+  static Color get chipBg => surfaceLight;
   static const Color accentPink = Color(0xFFEF4444);
   static const Color successGreen = Color(0xFF10B981);
   static const Color warningYellow = Color(0xFFF59E0B);
@@ -143,7 +146,9 @@ class AppColors {
   );
 
   static LinearGradient get cardGradient => LinearGradient(
-    colors: [ThemeProvider.currentSurface, ThemeProvider.currentBackground],
+    colors: ThemeProvider.isCurrentLight
+        ? [Colors.white, const Color(0xFFF1F5F9)]
+        : [ThemeProvider.currentSurface, ThemeProvider.currentBackground],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
@@ -167,9 +172,11 @@ class AppColors {
   );
 
   // Modern Box Shadows
+  static Color get shadowColor => ThemeProvider.currentShadowColor;
+
   static List<BoxShadow> get glassShadow => [
     BoxShadow(
-      color: Colors.black.withValues(alpha: 0.25),
+      color: shadowColor,
       blurRadius: 16,
       spreadRadius: 0,
       offset: const Offset(0, 8),
@@ -178,7 +185,9 @@ class AppColors {
 
   static List<BoxShadow> get glowShadow => [
     BoxShadow(
-      color: ThemeProvider.currentPrimary.withValues(alpha: 0.35),
+      color: ThemeProvider.currentPrimary.withValues(
+        alpha: ThemeProvider.isCurrentLight ? 0.2 : 0.35,
+      ),
       blurRadius: 12,
       spreadRadius: 1,
       offset: const Offset(0, 4),

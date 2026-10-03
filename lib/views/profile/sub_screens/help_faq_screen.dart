@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../utils/constants.dart';
 import 'feedback_screen.dart';
 
 class HelpFaqScreen extends StatefulWidget {
@@ -196,20 +197,20 @@ class _HelpFaqScreenState extends State<HelpFaqScreen> {
     }).toList();
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0E1621),
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           "Help & FAQ",
           style: TextStyle(
-            color: Colors.white,
+            color: AppColors.textPrimary,
             fontSize: 18,
             fontWeight: FontWeight.w600,
           ),
         ),
-        backgroundColor: const Color(0xFF17212B),
+        backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          icon: Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -219,27 +220,27 @@ class _HelpFaqScreenState extends State<HelpFaqScreen> {
           SliverToBoxAdapter(
             child: Container(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-              color: const Color(0xFF17212B),
+              color: AppColors.surface,
               child: Column(
                 children: [
                   // Search Box
                   Container(
                     height: 42,
                     decoration: BoxDecoration(
-                      color: const Color(0xFF0E1621),
+                      color: AppColors.background,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                      border: Border.all(color: AppColors.border, width: 0.8),
                     ),
                     child: TextField(
                       onChanged: (val) => setState(() => _searchQuery = val),
-                      style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                      style: TextStyle(color: AppColors.textPrimary, fontSize: 13.5),
                       decoration: InputDecoration(
                         hintText: "Search help topics, player, 18+...",
-                        hintStyle: const TextStyle(color: Color(0xFF6C7883), fontSize: 13),
-                        prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF2AABEE), size: 20),
+                        hintStyle: TextStyle(color: AppColors.textSecondary.withValues(alpha: 0.6), fontSize: 13),
+                        prefixIcon: Icon(Icons.search_rounded, color: AppColors.accent, size: 20),
                         suffixIcon: _searchQuery.isNotEmpty
                             ? IconButton(
-                                icon: const Icon(Icons.close_rounded, color: Color(0xFF6C7883), size: 18),
+                                icon: Icon(Icons.close_rounded, color: AppColors.textSecondary, size: 18),
                                 onPressed: () => setState(() => _searchQuery = ""),
                               )
                             : null,
@@ -268,20 +269,20 @@ class _HelpFaqScreenState extends State<HelpFaqScreen> {
                               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                               decoration: BoxDecoration(
                                 color: isSelected
-                                    ? const Color(0xFF2AABEE)
-                                    : const Color(0xFF0E1621),
+                                    ? AppColors.accent
+                                    : AppColors.chipBg,
                                 borderRadius: BorderRadius.circular(16),
                                 border: Border.all(
                                   color: isSelected
-                                      ? const Color(0xFF2AABEE)
-                                      : const Color(0xFF232E3C),
+                                      ? AppColors.accent
+                                      : AppColors.border,
                                   width: 0.8,
                                 ),
                               ),
                               child: Text(
                                 cat == "ALL" ? "All Topics (${_faqs.length})" : cat,
                                 style: TextStyle(
-                                  color: isSelected ? Colors.white : const Color(0xFF8E9BA7),
+                                  color: isSelected ? Colors.white : AppColors.textSecondary,
                                   fontSize: 11.5,
                                   fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                                 ),
@@ -304,11 +305,11 @@ class _HelpFaqScreenState extends State<HelpFaqScreen> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Icon(Icons.find_in_page_outlined, size: 52, color: Color(0xFF6C7883)),
+                    Icon(Icons.find_in_page_outlined, size: 52, color: AppColors.textSecondary),
                     const SizedBox(height: 12),
                     Text(
                       "No matching questions found for '$_searchQuery'",
-                      style: const TextStyle(color: Color(0xFF8E9BA7), fontSize: 13.5),
+                      style: TextStyle(color: AppColors.textSecondary, fontSize: 13.5),
                     ),
                     const SizedBox(height: 10),
                     TextButton.icon(
@@ -316,8 +317,8 @@ class _HelpFaqScreenState extends State<HelpFaqScreen> {
                         _searchQuery = "";
                         _selectedCategory = "ALL";
                       }),
-                      icon: const Icon(Icons.refresh_rounded, size: 16, color: Color(0xFF2AABEE)),
-                      label: const Text("Reset Filters", style: TextStyle(color: Color(0xFF2AABEE))),
+                      icon: Icon(Icons.refresh_rounded, size: 16, color: AppColors.accent),
+                      label: Text("Reset Filters", style: TextStyle(color: AppColors.accent)),
                     ),
                   ],
                 ),
@@ -336,9 +337,9 @@ class _HelpFaqScreenState extends State<HelpFaqScreen> {
                     return Container(
                       margin: const EdgeInsets.only(bottom: 10),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF17212B),
+                        color: AppColors.cardBg,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                        border: Border.all(color: AppColors.border, width: 0.8),
                       ),
                       child: Theme(
                         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
@@ -357,12 +358,12 @@ class _HelpFaqScreenState extends State<HelpFaqScreen> {
                               size: 17,
                             ),
                           ),
-                          iconColor: const Color(0xFF2AABEE),
-                          collapsedIconColor: const Color(0xFF6C7883),
+                          iconColor: AppColors.accent,
+                          collapsedIconColor: AppColors.textSecondary,
                           title: Text(
                             item["question"] as String,
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: AppColors.textPrimary,
                               fontWeight: FontWeight.w600,
                               fontSize: 13.5,
                             ),
@@ -377,14 +378,14 @@ class _HelpFaqScreenState extends State<HelpFaqScreen> {
                                     width: double.infinity,
                                     padding: const EdgeInsets.all(12),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF0E1621),
+                                      color: AppColors.background,
                                       borderRadius: BorderRadius.circular(12),
-                                      border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                                      border: Border.all(color: AppColors.border, width: 0.8),
                                     ),
                                     child: Text(
                                       item["answer"] as String,
-                                      style: const TextStyle(
-                                        color: Color(0xFF8E9BA7),
+                                      style: TextStyle(
+                                        color: AppColors.textSecondary,
                                         fontSize: 12.5,
                                         height: 1.45,
                                       ),
@@ -395,10 +396,10 @@ class _HelpFaqScreenState extends State<HelpFaqScreen> {
                                   // Helpful Feedback Row
                                   Row(
                                     children: [
-                                      const Text(
+                                      Text(
                                         "Was this helpful?",
                                         style: TextStyle(
-                                          color: Color(0xFF6C7883),
+                                          color: AppColors.textSecondary,
                                           fontSize: 11.5,
                                           fontWeight: FontWeight.w500,
                                         ),
@@ -422,7 +423,7 @@ class _HelpFaqScreenState extends State<HelpFaqScreen> {
                                                 size: 13,
                                                 color: isHelpful == true
                                                     ? const Color(0xFF10B981)
-                                                    : const Color(0xFF6C7883),
+                                                    : AppColors.textSecondary,
                                               ),
                                               const SizedBox(width: 4),
                                               Text(
@@ -430,7 +431,7 @@ class _HelpFaqScreenState extends State<HelpFaqScreen> {
                                                 style: TextStyle(
                                                   color: isHelpful == true
                                                       ? const Color(0xFF10B981)
-                                                      : const Color(0xFF6C7883),
+                                                      : AppColors.textSecondary,
                                                   fontSize: 11.5,
                                                 ),
                                               ),
@@ -457,7 +458,7 @@ class _HelpFaqScreenState extends State<HelpFaqScreen> {
                                                 size: 13,
                                                 color: isHelpful == false
                                                     ? const Color(0xFFEF4444)
-                                                    : const Color(0xFF6C7883),
+                                                    : AppColors.textSecondary,
                                               ),
                                               const SizedBox(width: 4),
                                               Text(
@@ -465,7 +466,7 @@ class _HelpFaqScreenState extends State<HelpFaqScreen> {
                                                 style: TextStyle(
                                                   color: isHelpful == false
                                                       ? const Color(0xFFEF4444)
-                                                      : const Color(0xFF6C7883),
+                                                      : AppColors.textSecondary,
                                                   fontSize: 11.5,
                                                 ),
                                               ),
@@ -495,39 +496,39 @@ class _HelpFaqScreenState extends State<HelpFaqScreen> {
               child: Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF17212B),
+                  color: AppColors.cardBg,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                  border: Border.all(color: AppColors.border, width: 0.8),
                 ),
                 child: Row(
                   children: [
                     Container(
                       width: 40,
                       height: 40,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF2AABEE),
+                      decoration: BoxDecoration(
+                        color: AppColors.accent,
                         shape: BoxShape.circle,
                       ),
                       child: const Icon(Icons.support_agent_rounded, color: Colors.white, size: 22),
                     ),
                     const SizedBox(width: 14),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             "Still have questions?",
                             style: TextStyle(
-                              color: Colors.white,
+                              color: AppColors.textPrimary,
                               fontSize: 14,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
-                          SizedBox(height: 2),
+                          const SizedBox(height: 2),
                           Text(
                             "Send feedback or contact support directly",
                             style: TextStyle(
-                              color: Color(0xFF8E9BA7),
+                              color: AppColors.textSecondary,
                               fontSize: 11.5,
                             ),
                           ),
@@ -544,7 +545,7 @@ class _HelpFaqScreenState extends State<HelpFaqScreen> {
                         );
                       },
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF2AABEE),
+                        backgroundColor: AppColors.accent,
                         foregroundColor: Colors.white,
                         elevation: 0,
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../../utils/constants.dart';
 import '../../../providers/app_lock_provider.dart';
 import '../../auth/app_lock_screen.dart';
 
@@ -11,20 +12,20 @@ class AppLockSettingsScreen extends StatelessWidget {
     final lockProvider = context.watch<AppLockProvider>();
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0E1621),
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           "App Lock & Passcode",
           style: TextStyle(
-            color: Colors.white,
+            color: AppColors.textPrimary,
             fontSize: 18,
             fontWeight: FontWeight.w600,
           ),
         ),
-        backgroundColor: const Color(0xFF17212B),
+        backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          icon: Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -38,9 +39,9 @@ class AppLockSettingsScreen extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF17212B),
+                  color: AppColors.cardBg,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                  border: Border.all(color: AppColors.border, width: 0.8),
                 ),
                 child: Row(
                   children: [
@@ -51,7 +52,7 @@ class AppLockSettingsScreen extends StatelessWidget {
                         shape: BoxShape.circle,
                         color: lockProvider.isLockEnabled
                             ? const Color(0xFF10B981)
-                            : const Color(0xFF6C7883),
+                            : AppColors.textSecondary.withValues(alpha: 0.3),
                       ),
                       child: Icon(
                         lockProvider.isLockEnabled
@@ -70,8 +71,8 @@ class AppLockSettingsScreen extends StatelessWidget {
                             lockProvider.isLockEnabled
                                 ? "Passcode Lock Active"
                                 : "Passcode Lock Disabled",
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: AppColors.textPrimary,
                               fontSize: 15,
                               fontWeight: FontWeight.bold,
                             ),
@@ -81,8 +82,8 @@ class AppLockSettingsScreen extends StatelessWidget {
                             lockProvider.isLockEnabled
                                 ? "HeyEV is secured with 4-digit PIN lock."
                                 : "Enable App Lock to secure your private media library.",
-                            style: const TextStyle(
-                              color: Color(0xFF8E9BA7),
+                            style: TextStyle(
+                              color: AppColors.textSecondary,
                               fontSize: 12,
                             ),
                           ),
@@ -95,12 +96,12 @@ class AppLockSettingsScreen extends StatelessWidget {
             ),
 
             // ── Section 1: Passcode & Biometrics ──────────────────────────────
-            const Padding(
-              padding: EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
+            Padding(
+              padding: const EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
               child: Text(
                 "PASSCODE & BIOMETRICS",
                 style: TextStyle(
-                  color: Color(0xFF2AABEE),
+                  color: AppColors.accent,
                   fontSize: 12.5,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.3,
@@ -111,32 +112,32 @@ class AppLockSettingsScreen extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Container(
                 decoration: BoxDecoration(
-                  color: const Color(0xFF17212B),
+                  color: AppColors.cardBg,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                  border: Border.all(color: AppColors.border, width: 0.8),
                 ),
                 child: Column(
                   children: [
                     // Switch: Enable Passcode
                     SwitchListTile(
-                      activeTrackColor: const Color(0xFF2AABEE),
+                      activeTrackColor: AppColors.accent,
                       secondary: Container(
                         width: 32,
                         height: 32,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF2AABEE),
+                        decoration: BoxDecoration(
+                          color: AppColors.accent,
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(Icons.pin_rounded, color: Colors.white, size: 17),
                       ),
                       value: lockProvider.isLockEnabled,
-                      title: const Text(
+                      title: Text(
                         "Enable 4-Digit Passcode",
-                        style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500),
+                        style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500),
                       ),
-                      subtitle: const Text(
+                      subtitle: Text(
                         "Require PIN when opening HeyEV",
-                        style: TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                       ),
                       onChanged: (bool value) async {
                         if (value) {
@@ -158,7 +159,7 @@ class AppLockSettingsScreen extends StatelessWidget {
                     ),
 
                     if (lockProvider.isLockEnabled) ...[
-                      const Divider(color: Color(0xFF232E3C), height: 1, indent: 60),
+                      Divider(color: AppColors.border, height: 1, indent: 60),
                       // Switch: Fingerprint
                       SwitchListTile(
                         activeTrackColor: const Color(0xFF10B981),
@@ -172,15 +173,15 @@ class AppLockSettingsScreen extends StatelessWidget {
                           child: const Icon(Icons.fingerprint_rounded, color: Colors.white, size: 17),
                         ),
                         value: lockProvider.isBiometricEnabled,
-                        title: const Text(
+                        title: Text(
                           "Unlock with Fingerprint",
-                          style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500),
+                          style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500),
                         ),
                         subtitle: Text(
                           lockProvider.canCheckBiometrics
                               ? "Use biometric sensor to unlock instantly"
                               : "Biometric sensor unavailable on this device",
-                          style: const TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
+                          style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                         ),
                         onChanged: lockProvider.canCheckBiometrics
                             ? (bool value) async {
@@ -202,7 +203,7 @@ class AppLockSettingsScreen extends StatelessWidget {
                               }
                             : null,
                       ),
-                      const Divider(color: Color(0xFF232E3C), height: 1, indent: 60),
+                      Divider(color: AppColors.border, height: 1, indent: 60),
                       // Tile: Change PIN
                       ListTile(
                         leading: Container(
@@ -214,15 +215,15 @@ class AppLockSettingsScreen extends StatelessWidget {
                           ),
                           child: const Icon(Icons.password_rounded, color: Colors.white, size: 17),
                         ),
-                        title: const Text(
+                        title: Text(
                           "Change Passcode PIN",
-                          style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500),
+                          style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500),
                         ),
-                        subtitle: const Text(
+                        subtitle: Text(
                           "Set a new 4-digit security PIN",
-                          style: TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
+                          style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                         ),
-                        trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF6C7883), size: 20),
+                        trailing: Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary, size: 20),
                         onTap: () {
                           Navigator.push(
                             context,
@@ -240,12 +241,12 @@ class AppLockSettingsScreen extends StatelessWidget {
 
             if (lockProvider.isLockEnabled) ...[
               // ── Section 2: Security Behavior ───────────────────────────────
-              const Padding(
-                padding: EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
+              Padding(
+                padding: const EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
                 child: Text(
                   "SECURITY & APP SWITCHER",
                   style: TextStyle(
-                    color: Color(0xFF2AABEE),
+                    color: AppColors.accent,
                     fontSize: 12.5,
                     fontWeight: FontWeight.bold,
                     letterSpacing: 0.3,
@@ -256,15 +257,15 @@ class AppLockSettingsScreen extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Container(
                   decoration: BoxDecoration(
-                    color: const Color(0xFF17212B),
+                    color: AppColors.cardBg,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                    border: Border.all(color: AppColors.border, width: 0.8),
                   ),
                   child: Column(
                     children: [
                       // Switch: Black Screen on Minimize
                       SwitchListTile(
-                        activeTrackColor: const Color(0xFF2AABEE),
+                        activeTrackColor: AppColors.accent,
                         secondary: Container(
                           width: 32,
                           height: 32,
@@ -275,21 +276,21 @@ class AppLockSettingsScreen extends StatelessWidget {
                           child: const Icon(Icons.visibility_off_rounded, color: Colors.white, size: 17),
                         ),
                         value: lockProvider.isBlackScreenOnMinimize,
-                        title: const Text(
+                        title: Text(
                           "Black Screen on Minimize",
-                          style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500),
+                          style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500),
                         ),
                         subtitle: Text(
                           lockProvider.isBlackScreenOnMinimize
                               ? "Solid black privacy overlay in Recent Apps"
                               : "Normal app preview visible in Recent Apps",
-                          style: const TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
+                          style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                         ),
                         onChanged: (bool value) async {
                           await lockProvider.setBlackScreenOnMinimize(value);
                         },
                       ),
-                      const Divider(color: Color(0xFF232E3C), height: 1, indent: 60),
+                      Divider(color: AppColors.border, height: 1, indent: 60),
                       // Tile: Auto-Lock Delay
                       ListTile(
                         leading: Container(
@@ -301,18 +302,18 @@ class AppLockSettingsScreen extends StatelessWidget {
                           ),
                           child: const Icon(Icons.timer_rounded, color: Colors.white, size: 17),
                         ),
-                        title: const Text(
+                        title: Text(
                           "Auto-Lock Delay Timer",
-                          style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500),
+                          style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500),
                         ),
                         subtitle: Text(
                           lockProvider.lockDelayText,
-                          style: const TextStyle(color: Color(0xFF2AABEE), fontSize: 12, fontWeight: FontWeight.w500),
+                          style: TextStyle(color: AppColors.accent, fontSize: 12, fontWeight: FontWeight.w500),
                         ),
-                        trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF6C7883), size: 20),
+                        trailing: Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary, size: 20),
                         onTap: () => _showLockDelayPicker(context, lockProvider),
                       ),
-                      const Divider(color: Color(0xFF232E3C), height: 1, indent: 60),
+                      Divider(color: AppColors.border, height: 1, indent: 60),
                       // Tile: Lock App Now
                       ListTile(
                         leading: Container(
@@ -324,15 +325,15 @@ class AppLockSettingsScreen extends StatelessWidget {
                           ),
                           child: const Icon(Icons.lock_rounded, color: Colors.white, size: 17),
                         ),
-                        title: const Text(
+                        title: Text(
                           "Lock App Now",
-                          style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500),
+                          style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500),
                         ),
-                        subtitle: const Text(
+                        subtitle: Text(
                           "Immediately lock screen to test unlock",
-                          style: TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
+                          style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                         ),
-                        trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF6C7883), size: 20),
+                        trailing: Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary, size: 20),
                         onTap: () {
                           Navigator.pop(context);
                           lockProvider.lockApp();
@@ -366,7 +367,7 @@ class AppLockSettingsScreen extends StatelessWidget {
 
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF17212B),
+      backgroundColor: AppColors.cardBg,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -383,28 +384,28 @@ class AppLockSettingsScreen extends StatelessWidget {
                     width: 36,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: const Color(0xFF6C7883),
+                      color: AppColors.textSecondary.withValues(alpha: 0.4),
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
                 ),
                 const SizedBox(height: 16),
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 12.0),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12.0),
                   child: Text(
                     "Auto-Lock Delay",
                     style: TextStyle(
-                      color: Colors.white,
+                      color: AppColors.textPrimary,
                       fontSize: 17,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                 ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 12.0, vertical: 4.0),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 4.0),
                   child: Text(
                     "Choose how quickly HeyEV locks after being minimized",
-                    style: TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
+                    style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -421,12 +422,12 @@ class AppLockSettingsScreen extends StatelessWidget {
                         margin: const EdgeInsets.symmetric(vertical: 2.0),
                         decoration: BoxDecoration(
                           color: isSelected
-                              ? const Color(0xFF2AABEE).withValues(alpha: 0.15)
+                              ? AppColors.accent.withValues(alpha: 0.15)
                               : Colors.transparent,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
                             color: isSelected
-                                ? const Color(0xFF2AABEE).withValues(alpha: 0.4)
+                                ? AppColors.accent.withValues(alpha: 0.4)
                                 : Colors.transparent,
                             width: 0.8,
                           ),
@@ -435,17 +436,17 @@ class AppLockSettingsScreen extends StatelessWidget {
                           title: Text(
                             item['label'] as String,
                             style: TextStyle(
-                              color: isSelected ? const Color(0xFF2AABEE) : Colors.white,
+                              color: isSelected ? AppColors.accent : AppColors.textPrimary,
                               fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                               fontSize: 13.5,
                             ),
                           ),
                           subtitle: Text(
                             item['desc'] as String,
-                            style: const TextStyle(color: Color(0xFF8E9BA7), fontSize: 11),
+                            style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
                           ),
                           trailing: isSelected
-                              ? const Icon(Icons.check_circle_rounded, color: Color(0xFF2AABEE), size: 20)
+                              ? Icon(Icons.check_circle_rounded, color: AppColors.accent, size: 20)
                               : null,
                           onTap: () {
                             lockProvider.setLockDelaySeconds(seconds);

@@ -27,11 +27,11 @@ class _SplashScreenState extends State<SplashScreen>
 
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 700),
+      duration: const Duration(milliseconds: 400),
     );
 
-    _scaleAnimation = Tween<double>(begin: 0.7, end: 1.0).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeOutBack),
+    _scaleAnimation = Tween<double>(begin: 0.75, end: 1.0).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
     );
 
     _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
@@ -39,11 +39,7 @@ class _SplashScreenState extends State<SplashScreen>
     );
 
     _controller.forward();
-
-    // Navigate to AuthWrapper destination after quick splash reveal
-    _navigationTimer = Timer(const Duration(milliseconds: 800), () {
-      _checkAndNavigate();
-    });
+    _checkAndNavigate();
   }
 
   @override
@@ -54,16 +50,23 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   Future<void> _checkAndNavigate() async {
-    if (!mounted) return;
-    final auth = context.read<AuthProvider>();
+    final startTime = DateTime.now();
 
-    // Wait until Auth is fully restored by Firebase SDK / Cloudflare (max 2.5s timeout safety)
+    // Wait until Auth is fully restored by Firebase SDK / Cloudflare (max 1.5s timeout safety)
+    final auth = context.read<AuthProvider>();
     int waitCount = 0;
     while (!auth.isAuthInitialized && waitCount < 50) {
-      await Future.delayed(const Duration(milliseconds: 50));
+      await Future.delayed(const Duration(milliseconds: 30));
       waitCount++;
       if (!mounted) return;
     }
+
+    // Ensure splash logo is visible for at least 350ms so it doesn't jarringly flicker
+    final elapsed = DateTime.now().difference(startTime).inMilliseconds;
+    if (elapsed < 350) {
+      await Future.delayed(Duration(milliseconds: 350 - elapsed));
+    }
+    if (!mounted) return;
 
     Widget targetScreen;
     if (auth.isAuthenticated) {
@@ -76,7 +79,7 @@ class _SplashScreenState extends State<SplashScreen>
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 600),
+        transitionDuration: const Duration(milliseconds: 250),
         pageBuilder: (context, animation, secondaryAnimation) => targetScreen,
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           return FadeTransition(opacity: animation, child: child);

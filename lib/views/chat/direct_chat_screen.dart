@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -55,6 +56,14 @@ class _DirectChatScreenState extends State<DirectChatScreen>
   final Set<String> _animatedMessageIds = {};
   bool _isFirstLoad = true;
   bool _isCurrentlyViewingLatest = true;
+
+  String? _highlightedMessageId;
+  Timer? _highlightTimer;
+  final Map<String, GlobalKey> _messageKeys = {};
+
+  GlobalKey _getMessageKey(String id) {
+    return _messageKeys.putIfAbsent(id, () => GlobalKey(debugLabel: 'msg_$id'));
+  }
 
   DirectChatProvider? _chatProvider;
   AuthProvider? _authProvider;
@@ -232,6 +241,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
 
   void _cleanupChatSession() {
     try {
+      _chatProvider?.markConversationAsRead(widget.connection.connectionId);
       _chatProvider?.setViewingLatestMessages(false, widget.connection.connectionId);
       _chatProvider?.closeChat();
     } catch (_) {}
@@ -243,11 +253,119 @@ class _DirectChatScreenState extends State<DirectChatScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.removeListener(_onScroll);
+    _highlightTimer?.cancel();
     _cleanupChatSession();
     _textController.dispose();
     _scrollController.dispose();
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _scrollToAndHighlightMessage(String targetMessageId) {
+    if (targetMessageId.isEmpty) return;
+
+    final messages = _chatProvider?.activeMessages ?? [];
+    final reversedGroups = _getReversedDisplayGroups(messages);
+
+    int targetGroupIdx = -1;
+    for (int i = 0; i < reversedGroups.length; i++) {
+      final grp = reversedGroups[i];
+      if (grp.primaryMessage.id == targetMessageId ||
+          (grp.albumMessages != null &&
+              grp.albumMessages!.any((m) => m.id == targetMessageId))) {
+        targetGroupIdx = i;
+        break;
+      }
+    }
+
+    if (targetGroupIdx == -1) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: const [
+                Icon(Icons.info_outline_rounded, color: Colors.white, size: 18),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    "Original message is no longer available in this chat",
+                    style: TextStyle(color: Colors.white, fontSize: 12.5),
+                  ),
+                ),
+              ],
+            ),
+            backgroundColor: const Color(0xFF1E293B),
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+            duration: const Duration(milliseconds: 2000),
+          ),
+        );
+      }
+      return;
+    }
+
+    void triggerHighlight() {
+      if (!mounted) return;
+      setState(() {
+        _highlightedMessageId = targetMessageId;
+      });
+      _highlightTimer?.cancel();
+      _highlightTimer = Timer(const Duration(milliseconds: 2000), () {
+        if (mounted) {
+          setState(() {
+            _highlightedMessageId = null;
+          });
+        }
+      });
+    }
+
+    final key = _messageKeys[targetMessageId] ??
+        _messageKeys[reversedGroups[targetGroupIdx].primaryMessage.id];
+
+    if (key?.currentContext != null) {
+      Scrollable.ensureVisible(
+        key!.currentContext!,
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeInOutCubic,
+        alignment: 0.5,
+      ).then((_) => triggerHighlight());
+    } else if (_scrollController.hasClients) {
+      final myUid = _authProvider?.userModel.uid ?? '';
+      final currentConn = _chatProvider?.connections.firstWhere(
+        (c) => c.connectionId == widget.connection.connectionId,
+        orElse: () => widget.connection,
+      );
+      final isTyping = currentConn?.isOtherUserTyping(myUid) == true;
+      final actualListViewIndex = targetGroupIdx + (isTyping ? 1 : 0);
+      final estimatedOffset = (actualListViewIndex * 75.0).clamp(
+        0.0,
+        _scrollController.position.maxScrollExtent,
+      );
+
+      _scrollController.animateTo(
+        estimatedOffset,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+      ).then((_) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final postKey = _messageKeys[targetMessageId] ??
+              _messageKeys[reversedGroups[targetGroupIdx].primaryMessage.id];
+          if (postKey?.currentContext != null) {
+            Scrollable.ensureVisible(
+              postKey!.currentContext!,
+              duration: const Duration(milliseconds: 250),
+              curve: Curves.easeInOutCubic,
+              alignment: 0.5,
+            );
+          }
+          triggerHighlight();
+        });
+      });
+    } else {
+      triggerHighlight();
+    }
   }
 
   void _scrollToBottom() {
@@ -884,6 +1002,10 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                                               .timestamp,
                                           msg.timestamp);
 
+                              final isMsgHighlighted = _highlightedMessageId == msg.id ||
+                                  (group.albumMessages != null &&
+                                      group.albumMessages!.any((m) => m.id == _highlightedMessageId));
+
                               return RepaintBoundary(
                                 key: ValueKey("group_${msg.id}"),
                                 child: Column(
@@ -894,12 +1016,14 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                                       ChatDatePillWidget(
                                           date: msg.timestamp),
                                     ChatMessageBubbleWidget(
-                                      key: ValueKey(msg.id),
+                                      key: _getMessageKey(msg.id),
                                       message: msg,
                                       albumMessages: group.albumMessages,
                                       isMe: isMe,
                                       myUid: myUid,
                                       animateEntrance: isBrandNew,
+                                      isHighlighted: isMsgHighlighted,
+                                      onQuotedReplyTap: _scrollToAndHighlightMessage,
                                       onReact: (emoji) {
                                         chatProvider.reactToMessage(
                                           connectionId:
@@ -1028,6 +1152,8 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                       ChatReplyPreviewBar(
                         replyMessage: chatProvider.replyingToMessage!,
                         onCancel: () => chatProvider.clearReplyingTo(),
+                        onTap: () => _scrollToAndHighlightMessage(
+                            chatProvider.replyingToMessage!.id),
                       ),
 
                     // Blocked Banner, Connection Request Action Bar, or Normal Chat Input + Emoji Panel
