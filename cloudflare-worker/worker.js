@@ -2046,23 +2046,28 @@ async function sendFcmHttpV1({ env, token, title, body, data, channelId, priorit
   if (!stringifiedData.title && title) stringifiedData.title = String(title);
   if (!stringifiedData.body && body) stringifiedData.body = String(body);
 
-  const payload = {
-    message: {
-      token: token,
-      notification: {
-        title: String(title || "HeyEV"),
-        body: String(body || "New message"),
-      },
-      data: stringifiedData,
-      android: {
-        priority: priority || "high",
-        notification: {
-          channel_id: channelId || "chat_messages_channel",
-          sound: "default",
-          click_action: "FLUTTER_NOTIFICATION_CLICK",
-        },
-      },
+  const messageObj = {
+    token: token,
+    data: stringifiedData,
+    android: {
+      priority: priority || "high",
     },
+  };
+
+  if (title || body) {
+    messageObj.notification = {
+      title: String(title || "HeyEV"),
+      body: String(body || "New message"),
+    };
+    messageObj.android.notification = {
+      channel_id: channelId || "chat_messages_channel",
+      sound: "default",
+      click_action: "FLUTTER_NOTIFICATION_CLICK",
+    };
+  }
+
+  const payload = {
+    message: messageObj,
   };
 
   try {
@@ -3215,6 +3220,82 @@ export default {
         return jsonResponse({ success: true, message: "Call push dispatched via FCM v1." });
       } catch (e) {
         return errorResponse("Send call notification failed: " + e.message, 500);
+      }
+    }
+
+    // POST /api/chat/send-missed-call-notification (FCM Missed call notification)
+    if (url.pathname === "/api/chat/send-missed-call-notification" && method === "POST") {
+      try {
+        const body = await parseRequestBody(request);
+        const { targetUserId, callerId, callerName, callerPhoto, isVideo, callId, connectionId } = body;
+        if (!targetUserId) return errorResponse("targetUserId required.");
+
+        if (env?.DB) {
+          const fcmRow = await env.DB.prepare(
+            "SELECT fcm_token FROM user_fcm_tokens WHERE user_id = ?"
+          )
+            .bind(targetUserId)
+            .first();
+
+          if (fcmRow && fcmRow.fcm_token) {
+            await sendFcmHttpV1({
+              env,
+              token: fcmRow.fcm_token,
+              title: callerName || "Missed Call",
+              body: isVideo === true || isVideo === "true" ? "📹 Missed Video Call" : "📞 Missed Voice Call",
+              channelId: "missed_calls_channel",
+              priority: "high",
+              data: {
+                type: "missed_call",
+                callId: callId || "",
+                callerId: callerId || "",
+                callerName: callerName || "Friend",
+                callerPhoto: callerPhoto || "",
+                isVideo: String(isVideo === true || isVideo === "true"),
+                chatId: connectionId || "",
+                connectionId: connectionId || "",
+                click_action: "FLUTTER_NOTIFICATION_CLICK",
+              },
+            });
+          }
+        }
+        return jsonResponse({ success: true, message: "Missed call notification dispatched." });
+      } catch (e) {
+        return errorResponse("Send missed call notification failed: " + e.message, 500);
+      }
+    }
+
+    // POST /api/chat/send-call-end-notification (FCM data-only to cancel ringing incoming call on receiver)
+    if (url.pathname === "/api/chat/send-call-end-notification" && method === "POST") {
+      try {
+        const body = await parseRequestBody(request);
+        const { targetUserId, callId } = body;
+        if (!targetUserId) return errorResponse("targetUserId required.");
+
+        if (env?.DB) {
+          const fcmRow = await env.DB.prepare(
+            "SELECT fcm_token FROM user_fcm_tokens WHERE user_id = ?"
+          )
+            .bind(targetUserId)
+            .first();
+
+          if (fcmRow && fcmRow.fcm_token) {
+            await sendFcmHttpV1({
+              env,
+              token: fcmRow.fcm_token,
+              title: "",
+              body: "",
+              priority: "high",
+              data: {
+                type: "call_end",
+                callId: callId || "",
+              },
+            });
+          }
+        }
+        return jsonResponse({ success: true, message: "Call end notification dispatched." });
+      } catch (e) {
+        return errorResponse("Send call end notification failed: " + e.message, 500);
       }
     }
 
