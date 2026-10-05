@@ -1464,6 +1464,48 @@ class DirectChatService {
     // Update conversation preview in recent list
     _updateConnectionWithLastMessage(connectionId, callLogMsg);
 
+    // 🚀 Cloud Sync + FCM Missed Call Push Notification Dispatch
+    if (isMeCaller) {
+      unawaited(() async {
+        try {
+          // 1. Relay callLog message over Go WebSocket
+          _relay.sendChatMessage(callLogMsg.copyWith(status: MessageDeliveryStatus.sent));
+
+          // 2. Persist callLog to Cloudflare D1 so receiver gets it when sync happens
+          final cloudMsgPayload = {
+            'id': callLogMsg.id,
+            'chatId': callLogMsg.chatId,
+            'senderId': callLogMsg.senderId,
+            'senderName': callLogMsg.senderName,
+            'senderPhoto': callLogMsg.senderPhoto,
+            'recipientId': receiverId,
+            'text': callLogMsg.text,
+            'previewText': isVideo ? "📹 Missed Video Call" : "📞 Missed Voice Call",
+            'type': DirectMessageType.callLog.name,
+            'extraData': callLogMsg.extraData,
+            'status': 'sent',
+            'timestamp': callLogMsg.createdAt.millisecondsSinceEpoch,
+          };
+          await CloudflareDbService.instance.sendDirectMessageCloud(cloudMsgPayload);
+
+          // 3. If the call was missed or unanswered, send dedicated FCM push notification
+          if (callStatus == 'missed' || callStatus == 'unanswered') {
+            await CloudflareDbService.instance.sendMissedCallPushNotification(
+              targetUserId: receiverId,
+              callerId: callerId,
+              callerName: callerName,
+              callerPhoto: callerPhoto,
+              isVideo: isVideo,
+              callId: msgId,
+              connectionId: connectionId,
+            );
+          }
+        } catch (e) {
+          debugPrint("recordCallLog cloud sync/notification error: $e");
+        }
+      }());
+    }
+
     return callLogMsg;
   }
 

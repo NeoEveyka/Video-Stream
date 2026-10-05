@@ -577,6 +577,54 @@ class CloudflareDbService {
     }
   }
 
+  Future<void> sendMissedCallPushNotification({
+    required String targetUserId,
+    String? callerId,
+    required String callerName,
+    String? callerPhoto,
+    required bool isVideo,
+    String? callId,
+    String? connectionId,
+  }) async {
+    final uri = Uri.parse("$_baseUrl/api/chat/send-missed-call-notification");
+    try {
+      await http.post(
+        uri,
+        headers: _headers,
+        body: jsonEncode({
+          'targetUserId': targetUserId,
+          'callerId': callerId ?? '',
+          'callerName': callerName,
+          'callerPhoto': callerPhoto ?? '',
+          'isVideo': isVideo,
+          'callId': callId ?? '',
+          'connectionId': connectionId ?? '',
+        }),
+      ).timeout(const Duration(seconds: 6));
+    } catch (e) {
+      debugPrint("CloudflareDbService sendMissedCallPushNotification error: $e");
+    }
+  }
+
+  Future<void> sendCallEndPushNotification({
+    required String targetUserId,
+    required String callId,
+  }) async {
+    final uri = Uri.parse("$_baseUrl/api/chat/send-call-end-notification");
+    try {
+      await http.post(
+        uri,
+        headers: _headers,
+        body: jsonEncode({
+          'targetUserId': targetUserId,
+          'callId': callId,
+        }),
+      ).timeout(const Duration(seconds: 6));
+    } catch (e) {
+      debugPrint("CloudflareDbService sendCallEndPushNotification error: $e");
+    }
+  }
+
   /// Generate/Register 6-digit connect code on Cloudflare Edge with 0ms cold start
   Future<String?> generateConnectCode(UserModel user) async {
     final uri = Uri.parse("$_baseUrl/api/connect/generate");

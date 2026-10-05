@@ -246,6 +246,17 @@ class DirectCallProvider extends ChangeNotifier {
     AppNotificationService.dismissIncomingCallNotification();
 
     final callId = _currentCall?.callId;
+    final receiverId = _currentCall?.receiverId;
+    final callerId = _currentCall?.callerId;
+    final myUid = _currentUser?.uid;
+
+    if (myUid != null && myUid == callerId && receiverId != null && callId != null && callId.isNotEmpty) {
+      unawaited(CloudflareDbService.instance.sendCallEndPushNotification(
+        targetUserId: receiverId,
+        callId: callId,
+      ));
+    }
+
     _currentCall = null;
     _incomingCall = null;
     _isInCall = false;

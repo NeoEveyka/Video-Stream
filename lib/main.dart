@@ -123,6 +123,30 @@ void _handleNotificationPayload(String payload) async {
           }
         }
       }
+    } else if (type == 'missed_call') {
+      final callerId = data['callerId']?.toString() ?? '';
+      final connectionId = data['chatId']?.toString() ?? data['connectionId']?.toString() ?? '';
+      final navContext = appNavigatorKey.currentContext;
+      if (navContext != null) {
+        final chatProvider = navContext.read<DirectChatProvider>();
+        DirectConnectionModel? targetConn;
+        try {
+          targetConn = chatProvider.connections.firstWhere(
+            (c) =>
+                c.connectionId == connectionId ||
+                c.user1Id == callerId ||
+                c.user2Id == callerId,
+          );
+        } catch (_) {}
+
+        if (targetConn != null) {
+          appNavigatorKey.currentState?.push(
+            MaterialPageRoute(
+              builder: (_) => DirectChatScreen(connection: targetConn!),
+            ),
+          );
+        }
+      }
     }
   } catch (e) {
     debugPrint("handleNotificationPayload error: $e");

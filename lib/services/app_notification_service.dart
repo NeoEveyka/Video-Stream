@@ -73,6 +73,8 @@ class AppNotificationService {
   static const String actionMarkReadId = 'action_mark_read';
   static const String actionCallAcceptId = 'action_call_accept';
   static const String actionCallDeclineId = 'action_call_decline';
+  static const String actionCallBackId = 'action_call_back';
+  static const String actionReplyMessageId = 'action_reply_message';
 
   // Dedicated Notification Channels
   static const String chatChannelId = 'chat_messages_channel';
@@ -84,6 +86,11 @@ class AppNotificationService {
   static const String callChannelName = 'Incoming Calls';
   static const String callChannelDescription =
       'High-priority heads-up notifications for incoming video and voice calls';
+
+  static const String missedCallChannelId = 'missed_calls_channel';
+  static const String missedCallChannelName = 'Missed Calls';
+  static const String missedCallChannelDescription =
+      'Notifications for missed voice and video calls with quick callback actions';
 
   static const String alertsChannelId = 'app_alerts_channel';
   static const String alertsChannelName = 'App Alerts & Activity';
@@ -155,6 +162,19 @@ class AppNotificationService {
             callChannelName,
             description: callChannelDescription,
             importance: Importance.max,
+            playSound: true,
+            enableVibration: true,
+            showBadge: true,
+          ),
+        );
+
+        // Missed Call Channel
+        await androidImplementation.createNotificationChannel(
+          const AndroidNotificationChannel(
+            missedCallChannelId,
+            missedCallChannelName,
+            description: missedCallChannelDescription,
+            importance: Importance.high,
             playSound: true,
             enableVibration: true,
             showBadge: true,
@@ -317,6 +337,24 @@ class AppNotificationService {
             isVideo: isVideo,
           );
         }
+      } else if (type == 'missed_call') {
+        final callerId = data['callerId']?.toString() ?? '';
+        final callerName = data['callerName']?.toString() ??
+            message.notification?.title ??
+            'Friend';
+        final callerPhoto = data['callerPhoto']?.toString() ?? '';
+        final isVideo = data['isVideo']?.toString().toLowerCase() == 'true';
+        final connectionId = data['connectionId']?.toString() ?? data['chatId']?.toString() ?? '';
+
+        await showMissedCallNotification(
+          callerId: callerId,
+          callerName: callerName,
+          callerPhoto: callerPhoto,
+          isVideo: isVideo,
+          connectionId: connectionId,
+        );
+      } else if (type == 'call_end' || type == 'call_cancel' || type == 'call_ended') {
+        await dismissIncomingCallNotification();
       } else {
         final title = message.notification?.title ??
             data['title']?.toString() ??
@@ -750,6 +788,76 @@ class AppNotificationService {
     try {
       await _notificationsPlugin.cancel(callNotificationId);
     } catch (_) {}
+  }
+
+  /// Show Missed Call Notification with Call Back & Message Actions (WhatsApp Style)
+  static Future<void> showMissedCallNotification({
+    required String callerId,
+    required String callerName,
+    String? callerPhoto,
+    required bool isVideo,
+    required String connectionId,
+  }) async {
+    await init();
+    if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
+
+    try {
+      // Dismiss any active incoming call ringing notification
+      await dismissIncomingCallNotification();
+
+      final String callTypeStr = isVideo ? "Video Call" : "Voice Call";
+      final String displayTitle = callerName.isNotEmpty ? callerName : "Missed Call";
+      final String displayBody = "Missed $callTypeStr";
+
+      final int notificationId = callerId.hashCode.abs() % 100000 + 50000;
+
+      final androidDetails = AndroidNotificationDetails(
+        missedCallChannelId,
+        missedCallChannelName,
+        channelDescription: missedCallChannelDescription,
+        importance: Importance.high,
+        priority: Priority.high,
+        category: AndroidNotificationCategory.missedCall,
+        playSound: true,
+        enableVibration: true,
+        channelShowBadge: true,
+        icon: '@mipmap/launcher_icon',
+        actions: const <AndroidNotificationAction>[
+          AndroidNotificationAction(
+            actionCallBackId,
+            'Call Back',
+            showsUserInterface: true,
+          ),
+          AndroidNotificationAction(
+            actionReplyMessageId,
+            'Message',
+            showsUserInterface: true,
+          ),
+        ],
+      );
+
+      final details = NotificationDetails(android: androidDetails);
+
+      final payload = jsonEncode({
+        'type': 'missed_call',
+        'callerId': callerId,
+        'callerName': callerName,
+        'callerPhoto': callerPhoto ?? '',
+        'isVideo': isVideo,
+        'chatId': connectionId,
+        'connectionId': connectionId,
+      });
+
+      await _notificationsPlugin.show(
+        notificationId,
+        displayTitle,
+        displayBody,
+        details,
+        payload: payload,
+      );
+    } catch (e) {
+      debugPrint("showMissedCallNotification error: $e");
+    }
   }
 
   /// Dismiss specific chat notification when user opens the chat
