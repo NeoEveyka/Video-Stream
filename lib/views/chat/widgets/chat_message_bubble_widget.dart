@@ -637,6 +637,21 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     final timeStr = DateFormat('h:mm a').format(message.timestamp);
     final hasCaption = message.text.isNotEmpty && message.text != '📷 Photo';
 
+    // Dynamic natural aspect ratio (clamped to prevent awkward shapes)
+    double? naturalRatio;
+    final extra = message.extraData;
+    if (extra != null) {
+      final width = (extra['width'] is num) ? (extra['width'] as num).toDouble() : null;
+      final height = (extra['height'] is num) ? (extra['height'] as num).toDouble() : null;
+      if (width != null && height != null && width > 0 && height > 0) {
+        naturalRatio = (width / height).clamp(0.68, 1.85);
+      } else if (extra['aspectRatio'] is num) {
+        naturalRatio = (extra['aspectRatio'] as num).toDouble().clamp(0.68, 1.85);
+      }
+    }
+
+    final effectiveRatio = naturalRatio ?? 1.25;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -652,7 +667,10 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
           },
           child: Stack(
             children: [
-              _buildImageWidget(message, height: 230),
+              AspectRatio(
+                aspectRatio: effectiveRatio,
+                child: _buildImageWidget(message, fit: BoxFit.cover),
+              ),
               // Floating time badge when no caption
               if (!hasCaption)
                 Positioned(
@@ -1009,7 +1027,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     );
   }
 
-  Widget _buildImageWidget(DirectChatMessageModel message, {double? height}) {
+  Widget _buildImageWidget(DirectChatMessageModel message, {double? height, BoxFit fit = BoxFit.cover}) {
     final hasLocal = message.localFilePath != null &&
         File(message.localFilePath!).existsSync();
     final hasCloud = message.mediaUrl != null && message.mediaUrl!.isNotEmpty;
@@ -1022,7 +1040,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
           final thumbBytes = base64Decode(thumbBase64);
           return Image.memory(
             thumbBytes,
-            fit: BoxFit.cover,
+            fit: fit,
             width: double.infinity,
             height: height,
           );
@@ -1049,11 +1067,11 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     if (hasLocal) {
       baseImage = Image.file(
         File(message.localFilePath!),
-        fit: BoxFit.cover,
+        fit: fit,
         width: double.infinity,
         height: height,
-        cacheWidth: 600,
-        cacheHeight: height != null ? (height * 2).toInt() : 600,
+        cacheWidth: 800,
+        cacheHeight: height != null ? (height * 2).toInt() : null,
         errorBuilder: (context, error, stackTrace) => Container(
           color: const Color(0xFF1E293B),
           alignment: Alignment.center,
@@ -1071,20 +1089,20 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     } else {
       baseImage = CachedNetworkImage(
         imageUrl: message.mediaUrl!,
-        fit: BoxFit.cover,
+        fit: fit,
         width: double.infinity,
         height: height,
-        memCacheWidth: 600,
-        memCacheHeight: height != null ? (height * 2).toInt() : 600,
-        maxWidthDiskCache: 1000,
-        maxHeightDiskCache: 1000,
+        memCacheWidth: 800,
+        memCacheHeight: height != null ? (height * 2).toInt() : null,
+        maxWidthDiskCache: 1200,
+        maxHeightDiskCache: 1200,
         placeholder: (context, url) {
           if (hasThumb) {
             try {
               final thumbBytes = base64Decode(thumbBase64);
               return Image.memory(
                 thumbBytes,
-                fit: BoxFit.cover,
+                fit: fit,
                 width: double.infinity,
                 height: height,
               );

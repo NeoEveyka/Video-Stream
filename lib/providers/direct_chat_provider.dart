@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/user_model.dart';
 import '../models/direct_chat_message_model.dart';
@@ -85,7 +86,6 @@ class DirectChatProvider extends ChangeNotifier {
   bool _isCurrentlyTypingSent = false;
 
   final Map<String, DateTime> _lastSeenMessageTimes = {};
-  bool _isFirstConnectionsLoad = true;
 
   /// Initialize User Direct Chat Hub
   Future<void> init(UserModel user) async {
@@ -119,7 +119,6 @@ class DirectChatProvider extends ChangeNotifier {
       for (var conn in conns) {
         _lastSeenMessageTimes[conn.connectionId] = conn.lastMessageTime;
       }
-      _isFirstConnectionsLoad = false;
       _connections = conns;
       notifyListeners();
     });
@@ -781,6 +780,16 @@ class DirectChatProvider extends ChangeNotifier {
           ? caption.trim()
           : "📷 Photo";
 
+      int? imgWidth;
+      int? imgHeight;
+      try {
+        final decoded = img.decodeImage(await file.readAsBytes());
+        if (decoded != null) {
+          imgWidth = decoded.width;
+          imgHeight = decoded.height;
+        }
+      } catch (_) {}
+
       // ⚡ 1. 0ms INSTANT OPTIMISTIC RENDERING ON CHAT SCREEN
       final optimisticMsg = await _chatService.addOptimisticMediaMessage(
         connectionId: connectionId,
@@ -794,6 +803,11 @@ class DirectChatProvider extends ChangeNotifier {
         replyToSenderName: reply?.senderName,
         extraData: {
           if (caption != null && caption.trim().isNotEmpty) 'caption': caption.trim(),
+          if (imgWidth != null && imgHeight != null && imgWidth > 0 && imgHeight > 0) ...{
+            'width': imgWidth,
+            'height': imgHeight,
+            'aspectRatio': imgWidth / imgHeight,
+          },
           'format': 'webp',
         },
       );
@@ -823,6 +837,10 @@ class DirectChatProvider extends ChangeNotifier {
             expiryDays: 30,
           );
 
+          final finalWidth = compressed.width > 0 ? compressed.width : (imgWidth ?? 800);
+          final finalHeight = compressed.height > 0 ? compressed.height : (imgHeight ?? 600);
+          final finalRatio = (finalWidth > 0 && finalHeight > 0) ? (finalWidth / finalHeight) : 1.25;
+
           await _chatService.finalizeMediaMessage(
             connectionId: connectionId,
             messageId: optimisticMsg.id,
@@ -833,6 +851,9 @@ class DirectChatProvider extends ChangeNotifier {
             extraData: {
               if (compressed.microThumbnailBase64.isNotEmpty)
                 'thumb': compressed.microThumbnailBase64,
+              'width': finalWidth,
+              'height': finalHeight,
+              'aspectRatio': finalRatio,
               'originalSize': compressed.originalSizeBytes,
               'compressedSize': compressed.compressedSizeBytes,
             },
@@ -989,6 +1010,10 @@ class DirectChatProvider extends ChangeNotifier {
                 expiryDays: 30,
               );
 
+              final finalWidth = compressed.width > 0 ? compressed.width : 800;
+              final finalHeight = compressed.height > 0 ? compressed.height : 600;
+              final finalRatio = (finalWidth > 0 && finalHeight > 0) ? (finalWidth / finalHeight) : 1.25;
+
               await _chatService.finalizeMediaMessage(
                 connectionId: connectionId,
                 messageId: msgId,
@@ -999,6 +1024,9 @@ class DirectChatProvider extends ChangeNotifier {
                 extraData: {
                   if (compressed.microThumbnailBase64.isNotEmpty)
                     'thumb': compressed.microThumbnailBase64,
+                  'width': finalWidth,
+                  'height': finalHeight,
+                  'aspectRatio': finalRatio,
                   'originalSize': compressed.originalSizeBytes,
                   'compressedSize': compressed.compressedSizeBytes,
                 },
