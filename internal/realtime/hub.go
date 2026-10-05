@@ -152,6 +152,7 @@ func (h *Hub) handleChatMessage(msg *WebSocketMessage) {
 	recipientID := chatPayload.RecipientID
 	if recipientID == "" {
 		recipientID = msg.TargetID
+		chatPayload.RecipientID = recipientID
 	}
 
 	h.mu.RLock()
