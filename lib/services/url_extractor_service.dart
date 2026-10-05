@@ -4,7 +4,9 @@ import 'package:encrypt/encrypt.dart' as enc;
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'backend_extractor_service.dart';
+import 'study_key_service.dart';
 import 'extractors/models/bulk_media_item.dart';
+
 import 'extractors/models/bulk_extraction_result.dart';
 import 'extractors/models/extraction_result.dart';
 import '../utils/constants.dart';
@@ -621,8 +623,75 @@ class UrlExtractorService {
       );
     }
 
-    // 2b. Telegram Fast-Path (Instant 0ms stream + high-speed Telegram CDN thumbnail)
+    // 2b. PWThor Fast-Path (Instant 0ms stream + live token headers + deep proxy resolution)
+    if (clean.contains('pwthor.live') || clean.contains('penpencil.co') || clean.contains('pw.live')) {
+      try {
+        final uri = Uri.parse(clean);
+        String targetStream = clean;
+        final videoUrlParam = uri.queryParameters['VideoUrl'] ?? uri.queryParameters['videoUrl'] ?? uri.queryParameters['url'];
+        if (videoUrlParam != null && videoUrlParam.isNotEmpty && (videoUrlParam.startsWith('http') || videoUrlParam.contains('.m3u8') || videoUrlParam.contains('.mp4'))) {
+          targetStream = videoUrlParam;
+        } else if (clean.contains('/watch')) {
+          final batchId = uri.queryParameters['batchId'] ?? '';
+          final subjectId = uri.queryParameters['SubjectId'] ?? uri.queryParameters['subjectId'] ?? '';
+          final childId = uri.queryParameters['ChildId'] ?? uri.queryParameters['childId'] ?? '';
+
+          if (batchId.isNotEmpty && subjectId.isNotEmpty) {
+            try {
+              final activeToken = await StudyKeyService.instance.getActiveToken();
+              final proxyUrl = 'https://proxy.streamvideo.co.in/fetch/api.penpencil.co/v2/batches/$batchId/subject/$subjectId/contents?contentType=videos&page=1';
+              final req = await HttpClient().getUrl(Uri.parse(proxyUrl)).timeout(const Duration(seconds: 6));
+              req.headers.set('authorization', 'Bearer $activeToken');
+              req.headers.set('client-id', '5eb393ee95fab7468a79d189');
+              req.headers.set('client-type', 'WEB');
+              req.headers.set('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36');
+              final res = await req.close().timeout(const Duration(seconds: 6));
+              if (res.statusCode == 200) {
+                final body = await res.transform(utf8.decoder).join();
+                final j = jsonDecode(body);
+                if (j['data'] is List) {
+                  for (final item in j['data']) {
+                    final iMap = Map<String, dynamic>.from(item);
+                    final iId = iMap['_id']?.toString() ?? '';
+                    final vDetails = iMap['videoDetails'] is Map ? iMap['videoDetails'] : {};
+                    final vKey = vDetails['findKey']?.toString() ?? '';
+                    if (childId.isEmpty || iId == childId || vKey == childId) {
+                      final vUrl = iMap['url']?.toString() ?? vDetails['videoUrl']?.toString() ?? '';
+                      if (vUrl.isNotEmpty && (vUrl.startsWith('http') || vUrl.contains('.m3u8') || vUrl.contains('.mp4'))) {
+                        targetStream = vUrl;
+                        break;
+                      }
+                    }
+                  }
+                }
+              }
+            } catch (_) {}
+          }
+        }
+
+        final activeToken = await StudyKeyService.instance.getActiveToken();
+        return ExtractionResult(
+          success: true,
+          extractedMp4Url: targetStream,
+          title: extractTitleFromUrl(clean).isNotEmpty ? extractTitleFromUrl(clean) : "PWThor Study Stream",
+          thumbnailUrl: "https://pwthor.live/logo.png",
+          category: "Educational",
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            'Referer': 'https://pwthor.live/study/batches',
+            'Cookie': 'auth_token=$activeToken; key=$activeToken; token=$activeToken',
+            'authorization': 'Bearer $activeToken',
+          },
+          message: "PWThor study stream ready",
+        );
+      } catch (e) {
+        debugPrint("PWThor fast extraction note: $e");
+      }
+    }
+
+    // 2c. Telegram Fast-Path (Instant 0ms stream + high-speed Telegram CDN thumbnail)
     if (isTelegramUrl(clean)) {
+
       try {
         final tgResult = await _extractTelegram(clean, forceRefresh: forceRefresh);
         if (tgResult != null && tgResult.success) {

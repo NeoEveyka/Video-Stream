@@ -48,9 +48,11 @@ class _PWThorBatchDetailViewState extends State<PWThorBatchDetailView> {
   }
 
   void _shareBatch() {
-    Share.share(
-      "Check out ${_currentBatch.title} on PW THOR Study Hub!\n${_currentBatch.batchUrl}",
-      subject: _currentBatch.title,
+    SharePlus.instance.share(
+      ShareParams(
+        text: "Check out ${_currentBatch.title} on PW THOR Study Hub!\n${_currentBatch.batchUrl}",
+        subject: _currentBatch.title,
+      ),
     );
   }
 
@@ -397,104 +399,113 @@ class _PWThorBatchDetailViewState extends State<PWThorBatchDetailView> {
         else
           LayoutBuilder(
             builder: (context, constraints) {
-              int crossAxisCount = 5;
-              if (constraints.maxWidth < 500) {
-                crossAxisCount = 1;
-              } else if (constraints.maxWidth < 750) {
-                crossAxisCount = 2;
-              } else if (constraints.maxWidth < 1100) {
-                crossAxisCount = 3;
+              final bool isTablet = constraints.maxWidth >= 650;
+              if (isTablet) {
+                return GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    crossAxisSpacing: 14,
+                    mainAxisSpacing: 14,
+                    childAspectRatio: 3.2,
+                  ),
+                  itemCount: subjects.length,
+                  itemBuilder: (context, index) {
+                    final subject = subjects[index];
+                    return _buildSubjectCardItem(subject);
+                  },
+                );
               }
 
-              return GridView.builder(
+              return ListView.separated(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: crossAxisCount,
-                  crossAxisSpacing: 14,
-                  mainAxisSpacing: 14,
-                  childAspectRatio: crossAxisCount == 1 ? 3.5 : 2.2,
-                ),
                 itemCount: subjects.length,
+                separatorBuilder: (context, index) => const SizedBox(height: 10),
                 itemBuilder: (context, index) {
                   final subject = subjects[index];
-                  final icon = _getSubjectIcon(subject.name);
-
-                  return Container(
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0F141F),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: PWThorColors.border),
-                    ),
-                    child: Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => PWThorSubjectChaptersView(
-                                batch: _currentBatch,
-                                subject: subject,
-                              ),
-                            ),
-                          );
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                          child: Row(
-                            children: [
-                              // Subject Icon Box
-                              Container(
-                                width: 44,
-                                height: 44,
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF161B26),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: PWThorColors.border),
-                                ),
-                                child: Icon(icon, color: Colors.white, size: 22),
-                              ),
-                              const SizedBox(width: 12),
-                              // Subject Name & Chapter Count
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Text(
-                                      subject.name,
-                                      style: const TextStyle(
-                                        color: PWThorColors.textPrimary,
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      "${subject.chapters.isNotEmpty ? subject.chapters.length : 10} Chapters",
-                                      style: const TextStyle(
-                                        color: PWThorColors.textMuted,
-                                        fontSize: 11,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
+                  return _buildSubjectCardItem(subject);
                 },
               );
             },
           ),
       ],
+    );
+  }
+
+  Widget _buildSubjectCardItem(StudySubject subject) {
+    final icon = _getSubjectIcon(subject.name);
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFF0F141F),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: PWThorColors.border),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => PWThorSubjectChaptersView(
+                  batch: _currentBatch,
+                  subject: subject,
+                ),
+              ),
+            );
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                // Subject Icon Box
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF161B26),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: PWThorColors.border),
+                  ),
+                  child: Icon(icon, color: Colors.white, size: 20),
+                ),
+                const SizedBox(width: 12),
+                // Subject Name & Chapter Count
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        subject.name,
+                        style: const TextStyle(
+                          color: PWThorColors.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        "${subject.chapters.isNotEmpty ? subject.chapters.length : 10} Chapters Available",
+                        style: const TextStyle(
+                          color: PWThorColors.textMuted,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right_rounded, color: PWThorColors.textSecondary, size: 20),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 

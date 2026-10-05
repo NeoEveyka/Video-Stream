@@ -18,6 +18,7 @@ import 'providers/direct_chat_provider.dart';
 import 'providers/direct_call_provider.dart';
 import 'providers/hd_movies_provider.dart';
 import 'providers/study_course_provider.dart';
+import 'providers/update_provider.dart';
 import 'models/direct_connection_model.dart';
 import 'models/call_session_model.dart';
 import 'services/local_db_cache_service.dart';
@@ -28,6 +29,7 @@ import 'services/app_notification_service.dart';
 import 'services/domain_resolver_service.dart';
 import 'services/chat_theme_service.dart';
 import 'services/direct_chat_service.dart';
+import 'services/study_key_service.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:video_player_media_kit/video_player_media_kit.dart';
 import 'views/auth/login_screen.dart';
@@ -176,6 +178,7 @@ void main() async {
       PlaybackSettingsService.loadSettings(),
       WatchHistoryService.loadAll(),
       ChatThemeService.instance.init(),
+      StudyKeyService.instance.initialize(),
     ]);
 
     // Hook real-time live profile updates across all views & feeds
@@ -300,6 +303,7 @@ class LinkSaverApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => DirectCallProvider()),
         ChangeNotifierProvider(create: (_) => HdMoviesProvider()),
         ChangeNotifierProvider(create: (_) => StudyCourseProvider()),
+        ChangeNotifierProvider(create: (_) => UpdateProvider()),
       ],
       child: Consumer<ThemeProvider>(
         builder: (context, themeProvider, _) {
@@ -307,7 +311,9 @@ class LinkSaverApp extends StatelessWidget {
             navigatorKey: appNavigatorKey,
             title: 'HeyEV',
             debugShowCheckedModeBanner: false,
-            theme: themeProvider.themeData,
+            theme: themeProvider.lightThemeData,
+            darkTheme: themeProvider.darkThemeData,
+            themeMode: themeProvider.themeMode,
             scrollBehavior: const _AppScrollBehavior(),
             builder: (context, child) {
               return AppLockLifecycleWrapper(

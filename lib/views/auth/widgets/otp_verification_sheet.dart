@@ -257,8 +257,8 @@ class _OtpVerificationSheetState extends State<OtpVerificationSheet> {
                     children: [
                       Text(
                         _isOtpVerified ? "Set New Password" : "Email OTP Verification",
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: AppColors.textPrimary,
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
                         ),
@@ -321,8 +321,8 @@ class _OtpVerificationSheetState extends State<OtpVerificationSheet> {
                       keyboardType: TextInputType.number,
                       textAlign: TextAlign.center,
                       maxLength: 1,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
                       ),
@@ -413,7 +413,7 @@ class _OtpVerificationSheetState extends State<OtpVerificationSheet> {
               TextField(
                 controller: _newPasswordController,
                 obscureText: _obscureNewPass,
-                style: const TextStyle(color: Colors.white, fontSize: 14),
+                style: TextStyle(color: AppColors.textPrimary, fontSize: 14),
                 decoration: InputDecoration(
                   prefixIcon: Icon(Icons.lock_rounded,
                       color: AppColors.textSecondary, size: 18),
@@ -443,7 +443,7 @@ class _OtpVerificationSheetState extends State<OtpVerificationSheet> {
               TextField(
                 controller: _confirmPasswordController,
                 obscureText: true,
-                style: const TextStyle(color: Colors.white, fontSize: 14),
+                style: TextStyle(color: AppColors.textPrimary, fontSize: 14),
                 decoration: InputDecoration(
                   prefixIcon: Icon(Icons.lock_outline_rounded,
                       color: AppColors.textSecondary, size: 18),

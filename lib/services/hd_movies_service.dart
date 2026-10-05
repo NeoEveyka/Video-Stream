@@ -352,6 +352,32 @@ class HdMoviesService {
           }
         }
 
+        if (!isSeries && qualities.isEmpty) {
+          qualities.addAll([
+            HdQualityOption(
+              quality: '720p HD',
+              size: 'Fast Direct Stream',
+              url: item.postUrl,
+              sourceName: 'HubCloud Direct',
+              serverUrls: [item.postUrl],
+            ),
+            HdQualityOption(
+              quality: '1080p FHD',
+              size: 'High Definition',
+              url: item.postUrl,
+              sourceName: 'Instant Stream',
+              serverUrls: [item.postUrl],
+            ),
+            HdQualityOption(
+              quality: '480p SD',
+              size: 'Data Saver',
+              url: item.postUrl,
+              sourceName: 'Direct CDN',
+              serverUrls: [item.postUrl],
+            ),
+          ]);
+        }
+
         // Extract synopsis if present
         String synopsis = item.description;
         final descMatch = RegExp(
@@ -588,19 +614,21 @@ class HdMoviesService {
   /// Extract quality download options for Movies from post HTML
   List<HdQualityOption> _parseQualitiesFromHtml(String html) {
     final List<HdQualityOption> qualities = [];
+    final Set<String> seenUrls = {};
 
-    // HubDrive / HubCloud / Download Quality Links in <h4>, <h3>, <h5> or <p> tags
-    final h4Regex = RegExp(
-      r"""<h[1-6][^>]*>.*?<a[^>]+href=["'](https?://(?:hubdrive|hubcloud|gamerxyt|drivehub|gdflix|katmovie|hblinks)[^"']+)["'][^>]*>(.*?)</a>.*?</h[1-6]>""",
+    // 1. HubDrive / HubCloud / Download Quality Links in <h[1-6]>, <p> or <div> tags
+    final blockRegex = RegExp(
+      r"""<(?:h[1-6]|p|div)[^>]*>.*?<a[^>]+href=["'](https?://(?:hubdrive|hubcloud|gamerxyt|drivehub|gdflix|katmovie|hblinks|hubcdn|vcloud|linkstaker)[^"']+)["'][^>]*>(.*?)</a>.*?</(?:h[1-6]|p|div)>""",
       dotAll: true,
       caseSensitive: false,
     );
 
-    for (final m in h4Regex.allMatches(html)) {
+    for (final m in blockRegex.allMatches(html)) {
       final url = m.group(1)?.trim() ?? '';
       final innerText = _cleanHtmlTags(m.group(2) ?? '');
 
-      if (url.isEmpty || url.contains('hdstream4u') || url.contains('hubstream')) continue;
+      if (url.isEmpty || seenUrls.contains(url) || url.contains('hdstream4u')) continue;
+      seenUrls.add(url);
 
       String quality = '720p';
       if (innerText.contains('480')) quality = '480p';
@@ -622,6 +650,44 @@ class HdMoviesService {
           serverUrls: [url],
         ),
       );
+    }
+
+    // 2. Direct anchor search fallback
+    if (qualities.isEmpty) {
+      final anchorRegex = RegExp(
+        r"""<a[^>]+href=["'](https?://(?:hubdrive|hubcloud|gamerxyt|drivehub|gdflix|katmovie|hblinks|hubcdn|vcloud|linkstaker)[^"']+)["'][^>]*>(.*?)</a>""",
+        dotAll: true,
+        caseSensitive: false,
+      );
+
+      for (final m in anchorRegex.allMatches(html)) {
+        final url = m.group(1)?.trim() ?? '';
+        final innerText = _cleanHtmlTags(m.group(2) ?? '');
+
+        if (url.isEmpty || seenUrls.contains(url) || url.contains('hdstream4u')) continue;
+        seenUrls.add(url);
+
+        String quality = '720p';
+        if (innerText.contains('480')) quality = '480p';
+        if (innerText.contains('720')) quality = '720p';
+        if (innerText.contains('1080')) quality = '1080p';
+        if (innerText.contains('4K') || innerText.contains('2160')) quality = '4K UHD';
+
+        final sizeMatch = RegExp(r"""\[([^\]]+)\]""").firstMatch(innerText);
+        final size = sizeMatch != null ? sizeMatch.group(1)! : 'HD Rip';
+
+        qualities.add(
+          HdQualityOption(
+            quality: quality,
+            size: size,
+            url: url,
+            sourceName: url.contains('hubcloud')
+                ? 'HubCloud Direct'
+                : (url.contains('hubdrive') ? 'HubDrive CDN' : 'Direct Server'),
+            serverUrls: [url],
+          ),
+        );
+      }
     }
 
     return qualities;

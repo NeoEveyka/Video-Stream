@@ -14,12 +14,16 @@ import '../services/direct_call_service.dart';
 import '../services/direct_chat_service.dart';
 import '../services/go_relay_service.dart';
 import '../services/cloudflare_db_service.dart';
+import '../models/direct_chat_message_model.dart';
 
 /// Top-level background entrypoint for Android notification actions (Reply, Mark Read, Call)
 @pragma('vm:entry-point')
-void notificationTapBackground(NotificationResponse notificationResponse) {
+Future<void> notificationTapBackground(NotificationResponse notificationResponse) async {
   WidgetsFlutterBinding.ensureInitialized();
-  AppNotificationService.handleNotificationAction(notificationResponse);
+  try {
+    await Firebase.initializeApp();
+  } catch (_) {}
+  await AppNotificationService.handleNotificationAction(notificationResponse);
 }
 
 /// Top-level background entrypoint for FCM push messages received while app is killed/background
@@ -39,6 +43,30 @@ class AppNotificationService {
   static bool _isInitialized = false;
 
   static void Function(String payload)? onNotificationTapped;
+
+  // ── Deduplication: Prevent double notifications from same message ID ───────
+  // Keeps last 50 processed message IDs (auto-cleaned after 90s to save memory)
+  static final Map<String, DateTime> _processedMsgIds = {};
+  static const int _maxDedupeEntries = 50;
+  static const Duration _dedupeWindow = Duration(seconds: 90);
+
+  static bool isDuplicateMessage(String msgId) {
+    if (msgId.isEmpty) return false;
+    final now = DateTime.now();
+    // Clean expired entries
+    _processedMsgIds.removeWhere(
+        (_, ts) => now.difference(ts) > _dedupeWindow);
+    if (_processedMsgIds.containsKey(msgId)) return true;
+    // Evict oldest if at capacity
+    if (_processedMsgIds.length >= _maxDedupeEntries) {
+      final oldest = _processedMsgIds.entries
+          .reduce((a, b) => a.value.isBefore(b.value) ? a : b)
+          .key;
+      _processedMsgIds.remove(oldest);
+    }
+    _processedMsgIds[msgId] = now;
+    return false;
+  }
 
   // Action IDs for interactive system notifications
   static const String actionReplyId = 'action_reply';
@@ -214,13 +242,61 @@ class AppNotificationService {
             'Sent a message';
         final senderPhoto = data['senderPhoto']?.toString();
 
-        if (connectionId.isNotEmpty) {
+        // Extract original timestamp from FCM data (sender's actual send time)
+        DateTime? originalTimestamp;
+        try {
+          final tsRaw = data['timestamp'];
+          if (tsRaw != null) {
+            final tsInt = tsRaw is int ? tsRaw : int.tryParse(tsRaw.toString());
+            if (tsInt != null && tsInt > 0) {
+              originalTimestamp = DateTime.fromMillisecondsSinceEpoch(tsInt);
+            }
+          }
+        } catch (_) {}
+
+        final msgId = data['id']?.toString() ?? data['messageId']?.toString() ?? '';
+
+        // ── Deduplication: Skip if we already processed this message ID ────────
+        // Prevents double notification when both firebaseMessagingBackgroundHandler
+        // and foreground onMessage.listen fire for the same FCM message
+        if (isDuplicateMessage(msgId)) {
+          debugPrint("🔁 [Dedupe] Skipping duplicate FCM message: $msgId");
+          return;
+        }
+
+        if (msgId.isNotEmpty) {
+          // 🚀 1. Instant delivery acknowledgment to Cloudflare D1 (Converts single tick -> double tick for sender)
+          unawaited(CloudflareDbService.instance.markMessagesDelivered([msgId]));
+          // 🚀 2. Send status over Go relay if active
+          try {
+            GoRelayService.instance.sendMessageStatus('message_delivered', {
+              'id': msgId,
+              'chatId': connectionId,
+              'connectionId': connectionId,
+              'status': 'delivered',
+            }, targetId: senderId);
+          } catch (_) {}
+        }
+
+        // 🚀 3. Save directly into local memory & disk so chat screen immediately renders message text
+        try {
+          final incomingModel = DirectChatMessageModel.fromMap(data, msgId);
+          final finalMsg = incomingModel.text.isNotEmpty
+              ? incomingModel
+              : incomingModel.copyWith(text: messageText);
+          await DirectChatService.instance.handleExternalIncomingMessage(finalMsg);
+        } catch (_) {}
+
+        // 4. Only show notification if user is NOT actively viewing this chat in foreground
+        final isActivelyViewing = DirectChatService.instance.isCurrentlyViewingChat(connectionId, senderId);
+        if (connectionId.isNotEmpty && !isActivelyViewing) {
           await showMessageNotification(
             connectionId: connectionId,
             senderName: senderName,
             messageText: messageText,
             senderId: senderId,
             senderPhoto: senderPhoto,
+            originalTimestamp: originalTimestamp,
           );
         }
       } else if (type == 'call') {
@@ -272,7 +348,7 @@ class AppNotificationService {
     try {
       final data = jsonDecode(payloadStr) as Map<String, dynamic>;
 
-      // ── 1. INLINE QUICK REPLY (WhatsApp Style Sending Loading Feedback) ────
+      // ── 1. INLINE QUICK REPLY (Instant WhatsApp / Telegram Style) ─────────
       if (actionId == actionReplyId) {
         if (input != null && input.trim().isNotEmpty) {
           final connectionId = data['connectionId']?.toString() ?? '';
@@ -281,28 +357,27 @@ class AppNotificationService {
           final notificationId = response.id ?? (connectionId.hashCode.abs() % 100000);
 
           if (connectionId.isNotEmpty) {
-            // ⏳ 1. WhatsApp style loading progress state in notification
-            await showSendingReplyNotification(
-              notificationId: notificationId,
-              connectionId: connectionId,
-              senderName: senderName,
-              replyText: input.trim(),
-            );
+            try {
+              // 🚀 1. Dispatch encrypted message over WebSocket + Cloudflare D1 (await to prevent Android OS killing background isolate)
+              await DirectChatService.sendQuickReplyFromNotification(
+                connectionId: connectionId,
+                replyText: input.trim(),
+                targetUserId: senderId,
+              );
 
-            // 🚀 2. Dispatch encrypted message over Go WebSocket relay & local outbox
-            await DirectChatService.sendQuickReplyFromNotification(
-              connectionId: connectionId,
-              replyText: input.trim(),
-              targetUserId: senderId,
-            );
-
-            // ✨ 3. WhatsApp style sent checkmark and auto-dismiss
-            await showReplySentNotification(
-              notificationId: notificationId,
-              connectionId: connectionId,
-              senderName: senderName,
-              replyText: input.trim(),
-            );
+              // ✨ 2. Instant sent checkmark feedback on notification & auto-dismiss
+              await showReplySentNotification(
+                notificationId: notificationId,
+                connectionId: connectionId,
+                senderName: senderName,
+                replyText: input.trim(),
+              );
+            } catch (e) {
+              debugPrint("Quick reply dispatch error: $e");
+              try {
+                await _notificationsPlugin.cancel(notificationId);
+              } catch (_) {}
+            }
           }
         }
       }
@@ -494,6 +569,7 @@ class AppNotificationService {
     String? senderId,
     String? senderPhoto,
     int unreadCount = 1,
+    DateTime? originalTimestamp,
   }) async {
     await init();
 
@@ -506,13 +582,19 @@ class AppNotificationService {
       final int notificationId = connectionId.hashCode.abs() % 100000;
       final String displayTitle =
           senderName.isNotEmpty ? senderName : "EV Friend";
-      final String displayBody =
-          messageText.isNotEmpty ? messageText : "Sent a message";
+      // Skip empty or whitespace-only messages (guard against ghost notifications)
+      final trimmedBody = messageText.trim();
+      if (trimmedBody.isEmpty) return;
+      final String displayBody = trimmedBody;
 
       final person = Person(
         name: displayTitle,
         key: senderId ?? connectionId,
       );
+
+      // Use original message send timestamp so notification shows correct time
+      // (e.g. sender sent at 9:45 AM while receiver was offline → shows 9:45 AM)
+      final msgTime = originalTimestamp ?? DateTime.now();
 
       final messagingStyleInfo = MessagingStyleInformation(
         person,
@@ -521,7 +603,7 @@ class AppNotificationService {
         messages: [
           Message(
             displayBody,
-            DateTime.now(),
+            msgTime,
             person,
           ),
         ],
@@ -539,6 +621,7 @@ class AppNotificationService {
         enableVibration: true,
         autoCancel: true,
         showWhen: true,
+        when: msgTime.millisecondsSinceEpoch,
         icon: '@mipmap/launcher_icon',
         actions: <AndroidNotificationAction>[
           const AndroidNotificationAction(
@@ -750,61 +833,81 @@ class AppNotificationService {
 class CloudMessagingFramework {
   static const String _keyCmfToken = 'cmf_device_token';
 
-  /// Synchronize device token for push notifications
-  static Future<String> syncDeviceToken(String userId) async {
-    if (userId.isEmpty) return "cmf_guest_token";
+  /// Synchronize real FCM device token for push notifications
+  static Future<String?> syncDeviceToken(String userId) async {
+    if (userId.isEmpty) return null;
     try {
       final sp = await SharedPreferences.getInstance();
+
+      // Clean up any legacy dummy cmf_ tokens stored previously
+      final existingCached = sp.getString(_keyCmfToken);
+      if (existingCached != null && existingCached.startsWith('cmf_')) {
+        await sp.remove(_keyCmfToken);
+      }
+
       String? token;
 
-      // 1. Try to get real FCM Token from Firebase
+      // 1. Get real FCM Token from Firebase Messaging with retries
       if (!kIsWeb && (Platform.isAndroid || Platform.isIOS || Platform.isMacOS)) {
-        try {
-          token = await FirebaseMessaging.instance.getToken();
-          if (token != null && token.isNotEmpty) {
-            await sp.setString(_keyCmfToken, token);
+        for (int attempt = 1; attempt <= 3; attempt++) {
+          try {
+            token = await FirebaseMessaging.instance.getToken();
+            if (token != null && token.isNotEmpty && !token.startsWith('cmf_')) {
+              await sp.setString(_keyCmfToken, token);
+              break;
+            }
+          } catch (e) {
+            debugPrint("FCM getToken attempt $attempt note: $e");
+            if (attempt < 3) {
+              await Future.delayed(Duration(milliseconds: 600 * attempt));
+            }
           }
-        } catch (e) {
-          debugPrint("FCM getToken note: $e");
         }
       }
 
-      // 2. Fallback to cached token or generate a unique persistent client token
+      // Check if we have a valid cached token
       token ??= sp.getString(_keyCmfToken);
-      if (token == null || token.isEmpty) {
-        final platform = !kIsWeb && Platform.isAndroid
-            ? 'android'
-            : (!kIsWeb && Platform.isIOS ? 'ios' : 'client');
-        final timestamp = DateTime.now().millisecondsSinceEpoch;
-        final rand = (100000 + (userId.hashCode.abs() % 900000));
-        token =
-            "cmf_${platform}_${userId.substring(0, userId.length.clamp(0, 8))}_${timestamp}_$rand";
-        await sp.setString(_keyCmfToken, token);
+      if (token != null && token.startsWith('cmf_')) {
+        token = null;
       }
 
-      // Register with Go Realtime Relay Engine
+      if (token != null && token.isNotEmpty && token.length > 20) {
+        // Register REAL token with Cloudflare D1 Database for persistent background push
+        unawaited(CloudflareDbService.instance.registerFcmToken(
+          userId,
+          token,
+          platform: !kIsWeb && Platform.isAndroid ? 'android' : (!kIsWeb && Platform.isIOS ? 'ios' : 'desktop'),
+        ));
+
+        // Also register with Go Realtime Relay Engine
+        final relay = GoRelayService.instance;
+        if (relay.isConnected) {
+          relay.registerCmfToken(userId, token);
+        }
+
+        debugPrint("📲 [REAL FCM Token Synced]: $token for user: $userId");
+        return token;
+      }
+
+      // If token is null (e.g. desktop Windows or emulator without Google Play Services),
+      // only register session token with Go Relay. NEVER save dummy tokens to Cloudflare user_fcm_tokens!
+      final platform = !kIsWeb && Platform.isAndroid ? 'android' : (!kIsWeb && Platform.isIOS ? 'ios' : 'client');
+      final tempToken = "session_${platform}_${userId}_${DateTime.now().millisecondsSinceEpoch}";
       final relay = GoRelayService.instance;
       if (relay.isConnected) {
-        relay.registerCmfToken(userId, token);
+        relay.registerCmfToken(userId, tempToken);
       }
-
-      // Register with Cloudflare D1 Database for persistent push routing
-      unawaited(CloudflareDbService.instance.registerFcmToken(
-        userId,
-        token,
-        platform: !kIsWeb && Platform.isAndroid ? 'android' : (!kIsWeb && Platform.isIOS ? 'ios' : 'desktop'),
-      ));
-
-      debugPrint("📲 [FCM/CMF Token Synced]: $token for user: $userId");
-      return token;
+      debugPrint("ℹ️ [Session Token Synced for Go Relay]: $tempToken");
+      return tempToken;
     } catch (e) {
       debugPrint("syncDeviceToken error: $e");
-      return "cmf_fallback_token";
+      return null;
     }
   }
 
   /// Update token when Firebase issues a refreshed FCM device token
   static Future<void> updateCachedToken(String newToken) async {
+    if (newToken.isEmpty || newToken.startsWith('cmf_')) return;
     try {
       final sp = await SharedPreferences.getInstance();
       await sp.setString(_keyCmfToken, newToken);
@@ -820,7 +923,7 @@ class CloudMessagingFramework {
           platform: !kIsWeb && Platform.isAndroid ? 'android' : (!kIsWeb && Platform.isIOS ? 'ios' : 'desktop'),
         ));
       }
-      debugPrint("📲 [FCM Token Refreshed & Synced]: $newToken");
+      debugPrint("📲 [FCM Token Refreshed & Synced to Cloudflare]: $newToken");
     } catch (e) {
       debugPrint("updateCachedToken error: $e");
     }
@@ -829,7 +932,12 @@ class CloudMessagingFramework {
   /// Retrieve active CMF token
   static Future<String?> getDeviceToken() async {
     final sp = await SharedPreferences.getInstance();
-    return sp.getString(_keyCmfToken);
+    final token = sp.getString(_keyCmfToken);
+    if (token != null && token.startsWith('cmf_')) {
+      await sp.remove(_keyCmfToken);
+      return null;
+    }
+    return token;
   }
 
   /// Dispatch cloud push notification to a target user

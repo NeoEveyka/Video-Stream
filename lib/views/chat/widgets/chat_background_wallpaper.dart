@@ -73,24 +73,25 @@ class ChatBackgroundWallpaper extends StatelessWidget {
                       ),
                     ),
 
-                    // Soft Ambient Vignette for Header and Footer Contrast
-                    Positioned.fill(
-                      child: Container(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.black.withValues(alpha: 0.28),
-                              Colors.transparent,
-                              Colors.transparent,
-                              Colors.black.withValues(alpha: 0.35),
-                            ],
-                            stops: const [0.0, 0.15, 0.82, 1.0],
+                    // Soft Ambient Vignette for Header and Footer Contrast (Dark Themes only)
+                    if (!currentTheme.isLight)
+                      Positioned.fill(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.black.withValues(alpha: 0.28),
+                                Colors.transparent,
+                                Colors.transparent,
+                                Colors.black.withValues(alpha: 0.35),
+                              ],
+                              stops: const [0.0, 0.15, 0.82, 1.0],
+                            ),
                           ),
                         ),
                       ),
-                    ),
                   ],
 
                   // Structured Architectural Grid & Micro-Matrix Pattern Overlay
@@ -100,6 +101,7 @@ class ChatBackgroundWallpaper extends StatelessWidget {
                         painter: _StructuredChatPatternPainter(
                           opacity: themeService.doodleOpacity,
                           accentColor: currentTheme.accentColor,
+                          isLight: currentTheme.isLight,
                         ),
                         isComplex: true,
                         willChange: false,
@@ -122,31 +124,34 @@ class ChatBackgroundWallpaper extends StatelessWidget {
 class _StructuredChatPatternPainter extends CustomPainter {
   final double opacity;
   final Color accentColor;
+  final bool isLight;
 
   _StructuredChatPatternPainter({
     this.opacity = 0.035,
     this.accentColor = Colors.white,
+    this.isLight = false,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     final effectiveOpacity = opacity.clamp(0.015, 0.08);
+    final Color basePatternColor = isLight ? const Color(0xFF0A1128) : Colors.white;
 
     // Subtle grid lines
     final linePaint = Paint()
-      ..color = Colors.white.withValues(alpha: effectiveOpacity * 0.45)
+      ..color = basePatternColor.withValues(alpha: effectiveOpacity * (isLight ? 0.35 : 0.45))
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.6;
 
     // Crosshairs & node points
     final crossPaint = Paint()
-      ..color = Colors.white.withValues(alpha: effectiveOpacity * 1.2)
+      ..color = basePatternColor.withValues(alpha: effectiveOpacity * (isLight ? 0.8 : 1.2))
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.8;
 
     // Dot matrix paint
     final dotPaint = Paint()
-      ..color = Colors.white.withValues(alpha: effectiveOpacity * 0.9)
+      ..color = basePatternColor.withValues(alpha: effectiveOpacity * (isLight ? 0.7 : 0.9))
       ..style = PaintingStyle.fill;
 
     // Subtle accent diamond nodes

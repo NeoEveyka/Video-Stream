@@ -11,6 +11,8 @@ class AppUpdateModel {
   final int fileSizeBytes;
   final String releaseWebUrl;
   final bool hasDirectBinary;
+  final bool isMandatory;
+  final String? minSupportedVersion;
 
   const AppUpdateModel({
     required this.version,
@@ -23,12 +25,50 @@ class AppUpdateModel {
     required this.fileSizeBytes,
     required this.releaseWebUrl,
     this.hasDirectBinary = false,
+    this.isMandatory = false,
+    this.minSupportedVersion,
   });
 
   String get formattedSize {
-    if (fileSizeBytes <= 0) return '';
+    if (fileSizeBytes <= 0) return 'Direct Download';
     final mb = fileSizeBytes / (1024 * 1024);
-    return "${mb.toStringAsFixed(1)} MB";
+    if (mb >= 1.0) {
+      return "${mb.toStringAsFixed(1)} MB";
+    }
+    final kb = fileSizeBytes / 1024;
+    return "${kb.toStringAsFixed(0)} KB";
+  }
+
+  String get formattedDate {
+    return "${publishedAt.day.toString().padLeft(2, '0')}/${publishedAt.month.toString().padLeft(2, '0')}/${publishedAt.year}";
+  }
+
+  List<String> get cleanNotesLines {
+    if (releaseNotes.trim().isEmpty) {
+      return [
+        "Performance optimizations & bug fixes",
+        "Improved video stream playback stability",
+        "Enhanced in-app download and update experience",
+      ];
+    }
+
+    final lines = releaseNotes
+        .split('\n')
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty && !l.startsWith('#'))
+        .map((l) {
+          if (l.startsWith('- ') || l.startsWith('* ') || l.startsWith('• ')) {
+            return l.substring(2).trim();
+          }
+          return l;
+        })
+        .where((l) => l.isNotEmpty)
+        .toList();
+
+    if (lines.isEmpty) {
+      return [releaseNotes.trim()];
+    }
+    return lines;
   }
 
   factory AppUpdateModel.fromGithubRelease(Map<String, dynamic> json) {
@@ -40,10 +80,14 @@ class AppUpdateModel {
 
     final title = json['name']?.toString().trim().isNotEmpty == true
         ? json['name'].toString().trim()
-        : "EV Version $cleanVersion";
+        : "HeyEV Version $cleanVersion";
 
     final body = json['body']?.toString().trim() ?? '';
     final htmlUrl = json['html_url']?.toString().trim() ?? 'https://github.com';
+
+    final isMandatoryUpdate = body.toLowerCase().contains('[force_update]') ||
+        body.toLowerCase().contains('[mandatory]') ||
+        body.toLowerCase().contains('#force');
 
     DateTime pubDate = DateTime.now();
     if (json['published_at'] != null) {
@@ -64,32 +108,42 @@ class AppUpdateModel {
       Map<String, dynamic>? selectedAsset;
 
       if (isAndroid) {
-        selectedAsset = assets.firstWhere(
+        selectedAsset = assets.cast<Map<String, dynamic>>().firstWhere(
           (a) => a['name']?.toString().toLowerCase().endsWith('.apk') == true,
-          orElse: () => null,
+          orElse: () => <String, dynamic>{},
         );
+        if (selectedAsset.isEmpty) {
+          selectedAsset = null;
+        }
       } else if (isWindows) {
-        selectedAsset = assets.firstWhere(
+        selectedAsset = assets.cast<Map<String, dynamic>>().firstWhere(
           (a) {
             final n = a['name']?.toString().toLowerCase() ?? '';
             return n.endsWith('.exe') || n.endsWith('.msix') || n.endsWith('.zip');
           },
-          orElse: () => null,
+          orElse: () => <String, dynamic>{},
         );
+        if (selectedAsset.isEmpty) {
+          selectedAsset = null;
+        }
       }
 
       // If no platform-specific match found, fallback to first asset
-      selectedAsset ??= assets.first as Map<String, dynamic>;
+      if (selectedAsset == null && assets.isNotEmpty) {
+        selectedAsset = assets.first as Map<String, dynamic>;
+      }
 
-      downloadUrl = selectedAsset['browser_download_url']?.toString() ?? '';
-      fileName = selectedAsset['name']?.toString() ?? '';
-      size = (selectedAsset['size'] as num?)?.toInt() ?? 0;
-      hasBinary = downloadUrl.isNotEmpty;
+      if (selectedAsset != null) {
+        downloadUrl = selectedAsset['browser_download_url']?.toString() ?? '';
+        fileName = selectedAsset['name']?.toString() ?? '';
+        size = (selectedAsset['size'] as num?)?.toInt() ?? 0;
+        hasBinary = downloadUrl.isNotEmpty;
+      }
     }
 
     if (downloadUrl.isEmpty) {
       downloadUrl = htmlUrl;
-      fileName = "EV-v$cleanVersion";
+      fileName = Platform.isAndroid ? "HeyEV-v$cleanVersion.apk" : "HeyEV-v$cleanVersion.exe";
     }
 
     return AppUpdateModel(
@@ -103,6 +157,36 @@ class AppUpdateModel {
       fileSizeBytes: size,
       releaseWebUrl: htmlUrl,
       hasDirectBinary: hasBinary,
+      isMandatory: isMandatoryUpdate,
+    );
+  }
+
+  factory AppUpdateModel.fromDirectLink({
+    required String directUrl,
+    String? version,
+    String? title,
+    String? notes,
+  }) {
+    final uri = Uri.tryParse(directUrl);
+    String fileName = uri?.pathSegments.isNotEmpty == true
+        ? uri!.pathSegments.last
+        : 'HeyEV-Update.apk';
+    if (!fileName.endsWith('.apk') && Platform.isAndroid) {
+      fileName = '$fileName.apk';
+    }
+
+    return AppUpdateModel(
+      version: version ?? 'Latest',
+      tagName: version != null ? 'v$version' : 'vLatest',
+      title: title ?? 'HeyEV Direct Update',
+      releaseNotes: notes ?? 'Custom direct APK update package.',
+      publishedAt: DateTime.now(),
+      downloadUrl: directUrl,
+      downloadFileName: fileName,
+      fileSizeBytes: 0,
+      releaseWebUrl: directUrl,
+      hasDirectBinary: true,
+      isMandatory: false,
     );
   }
 }

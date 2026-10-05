@@ -1,0 +1,1102 @@
+import '../models/study_models.dart';
+
+/// Comprehensive Master Catalog of Official PW Batches, Subjects, Chapters & Lectures
+class StudyCatalogDefaults {
+  static List<StudyBatch> getDefaultBatches() {
+    return [
+      // ── 1. YAKEEN NEET 2026 (Flagship Dropper Batch) ───────────────────────
+      StudyBatch(
+        id: '660a92d4715dfc0018153096',
+        title: 'Yakeen NEET 2026 (Dropper / Repeater)',
+        description:
+            'India\'s most trusted NEET Dropper batch by PW Star Faculties. Complete Class 11th & 12th PCB Syllabus with live lectures, DPPs, test series, and personalized doubt support.',
+        thumbnail:
+            'https://images.unsplash.com/photo-1532094349884-543bc11b234d?auto=format&fit=crop&w=800&q=80',
+        category: 'NEET',
+        instructor: 'MR Sir, Amit Mahajan Sir, Tarun Sir, Samapti Ma\'am',
+        language: 'Hinglish',
+        startDate: '2025-04-15',
+        endDate: '2026-05-01',
+        rating: 4.9,
+        batchUrl: 'https://pwthor.live/study/batches/660a92d4715dfc0018153096',
+        tags: const ['NEET', 'Dropper', 'Hinglish', 'Class 11+12', 'Medical'],
+        totalLectures: 340,
+        completedLectures: 0,
+        subjects: [
+          StudySubject(
+            id: 'yakeen_physics',
+            name: 'Physics',
+            icon: '⚡',
+            teacher: 'Manish Raj (MR) Sir',
+            subjectUrl: 'physics-dropper',
+            totalLectures: 95,
+            chapters: [
+              StudyChapter(
+                id: 'yk_phy_ch1',
+                chapterNumber: 1,
+                title: 'Ch - 01 : Electrostatics & Electric Charges',
+                description: 'Coulomb\'s law, Electric Field, Gauss Law, Dipole, and Potential.',
+                chapterUrl: 'electrostatics',
+                totalLectures: 10,
+                lectures: _generateLectures(
+                  chapterId: 'yk_phy_ch1',
+                  chapterTitle: 'Electrostatics',
+                  teacher: 'MR Sir',
+                  count: 8,
+                  baseDuration: 5200,
+                ),
+                resources: _generateResources(
+                  chapterId: 'yk_phy_ch1',
+                  chapterTitle: 'Electrostatics',
+                  count: 4,
+                ),
+              ),
+              StudyChapter(
+                id: 'yk_phy_ch2',
+                chapterNumber: 2,
+                title: 'Ch - 02 : Current Electricity',
+                description: 'Ohm\'s Law, Kirchhoff\'s Laws, Potentiometer, Meter Bridge, and RC Circuits.',
+                chapterUrl: 'current-electricity',
+                totalLectures: 8,
+                lectures: _generateLectures(
+                  chapterId: 'yk_phy_ch2',
+                  chapterTitle: 'Current Electricity',
+                  teacher: 'MR Sir',
+                  count: 6,
+                  baseDuration: 5100,
+                ),
+                resources: _generateResources(
+                  chapterId: 'yk_phy_ch2',
+                  chapterTitle: 'Current Electricity',
+                  count: 3,
+                ),
+              ),
+              StudyChapter(
+                id: 'yk_phy_ch3',
+                chapterNumber: 3,
+                title: 'Ch - 03 : Magnetic Effects of Current & Magnetism',
+                description: 'Biot-Savart Law, Ampere Circuital Law, Lorentz Force, and Earth Magnetism.',
+                chapterUrl: 'magnetic-effects',
+                totalLectures: 9,
+                lectures: _generateLectures(
+                  chapterId: 'yk_phy_ch3',
+                  chapterTitle: 'Magnetism',
+                  teacher: 'MR Sir',
+                  count: 7,
+                  baseDuration: 5400,
+                ),
+                resources: _generateResources(
+                  chapterId: 'yk_phy_ch3',
+                  chapterTitle: 'Magnetism',
+                  count: 3,
+                ),
+              ),
+              StudyChapter(
+                id: 'yk_phy_ch4',
+                chapterNumber: 4,
+                title: 'Ch - 04 : Ray Optics & Optical Instruments',
+                description: 'Reflection, Refraction, Total Internal Reflection, Lenses, Prisms, and Microscopes.',
+                chapterUrl: 'ray-optics',
+                totalLectures: 12,
+                lectures: _generateLectures(
+                  chapterId: 'yk_phy_ch4',
+                  chapterTitle: 'Ray Optics',
+                  teacher: 'MR Sir',
+                  count: 8,
+                  baseDuration: 5500,
+                ),
+                resources: _generateResources(
+                  chapterId: 'yk_phy_ch4',
+                  chapterTitle: 'Ray Optics',
+                  count: 4,
+                ),
+              ),
+            ],
+          ),
+          StudySubject(
+            id: 'yakeen_chemistry',
+            name: 'Chemistry (Physical + Inorganic + Organic)',
+            icon: '🧪',
+            teacher: 'Amit Mahajan Sir & Pankaj Sir',
+            subjectUrl: 'chemistry-dropper',
+            totalLectures: 110,
+            chapters: [
+              StudyChapter(
+                id: 'yk_chem_ch1',
+                chapterNumber: 1,
+                title: 'Ch - 01 : Solutions & Colligative Properties',
+                description: 'Raoult\'s Law, Henry\'s Law, Osmotic Pressure, and Van\'t Hoff Factor.',
+                chapterUrl: 'solutions',
+                totalLectures: 7,
+                lectures: _generateLectures(
+                  chapterId: 'yk_chem_ch1',
+                  chapterTitle: 'Solutions',
+                  teacher: 'Amit Mahajan Sir',
+                  count: 6,
+                  baseDuration: 4800,
+                ),
+                resources: _generateResources(
+                  chapterId: 'yk_chem_ch1',
+                  chapterTitle: 'Solutions',
+                  count: 3,
+                ),
+              ),
+              StudyChapter(
+                id: 'yk_chem_ch2',
+                chapterNumber: 2,
+                title: 'Ch - 02 : Electrochemistry',
+                description: 'Nernst Equation, Galvanic Cells, Conductivity, Kohlrausch\'s Law, and Batteries.',
+                chapterUrl: 'electrochemistry',
+                totalLectures: 9,
+                lectures: _generateLectures(
+                  chapterId: 'yk_chem_ch2',
+                  chapterTitle: 'Electrochemistry',
+                  teacher: 'Amit Mahajan Sir',
+                  count: 7,
+                  baseDuration: 5300,
+                ),
+                resources: _generateResources(
+                  chapterId: 'yk_chem_ch2',
+                  chapterTitle: 'Electrochemistry',
+                  count: 3,
+                ),
+              ),
+              StudyChapter(
+                id: 'yk_chem_ch3',
+                chapterNumber: 3,
+                title: 'Ch - 03 : Haloalkanes & Haloarenes (Organic)',
+                description: 'SN1, SN2, E1, E2 Mechanisms, Preparation, and Stereochemistry.',
+                chapterUrl: 'haloalkanes',
+                totalLectures: 8,
+                lectures: _generateLectures(
+                  chapterId: 'yk_chem_ch3',
+                  chapterTitle: 'Haloalkanes',
+                  teacher: 'Pankaj Sir',
+                  count: 7,
+                  baseDuration: 4900,
+                ),
+                resources: _generateResources(
+                  chapterId: 'yk_chem_ch3',
+                  chapterTitle: 'Haloalkanes',
+                  count: 3,
+                ),
+              ),
+            ],
+          ),
+          StudySubject(
+            id: 'yakeen_botany',
+            name: 'Botany (Biology)',
+            icon: '🧬',
+            teacher: 'Tarun Kumar Sir',
+            subjectUrl: 'botany-dropper',
+            totalLectures: 70,
+            chapters: [
+              StudyChapter(
+                id: 'yk_bot_ch1',
+                chapterNumber: 1,
+                title: 'Ch - 01 : Principles of Inheritance & Variation (Genetics)',
+                description: 'Mendelian Genetics, Linkage, Recombination, and Chromosomal Disorders.',
+                chapterUrl: 'genetics-principles',
+                totalLectures: 11,
+                lectures: _generateLectures(
+                  chapterId: 'yk_bot_ch1',
+                  chapterTitle: 'Genetics',
+                  teacher: 'Tarun Sir',
+                  count: 8,
+                  baseDuration: 5200,
+                ),
+                resources: _generateResources(
+                  chapterId: 'yk_bot_ch1',
+                  chapterTitle: 'Genetics',
+                  count: 4,
+                ),
+              ),
+              StudyChapter(
+                id: 'yk_bot_ch2',
+                chapterNumber: 2,
+                title: 'Ch - 02 : Molecular Basis of Inheritance (DNA/RNA)',
+                description: 'DNA Structure, Replication, Transcription, Genetic Code, and Translation.',
+                chapterUrl: 'molecular-basis',
+                totalLectures: 12,
+                lectures: _generateLectures(
+                  chapterId: 'yk_bot_ch2',
+                  chapterTitle: 'Molecular Basis',
+                  teacher: 'Tarun Sir',
+                  count: 9,
+                  baseDuration: 5400,
+                ),
+                resources: _generateResources(
+                  chapterId: 'yk_bot_ch2',
+                  chapterTitle: 'Molecular Basis',
+                  count: 4,
+                ),
+              ),
+            ],
+          ),
+          StudySubject(
+            id: 'yakeen_zoology',
+            name: 'Zoology (Biology)',
+            icon: '🦁',
+            teacher: 'Samapti Sinha Ma\'am',
+            subjectUrl: 'zoology-dropper',
+            totalLectures: 65,
+            chapters: [
+              StudyChapter(
+                id: 'yk_zoo_ch1',
+                chapterNumber: 1,
+                title: 'Ch - 01 : Human Reproduction & Reproductive Health',
+                description: 'Male/Female Reproductive Systems, Gametogenesis, Menstrual Cycle, and IVF.',
+                chapterUrl: 'human-reproduction',
+                totalLectures: 9,
+                lectures: _generateLectures(
+                  chapterId: 'yk_zoo_ch1',
+                  chapterTitle: 'Human Reproduction',
+                  teacher: 'Samapti Ma\'am',
+                  count: 7,
+                  baseDuration: 5000,
+                ),
+                resources: _generateResources(
+                  chapterId: 'yk_zoo_ch1',
+                  chapterTitle: 'Human Reproduction',
+                  count: 3,
+                ),
+              ),
+              StudyChapter(
+                id: 'yk_zoo_ch2',
+                chapterNumber: 2,
+                title: 'Ch - 02 : Biotechnology : Principles & Processes',
+                description: 'Recombinant DNA Technology, Restriction Enzymes, Vectors, and PCR.',
+                chapterUrl: 'biotechnology-principles',
+                totalLectures: 7,
+                lectures: _generateLectures(
+                  chapterId: 'yk_zoo_ch2',
+                  chapterTitle: 'Biotechnology',
+                  teacher: 'Samapti Ma\'am',
+                  count: 6,
+                  baseDuration: 4800,
+                ),
+                resources: _generateResources(
+                  chapterId: 'yk_zoo_ch2',
+                  chapterTitle: 'Biotechnology',
+                  count: 3,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+
+      // ── 2. LAKSHYA JEE 2026 (Class 12th + JEE Main & Advanced) ─────────────
+      StudyBatch(
+        id: '660a9314715dfc0018153102',
+        title: 'Lakshya JEE 2026 (Class 12th + JEE Main & Adv)',
+        description:
+            'Comprehensive Class 12th PCM course specifically structured for top ranks in JEE Main & JEE Advanced 2026. Complete theoretical clarity with advanced problem solving.',
+        thumbnail:
+            'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?auto=format&fit=crop&w=800&q=80',
+        category: 'JEE',
+        instructor: 'Sachin Jakhar Sir, Rajwant Sir, Rahul Dudi Sir',
+        language: 'Hinglish',
+        startDate: '2025-04-10',
+        endDate: '2026-04-20',
+        rating: 4.9,
+        batchUrl: 'https://pwthor.live/study/batches/660a9314715dfc0018153102',
+        tags: const ['JEE', 'Class 12', 'IIT', 'Hinglish', 'Engineering'],
+        totalLectures: 310,
+        completedLectures: 0,
+        subjects: [
+          StudySubject(
+            id: 'lakshya_maths',
+            name: 'Mathematics',
+            icon: '📐',
+            teacher: 'Sachin Jakhar Sir',
+            subjectUrl: 'maths-lakshya',
+            totalLectures: 110,
+            chapters: [
+              StudyChapter(
+                id: 'lak_math_ch1',
+                chapterNumber: 1,
+                title: 'Ch - 01 : Matrices & Determinants',
+                description: 'Properties of Determinants, Inverse of Matrix, Cayley-Hamilton Theorem, and Cramers Rule.',
+                chapterUrl: 'matrices-determinants',
+                totalLectures: 9,
+                lectures: _generateLectures(
+                  chapterId: 'lak_math_ch1',
+                  chapterTitle: 'Matrices & Determinants',
+                  teacher: 'Sachin Sir',
+                  count: 7,
+                  baseDuration: 5600,
+                ),
+                resources: _generateResources(
+                  chapterId: 'lak_math_ch1',
+                  chapterTitle: 'Matrices & Determinants',
+                  count: 3,
+                ),
+              ),
+              StudyChapter(
+                id: 'lak_math_ch2',
+                chapterNumber: 2,
+                title: 'Ch - 02 : Continuity & Differentiability',
+                description: 'Limits, Continuity at a point, Differentiability, Chain Rule, and Implicit Differentiation.',
+                chapterUrl: 'continuity-differentiability',
+                totalLectures: 11,
+                lectures: _generateLectures(
+                  chapterId: 'lak_math_ch2',
+                  chapterTitle: 'Calculus',
+                  teacher: 'Sachin Sir',
+                  count: 8,
+                  baseDuration: 5700,
+                ),
+                resources: _generateResources(
+                  chapterId: 'lak_math_ch2',
+                  chapterTitle: 'Calculus',
+                  count: 4,
+                ),
+              ),
+              StudyChapter(
+                id: 'lak_math_ch3',
+                chapterNumber: 3,
+                title: 'Ch - 03 : Vectors & 3D Geometry',
+                description: 'Dot & Cross Product, Triple Products, Equations of Line & Plane, and Shortest Distance.',
+                chapterUrl: 'vectors-3d',
+                totalLectures: 13,
+                lectures: _generateLectures(
+                  chapterId: 'lak_math_ch3',
+                  chapterTitle: '3D Geometry',
+                  teacher: 'Sachin Sir',
+                  count: 9,
+                  baseDuration: 5800,
+                ),
+                resources: _generateResources(
+                  chapterId: 'lak_math_ch3',
+                  chapterTitle: '3D Geometry',
+                  count: 4,
+                ),
+              ),
+            ],
+          ),
+          StudySubject(
+            id: 'lakshya_physics',
+            name: 'Physics',
+            icon: '⚡',
+            teacher: 'Rajwant Singh Sir',
+            subjectUrl: 'physics-lakshya',
+            totalLectures: 105,
+            chapters: [
+              StudyChapter(
+                id: 'lak_phy_ch1',
+                chapterNumber: 1,
+                title: 'Ch - 01 : Electrostatics & Capacitance',
+                description: 'Field calculations, Dielectrics, Energy Density, and Capacitor circuits.',
+                chapterUrl: 'electrostatics-capacitors',
+                totalLectures: 12,
+                lectures: _generateLectures(
+                  chapterId: 'lak_phy_ch1',
+                  chapterTitle: 'Electrostatics',
+                  teacher: 'Rajwant Sir',
+                  count: 9,
+                  baseDuration: 5500,
+                ),
+                resources: _generateResources(
+                  chapterId: 'lak_phy_ch1',
+                  chapterTitle: 'Electrostatics',
+                  count: 4,
+                ),
+              ),
+              StudyChapter(
+                id: 'lak_phy_ch2',
+                chapterNumber: 2,
+                title: 'Ch - 02 : Electromagnetic Induction (EMI) & AC',
+                description: 'Faraday\'s Law, Lenz\'s Law, Self & Mutual Inductance, LCR Series Resonance.',
+                chapterUrl: 'emi-ac',
+                totalLectures: 10,
+                lectures: _generateLectures(
+                  chapterId: 'lak_phy_ch2',
+                  chapterTitle: 'EMI & AC',
+                  teacher: 'Rajwant Sir',
+                  count: 8,
+                  baseDuration: 5300,
+                ),
+                resources: _generateResources(
+                  chapterId: 'lak_phy_ch2',
+                  chapterTitle: 'EMI & AC',
+                  count: 3,
+                ),
+              ),
+            ],
+          ),
+          StudySubject(
+            id: 'lakshya_chemistry',
+            name: 'Chemistry',
+            icon: '🧪',
+            teacher: 'Rahul Dudi Sir & RA Sir',
+            subjectUrl: 'chemistry-lakshya',
+            totalLectures: 95,
+            chapters: [
+              StudyChapter(
+                id: 'lak_chem_ch1',
+                chapterNumber: 1,
+                title: 'Ch - 01 : Chemical Kinetics & Surface Chemistry',
+                description: 'Rate Laws, Integrated Rate Equations, Arrhenius Equation, and Catalysis.',
+                chapterUrl: 'chemical-kinetics',
+                totalLectures: 8,
+                lectures: _generateLectures(
+                  chapterId: 'lak_chem_ch1',
+                  chapterTitle: 'Chemical Kinetics',
+                  teacher: 'Rahul Dudi Sir',
+                  count: 6,
+                  baseDuration: 4900,
+                ),
+                resources: _generateResources(
+                  chapterId: 'lak_chem_ch1',
+                  chapterTitle: 'Chemical Kinetics',
+                  count: 3,
+                ),
+              ),
+              StudyChapter(
+                id: 'lak_chem_ch2',
+                chapterNumber: 2,
+                title: 'Ch - 02 : Coordination Compounds (Inorganic)',
+                description: 'Werner Theory, VBT, Crystal Field Theory (CFT), Isomerism, and Spectrochemical Series.',
+                chapterUrl: 'coordination-compounds',
+                totalLectures: 9,
+                lectures: _generateLectures(
+                  chapterId: 'lak_chem_ch2',
+                  chapterTitle: 'Coordination Chemistry',
+                  teacher: 'Rahul Dudi Sir',
+                  count: 7,
+                  baseDuration: 5100,
+                ),
+                resources: _generateResources(
+                  chapterId: 'lak_chem_ch2',
+                  chapterTitle: 'Coordination Chemistry',
+                  count: 3,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+
+      // ── 3. ARJUNA NEET 2026 (Class 11th Foundation + NEET) ─────────────────
+      StudyBatch(
+        id: '660a9344715dfc0018153118',
+        title: 'Arjuna NEET 2026 (Class 11th + NEET)',
+        description:
+            'Start your medical entrance journey early in Class 11th. Complete syllabus coverage of Physics, Chemistry, and Biology from fundamentals to advanced NEET level.',
+        thumbnail:
+            'https://images.unsplash.com/photo-1576086213369-97a306d36557?auto=format&fit=crop&w=800&q=80',
+        category: 'Class 11',
+        instructor: 'Alakh Pandey Sir, MR Sir, Tarun Sir',
+        language: 'Hinglish',
+        startDate: '2025-05-01',
+        endDate: '2026-03-30',
+        rating: 4.9,
+        batchUrl: 'https://pwthor.live/study/batches/660a9344715dfc0018153118',
+        tags: const ['NEET', 'Class 11', 'Medical', 'Hinglish'],
+        totalLectures: 280,
+        completedLectures: 0,
+        subjects: [
+          StudySubject(
+            id: 'arj_phy',
+            name: 'Physics (Mechanics & Waves)',
+            icon: '⚡',
+            teacher: 'MR Sir',
+            subjectUrl: 'physics-arjuna-11',
+            totalLectures: 90,
+            chapters: [
+              StudyChapter(
+                id: 'arj_phy_ch1',
+                chapterNumber: 1,
+                title: 'Ch - 01 : Units, Dimensions & Basic Mathematics',
+                description: 'Dimensional Analysis, Errors in Measurement, Differentiation & Integration Basics.',
+                chapterUrl: 'units-dimensions',
+                totalLectures: 8,
+                lectures: _generateLectures(
+                  chapterId: 'arj_phy_ch1',
+                  chapterTitle: 'Basic Mathematics & Units',
+                  teacher: 'MR Sir',
+                  count: 6,
+                  baseDuration: 4800,
+                ),
+                resources: _generateResources(
+                  chapterId: 'arj_phy_ch1',
+                  chapterTitle: 'Basic Mathematics',
+                  count: 3,
+                ),
+              ),
+              StudyChapter(
+                id: 'arj_phy_ch2',
+                chapterNumber: 2,
+                title: 'Ch - 02 : Kinematics 1D & 2D (Projectile Motion)',
+                description: 'Equations of Motion, Graphs, Relative Velocity, and Projectile on Inclined Plane.',
+                chapterUrl: 'kinematics',
+                totalLectures: 12,
+                lectures: _generateLectures(
+                  chapterId: 'arj_phy_ch2',
+                  chapterTitle: 'Kinematics',
+                  teacher: 'MR Sir',
+                  count: 9,
+                  baseDuration: 5200,
+                ),
+                resources: _generateResources(
+                  chapterId: 'arj_phy_ch2',
+                  chapterTitle: 'Kinematics',
+                  count: 4,
+                ),
+              ),
+              StudyChapter(
+                id: 'arj_phy_ch3',
+                chapterNumber: 3,
+                title: 'Ch - 03 : Laws of Motion & Friction (NLM)',
+                description: 'Newton\'s Laws, Free Body Diagrams, Pulley Systems, Pseudo Forces, and Friction.',
+                chapterUrl: 'laws-of-motion',
+                totalLectures: 10,
+                lectures: _generateLectures(
+                  chapterId: 'arj_phy_ch3',
+                  chapterTitle: 'NLM & Friction',
+                  teacher: 'MR Sir',
+                  count: 8,
+                  baseDuration: 5400,
+                ),
+                resources: _generateResources(
+                  chapterId: 'arj_phy_ch3',
+                  chapterTitle: 'NLM',
+                  count: 3,
+                ),
+              ),
+            ],
+          ),
+          StudySubject(
+            id: 'arj_chem',
+            name: 'Chemistry (Physical & Organic)',
+            icon: '🧪',
+            teacher: 'Amit Mahajan Sir',
+            subjectUrl: 'chemistry-arjuna-11',
+            totalLectures: 95,
+            chapters: [
+              StudyChapter(
+                id: 'arj_chem_ch1',
+                chapterNumber: 1,
+                title: 'Ch - 01 : Some Basic Concepts of Chemistry (Mole Concept)',
+                description: 'Molar Mass, Empirical Formula, Stoichiometry, Limiting Reagent, and Concentration Terms.',
+                chapterUrl: 'mole-concept',
+                totalLectures: 9,
+                lectures: _generateLectures(
+                  chapterId: 'arj_chem_ch1',
+                  chapterTitle: 'Mole Concept',
+                  teacher: 'Amit Mahajan Sir',
+                  count: 7,
+                  baseDuration: 4900,
+                ),
+                resources: _generateResources(
+                  chapterId: 'arj_chem_ch1',
+                  chapterTitle: 'Mole Concept',
+                  count: 3,
+                ),
+              ),
+              StudyChapter(
+                id: 'arj_chem_ch2',
+                chapterNumber: 2,
+                title: 'Ch - 02 : Structure of Atom & Quantum Numbers',
+                description: 'Bohr Model, de Broglie wavelength, Heisenberg Principle, and Electronic Configuration.',
+                chapterUrl: 'atomic-structure',
+                totalLectures: 8,
+                lectures: _generateLectures(
+                  chapterId: 'arj_chem_ch2',
+                  chapterTitle: 'Atomic Structure',
+                  teacher: 'Amit Mahajan Sir',
+                  count: 6,
+                  baseDuration: 5000,
+                ),
+                resources: _generateResources(
+                  chapterId: 'arj_chem_ch2',
+                  chapterTitle: 'Atomic Structure',
+                  count: 3,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+
+      // ── 4. ARJUNA JEE 2026 (Class 11th + JEE Main & Advanced) ──────────────
+      StudyBatch(
+        id: '660a9364715dfc0018153124',
+        title: 'Arjuna JEE 2026 (Class 11th + JEE Main & Adv)',
+        description:
+            'Dedicated 2-Year Program for JEE 2026 aspirants currently in Class 11th. Focuses on deep problem solving, conceptual understanding, and rigorous speed building.',
+        thumbnail:
+            'https://images.unsplash.com/photo-1509228468518-180dd4864904?auto=format&fit=crop&w=800&q=80',
+        category: 'JEE',
+        instructor: 'Saleem Ahmed Sir, Ashish Agarwal Sir, RA Sir',
+        language: 'Hinglish',
+        startDate: '2025-05-01',
+        endDate: '2026-04-15',
+        rating: 4.8,
+        batchUrl: 'https://pwthor.live/study/batches/660a9364715dfc0018153124',
+        tags: const ['JEE', 'Class 11', 'IIT', 'Hinglish'],
+        totalLectures: 290,
+        completedLectures: 0,
+        subjects: [
+          StudySubject(
+            id: 'arj_jee_math',
+            name: 'Mathematics',
+            icon: '📐',
+            teacher: 'Ashish Agarwal Sir',
+            subjectUrl: 'maths-arjuna-jee',
+            totalLectures: 100,
+            chapters: [
+              StudyChapter(
+                id: 'arj_jee_math_ch1',
+                chapterNumber: 1,
+                title: 'Ch - 01 : Sets, Relations & Quadratic Equations',
+                description: 'Set Operations, Types of Relations, Roots of Quadratic, and Location of Roots.',
+                chapterUrl: 'quadratic-equations',
+                totalLectures: 10,
+                lectures: _generateLectures(
+                  chapterId: 'arj_jee_math_ch1',
+                  chapterTitle: 'Quadratic Equations',
+                  teacher: 'Ashish Sir',
+                  count: 7,
+                  baseDuration: 5500,
+                ),
+                resources: _generateResources(
+                  chapterId: 'arj_jee_math_ch1',
+                  chapterTitle: 'Quadratic Equations',
+                  count: 3,
+                ),
+              ),
+              StudyChapter(
+                id: 'arj_jee_math_ch2',
+                chapterNumber: 2,
+                title: 'Ch - 02 : Sequence & Series (AP, GP, HP, AGP)',
+                description: 'Arithmetic Progression, Geometric Progression, Telescoping Sums, and AM-GM Inequality.',
+                chapterUrl: 'sequence-series',
+                totalLectures: 9,
+                lectures: _generateLectures(
+                  chapterId: 'arj_jee_math_ch2',
+                  chapterTitle: 'Sequence & Series',
+                  teacher: 'Ashish Sir',
+                  count: 7,
+                  baseDuration: 5400,
+                ),
+                resources: _generateResources(
+                  chapterId: 'arj_jee_math_ch2',
+                  chapterTitle: 'Sequence & Series',
+                  count: 3,
+                ),
+              ),
+            ],
+          ),
+          StudySubject(
+            id: 'arj_jee_phy',
+            name: 'Physics',
+            icon: '⚡',
+            teacher: 'Saleem Ahmed Sir',
+            subjectUrl: 'physics-arjuna-jee',
+            totalLectures: 95,
+            chapters: [
+              StudyChapter(
+                id: 'arj_jee_phy_ch1',
+                chapterNumber: 1,
+                title: 'Ch - 01 : Work, Energy & Power (WEP)',
+                description: 'Work-Energy Theorem, Conservative Forces, Potential Energy Curve, and Power.',
+                chapterUrl: 'wep',
+                totalLectures: 9,
+                lectures: _generateLectures(
+                  chapterId: 'arj_jee_phy_ch1',
+                  chapterTitle: 'Work Power Energy',
+                  teacher: 'Saleem Sir',
+                  count: 7,
+                  baseDuration: 5300,
+                ),
+                resources: _generateResources(
+                  chapterId: 'arj_jee_phy_ch1',
+                  chapterTitle: 'Work Power Energy',
+                  count: 3,
+                ),
+              ),
+              StudyChapter(
+                id: 'arj_jee_phy_ch2',
+                chapterNumber: 2,
+                title: 'Ch - 02 : Centre of Mass & Linear Momentum',
+                description: 'COM calculations, Collision in 1D & 2D, Variable Mass Systems, and Rocket Propulsion.',
+                chapterUrl: 'com-collision',
+                totalLectures: 11,
+                lectures: _generateLectures(
+                  chapterId: 'arj_jee_phy_ch2',
+                  chapterTitle: 'Centre of Mass',
+                  teacher: 'Saleem Sir',
+                  count: 8,
+                  baseDuration: 5500,
+                ),
+                resources: _generateResources(
+                  chapterId: 'arj_jee_phy_ch2',
+                  chapterTitle: 'Centre of Mass',
+                  count: 3,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+
+      // ── 5. PRAYAS JEE DROPPER 2026 ─────────────────────────────────────────
+      StudyBatch(
+        id: '660a9384715dfc0018153130',
+        title: 'Prayas JEE 2026 (Dropper / Repeater)',
+        description:
+            'The Ultimate Repeater batch for JEE Main & Advanced aspirants. Fast-paced high-yield coverage of all 11th & 12th PCM chapters with previous year question mastery.',
+        thumbnail:
+            'https://images.unsplash.com/photo-1434030216411-0b793f4b4173?auto=format&fit=crop&w=800&q=80',
+        category: 'Dropper',
+        instructor: 'Sachin Sir, Saleem Sir, RA Sir, Rohit Agarwal Sir',
+        language: 'Hinglish',
+        startDate: '2025-04-20',
+        endDate: '2026-04-30',
+        rating: 4.9,
+        batchUrl: 'https://pwthor.live/study/batches/660a9384715dfc0018153130',
+        tags: const ['JEE', 'Dropper', 'IIT', 'Hinglish'],
+        totalLectures: 350,
+        completedLectures: 0,
+        subjects: [
+          StudySubject(
+            id: 'prayas_math',
+            name: 'Mathematics (Dropper)',
+            icon: '📐',
+            teacher: 'Sachin Jakhar Sir',
+            subjectUrl: 'maths-prayas',
+            totalLectures: 115,
+            chapters: [
+              StudyChapter(
+                id: 'prayas_math_ch1',
+                chapterNumber: 1,
+                title: 'Ch - 01 : Definite Integrals & Area Under Curves',
+                description: 'King\'s Property, Queen\'s Rule, Leibniz Rule, Reduction Formulae, and Bounded Area.',
+                chapterUrl: 'definite-integration',
+                totalLectures: 12,
+                lectures: _generateLectures(
+                  chapterId: 'prayas_math_ch1',
+                  chapterTitle: 'Definite Integration',
+                  teacher: 'Sachin Sir',
+                  count: 8,
+                  baseDuration: 5600,
+                ),
+                resources: _generateResources(
+                  chapterId: 'prayas_math_ch1',
+                  chapterTitle: 'Definite Integration',
+                  count: 4,
+                ),
+              ),
+              StudyChapter(
+                id: 'prayas_math_ch2',
+                chapterNumber: 2,
+                title: 'Ch - 02 : Probability & Permutation-Combination (P&C)',
+                description: 'Bayes Theorem, Conditional Probability, Binomial Distribution, and Circular Permutations.',
+                chapterUrl: 'probability-pnc',
+                totalLectures: 10,
+                lectures: _generateLectures(
+                  chapterId: 'prayas_math_ch2',
+                  chapterTitle: 'Probability',
+                  teacher: 'Sachin Sir',
+                  count: 7,
+                  baseDuration: 5400,
+                ),
+                resources: _generateResources(
+                  chapterId: 'prayas_math_ch2',
+                  chapterTitle: 'Probability',
+                  count: 3,
+                ),
+              ),
+            ],
+          ),
+          StudySubject(
+            id: 'prayas_phy',
+            name: 'Physics (Dropper)',
+            icon: '⚡',
+            teacher: 'Saleem Ahmed Sir',
+            subjectUrl: 'physics-prayas',
+            totalLectures: 115,
+            chapters: [
+              StudyChapter(
+                id: 'prayas_phy_ch1',
+                chapterNumber: 1,
+                title: 'Ch - 01 : Rotational Motion & Rigid Body Dynamics (RBD)',
+                description: 'Moment of Inertia, Torque, Angular Momentum Conservation, and Pure Rolling Motion.',
+                chapterUrl: 'rotational-motion',
+                totalLectures: 14,
+                lectures: _generateLectures(
+                  chapterId: 'prayas_phy_ch1',
+                  chapterTitle: 'Rotational Motion',
+                  teacher: 'Saleem Sir',
+                  count: 9,
+                  baseDuration: 5800,
+                ),
+                resources: _generateResources(
+                  chapterId: 'prayas_phy_ch1',
+                  chapterTitle: 'Rotational Motion',
+                  count: 4,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+
+      // ── 6. UDAAN CLASS 10TH BOARD 2026 ─────────────────────────────────────
+      StudyBatch(
+        id: '660a93a4715dfc0018153138',
+        title: 'Udaan Class 10th (CBSE & State Boards 2026)',
+        description:
+            'Target 95%+ in Class 10th Board Exams. Full coverage of Science, Mathematics, Social Studies, and English with sample papers, NCERT line-by-line decoding, and mock tests.',
+        thumbnail:
+            'https://images.unsplash.com/photo-1580582932707-520aed937b7b?auto=format&fit=crop&w=800&q=80',
+        category: 'Class 10',
+        instructor: 'PW Foundation Stars & Sunil Keswani Sir',
+        language: 'Hinglish',
+        startDate: '2025-04-01',
+        endDate: '2026-03-15',
+        rating: 4.9,
+        batchUrl: 'https://pwthor.live/study/batches/660a93a4715dfc0018153138',
+        tags: const ['Class 10', 'Board', 'CBSE', 'Foundation'],
+        totalLectures: 240,
+        completedLectures: 0,
+        subjects: [
+          StudySubject(
+            id: 'udaan_math',
+            name: 'Mathematics (Class 10)',
+            icon: '📐',
+            teacher: 'Sunil Keswani Sir',
+            subjectUrl: 'maths-10',
+            totalLectures: 70,
+            chapters: [
+              StudyChapter(
+                id: 'ud_math_ch1',
+                chapterNumber: 1,
+                title: 'Ch - 01 : Real Numbers & Polynomials',
+                description: 'Fundamental Theorem of Arithmetic, Irrational Proofs, Zeroes of Polynomials.',
+                chapterUrl: 'real-numbers',
+                totalLectures: 7,
+                lectures: _generateLectures(
+                  chapterId: 'ud_math_ch1',
+                  chapterTitle: 'Real Numbers',
+                  teacher: 'Sunil Sir',
+                  count: 5,
+                  baseDuration: 4200,
+                ),
+                resources: _generateResources(
+                  chapterId: 'ud_math_ch1',
+                  chapterTitle: 'Real Numbers',
+                  count: 3,
+                ),
+              ),
+              StudyChapter(
+                id: 'ud_math_ch2',
+                chapterNumber: 2,
+                title: 'Ch - 02 : Trigonometry & Its Applications (Heights & Distances)',
+                description: 'Trigonometric Ratios, Standard Angles, Identities, and Angle of Elevation/Depression.',
+                chapterUrl: 'trigonometry-10',
+                totalLectures: 9,
+                lectures: _generateLectures(
+                  chapterId: 'ud_math_ch2',
+                  chapterTitle: 'Trigonometry',
+                  teacher: 'Sunil Sir',
+                  count: 6,
+                  baseDuration: 4500,
+                ),
+                resources: _generateResources(
+                  chapterId: 'ud_math_ch2',
+                  chapterTitle: 'Trigonometry',
+                  count: 3,
+                ),
+              ),
+            ],
+          ),
+          StudySubject(
+            id: 'udaan_sci',
+            name: 'Science (Physics, Chemistry, Biology)',
+            icon: '🧪',
+            teacher: 'PW Star Faculty',
+            subjectUrl: 'science-10',
+            totalLectures: 80,
+            chapters: [
+              StudyChapter(
+                id: 'ud_sci_ch1',
+                chapterNumber: 1,
+                title: 'Ch - 01 : Chemical Reactions & Equations',
+                description: 'Balancing Equations, Types of Reactions, Redox Reactions, Corrosion, and Rancidity.',
+                chapterUrl: 'chemical-reactions',
+                totalLectures: 6,
+                lectures: _generateLectures(
+                  chapterId: 'ud_sci_ch1',
+                  chapterTitle: 'Chemical Reactions',
+                  teacher: 'PW Faculty',
+                  count: 5,
+                  baseDuration: 4000,
+                ),
+                resources: _generateResources(
+                  chapterId: 'ud_sci_ch1',
+                  chapterTitle: 'Chemical Reactions',
+                  count: 2,
+                ),
+              ),
+              StudyChapter(
+                id: 'ud_sci_ch2',
+                chapterNumber: 2,
+                title: 'Ch - 02 : Light - Reflection & Refraction',
+                description: 'Mirror Formula, Lens Formula, Sign Convention, Power of Lens, and Ray Diagrams.',
+                chapterUrl: 'light-reflection-refraction',
+                totalLectures: 8,
+                lectures: _generateLectures(
+                  chapterId: 'ud_sci_ch2',
+                  chapterTitle: 'Light & Optics',
+                  teacher: 'PW Faculty',
+                  count: 6,
+                  baseDuration: 4200,
+                ),
+                resources: _generateResources(
+                  chapterId: 'ud_sci_ch2',
+                  chapterTitle: 'Light',
+                  count: 3,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+
+      // ── 7. SHAURYA NDA 2026 (Defence & UPSC Entrance) ──────────────────────
+      StudyBatch(
+        id: '660a93c4715dfc0018153142',
+        title: 'Shaurya NDA 2026 (UPSC Defence Forces)',
+        description:
+            'Complete preparation for NDA (I) & (II) examination. Includes comprehensive coverage of NDA Mathematics and General Ability Test (GAT) with English, History, Geography, and Current Affairs.',
+        thumbnail:
+            'https://images.unsplash.com/photo-1541872703-74c5e44368f9?auto=format&fit=crop&w=800&q=80',
+        category: 'Government',
+        instructor: 'PW Defence Wallah Team',
+        language: 'Hinglish',
+        startDate: '2025-06-01',
+        endDate: '2026-04-10',
+        rating: 4.8,
+        batchUrl: 'https://pwthor.live/study/batches/660a93c4715dfc0018153142',
+        tags: const ['NDA', 'Defence', 'UPSC', 'Government', 'Hinglish'],
+        totalLectures: 220,
+        completedLectures: 0,
+        subjects: [
+          StudySubject(
+            id: 'nda_math',
+            name: 'NDA Mathematics',
+            icon: '📐',
+            teacher: 'PW Defence Faculty',
+            subjectUrl: 'nda-maths',
+            totalLectures: 90,
+            chapters: [
+              StudyChapter(
+                id: 'nda_m_ch1',
+                chapterNumber: 1,
+                title: 'Ch - 01 : Trigonometric Equations & Heights',
+                description: 'Trigonometry shortcuts, inverse functions, and triangle properties for NDA.',
+                chapterUrl: 'nda-trigonometry',
+                totalLectures: 8,
+                lectures: _generateLectures(
+                  chapterId: 'nda_m_ch1',
+                  chapterTitle: 'NDA Trigonometry',
+                  teacher: 'PW Defence Faculty',
+                  count: 6,
+                  baseDuration: 4600,
+                ),
+                resources: _generateResources(
+                  chapterId: 'nda_m_ch1',
+                  chapterTitle: 'NDA Trigonometry',
+                  count: 3,
+                ),
+              ),
+            ],
+          ),
+          StudySubject(
+            id: 'nda_gat',
+            name: 'GAT (English, GS & Current Affairs)',
+            icon: '🌍',
+            teacher: 'PW GAT Specialists',
+            subjectUrl: 'nda-gat',
+            totalLectures: 130,
+            chapters: [
+              StudyChapter(
+                id: 'nda_gat_ch1',
+                chapterNumber: 1,
+                title: 'Ch - 01 : English Grammar, Synonyms & Antonyms',
+                description: 'Spotting Errors, Vocabulary building, Idioms, and Sentence Improvement.',
+                chapterUrl: 'nda-english',
+                totalLectures: 10,
+                lectures: _generateLectures(
+                  chapterId: 'nda_gat_ch1',
+                  chapterTitle: 'NDA English',
+                  teacher: 'PW Faculty',
+                  count: 7,
+                  baseDuration: 4400,
+                ),
+                resources: _generateResources(
+                  chapterId: 'nda_gat_ch1',
+                  chapterTitle: 'NDA English',
+                  count: 3,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ];
+  }
+
+  static List<StudyLecture> _generateLectures({
+    required String chapterId,
+    required String chapterTitle,
+    required String teacher,
+    required int count,
+    required int baseDuration,
+  }) {
+    return List.generate(count, (index) {
+      final int num = index + 1;
+      final String numStr = num < 10 ? '0$num' : '$num';
+      final int durSec = baseDuration + (index * 180) % 600;
+      final int h = durSec ~/ 3600;
+      final int m = (durSec % 3600) ~/ 60;
+      final String durStr = "${h}h ${m}m";
+
+      return StudyLecture(
+        id: '${chapterId}_lec_$num',
+        lectureNumber: num,
+        title: "$chapterTitle : Lecture $numStr (Concepts & Problem Solving)",
+        duration: durStr,
+        durationSeconds: durSec,
+        date: "2025-06-${(10 + num).toString().padLeft(2, '0')}",
+        teacher: teacher,
+        videoUrl: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
+        thumbnail:
+            'https://images.unsplash.com/photo-1532094349884-543bc11b234d?auto=format&fit=crop&w=800&q=80',
+      );
+    });
+  }
+
+  static List<StudyResource> _generateResources({
+    required String chapterId,
+    required String chapterTitle,
+    required int count,
+  }) {
+    return List.generate(count, (index) {
+      final int num = index + 1;
+      final isDpp = index % 2 == 1;
+
+      return StudyResource(
+        id: '${chapterId}_res_$num',
+        title: isDpp ? "$chapterTitle : DPP Sheet 0$num (Practice Questions)" : "$chapterTitle : Class Notes 0$num (PDF)",
+        type: isDpp ? 'DPP' : 'Notes',
+        pdfUrl: 'https://static.pw.live/study/notes/$chapterId/doc_$num.pdf',
+        size: isDpp ? 'Practice Sheet PDF' : 'Official Class Notes PDF',
+        date: "2025-06-${(10 + num).toString().padLeft(2, '0')}",
+      );
+    });
+  }
+}

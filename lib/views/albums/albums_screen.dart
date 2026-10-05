@@ -10,6 +10,7 @@ import '../../services/cloudflare_db_service.dart';
 import '../../utils/constants.dart';
 import '../../utils/responsive_util.dart';
 import '../../utils/content_filter_util.dart';
+import '../../providers/theme_provider.dart';
 import '../../widgets/album_card.dart';
 import '../../widgets/create_album_dialog.dart';
 import '../../widgets/in_app_notification.dart';
@@ -141,12 +142,12 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
+                          Text(
                             "Sort Collections & Albums",
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
-                              color: Colors.white,
+                              color: AppColors.textPrimary,
                             ),
                           ),
                           Text(
@@ -218,7 +219,7 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
                                         style: TextStyle(
                                           fontWeight: FontWeight.bold,
                                           fontSize: 13,
-                                          color: isSelected ? Colors.white : AppColors.textPrimary,
+                                          color: isSelected ? (ThemeProvider.isCurrentLight ? Colors.amber.shade900 : Colors.white) : AppColors.textPrimary,
                                         ),
                                       ),
                                       Text(

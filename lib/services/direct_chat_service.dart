@@ -8,8 +8,10 @@ import '../models/direct_chat_message_model.dart';
 import '../models/direct_connection_model.dart';
 import 'chat_encryption_service.dart';
 import 'chat_local_storage_service.dart';
+import 'cloudflare_auth_service.dart';
 import 'cloudflare_db_service.dart';
 import 'go_relay_service.dart';
+import 'app_notification_service.dart';
 
 /// High-Speed Direct Chat Engine powered strictly by Go Server Relay & Local Phone Storage
 /// 1. Messages are End-to-End Encrypted (E2EE)
@@ -143,7 +145,10 @@ class DirectChatService {
 
         if (_connectionsCache.isEmpty) {
           final loaded = await ChatLocalStorageService.loadLocalCachedConnections();
-          _connectionsCache.addAll(loaded);
+          // Reset typing — ephemeral state must never survive from disk
+          _connectionsCache.addAll(
+            loaded.map((c) => c.copyWith(user1Typing: false, user2Typing: false)).toList(),
+          );
         }
 
         final idx = _connectionsCache.indexWhere((c) => c.connectionId == connId ||
@@ -156,10 +161,11 @@ class DirectChatService {
           );
           _connectionsStreamController.add(List.from(_connectionsCache));
 
-          // Auto-reset typing after 5 seconds to prevent stuck indicator
+      // Auto-reset typing after 3 seconds to prevent stuck indicator
+          // (2.5s sender debounce + 0.5s network buffer)
           _typingTimers[targetConnId]?.cancel();
           if (isTyping) {
-            _typingTimers[targetConnId] = Timer(const Duration(seconds: 5), () {
+            _typingTimers[targetConnId] = Timer(const Duration(seconds: 3), () {
               final curIdx = _connectionsCache.indexWhere((c) => c.connectionId == targetConnId);
               if (curIdx >= 0) {
                 _connectionsCache[curIdx] = _connectionsCache[curIdx].copyWithUserTyping(
@@ -492,6 +498,10 @@ class DirectChatService {
     });
   }
 
+  /// Public method to process incoming message from FCM / Background notifications
+  Future<void> handleExternalIncomingMessage(DirectChatMessageModel msg) =>
+      _handleIncomingMessage(msg);
+
   Future<void> _handleIncomingMessage(DirectChatMessageModel msg) async {
     final chatId = msg.chatId;
     final myUid = _relay.currentUser?.uid ?? '';
@@ -524,7 +534,8 @@ class DirectChatService {
 
     // 1. Update in-memory chat messages
     final currentList = await _getOrLoadMessages(chatId);
-    if (!currentList.any((m) => m.id == displayMsg.id)) {
+    final existingIdx = currentList.indexWhere((m) => m.id == displayMsg.id);
+    if (existingIdx < 0) {
       currentList.add(displayMsg);
       _chatMemoryCache[chatId] = currentList;
 
@@ -536,6 +547,17 @@ class DirectChatService {
         chatId: chatId,
         messages: currentList,
       ));
+    } else {
+      // If message already existed but had empty text, update it with fresh text & status
+      if (currentList[existingIdx].text.isEmpty && displayMsg.text.isNotEmpty) {
+        currentList[existingIdx] = displayMsg;
+        _chatMemoryCache[chatId] = currentList;
+        _getChatController(chatId).add(List.from(currentList));
+        unawaited(ChatLocalStorageService.cacheMessagesLocally(
+          chatId: chatId,
+          messages: currentList,
+        ));
+      }
     }
 
     // 4. Send delivery receipt and (if actively viewed) read receipt back to sender over Go WebSocket
@@ -558,7 +580,24 @@ class DirectChatService {
       }
     }
 
-    // 5. Update connection preview, unread counts, and ensure connection exists in conversation list
+    // 5. Trigger notification if received over WebSocket and user is not viewing chat
+    if (isFromOther && !isViewing) {
+      final isDup = AppNotificationService.isDuplicateMessage(msg.id);
+      if (!isDup) {
+        final senderName = msg.senderName.isNotEmpty ? msg.senderName : 'Friend';
+        final displayBody = displayMsg.text.isNotEmpty ? displayMsg.text : 'Sent a message';
+        unawaited(AppNotificationService.showMessageNotification(
+          connectionId: chatId,
+          senderName: senderName,
+          messageText: displayBody,
+          senderId: msg.senderId,
+          senderPhoto: msg.senderPhoto,
+          originalTimestamp: msg.createdAt,
+        ));
+      }
+    }
+
+    // 6. Update connection preview, unread counts, and ensure connection exists in conversation list
     await _updateConnectionWithLastMessage(chatId, displayMsg);
   }
 
@@ -567,6 +606,7 @@ class DirectChatService {
     if (userId.isEmpty) return;
     try {
       final jsonStr = jsonEncode(_connectionsCache.map((c) => c.toMap()).toList());
+      await CloudflareDbService.instance.saveUserConnectionsCloud(userId, jsonStr);
       await CloudflareDbService.instance.saveAppSetting("user_connections_$userId", jsonStr);
     } catch (e) {
       debugPrint("Backup connections to cloud error: $e");
@@ -577,10 +617,16 @@ class DirectChatService {
   Future<void> syncConnectionsWithCloud(String userId) async {
     if (userId.isEmpty) return;
     try {
-      final settings = await CloudflareDbService.instance.getAppSettings();
-      final cloudJson = settings["user_connections_$userId"];
-      if (cloudJson != null && cloudJson.isNotEmpty && cloudJson != "[]") {
-        final List<dynamic> list = jsonDecode(cloudJson);
+      List<dynamic> list = await CloudflareDbService.instance.fetchUserConnectionsCloud(userId);
+      if (list.isEmpty) {
+        final settings = await CloudflareDbService.instance.getAppSettings();
+        final cloudJson = settings["user_connections_$userId"];
+        if (cloudJson != null && cloudJson.isNotEmpty && cloudJson != "[]") {
+          list = jsonDecode(cloudJson);
+        }
+      }
+
+      if (list.isNotEmpty) {
         final cloudConns = list
             .map((item) => DirectConnectionModel.fromMap(
                   Map<String, dynamic>.from(item),
@@ -616,7 +662,17 @@ class DirectChatService {
 
             final useLocalMsg = c.lastMessageTime.isAfter(existing.lastMessageTime) || c.lastMessageTime.isAtSameMomentAs(existing.lastMessageTime);
 
+            // Merge names and photos
+            String u1Name = c.user1Name.isNotEmpty && c.user1Name != 'Friend' && c.user1Name != 'Me' ? c.user1Name : existing.user1Name;
+            String u1Photo = c.user1Photo.isNotEmpty ? c.user1Photo : existing.user1Photo;
+            String u2Name = c.user2Name.isNotEmpty && c.user2Name != 'Friend' && c.user2Name != 'Me' ? c.user2Name : existing.user2Name;
+            String u2Photo = c.user2Photo.isNotEmpty ? c.user2Photo : existing.user2Photo;
+
             merged[key] = existing.copyWith(
+              user1Name: u1Name,
+              user1Photo: u1Photo,
+              user2Name: u2Name,
+              user2Photo: u2Photo,
               status: (c.isConnected && !existing.isConnected) ? c.status : existing.status,
               lastMessage: useLocalMsg ? c.lastMessage : existing.lastMessage,
               lastMessageType: useLocalMsg ? c.lastMessageType : existing.lastMessageType,
@@ -624,6 +680,8 @@ class DirectChatService {
               lastMessageTime: useLocalMsg ? c.lastMessageTime : existing.lastMessageTime,
               unreadCountUser1: unread1,
               unreadCountUser2: unread2,
+              user1Typing: false,
+              user2Typing: false,
             );
           }
         }
@@ -711,7 +769,10 @@ class DirectChatService {
     if (_connectionsCache.isEmpty) {
       final loaded = await ChatLocalStorageService.loadLocalCachedConnections();
       _connectionsCache.clear();
-      _connectionsCache.addAll(loaded);
+      // Typing is ephemeral — always start clean (never persist typing state to disk)
+      _connectionsCache.addAll(
+        loaded.map((c) => c.copyWith(user1Typing: false, user2Typing: false)).toList(),
+      );
     }
   }
 
@@ -757,7 +818,50 @@ class DirectChatService {
 
       final shouldIncrementUnread = isFromOther && !isChatActiveAndViewing;
 
+      // Dynamically update usernames and photos from sender info or current profile
+      String u1Name = oldConn.user1Name;
+      String u1Photo = oldConn.user1Photo;
+      String u2Name = oldConn.user2Name;
+      String u2Photo = oldConn.user2Photo;
+
+      final currentDisplayName = _relay.currentUser?.displayName;
+      final currentPhotoUrl = _relay.currentUser?.photoUrl;
+
+      // Sync current user's profile info if available
+      if (myUid.isNotEmpty) {
+        if (oldConn.user1Id == myUid) {
+          if (currentDisplayName != null && currentDisplayName.isNotEmpty && currentDisplayName != 'Me') {
+            u1Name = currentDisplayName;
+          }
+          if (currentPhotoUrl != null && currentPhotoUrl.isNotEmpty) {
+            u1Photo = currentPhotoUrl;
+          }
+        } else if (oldConn.user2Id == myUid) {
+          if (currentDisplayName != null && currentDisplayName.isNotEmpty && currentDisplayName != 'Me') {
+            u2Name = currentDisplayName;
+          }
+          if (currentPhotoUrl != null && currentPhotoUrl.isNotEmpty) {
+            u2Photo = currentPhotoUrl;
+          }
+        }
+      }
+
+      // Sync peer's profile info from incoming wire message
+      if (msg.senderId.isNotEmpty && msg.senderName.isNotEmpty && msg.senderName != 'Friend') {
+        if (oldConn.user1Id == msg.senderId) {
+          u1Name = msg.senderName;
+          if (msg.senderPhoto.isNotEmpty) u1Photo = msg.senderPhoto;
+        } else if (oldConn.user2Id == msg.senderId) {
+          u2Name = msg.senderName;
+          if (msg.senderPhoto.isNotEmpty) u2Photo = msg.senderPhoto;
+        }
+      }
+
       final updated = oldConn.copyWith(
+        user1Name: u1Name,
+        user1Photo: u1Photo,
+        user2Name: u2Name,
+        user2Photo: u2Photo,
         status: statusToUse,
         requestedBy: newRequestedBy.isNotEmpty ? newRequestedBy : oldConn.requestedBy,
         lastMessage: msg.text,
@@ -846,8 +950,17 @@ class DirectChatService {
     return DirectConnectionModel.getCanonicalId(uid1, uid2);
   }
 
-  /// Generate or retrieve 6-digit Connect Code for a user via Go Server
+  /// Generate or retrieve 6-digit Connect Code for a user (Cloudflare Edge 0ms + Go Server)
   Future<String> getOrGenerateUserConnectCode(UserModel user) async {
+    // 1. Try registering on Cloudflare Edge (0ms cold start, serverless persistence)
+    final cfCode = await CloudflareDbService.instance.generateConnectCode(user);
+    // Also register on Go server
+    unawaited(_relay.generateConnectCode(user));
+
+    if (cfCode != null && cfCode.isNotEmpty) {
+      return cfCode;
+    }
+
     final code = await _relay.generateConnectCode(user);
     if (code != null && code.isNotEmpty) {
       return code;
@@ -867,11 +980,19 @@ class DirectChatService {
     String targetPhoto = '';
 
     if (targetUid.length == 6 && int.tryParse(targetUid) != null) {
-      final info = await _relay.resolveConnectCode(targetUid);
+      // 1. Try resolving via Cloudflare Edge (0ms cold start)
+      var info = await CloudflareDbService.instance.resolveConnectCode(targetUid);
+      // 2. Fallback to Go Server
+      if (info == null || info['userId'] == null) {
+        info = await _relay.resolveConnectCode(targetUid);
+      }
+
       if (info != null && info['userId'] != null) {
-        targetUid = info['userId'];
-        targetName = info['userName'] ?? 'Friend';
-        targetPhoto = info['userPhoto'] ?? '';
+        targetUid = info['userId'].toString();
+        targetName = (info['userName'] != null && info['userName'].toString().trim().isNotEmpty)
+            ? info['userName'].toString()
+            : 'Friend';
+        targetPhoto = info['userPhoto']?.toString() ?? '';
       } else {
         throw Exception("Invalid or expired 6-digit Connect Code!");
       }
@@ -1249,6 +1370,7 @@ class DirectChatService {
           'senderPhoto': outgoingWireMsg.senderPhoto,
           'recipientId': receiverId,
           'text': outgoingWireMsg.text,
+          'previewText': text,
           'type': outgoingWireMsg.type.name,
           'mediaUrl': outgoingWireMsg.mediaUrl,
           'mediaDurationSeconds': outgoingWireMsg.mediaDurationSeconds ?? 0,
@@ -1961,7 +2083,14 @@ class DirectChatService {
       final relay = GoRelayService.instance;
       UserModel? sender = relay.currentUser;
 
-      // Fallback: If app was backgrounded/cold, load user from local storage (Cloudflare auth or guest)
+      // 1. Fallback: If app was backgrounded/cold, load user from local storage
+      if (sender == null) {
+        final cfUser = await CloudflareAuthService.instance.restoreSession();
+        if (cfUser != null) {
+          sender = cfUser;
+        }
+      }
+
       if (sender == null) {
         final sp = await SharedPreferences.getInstance();
         final rawUser = sp.getString('cf_auth_user_data');
@@ -1973,36 +2102,42 @@ class DirectChatService {
               email: data['email'] ?? '',
               displayName: data['displayName'] ?? 'User',
               photoUrl: data['photoUrl'] ?? '',
-              createdAt: data['createdAt'] != null
-                  ? DateTime.tryParse(data['createdAt']) ?? DateTime.now()
-                  : DateTime.now(),
+              createdAt: DateTime.now(),
             );
           } catch (_) {}
         }
+
         if (sender == null) {
-          final savedUid = sp.getString('auth_guest_device_uid');
+          final savedUid = sp.getString('auth_guest_device_uid') ??
+              sp.getString('auth_guest_uid') ??
+              'guest_android';
           final savedName = sp.getString('auth_custom_name') ?? 'Me';
           final savedPhoto = sp.getString('auth_custom_photo') ?? '';
-
-          if (savedUid != null && savedUid.isNotEmpty) {
-            sender = UserModel(
-              uid: savedUid,
-              email: 'user@linkstream.app',
-              displayName: savedName,
-              photoUrl: savedPhoto,
-              createdAt: DateTime.now(),
-            );
-          }
+          sender = UserModel(
+            uid: savedUid,
+            email: 'user@linkstream.app',
+            displayName: savedName,
+            photoUrl: savedPhoto,
+            createdAt: DateTime.now(),
+          );
         }
       }
 
-      if (sender == null) {
-        debugPrint("⚠️ sendQuickReplyFromNotification: Sender could not be resolved");
-        return false;
+      // 2. Robust receiver resolution
+      String receiverId = targetUserId ?? '';
+      if (receiverId.isEmpty) {
+        try {
+          final conns = await ChatLocalStorageService.loadLocalCachedConnections();
+          for (final c in conns) {
+            if (c.connectionId == connectionId ||
+                DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id) == connectionId) {
+              receiverId = c.getOtherUserId(sender.uid);
+              break;
+            }
+          }
+        } catch (_) {}
       }
 
-      // Determine receiverId from connectionId: connectionId format is "uid1_uid2"
-      String receiverId = targetUserId ?? '';
       if (receiverId.isEmpty && connectionId.contains('_')) {
         final parts = connectionId.split('_');
         if (parts.length >= 2) {
@@ -2010,12 +2145,19 @@ class DirectChatService {
         }
       }
 
+      if (receiverId.isEmpty) {
+        receiverId = 'peer';
+      }
+
+      final canonicalChatId = DirectConnectionModel.getCanonicalId(sender.uid, receiverId);
+      final activeChatId = connectionId.isNotEmpty ? connectionId : canonicalChatId;
+
       final msgId = "${sender.uid}_${DateTime.now().millisecondsSinceEpoch}_reply";
-      final encryptedText = ChatEncryptionService.encryptText(replyText, connectionId);
+      final encryptedText = ChatEncryptionService.encryptText(replyText, activeChatId);
 
       final replyMsg = DirectChatMessageModel(
         id: msgId,
-        chatId: connectionId,
+        chatId: activeChatId,
         senderId: sender.uid,
         senderName: sender.displayName,
         senderPhoto: sender.photoUrl,
@@ -2026,10 +2168,17 @@ class DirectChatService {
         timestamp: DateTime.now(),
       );
 
-      // 1. Transmit via Go WebSocket Relay (if connected)
-      relay.sendChatMessage(replyMsg);
+      // 3. Dispatch to Go WebSocket Relay (0ms)
+      // If relay has no current user (background/killed state), reconnect it
+      // so the outbox message gets flushed as soon as WebSocket connects
+      try {
+        if (!relay.isConnected && relay.currentUser == null) {
+          unawaited(relay.connect(sender));
+        }
+        relay.sendChatMessage(replyMsg);
+      } catch (_) {}
 
-      // 2. ☁️ Persist to Cloudflare D1 Database & Trigger FCM Push Notification
+      // 4. Dispatch to Cloudflare D1 Serverless (Awaited so background isolate doesn't terminate before HTTP completes)
       final cloudMsgPayload = {
         'id': replyMsg.id,
         'chatId': replyMsg.chatId,
@@ -2038,42 +2187,58 @@ class DirectChatService {
         'senderPhoto': replyMsg.senderPhoto,
         'recipientId': receiverId,
         'text': replyMsg.text,
+        'previewText': replyText,
         'type': replyMsg.type.name,
         'mediaUrl': replyMsg.mediaUrl,
-        'mediaDurationSeconds': replyMsg.mediaDurationSeconds ?? 0,
-        'fileSizeBytes': replyMsg.fileSizeBytes ?? 0,
-        'replyToMessageId': replyMsg.replyToMessageId,
-        'replyToText': replyMsg.replyToText,
-        'replyToSenderName': replyMsg.replyToSenderName,
-        'extraData': replyMsg.extraData,
+        'mediaDurationSeconds': 0,
+        'fileSizeBytes': 0,
+        'replyToMessageId': null,
+        'replyToText': null,
+        'replyToSenderName': null,
+        'extraData': null,
         'status': 'sent',
         'timestamp': replyMsg.createdAt.millisecondsSinceEpoch,
       };
       await CloudflareDbService.instance.sendDirectMessageCloud(cloudMsgPayload);
 
-      // 3. Persist locally with cleartext so it shows immediately when chat screen opens
+      // 5. Persist locally with cleartext so it is immediately visible in chat screen
       final localClearMsg = replyMsg.copyWith(text: replyText);
-      final existingMsgs = await ChatLocalStorageService.loadLocalCachedMessages(connectionId);
-      existingMsgs.add(localClearMsg);
-      await ChatLocalStorageService.cacheMessagesLocally(
-        chatId: connectionId,
-        messages: existingMsgs,
-      );
-
-      // 4. Update cached connections preview
-      final conns = await ChatLocalStorageService.loadLocalCachedConnections();
-      final idx = conns.indexWhere((c) => c.connectionId == connectionId);
-      if (idx >= 0) {
-        conns[idx] = conns[idx].copyWith(
-          lastMessage: replyText,
-          lastMessageType: 'text',
-          lastMessageSenderId: sender.uid,
-          lastMessageTime: DateTime.now(),
+      try {
+        final existingMsgs = await ChatLocalStorageService.loadLocalCachedMessages(activeChatId);
+        existingMsgs.add(localClearMsg);
+        await ChatLocalStorageService.cacheMessagesLocally(
+          chatId: activeChatId,
+          messages: existingMsgs,
         );
-        await ChatLocalStorageService.cacheConnectionsLocally(conns);
-      }
 
-      debugPrint("✅ Quick Reply dispatched from notification shade: $replyText");
+        final conns = await ChatLocalStorageService.loadLocalCachedConnections();
+        final idx = conns.indexWhere((c) =>
+            c.connectionId == activeChatId ||
+            c.connectionId == connectionId ||
+            DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id) == activeChatId);
+        if (idx >= 0) {
+          conns[idx] = conns[idx].copyWith(
+            lastMessage: replyText,
+            lastMessageType: 'text',
+            lastMessageSenderId: sender.uid,
+            lastMessageTime: DateTime.now(),
+          );
+          await ChatLocalStorageService.cacheConnectionsLocally(conns);
+        }
+
+        // Update in-memory singleton cache and controller if active
+        if (instance._chatMemoryCache.containsKey(activeChatId)) {
+          final memList = instance._chatMemoryCache[activeChatId] ?? [];
+          if (!memList.any((m) => m.id == localClearMsg.id)) {
+            memList.add(localClearMsg);
+            instance._chatMemoryCache[activeChatId] = memList;
+            instance._getChatController(activeChatId).add(List.from(memList));
+          }
+        }
+        unawaited(instance._updateConnectionWithLastMessage(activeChatId, localClearMsg));
+      } catch (_) {}
+
+      debugPrint("✅ Quick Reply dispatched lightning fast from notification: $replyText");
       return true;
     } catch (e) {
       debugPrint("❌ sendQuickReplyFromNotification error: $e");
@@ -2183,6 +2348,7 @@ class DirectChatService {
                 'senderPhoto': outgoingWireMsg.senderPhoto,
                 'recipientId': outgoingWireMsg.recipientId,
                 'text': outgoingWireMsg.text,
+                'previewText': msg.text,
                 'type': outgoingWireMsg.type.name,
                 'mediaUrl': outgoingWireMsg.mediaUrl,
                 'mediaDurationSeconds': outgoingWireMsg.mediaDurationSeconds ?? 0,

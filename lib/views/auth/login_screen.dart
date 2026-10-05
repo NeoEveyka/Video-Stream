@@ -62,9 +62,9 @@ class _LoginScreenState extends State<LoginScreen> {
       'icon': Icons.cloud_sync_rounded,
       'color': AppColors.primaryLight,
       'gradient': const LinearGradient(colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)]),
-      'title': "Cloudflare D1 Cloud Sync",
+      'title': "Encrypted Cloud Sync",
       'subtitle': "Your saved links, custom playlists, and video albums automatically sync across all your devices securely.",
-      'chips': ["⚡ Cloudflare D1 Edge", "📁 Smart Albums", "🔄 Instant Sync"],
+      'chips': ["⚡ High-Speed Cloud", "📁 Smart Albums", "🔄 Instant Sync"],
     },
     {
       'icon': Icons.live_tv_rounded,
@@ -300,7 +300,7 @@ class _LoginScreenState extends State<LoginScreen> {
           children: [
             Icon(Icons.mark_email_read_rounded, color: AppColors.secondary, size: 24),
             const SizedBox(width: 8),
-            const Text("Reset Password OTP", style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+            Text("Reset Password OTP", style: TextStyle(color: AppColors.textPrimary, fontSize: 18, fontWeight: FontWeight.bold)),
           ],
         ),
         content: Column(
@@ -315,7 +315,7 @@ class _LoginScreenState extends State<LoginScreen> {
             TextField(
               controller: resetEmailController,
               keyboardType: TextInputType.emailAddress,
-              style: const TextStyle(color: Colors.white, fontSize: 14),
+              style: TextStyle(color: AppColors.textPrimary, fontSize: 14),
               decoration: InputDecoration(
                 prefixIcon: Icon(Icons.email_outlined, color: AppColors.textSecondary, size: 20),
                 hintText: "user@example.com",
@@ -480,8 +480,8 @@ class _LoginScreenState extends State<LoginScreen> {
                             const SizedBox(height: 14),
                             Text(
                               AppConstants.appName,
-                              style: const TextStyle(
-                                color: Colors.white,
+                              style: TextStyle(
+                                color: AppColors.textPrimary,
                                 fontSize: 26,
                                 fontWeight: FontWeight.w900,
                                 letterSpacing: 0.5,
@@ -496,7 +496,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.3)),
                               ),
                               child: Text(
-                                "Cloudflare Edge Account System",
+                                "Secure Cloud Account System",
                                 style: TextStyle(
                                   color: AppColors.primaryLight,
                                   fontSize: 11.5,
@@ -549,8 +549,8 @@ class _LoginScreenState extends State<LoginScreen> {
                                           Expanded(
                                             child: Text(
                                               item['title'] as String,
-                                              style: const TextStyle(
-                                                color: Colors.white,
+                                              style: TextStyle(
+                                                color: AppColors.textPrimary,
                                                 fontWeight: FontWeight.bold,
                                                 fontSize: 13.5,
                                               ),
@@ -753,7 +753,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 18),
 
-                      // 🛡️ Footer Cloudflare Edge Security Badge
+                      // 🛡️ Footer Security Badge
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
@@ -761,7 +761,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           const SizedBox(width: 6),
                           Flexible(
                             child: Text(
-                              "Cloudflare Workers & D1 Edge Database • End-to-End Encrypted",
+                              "256-Bit Encrypted • 100% Private & Secure",
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 color: AppColors.textMuted,
@@ -868,7 +868,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       Icon(Icons.login_rounded, size: 18),
                       SizedBox(width: 8),
                       Text(
-                        "Sign In with Cloudflare",
+                        "Sign In to HeyEV",
                         style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold),
                       ),
                     ],
@@ -964,7 +964,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 steps[stepIndex]['title']!,
                 style: TextStyle(
                   color: isCurrent
-                      ? Colors.white
+                      ? AppColors.textPrimary
                       : (isDone ? AppColors.secondary : AppColors.textMuted),
                   fontSize: 11,
                   fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
@@ -988,9 +988,9 @@ class _LoginScreenState extends State<LoginScreen> {
             children: [
               Icon(Icons.person_pin_rounded, color: AppColors.secondary, size: 18),
               const SizedBox(width: 6),
-              const Text(
+              Text(
                 "Step 1: Enter Your Details",
-                style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.bold),
+                style: TextStyle(color: AppColors.textPrimary, fontSize: 13.5, fontWeight: FontWeight.bold),
               ),
             ],
           ),
@@ -1094,9 +1094,9 @@ class _LoginScreenState extends State<LoginScreen> {
           children: [
             Icon(Icons.verified_user_rounded, color: AppColors.secondary, size: 18),
             const SizedBox(width: 6),
-            const Text(
+            Text(
               "Step 2: Verify Your Email",
-              style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.bold),
+              style: TextStyle(color: AppColors.textPrimary, fontSize: 13.5, fontWeight: FontWeight.bold),
             ),
           ],
         ),
@@ -1117,7 +1117,7 @@ class _LoginScreenState extends State<LoginScreen> {
               Expanded(
                 child: Text(
                   email,
-                  style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
+                  style: TextStyle(color: AppColors.textPrimary, fontSize: 12.5, fontWeight: FontWeight.w600),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -1165,8 +1165,8 @@ class _LoginScreenState extends State<LoginScreen> {
                 keyboardType: TextInputType.number,
                 textAlign: TextAlign.center,
                 maxLength: 1,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: AppColors.textPrimary,
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
                   fontFamily: 'monospace',
@@ -1296,9 +1296,9 @@ class _LoginScreenState extends State<LoginScreen> {
             children: [
               Icon(Icons.shield_rounded, color: AppColors.successGreen, size: 18),
               const SizedBox(width: 6),
-              const Text(
+              Text(
                 "Step 3: Set Your Password",
-                style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.bold),
+                style: TextStyle(color: AppColors.textPrimary, fontSize: 13.5, fontWeight: FontWeight.bold),
               ),
             ],
           ),
@@ -1430,7 +1430,7 @@ class _LoginScreenState extends State<LoginScreen> {
         const SizedBox(height: 14),
         Text(
           "Welcome, ${name.isNotEmpty ? name : 'User'}!",
-          style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+          style: TextStyle(color: AppColors.textPrimary, fontSize: 18, fontWeight: FontWeight.bold),
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 6),
@@ -1509,7 +1509,7 @@ class _LoginScreenState extends State<LoginScreen> {
           obscureText: obscureText,
           keyboardType: keyboardType,
           validator: validator,
-          style: const TextStyle(color: Colors.white, fontSize: 13.5),
+          style: TextStyle(color: AppColors.textPrimary, fontSize: 13.5),
           decoration: InputDecoration(
             isDense: true,
             prefixIcon: Icon(icon, color: AppColors.textSecondary, size: 18),

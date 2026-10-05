@@ -1,68 +1,16 @@
 import 'package:flutter/material.dart';
 import '../../../utils/constants.dart';
-import '../../../services/app_update_service.dart';
-import '../../../widgets/app_update_dialog.dart';
+import 'app_update_screen.dart';
 
 class AboutAppScreen extends StatelessWidget {
   const AboutAppScreen({super.key});
 
-  void _checkForUpdates(BuildContext context) async {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Row(
-          children: [
-            SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-            ),
-            SizedBox(width: 12),
-            Text("Checking for latest release on GitHub..."),
-          ],
-        ),
-        duration: Duration(seconds: 2),
-        backgroundColor: Color(0xFF17212B),
-        behavior: SnackBarBehavior.floating,
+  void _checkForUpdates(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => const AppUpdateScreen(autoTriggerCheck: true),
       ),
     );
-
-    try {
-      final update = await AppUpdateService.instance.checkForUpdate(force: true);
-      if (!context.mounted) return;
-
-      ScaffoldMessenger.of(context).hideCurrentSnackBar();
-
-      if (update != null) {
-        showAppUpdateDialog(context, update: update);
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 20),
-                const SizedBox(width: 10),
-                Text(
-                  "You have the latest version (v${AppConstants.appVersion})!",
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-              ],
-            ),
-            backgroundColor: const Color(0xFF17212B),
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
-    } catch (e) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text("Error checking update: $e"),
-          backgroundColor: const Color(0xFFEF4444),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
   }
 
   void _showPolicyDialog(BuildContext context, String title, String content) {

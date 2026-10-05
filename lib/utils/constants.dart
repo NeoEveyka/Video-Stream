@@ -140,21 +140,25 @@ class AppColors {
 
   // Dynamic Gradients
   static LinearGradient get primaryGradient => LinearGradient(
-    colors: [ThemeProvider.currentPrimary, ThemeProvider.currentPrimaryLight],
+    colors: ThemeProvider.isCurrentLight
+        ? [const Color(0xFF0047AB), const Color(0xFF1D6AE5)]
+        : [ThemeProvider.currentPrimary, ThemeProvider.currentPrimaryLight],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static LinearGradient get cardGradient => LinearGradient(
     colors: ThemeProvider.isCurrentLight
-        ? [Colors.white, const Color(0xFFF1F5F9)]
-        : [ThemeProvider.currentSurface, ThemeProvider.currentBackground],
+        ? [Colors.white, const Color(0xFFFAF6EE)]
+        : [const Color(0xFF191A22), const Color(0xFF13141A)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static LinearGradient get activeTabGradient => LinearGradient(
-    colors: [ThemeProvider.currentPrimary, ThemeProvider.currentPrimaryLight],
+    colors: ThemeProvider.isCurrentLight
+        ? [const Color(0xFF0047AB), const Color(0xFF1D6AE5)]
+        : [ThemeProvider.currentPrimary, ThemeProvider.currentPrimaryLight],
     begin: Alignment.centerLeft,
     end: Alignment.centerRight,
   );
@@ -186,7 +190,7 @@ class AppColors {
   static List<BoxShadow> get glowShadow => [
     BoxShadow(
       color: ThemeProvider.currentPrimary.withValues(
-        alpha: ThemeProvider.isCurrentLight ? 0.2 : 0.35,
+        alpha: ThemeProvider.isCurrentLight ? 0.25 : 0.35,
       ),
       blurRadius: 12,
       spreadRadius: 1,

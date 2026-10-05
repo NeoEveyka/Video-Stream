@@ -6,6 +6,7 @@ enum PWThorTab {
   study,
   batches,
   myBatches,
+  keyPass,
   telegram,
   donateBatch,
   testSeries,
@@ -148,6 +149,13 @@ class PWThorSidebar extends StatelessWidget {
                   label: "My Batches",
                 ),
                 const SizedBox(height: 6),
+                _buildNavItem(
+                  tab: PWThorTab.keyPass,
+                  icon: Icons.key_rounded,
+                  label: "24h Pass Key",
+                  badgeColor: const Color(0xFF10B981),
+                ),
+                const SizedBox(height: 6),
                 _buildActionItem(
                   icon: Icons.send_rounded,
                   label: "Join Telegram",
@@ -198,6 +206,7 @@ class PWThorSidebar extends StatelessWidget {
     required PWThorTab tab,
     required IconData icon,
     required String label,
+    Color? badgeColor,
   }) {
     final isSelected = selectedTab == tab;
 
@@ -219,20 +228,37 @@ class PWThorSidebar extends StatelessWidget {
                   icon,
                   color: isSelected
                       ? PWThorColors.sidebarSelectedText
-                      : PWThorColors.sidebarUnselectedText,
+                      : (badgeColor ?? PWThorColors.sidebarUnselectedText),
                   size: 20,
                 ),
                 const SizedBox(width: 14),
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: isSelected
-                        ? PWThorColors.sidebarSelectedText
-                        : PWThorColors.sidebarUnselectedText,
-                    fontSize: 14,
-                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                Expanded(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      color: isSelected
+                          ? PWThorColors.sidebarSelectedText
+                          : PWThorColors.sidebarUnselectedText,
+                      fontSize: 14,
+                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                    ),
                   ),
                 ),
+                if (badgeColor != null)
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: badgeColor,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: badgeColor.withValues(alpha: 0.6),
+                          blurRadius: 4,
+                        ),
+                      ],
+                    ),
+                  ),
               ],
             ),
           ),

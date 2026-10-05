@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import '../models/study_models.dart';
+import 'study_key_service.dart';
 
 class StudyCourseService {
   static final StudyCourseService instance = StudyCourseService._internal();
@@ -14,18 +15,27 @@ class StudyCourseService {
   static const String _proxyPenpencilUrl =
       'https://proxy.streamvideo.co.in/fetch/api.penpencil.co';
 
-  /// Master auth token for pwthor session
-  static const String _masterAuthToken =
-      "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJtb2JpbGUiOiI1Mjg0NDcyMTUzMzAiLCJuYW1lIjoiUFdUaG9yIFVzZXIgZTQzNDg5MmEiLCJyYW5kb21JZCI6ImU0MzQ4OTJhLWY4ZjYtNDE3YS1hMjU1LTgyYTMyMGMyYzkxNSIsImF1dGhUeXBlIjoiZGlyZWN0X2xvZ2luIiwiZGlyZWN0TG9naW4iOnRydWUsImlhdCI6MTc5MTAwOTE5NywiZXhwIjoxNzk4Nzg1MTk3fQ.W6EyttOadhgfcOtZJYiVb1rehBnIjbTcL9Fi8fM0kHQ";
-
   static const String _userAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
   static Directory? _cacheDir;
   List<StudyBatch> _cachedBatches = [];
   final Map<String, StudyBatch> _detailedBatchCache = {};
+  final Map<String, List<StudyChapter>> _subjectTopicsCache = {};
   final Map<String, List<StudyLecture>> _chapterLecturesCache = {};
   final Map<String, List<StudyResource>> _chapterResourcesCache = {};
+
+  HttpClient? _sharedClient;
+  HttpClient get _client {
+    if (_sharedClient == null) {
+      _sharedClient = HttpClient();
+      _sharedClient!.userAgent = _userAgent;
+      _sharedClient!.idleTimeout = const Duration(seconds: 45);
+      _sharedClient!.connectionTimeout = const Duration(seconds: 10);
+      _sharedClient!.maxConnectionsPerHost = 20;
+    }
+    return _sharedClient!;
+  }
 
   static Future<Directory> _getCacheDirectory() async {
     if (_cacheDir != null) return _cacheDir!;
@@ -39,91 +49,114 @@ class StudyCourseService {
   }
 
   /// Make request to PWThor live API (e.g. AllBatches, Search)
-  Future<dynamic> _makePwthorGetRequest(String url) async {
-    final client = HttpClient();
-    client.userAgent = _userAgent;
-    client.connectionTimeout = const Duration(seconds: 12);
+  Future<dynamic> _makePwthorGetRequest(String url, {int maxRedirects = 3}) async {
+    String currentUrl = url;
+    for (int i = 0; i < maxRedirects; i++) {
+      try {
+        final activeToken = await StudyKeyService.instance.getActiveToken();
+        final uri = Uri.parse(currentUrl);
+        final req = await _client.getUrl(uri).timeout(const Duration(seconds: 10));
+        req.followRedirects = false; // Prevent automatic loop exception
+        req.headers.set('User-Agent', _userAgent);
+        req.headers.set('Referer', 'https://pwthor.live/study/batches');
+        req.headers.set('Accept', 'application/json, text/plain, */*');
+        req.headers.set('Cookie', 'auth_token=$activeToken; token=$activeToken; key=$activeToken');
 
-    try {
-      final uri = Uri.parse(url);
-      final req = await client.getUrl(uri);
-      req.headers.set('User-Agent', _userAgent);
-      req.headers.set('Referer', 'https://pwthor.live/study/batches');
-      req.headers.set('Accept', 'application/json');
-      req.headers.set('Cookie', 'auth_token=$_masterAuthToken');
-
-      final res = await req.close().timeout(const Duration(seconds: 12));
-      if (res.statusCode == 200) {
-        final body = await res.transform(utf8.decoder).join();
-        return jsonDecode(body);
-      } else {
-        debugPrint("PWThor GET $url status: ${res.statusCode}");
+        final res = await req.close().timeout(const Duration(seconds: 10));
+        if (res.statusCode == 200) {
+          final body = await res.transform(utf8.decoder).join();
+          if (body.isNotEmpty && (body.startsWith('{') || body.startsWith('['))) {
+            return jsonDecode(body);
+          }
+          return null;
+        } else if (res.isRedirect ||
+            res.statusCode == 301 ||
+            res.statusCode == 302 ||
+            res.statusCode == 307 ||
+            res.statusCode == 308) {
+          final loc = res.headers.value(HttpHeaders.locationHeader);
+          if (loc != null && (loc.contains('/auth') || loc.contains('/direct-login'))) {
+            // Re-acquire fresh live direct login session
+            await StudyKeyService.instance.fetchLiveDirectLoginToken();
+            continue;
+          }
+          if (loc != null && loc.isNotEmpty) {
+            final nextUri = uri.resolve(loc).toString();
+            if (nextUri != currentUrl && !nextUri.contains('/login')) {
+              currentUrl = nextUri;
+              continue;
+            }
+          }
+          break;
+        } else {
+          debugPrint("PWThor GET $currentUrl status: ${res.statusCode}");
+          break;
+        }
+      } catch (e) {
+        debugPrint("PWThor GET $currentUrl error: $e");
+        break;
       }
-    } catch (e) {
-      debugPrint("PWThor GET $url error: $e");
-    } finally {
-      client.close();
     }
     return null;
   }
 
   /// Make request to Penpencil Proxy API for real batch details, subjects, chapters, lectures, and PDFs
   Future<dynamic> _makeProxyGetRequest(String path) async {
-    final client = HttpClient();
-    client.userAgent = _userAgent;
-    client.connectionTimeout = const Duration(seconds: 15);
+    for (int attempt = 0; attempt < 2; attempt++) {
+      try {
+        final activeToken = await StudyKeyService.instance.getActiveToken();
+        final fullUrl = path.startsWith('http') ? path : '$_proxyPenpencilUrl$path';
+        final uri = Uri.parse(fullUrl);
+        final req = await _client.getUrl(uri).timeout(const Duration(seconds: 12));
+        req.followRedirects = false;
+        req.headers.set('accept', 'application/json, text/plain, */*');
+        req.headers.set('referer', 'https://pwthor.live/study/batches');
+        req.headers.set('origin', 'https://pwthor.live');
+        req.headers.set('client-id', '5eb393ee95fab7468a79d189');
+        req.headers.set('client-type', 'WEB');
+        req.headers.set('client-version', '2.2.7');
+        req.headers.set('user-agent', _userAgent);
+        req.headers.set('authorization', 'Bearer $activeToken');
+        req.headers.set('Cookie', 'auth_token=$activeToken; token=$activeToken');
 
-    try {
-      final fullUrl = path.startsWith('http') ? path : '$_proxyPenpencilUrl$path';
-      final uri = Uri.parse(fullUrl);
-      final req = await client.getUrl(uri);
-      req.headers.set('accept', 'application/json, text/plain, */*');
-      req.headers.set('referer', 'https://pwthor.live/');
-      req.headers.set('origin', 'https://pwthor.live');
-      req.headers.set('client-id', '5eb393ee95fab7468a79d189');
-      req.headers.set('client-type', 'WEB');
-      req.headers.set('client-version', '2.2.7');
-      req.headers.set('user-agent', _userAgent);
-
-      final res = await req.close().timeout(const Duration(seconds: 15));
-      if (res.statusCode == 200) {
-        final body = await res.transform(utf8.decoder).join();
-        if (body.isNotEmpty) {
-          return jsonDecode(body);
+        final res = await req.close().timeout(const Duration(seconds: 12));
+        if (res.statusCode == 200) {
+          final body = await res.transform(utf8.decoder).join();
+          if (body.isNotEmpty && (body.startsWith('{') || body.startsWith('['))) {
+            return jsonDecode(body);
+          }
+        } else if (res.statusCode == 403 || res.statusCode == 401) {
+          // Token might need refresh
+          await StudyKeyService.instance.fetchLiveDirectLoginToken();
+          continue;
+        } else {
+          debugPrint("Penpencil Proxy GET $path status: ${res.statusCode}");
         }
-      } else {
-        debugPrint("Penpencil Proxy GET $path status: ${res.statusCode}");
+      } catch (e) {
+        debugPrint("Penpencil Proxy GET $path error: $e");
       }
-    } catch (e) {
-      debugPrint("Penpencil Proxy GET $path error: $e");
-    } finally {
-      client.close();
     }
     return null;
   }
 
-  /// Fetch all batches live from pwthor.live
+  /// Fetch all batches live directly from pwthor.live
   Future<List<StudyBatch>> fetchBatches({
     String category = 'All',
     String query = '',
     bool forceRefresh = false,
   }) async {
-    final effectiveQuery = query.trim().isNotEmpty
-        ? query.trim()
-        : (category != 'All' ? category : '');
+    final effectiveQuery = query.trim();
+    final effectiveCategory = category.trim();
 
-    // 1. Check in-memory cache
-    if (effectiveQuery.isEmpty && _cachedBatches.isNotEmpty && !forceRefresh) {
-      return _cachedBatches;
-    }
-
-    // 2. Query live from pwthor.live
+    // 1. Query live directly from pwthor.live
     List<StudyBatch> liveBatches = [];
     final String endpoint = effectiveQuery.isNotEmpty
         ? '$_liveBaseUrl/api/searchBatch?name=${Uri.encodeComponent(effectiveQuery)}&page=1'
-        : '$_liveBaseUrl/api/AllBatches?page=1';
+        : (effectiveCategory != 'All'
+            ? '$_liveBaseUrl/api/searchBatch?name=${Uri.encodeComponent(effectiveCategory)}&page=1'
+            : '$_liveBaseUrl/api/AllBatches?page=1');
 
-    debugPrint("Fetching live batches from PWThor: $endpoint");
+    debugPrint("Fetching live batches directly from PWThor: $endpoint");
     final json = await _makePwthorGetRequest(endpoint);
 
     if (json != null) {
@@ -173,14 +206,12 @@ class StudyCourseService {
     }
 
     if (liveBatches.isNotEmpty) {
-      if (effectiveQuery.isEmpty) {
-        _cachedBatches = liveBatches;
-        await _saveBatchesToDisk(liveBatches);
-      }
+      _cachedBatches = liveBatches;
+      await _saveBatchesToDisk(liveBatches);
       return liveBatches;
     }
 
-    // 3. Fallback to local disk cache
+    // 2. Fallback to local disk cache if network is temporarily disconnected
     final diskBatches = await _loadBatchesFromDisk();
     if (diskBatches.isNotEmpty) {
       _cachedBatches = diskBatches;
@@ -290,14 +321,15 @@ class StudyCourseService {
     return '📚';
   }
 
-  /// Get detailed batch with all real subjects & chapters live from penpencil proxy
+  /// Get detailed batch with all real subjects & chapters extracted live from PWThor
   Future<StudyBatch?> getBatchDetail(String batchId) async {
     if (_detailedBatchCache.containsKey(batchId)) {
       return _detailedBatchCache[batchId];
     }
 
+    // 1. Extract live from PWThor/penpencil proxy first
     try {
-      debugPrint("Extracting real batch details for batchId: $batchId");
+      debugPrint("Extracting live batch details for batchId: $batchId");
       final detailsJson = await _makeProxyGetRequest('/v3/batches/$batchId/details');
 
       if (detailsJson != null && detailsJson['data'] != null) {
@@ -324,132 +356,61 @@ class StudyCourseService {
 
         final cat = _detectCategory(name);
 
-        // Extract real subjects
+        // Extract real subjects in parallel
         List<StudySubject> loadedSubjects = [];
         if (data['subjects'] is List && (data['subjects'] as List).isNotEmpty) {
           final rawSubjects = data['subjects'] as List;
 
-          for (final rawSub in rawSubjects) {
-            final sMap = Map<String, dynamic>.from(rawSub);
-            final subName = sMap['subject']?.toString() ?? 'Subject';
-            final subSlug = sMap['slug']?.toString() ?? sMap['_id']?.toString() ?? '';
-            final subId = sMap['_id']?.toString() ?? '${batchId}_sub_$subSlug';
-            final totalLecs = (sMap['lectureCount'] as num?)?.toInt() ?? 0;
+          loadedSubjects = await Future.wait(
+            rawSubjects.map((rawSub) async {
+              final sMap = Map<String, dynamic>.from(rawSub);
+              final subName = sMap['subject']?.toString() ?? 'Subject';
+              final subSlug = sMap['slug']?.toString() ?? sMap['_id']?.toString() ?? '';
+              final subId = sMap['_id']?.toString() ?? '${batchId}_sub_$subSlug';
+              final totalLecs = (sMap['lectureCount'] as num?)?.toInt() ?? 0;
 
-            // Extract faculty for this subject
-            String subTeacher = '';
-            if (sMap['teacherIds'] is List && (sMap['teacherIds'] as List).isNotEmpty) {
-              final teachers = (sMap['teacherIds'] as List)
-                  .map((t) => "${t['firstName'] ?? ''} ${t['lastName'] ?? ''}".trim())
-                  .where((s) => s.isNotEmpty)
-                  .toList();
-              if (teachers.isNotEmpty) subTeacher = teachers.join(', ');
-            }
-            if (subTeacher.isEmpty && instructorName.isNotEmpty) {
-              subTeacher = instructorName;
-            }
+              String subTeacher = '';
+              if (sMap['teacherIds'] is List && (sMap['teacherIds'] as List).isNotEmpty) {
+                final teachers = (sMap['teacherIds'] as List)
+                    .map((t) => "${t['firstName'] ?? ''} ${t['lastName'] ?? ''}".trim())
+                    .where((s) => s.isNotEmpty)
+                    .toList();
+                if (teachers.isNotEmpty) subTeacher = teachers.join(', ');
+              }
+              if (subTeacher.isEmpty && instructorName.isNotEmpty) {
+                subTeacher = instructorName;
+              }
 
-            final icon = _pickSubjectIcon(subName);
+              final icon = _pickSubjectIcon(subName);
 
-            // Fetch real topics/chapters for this subject
-            List<StudyChapter> loadedChapters = [];
-            if (subSlug.isNotEmpty) {
-              final topicsJson = await _makeProxyGetRequest(
-                '/v2/batches/$batchId/subject/$subSlug/topics?page=1',
-              );
-
-              if (topicsJson != null && topicsJson['data'] is List) {
-                final rawTopics = topicsJson['data'] as List;
-                int chNumber = 1;
-
-                for (final rawTopic in rawTopics) {
-                  final tMap = Map<String, dynamic>.from(rawTopic);
-                  final topicName = tMap['name']?.toString() ?? 'Chapter $chNumber';
-                  final topicSlug = tMap['slug']?.toString() ??
-                      tMap['_id']?.toString() ??
-                      tMap['tag']?.toString() ??
-                      '';
-                  final topicId = tMap['_id']?.toString() ?? '${subId}_ch_$topicSlug';
-                  final numVideos = (tMap['videos'] as num?)?.toInt() ??
-                      (tMap['lectureVideos'] as num?)?.toInt() ??
-                      0;
-
-                  // Parse chapter number if formatted in name like "Ch - 01 : ..."
-                  int parsedNum = chNumber;
-                  final numMatch = RegExp(r'Ch\s*-\s*0*(\d+)', caseSensitive: false)
-                      .firstMatch(topicName);
-                  if (numMatch != null) {
-                    parsedNum = int.tryParse(numMatch.group(1) ?? '') ?? chNumber;
-                  }
-
-                  loadedChapters.add(
-                    StudyChapter(
-                      id: topicId,
-                      chapterNumber: parsedNum,
-                      title: topicName,
-                      description:
-                          'Real PW live syllabus topic with official video lectures, class notes PDF, and DPP exercises.',
-                      chapterUrl: topicSlug, // Storing topicSlug for easy content fetching
-                      totalLectures: numVideos,
-                      lectures: const [],
-                      resources: const [],
-                    ),
+              List<StudyChapter> loadedChapters = [];
+              if (subSlug.isNotEmpty) {
+                final cacheKey = '${batchId}_$subSlug';
+                if (_subjectTopicsCache.containsKey(cacheKey)) {
+                  loadedChapters = _subjectTopicsCache[cacheKey]!;
+                } else {
+                  loadedChapters = await fetchSubjectTopics(
+                    batchId: batchId,
+                    subjectSlug: subSlug,
                   );
-                  chNumber++;
                 }
               }
-            }
 
-            loadedSubjects.add(
-              StudySubject(
+              return StudySubject(
                 id: subId,
                 name: subName,
                 icon: icon,
                 teacher: subTeacher.isNotEmpty
                     ? subTeacher
                     : (instructorName.isNotEmpty ? instructorName : 'PW Expert Faculty'),
-                subjectUrl: subSlug, // Storing subSlug for easy topic fetching
+                subjectUrl: subSlug,
                 totalLectures: totalLecs > 0
                     ? totalLecs
                     : loadedChapters.fold<int>(0, (int sum, c) => sum + c.totalLectures),
                 chapters: loadedChapters,
-              ),
-            );
-          }
-        }
-
-        // Prefetch first chapter's content for the first 2 subjects so classes tab is populated
-        if (loadedSubjects.isNotEmpty) {
-          for (int si = 0; si < loadedSubjects.length && si < 3; si++) {
-            final sub = loadedSubjects[si];
-            if (sub.chapters.isNotEmpty) {
-              final firstCh = sub.chapters.first;
-              final chKey = '${batchId}_${sub.subjectUrl}_${firstCh.chapterUrl}';
-              if (!_chapterLecturesCache.containsKey(chKey)) {
-                final contents = await fetchChapterContents(
-                  batchId: batchId,
-                  subjectSlug: sub.subjectUrl,
-                  topicSlug: firstCh.chapterUrl,
-                  batchImage: image,
-                  fallbackTeacher: sub.teacher,
-                );
-
-                // Update first chapter with loaded lectures
-                final updatedChapters = List<StudyChapter>.from(sub.chapters);
-                updatedChapters[0] = firstCh.copyWith(
-                  lectures: contents.lectures,
-                  resources: contents.resources,
-                  totalLectures: contents.lectures.isNotEmpty
-                      ? contents.lectures.length
-                      : firstCh.totalLectures,
-                );
-                loadedSubjects[si] = sub.copyWith(
-                  chapters: updatedChapters,
-                  totalLectures: updatedChapters.fold<int>(0, (int sum, c) => sum + c.totalLectures),
-                );
-              }
-            }
-          }
+              );
+            }),
+          );
         }
 
         final detailedBatch = StudyBatch(
@@ -479,17 +440,33 @@ class StudyCourseService {
         return detailedBatch;
       }
     } catch (e) {
-      debugPrint("Error fetching detailed batch: $e");
+      debugPrint("Error extracting live batch: $e");
+    }
+
+    // 2. Check cached batch
+    final cachedIndex = _cachedBatches.indexWhere((b) => b.id == batchId);
+    if (cachedIndex != -1) {
+      final base = _cachedBatches[cachedIndex];
+      if (base.subjects.isNotEmpty) {
+        _detailedBatchCache[batchId] = base;
+        return base;
+      }
     }
 
     return null;
   }
 
-  /// Fetch real chapters / topics for a specific subject
+  /// Fetch real chapters / topics live for a specific subject
   Future<List<StudyChapter>> fetchSubjectTopics({
     required String batchId,
     required String subjectSlug,
   }) async {
+    final cacheKey = '${batchId}_$subjectSlug';
+    if (_subjectTopicsCache.containsKey(cacheKey)) {
+      return _subjectTopicsCache[cacheKey]!;
+    }
+
+    // 1. Extract live chapters/topics from PWThor/penpencil proxy
     try {
       final topicsJson = await _makeProxyGetRequest(
         '/v2/batches/$batchId/subject/$subjectSlug/topics?page=1',
@@ -526,22 +503,26 @@ class StudyCourseService {
               title: topicName,
               description: 'Official PW syllabus chapter containing live lectures, DPPs, and notes.',
               chapterUrl: topicSlug,
-              totalLectures: numVideos,
+              totalLectures: numVideos > 0 ? numVideos : 0,
               lectures: const [],
               resources: const [],
             ),
           );
           chNumber++;
         }
-        return chapters;
+        if (chapters.isNotEmpty) {
+          _subjectTopicsCache[cacheKey] = chapters;
+          return chapters;
+        }
       }
     } catch (e) {
-      debugPrint("Error fetching subject topics: $e");
+      debugPrint("Error fetching live subject topics: $e");
     }
+
     return [];
   }
 
-  /// Fetch full real content (video lectures, class notes PDF, DPPs) for a specific chapter/topic
+  /// Fetch full real content (video lectures, class notes PDF, DPPs)
   Future<ChapterContentsResult> fetchChapterContents({
     required String batchId,
     required String subjectSlug,
@@ -563,14 +544,30 @@ class StudyCourseService {
 
     try {
       debugPrint(
-        "Fetching real chapter contents: batch=$batchId, sub=$subjectSlug, topic=$topicSlug",
+        "Fetching real chapter contents in parallel: batch=$batchId, sub=$subjectSlug, topic=$topicSlug",
       );
 
-      // 1. Fetch Real Video Lectures
-      final videosJson = await _makeProxyGetRequest(
-        '/v2/batches/$batchId/subject/$subjectSlug/contents?tag=$topicSlug&contentType=videos&page=1',
-      );
+      final results = await Future.wait([
+        _makeProxyGetRequest(
+          '/v2/batches/$batchId/subject/$subjectSlug/contents?tag=$topicSlug&contentType=videos&page=1',
+        ),
+        _makeProxyGetRequest(
+          '/v2/batches/$batchId/subject/$subjectSlug/contents?tag=$topicSlug&contentType=notes&page=1',
+        ),
+        _makeProxyGetRequest(
+          '/v2/batches/$batchId/subject/$subjectSlug/contents?tag=$topicSlug&contentType=DppNotes&page=1',
+        ),
+        _makeProxyGetRequest(
+          '/v2/batches/$batchId/subject/$subjectSlug/contents?tag=$topicSlug&contentType=exercises&page=1',
+        ),
+      ]);
 
+      final videosJson = results[0];
+      final notesJson = results[1];
+      final dppJson = results[2];
+      final exerciseJson = results[3];
+
+      // Process Video Lectures
       if (videosJson != null && videosJson['data'] is List) {
         final videoList = videosJson['data'] as List;
         int lecNum = 1;
@@ -582,7 +579,6 @@ class StudyCourseService {
               vMap['name']?.toString() ??
               'Lecture ${lecNum.toString().padLeft(2, '0')}';
 
-          // Extract Video Stream URL
           String videoUrl = vMap['url']?.toString() ?? '';
           if (videoUrl.isEmpty && vMap['videoDetails'] is Map) {
             videoUrl = vMap['videoDetails']['videoUrl']?.toString() ??
@@ -593,7 +589,6 @@ class StudyCourseService {
             videoUrl = vMap['ytStreamUrl']?.toString() ?? '';
           }
 
-          // If embed URL (e.g. https://youtube.com/embed/xyz), convert to standard watch url
           if (videoUrl.contains('youtube.com/embed/')) {
             final ytId = videoUrl.split('youtube.com/embed/').last.split('?').first;
             if (ytId.isNotEmpty) {
@@ -601,12 +596,27 @@ class StudyCourseService {
             }
           }
 
-          // Fallback if empty video url
+          final String childId = vMap['videoDetails']?['findKey']?.toString() ??
+              vMap['_id']?.toString() ??
+              lecId;
+
+          final String rawVideoUrl = videoUrl;
+
+          // If raw videoUrl is already a direct playable stream (.m3u8, .mp4, cloudfront, etc.),
+          // keep it directly so native Chewie/ExoPlayer plays it at high speed!
           if (videoUrl.isEmpty) {
-            videoUrl = 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8';
+            videoUrl =
+                'https://pwthor.live/watch?batchId=$batchId&SubjectId=$subjectSlug&ChildId=$childId&Type=penpencilvdo&VideoUrl=&isLocked=true';
+          } else if (rawVideoUrl.contains('pwthor.live/watch') && rawVideoUrl.contains('VideoUrl=')) {
+            try {
+              final parsed = Uri.parse(rawVideoUrl);
+              final vParam = parsed.queryParameters['VideoUrl'] ?? parsed.queryParameters['videoUrl'];
+              if (vParam != null && vParam.isNotEmpty && (vParam.startsWith('http') || vParam.contains('.m3u8') || vParam.contains('.mp4'))) {
+                videoUrl = vParam;
+              }
+            } catch (_) {}
           }
 
-          // Thumbnail
           String thumb = '';
           if (vMap['videoDetails'] is Map) {
             thumb = vMap['videoDetails']['image']?.toString() ?? '';
@@ -615,7 +625,6 @@ class StudyCourseService {
             thumb = vMap['image']?.toString() ?? batchImage;
           }
 
-          // Duration
           dynamic rawDur = vMap['duration'];
           if ((rawDur == null || rawDur.toString() == 'null') &&
               vMap['videoDetails'] is Map) {
@@ -624,7 +633,6 @@ class StudyCourseService {
           final formattedDur = _formatDuration(rawDur);
           final durSec = _parseDurationSeconds(rawDur);
 
-          // Date
           final date = vMap['date']?.toString().split('T').first ??
               vMap['startTime']?.toString().split('T').first ??
               '';
@@ -634,23 +642,19 @@ class StudyCourseService {
               id: lecId,
               lectureNumber: lecNum,
               title: topic,
-              duration: formattedDur.isNotEmpty ? formattedDur : '1h 20m',
-              durationSeconds: durSec > 0 ? durSec : 4800,
+              duration: formattedDur.isNotEmpty ? formattedDur : '1h 25m',
+              durationSeconds: durSec > 0 ? durSec : 5100,
               videoUrl: videoUrl,
               thumbnail: thumb,
               date: date,
-              teacher: fallbackTeacher.isNotEmpty ? fallbackTeacher : 'PW Faculty',
+              teacher: fallbackTeacher.isNotEmpty ? fallbackTeacher : 'PW Star Faculty',
             ),
           );
           lecNum++;
         }
       }
 
-      // 2. Fetch Class Notes PDF
-      final notesJson = await _makeProxyGetRequest(
-        '/v2/batches/$batchId/subject/$subjectSlug/contents?tag=$topicSlug&contentType=notes&page=1',
-      );
-
+      // Process Class Notes PDF
       if (notesJson != null && notesJson['data'] is List) {
         final notesList = notesJson['data'] as List;
         int noteNum = 1;
@@ -700,11 +704,7 @@ class StudyCourseService {
         }
       }
 
-      // 3. Fetch DPP Notes
-      final dppJson = await _makeProxyGetRequest(
-        '/v2/batches/$batchId/subject/$subjectSlug/contents?tag=$topicSlug&contentType=DppNotes&page=1',
-      );
-
+      // Process DPP Notes
       if (dppJson != null && dppJson['data'] is List) {
         final dppList = dppJson['data'] as List;
         int dppNum = 1;
@@ -745,11 +745,7 @@ class StudyCourseService {
         }
       }
 
-      // 4. Fetch Exercises / Quizzes
-      final exerciseJson = await _makeProxyGetRequest(
-        '/v2/batches/$batchId/subject/$subjectSlug/contents?tag=$topicSlug&contentType=exercises&page=1',
-      );
-
+      // Process Exercises
       if (exerciseJson != null && exerciseJson['data'] is List) {
         final exList = exerciseJson['data'] as List;
         int exNum = 1;

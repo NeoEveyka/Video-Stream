@@ -80,52 +80,63 @@ class DirectCallService {
   /// 1. Crystal-clear 48kHz HD Studio Opus Audio (64kbps CBR, Stereo, Forward Error Correction)
   /// 2. Razor-sharp 720p/1080p HD Video Bitrate (2.5 - 3.5 Mbps bandwidth)
   String _optimizeSdp(String sdp, {bool isVideo = false}) {
-    var modifiedSdp = sdp;
+    if (sdp.isEmpty) return sdp;
+    try {
+      var modifiedSdp = sdp;
+      final lineBreak = modifiedSdp.contains('\r\n') ? '\r\n' : '\n';
 
-    // 1. Optimize Opus Audio for HD Studio Quality
-    modifiedSdp = modifiedSdp.replaceAllMapped(
-      RegExp(r'(a=fmtp:(\d+)\s+.*opus.*)', caseSensitive: false),
-      (match) {
-        final line = match.group(0)!;
-        if (!line.contains('maxaveragebitrate')) {
-          return '$line;minptime=10;useinbandfec=1;maxaveragebitrate=64000;stereo=1;sprop-stereo=1;cbr=1;maxplaybackrate=48000';
-        }
-        return line;
-      },
-    );
-
-    // If fmtp wasn't matched above, format by rtpmap
-    final opusMatch = RegExp(r'a=rtpmap:(\d+)\s+opus/48000/2', caseSensitive: false).firstMatch(modifiedSdp);
-    if (opusMatch != null) {
-      final pt = opusMatch.group(1)!;
-      final fmtpPattern = RegExp('a=fmtp:$pt\\s+(.*)');
-      if (fmtpPattern.hasMatch(modifiedSdp)) {
-        modifiedSdp = modifiedSdp.replaceAllMapped(fmtpPattern, (m) {
-          final existing = m.group(1) ?? '';
-          if (!existing.contains('maxaveragebitrate')) {
-            return 'a=fmtp:$pt $existing;minptime=10;useinbandfec=1;maxaveragebitrate=64000;stereo=1;sprop-stereo=1;cbr=1;maxplaybackrate=48000';
+      // 1. Optimize Opus Audio for HD Studio Quality
+      modifiedSdp = modifiedSdp.replaceAllMapped(
+        RegExp(r'(a=fmtp:(\d+)\s+.*opus.*)', caseSensitive: false),
+        (match) {
+          final line = match.group(0)!;
+          if (!line.contains('maxaveragebitrate')) {
+            return '$line;minptime=10;useinbandfec=1;maxaveragebitrate=64000;stereo=1;sprop-stereo=1;cbr=1;maxplaybackrate=48000';
           }
-          return m.group(0)!;
-        });
-      } else {
-        modifiedSdp = modifiedSdp.replaceFirst(
-          opusMatch.group(0)!,
-          '${opusMatch.group(0)!}\r\na=fmtp:$pt minptime=10;useinbandfec=1;maxaveragebitrate=64000;stereo=1;sprop-stereo=1;cbr=1;maxplaybackrate=48000',
-        );
-      }
-    }
+          return line;
+        },
+      );
 
-    // 2. Optimize Video Bandwidth for 720p/1080p HD (2.5 Mbps to 3.5 Mbps)
-    if (isVideo && modifiedSdp.contains('m=video')) {
-      if (!modifiedSdp.contains('b=AS:')) {
-        modifiedSdp = modifiedSdp.replaceFirst(
-          RegExp(r'(m=video\s+\d+\s+[\w/]+\s+[\d\s]+\r?\n)'),
-          r'$1b=AS:2500' '\r\nb=TIAS:2500000\r\n',
-        );
+      // If fmtp wasn't matched above, format by rtpmap
+      final opusMatch = RegExp(r'a=rtpmap:(\d+)\s+opus/48000/2', caseSensitive: false).firstMatch(modifiedSdp);
+      if (opusMatch != null) {
+        final pt = opusMatch.group(1)!;
+        final fmtpPattern = RegExp('a=fmtp:$pt\\s+(.*)');
+        if (fmtpPattern.hasMatch(modifiedSdp)) {
+          modifiedSdp = modifiedSdp.replaceAllMapped(fmtpPattern, (m) {
+            final existing = m.group(1) ?? '';
+            if (!existing.contains('maxaveragebitrate')) {
+              return 'a=fmtp:$pt $existing;minptime=10;useinbandfec=1;maxaveragebitrate=64000;stereo=1;sprop-stereo=1;cbr=1;maxplaybackrate=48000';
+            }
+            return m.group(0)!;
+          });
+        } else {
+          modifiedSdp = modifiedSdp.replaceFirst(
+            opusMatch.group(0)!,
+            '${opusMatch.group(0)!}${lineBreak}a=fmtp:$pt minptime=10;useinbandfec=1;maxaveragebitrate=64000;stereo=1;sprop-stereo=1;cbr=1;maxplaybackrate=48000',
+          );
+        }
       }
-    }
 
-    return modifiedSdp;
+      // 2. Optimize Video Bandwidth for 720p/1080p HD (2.5 Mbps to 3.5 Mbps)
+      if (isVideo && modifiedSdp.contains('m=video')) {
+        if (!modifiedSdp.contains('b=AS:')) {
+          modifiedSdp = modifiedSdp.replaceFirstMapped(
+            RegExp(r'(m=video[^\r\n]*\r?\n)'),
+            (match) {
+              final mLine = match.group(0)!;
+              final ending = mLine.endsWith('\r\n') ? '\r\n' : '\n';
+              return '$mLine' 'b=AS:2500${ending}b=TIAS:2500000$ending';
+            },
+          );
+        }
+      }
+
+      return modifiedSdp;
+    } catch (e) {
+      debugPrint("⚠️ _optimizeSdp error, using original SDP: $e");
+      return sdp;
+    }
   }
 
   DirectCallService() {
@@ -652,7 +663,12 @@ class DirectCallService {
     final offer = await _peerConnection!.createOffer({});
     final optimizedSdp = _optimizeSdp(offer.sdp ?? '', isVideo: callType == DirectCallType.video);
     final optimizedOffer = RTCSessionDescription(optimizedSdp, offer.type);
-    await _peerConnection!.setLocalDescription(optimizedOffer);
+    try {
+      await _peerConnection!.setLocalDescription(optimizedOffer);
+    } catch (sdpErr) {
+      debugPrint("DirectCallService setLocalDescription with optimized SDP failed: $sdpErr. Retrying with original offer...");
+      await _peerConnection!.setLocalDescription(offer);
+    }
 
     // Auto-enable speakerphone on mobile for video calls (loud & crisp)
     final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
@@ -842,7 +858,12 @@ class DirectCallService {
     final answer = await _peerConnection!.createAnswer({});
     final optimizedSdp = _optimizeSdp(answer.sdp ?? '', isVideo: callType == DirectCallType.video);
     final optimizedAnswer = RTCSessionDescription(optimizedSdp, answer.type);
-    await _peerConnection!.setLocalDescription(optimizedAnswer);
+    try {
+      await _peerConnection!.setLocalDescription(optimizedAnswer);
+    } catch (sdpErr) {
+      debugPrint("DirectCallService answerCall setLocalDescription with optimized SDP failed: $sdpErr. Retrying with original answer...");
+      await _peerConnection!.setLocalDescription(answer);
+    }
 
     // Auto-enable speakerphone on mobile for video calls (loud & crisp)
     final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
@@ -1121,7 +1142,12 @@ class DirectCallService {
       final offer = await _peerConnection!.createOffer({});
       final optimizedSdp = _optimizeSdp(offer.sdp ?? '', isVideo: true);
       final optimizedOffer = RTCSessionDescription(optimizedSdp, offer.type);
-      await _peerConnection!.setLocalDescription(optimizedOffer);
+      try {
+        await _peerConnection!.setLocalDescription(optimizedOffer);
+      } catch (sdpErr) {
+        debugPrint("DirectCallService renegotiate setLocalDescription fallback to raw offer: $sdpErr");
+        await _peerConnection!.setLocalDescription(offer);
+      }
 
       _relay.sendCallSignal('call_offer', {
         'callId': _activeCall!.callId,

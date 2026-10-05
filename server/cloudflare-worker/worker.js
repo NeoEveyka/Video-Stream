@@ -513,6 +513,13 @@ async function initD1Tables(db) {
       platform TEXT DEFAULT 'android',
       updated_at INTEGER NOT NULL
     );`,
+    `CREATE TABLE IF NOT EXISTS connect_codes (
+      code TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_name TEXT DEFAULT '',
+      user_photo TEXT DEFAULT '',
+      updated_at INTEGER NOT NULL
+    );`,
     `CREATE TABLE IF NOT EXISTS direct_messages (
       id TEXT PRIMARY KEY,
       chat_id TEXT NOT NULL,
@@ -1888,6 +1895,210 @@ function renderAdminHTML(origin) {
 </html>`;
 }
 
+// ── GOOGLE FCM HTTP v1 PUSH DISPATCHER (OAuth2 Service Account + WebCrypto RS256) ──
+let cachedFcmAccessToken = null;
+let fcmAccessTokenExpiresAt = 0;
+
+function base64UrlEncode(strOrBuffer) {
+  let base64;
+  if (typeof strOrBuffer === "string") {
+    base64 = btoa(unescape(encodeURIComponent(strOrBuffer)));
+  } else {
+    let binary = "";
+    const bytes = new Uint8Array(strOrBuffer);
+    for (let i = 0; i < bytes.byteLength; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    base64 = btoa(binary);
+  }
+  return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function pemToArrayBuffer(pem) {
+  const b64 = pem
+    .replace(/-----BEGIN[A-Z0-9_ -]+-----/g, "")
+    .replace(/-----END[A-Z0-9_ -]+-----/g, "")
+    .replace(/\\n/g, "")
+    .replace(/\s+/g, "");
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+async function getGoogleFcmAccessToken(env) {
+  const now = Math.floor(Date.now() / 1000);
+  if (cachedFcmAccessToken && fcmAccessTokenExpiresAt > now + 120) {
+    return cachedFcmAccessToken;
+  }
+
+  // 1. Retrieve Service Account credentials from env or D1 app_settings
+  let sa = null;
+  if (env?.FIREBASE_SERVICE_ACCOUNT) {
+    try {
+      sa = typeof env.FIREBASE_SERVICE_ACCOUNT === "string"
+        ? JSON.parse(env.FIREBASE_SERVICE_ACCOUNT)
+        : env.FIREBASE_SERVICE_ACCOUNT;
+    } catch (_) {}
+  }
+
+  if (!sa && env?.DB) {
+    try {
+      const row = await env.DB.prepare(
+        "SELECT value FROM app_settings WHERE key = 'firebase_service_account'"
+      ).first();
+      if (row && row.value) {
+        sa = JSON.parse(row.value);
+      }
+    } catch (_) {}
+  }
+
+  // Fallback to separate env variables
+  if (!sa && env?.FIREBASE_CLIENT_EMAIL && env?.FIREBASE_PRIVATE_KEY) {
+    sa = {
+      client_email: env.FIREBASE_CLIENT_EMAIL,
+      private_key: env.FIREBASE_PRIVATE_KEY,
+      project_id: env.FIREBASE_PROJECT_ID || "video-play-1c59f",
+    };
+  }
+
+  if (!sa || !sa.client_email || !sa.private_key) {
+    console.warn("⚠️ FCM v1: Firebase Service Account not configured in env or app_settings.");
+    return null;
+  }
+
+  try {
+    const keyBuffer = pemToArrayBuffer(sa.private_key);
+    const cryptoKey = await crypto.subtle.importKey(
+      "pkcs8",
+      keyBuffer,
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+      false,
+      ["sign"]
+    );
+
+    const header = { alg: "RS256", typ: "JWT" };
+    const claims = {
+      iss: sa.client_email,
+      scope: "https://www.googleapis.com/auth/firebase.messaging",
+      aud: "https://oauth2.googleapis.com/token",
+      exp: now + 3600,
+      iat: now,
+    };
+
+    const encodedHeader = base64UrlEncode(JSON.stringify(header));
+    const encodedClaims = base64UrlEncode(JSON.stringify(claims));
+    const signingInput = `${encodedHeader}.${encodedClaims}`;
+
+    const encoder = new TextEncoder();
+    const signatureBuffer = await crypto.subtle.sign(
+      "RSASSA-PKCS1-v1_5",
+      cryptoKey,
+      encoder.encode(signingInput)
+    );
+    const encodedSignature = base64UrlEncode(signatureBuffer);
+    const jwt = `${signingInput}.${encodedSignature}`;
+
+    const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${jwt}`,
+    });
+
+    if (!tokenRes.ok) {
+      const errText = await tokenRes.text();
+      console.error("❌ FCM OAuth2 Token error:", tokenRes.status, errText);
+      return null;
+    }
+
+    const tokenData = await tokenRes.json();
+    cachedFcmAccessToken = tokenData.access_token;
+    fcmAccessTokenExpiresAt = now + (tokenData.expires_in || 3600);
+    return cachedFcmAccessToken;
+  } catch (err) {
+    console.error("❌ getGoogleFcmAccessToken error:", err);
+    return null;
+  }
+}
+
+async function sendFcmHttpV1({ env, token, title, body, data, channelId, priority }) {
+  if (!token || token.startsWith("cmf_") || token.length < 20) {
+    console.warn("⚠️ FCM v1: skipping invalid/dummy token:", token);
+    return false;
+  }
+
+  const projectId = env?.FIREBASE_PROJECT_ID || "video-play-1c59f";
+  const accessToken = await getGoogleFcmAccessToken(env);
+  if (!accessToken) {
+    return false;
+  }
+
+  // Convert all data object values to strings (FCM requirement for data payload)
+  const stringifiedData = {};
+  if (data && typeof data === "object") {
+    for (const [k, v] of Object.entries(data)) {
+      stringifiedData[k] = v === null || v === undefined ? "" : String(v);
+    }
+  }
+
+  if (!stringifiedData.title && title) stringifiedData.title = String(title);
+  if (!stringifiedData.body && body) stringifiedData.body = String(body);
+
+  const payload = {
+    message: {
+      token: token,
+      notification: {
+        title: String(title || "HeyEV"),
+        body: String(body || "New message"),
+      },
+      data: stringifiedData,
+      android: {
+        priority: priority || "high",
+        notification: {
+          channel_id: channelId || "chat_messages_channel",
+          sound: "default",
+          click_action: "FLUTTER_NOTIFICATION_CLICK",
+        },
+      },
+    },
+  };
+
+  try {
+    const fcmRes = await fetch(
+      `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify(payload),
+      }
+    );
+
+    if (!fcmRes.ok) {
+      const errBody = await fcmRes.text();
+      console.error("❌ FCM v1 messages:send error:", fcmRes.status, errBody);
+      if (fcmRes.status === 404 || errBody.includes("UNREGISTERED")) {
+        if (env?.DB) {
+          try {
+            await env.DB.prepare("DELETE FROM user_fcm_tokens WHERE fcm_token = ?").bind(token).run();
+          } catch (_) {}
+        }
+      }
+      return false;
+    }
+
+    console.log("✅ [FCM v1 Dispatched Successfully] to token:", token.substring(0, 15) + "...");
+    return true;
+  } catch (err) {
+    console.error("❌ sendFcmHttpV1 exception:", err);
+    return false;
+  }
+}
+
 // ── Main Cloudflare Worker Fetch Handler ────────────────────────────────────
 
 export default {
@@ -2861,52 +3072,32 @@ export default {
 
           if (fcmRow && fcmRow.fcm_token) {
             const fcmToken = fcmRow.fcm_token;
-            let displayBody = text || "New message";
-            if (type === "image") displayBody = "📷 Photo";
-            else if (type === "video") displayBody = "🎥 Video";
-            else if (type === "audio" || type === "voice") displayBody = "🎤 Voice message";
-            else if (type === "call_log") displayBody = "📞 Call";
+            const preview = body.previewText || "";
+            let displayBody = preview || text || "New message";
+            if (type === "image") displayBody = preview || "📷 Photo";
+            else if (type === "video") displayBody = preview || "🎥 Video";
+            else if (type === "audio" || type === "voice") displayBody = preview || "🎤 Voice message";
+            else if (type === "call_log") displayBody = preview || "📞 Call";
 
-            // If an FCM Server Key is configured in app_settings, dispatch via Google FCM API
-            let fcmKey = env?.FCM_SERVER_KEY;
-            if (!fcmKey) {
-              const settingRow = await env.DB.prepare("SELECT value FROM app_settings WHERE key = 'fcm_server_key'").first();
-              if (settingRow) fcmKey = settingRow.value;
-            }
-
-            if (fcmKey) {
-              try {
-                await fetch("https://fcm.googleapis.com/fcm/send", {
-                  method: "POST",
-                  headers: {
-                    "Content-Type": "application/json",
-                    "Authorization": `key=${fcmKey}`,
-                  },
-                  body: JSON.stringify({
-                    to: fcmToken,
-                    priority: "high",
-                    notification: {
-                      title: senderName || "HeyEV",
-                      body: displayBody,
-                      sound: "default",
-                      badge: "1",
-                    },
-                    data: {
-                      type: "chat",
-                      connectionId: chatId,
-                      senderId: senderId,
-                      senderName: senderName || "Friend",
-                      senderPhoto: senderPhoto || "",
-                      text: displayBody,
-                      id: id,
-                      click_action: "FLUTTER_NOTIFICATION_CLICK",
-                    },
-                  }),
-                });
-              } catch (fcmErr) {
-                console.error("FCM dispatch error:", fcmErr);
-              }
-            }
+            // Modern Google FCM HTTP v1 (Supports background, locked screen, and killed state)
+            await sendFcmHttpV1({
+              env,
+              token: fcmToken,
+              title: senderName || "HeyEV",
+              body: displayBody,
+              channelId: "chat_messages_channel",
+              priority: "high",
+              data: {
+                type: "chat",
+                connectionId: chatId,
+                senderId: senderId,
+                senderName: senderName || "Friend",
+                senderPhoto: senderPhoto || "",
+                text: displayBody,
+                id: id,
+                click_action: "FLUTTER_NOTIFICATION_CLICK",
+              },
+            });
           }
         }
 
@@ -3001,49 +3192,208 @@ export default {
             .first();
 
           if (fcmRow && fcmRow.fcm_token) {
-            let fcmKey = env?.FCM_SERVER_KEY;
-            if (!fcmKey) {
-              const settingRow = await env.DB.prepare("SELECT value FROM app_settings WHERE key = 'fcm_server_key'").first();
-              if (settingRow) fcmKey = settingRow.value;
-            }
-
-            if (fcmKey) {
-              try {
-                await fetch("https://fcm.googleapis.com/fcm/send", {
-                  method: "POST",
-                  headers: {
-                    "Content-Type": "application/json",
-                    "Authorization": `key=${fcmKey}`,
-                  },
-                  body: JSON.stringify({
-                    to: fcmRow.fcm_token,
-                    priority: "high",
-                    notification: {
-                      title: callerName || "Incoming Call",
-                      body: isVideo ? "📹 Incoming Video Call..." : "📞 Incoming Voice Call...",
-                      sound: "default",
-                      badge: "1",
-                    },
-                    data: {
-                      type: "call",
-                      callId: callId,
-                      callerId: callerId || "",
-                      callerName: callerName || "Friend",
-                      callerPhoto: callerPhoto || "",
-                      isVideo: String(isVideo === true),
-                      click_action: "FLUTTER_NOTIFICATION_CLICK",
-                    },
-                  }),
-                });
-              } catch (fcmErr) {
-                console.error("Call FCM dispatch error:", fcmErr);
-              }
-            }
+            // Modern Google FCM HTTP v1 (Heads-Up High Priority Call Notification)
+            await sendFcmHttpV1({
+              env,
+              token: fcmRow.fcm_token,
+              title: callerName || "Incoming Call",
+              body: isVideo ? "📹 Incoming Video Call..." : "📞 Incoming Voice Call...",
+              channelId: "incoming_calls_channel",
+              priority: "high",
+              data: {
+                type: "call",
+                callId: callId,
+                callerId: callerId || "",
+                callerName: callerName || "Friend",
+                callerPhoto: callerPhoto || "",
+                isVideo: String(isVideo === true),
+                click_action: "FLUTTER_NOTIFICATION_CLICK",
+              },
+            });
           }
         }
-        return jsonResponse({ success: true, message: "Call push dispatched." });
+        return jsonResponse({ success: true, message: "Call push dispatched via FCM v1." });
       } catch (e) {
-        return errorResponse("Dispatch call push failed: " + e.message, 500);
+        return errorResponse("Send call notification failed: " + e.message, 500);
+      }
+    }
+
+    // POST /api/connect/generate (Register & generate 6-digit connect code on Cloudflare Edge)
+    if (url.pathname === "/api/connect/generate" && method === "POST") {
+      try {
+        const body = await parseRequestBody(request);
+        const { userId, userName, userPhoto } = body;
+        if (!userId) return errorResponse("userId required.");
+
+        let hash = 0;
+        for (let i = 0; i < userId.length; i++) {
+          hash = (hash << 5) - hash + userId.charCodeAt(i);
+          hash |= 0;
+        }
+        const code = String(100000 + Math.abs(hash % 900000));
+        const now = Date.now();
+
+        if (env?.DB) {
+          await env.DB.prepare(
+            "INSERT OR REPLACE INTO connect_codes (code, user_id, user_name, user_photo, updated_at) VALUES (?, ?, ?, ?, ?)"
+          )
+            .bind(code, userId, userName || "", userPhoto || "", now)
+            .run();
+        }
+
+        return jsonResponse({
+          success: true,
+          code: code,
+          userId: userId,
+          userName: userName || "User",
+          userPhoto: userPhoto || "",
+        });
+      } catch (e) {
+        return errorResponse("Generate connect code failed: " + e.message, 500);
+      }
+    }
+
+    // GET /api/connect/resolve (Resolve 6-digit connect code to user profile on Cloudflare Edge)
+    if (url.pathname === "/api/connect/resolve" && method === "GET") {
+      try {
+        const code = url.searchParams.get("code") || url.searchParams.get("userId");
+        if (!code) return errorResponse("code query param required.");
+
+        if (env?.DB) {
+          const row = await env.DB.prepare(
+            "SELECT * FROM connect_codes WHERE code = ? OR user_id = ?"
+          )
+            .bind(code, code)
+            .first();
+
+          if (row) {
+            return jsonResponse({
+              success: true,
+              userId: row.user_id,
+              userName: row.user_name || "Friend",
+              userPhoto: row.user_photo || "",
+              code: row.code,
+            });
+          }
+        }
+
+        return jsonResponse({
+          success: false,
+          message: "Connect code not found.",
+        }, 404);
+      } catch (e) {
+        return errorResponse("Resolve connect code failed: " + e.message, 500);
+      }
+    }
+
+    // POST /api/chat/connections (Permanent cloud backup for user connections)
+    if (url.pathname === "/api/chat/connections" && method === "POST") {
+      try {
+        const body = await parseRequestBody(request);
+        const { userId, connections } = body;
+        if (!userId) return errorResponse("userId required.");
+
+        if (env?.DB) {
+          const jsonStr = typeof connections === "string" ? connections : JSON.stringify(connections || []);
+          await env.DB.prepare(
+            "INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)"
+          )
+            .bind(`user_connections_${userId}`, jsonStr, Date.now())
+            .run();
+        }
+        return jsonResponse({ success: true });
+      } catch (e) {
+        return errorResponse("Save connections failed: " + e.message, 500);
+      }
+    }
+
+    // GET /api/chat/connections?userId=... (Restore user connections on new phone/install)
+    if (url.pathname === "/api/chat/connections" && method === "GET") {
+      try {
+        const userId = url.searchParams.get("userId");
+        if (!userId) return errorResponse("userId query param required.");
+
+        if (env?.DB) {
+          const row = await env.DB.prepare(
+            "SELECT value FROM app_settings WHERE key = ?"
+          )
+            .bind(`user_connections_${userId}`)
+            .first();
+
+          if (row && row.value) {
+            const list = JSON.parse(row.value);
+            return jsonResponse({ success: true, connections: list });
+          }
+        }
+        return jsonResponse({ success: true, connections: [] });
+      } catch (e) {
+        return errorResponse("Get connections failed: " + e.message, 500);
+      }
+    }
+
+    // POST /api/chat/set-fcm-credentials (Configure Firebase Service Account for FCM HTTP v1)
+    if (url.pathname === "/api/chat/set-fcm-credentials" && method === "POST") {
+      try {
+        const body = await parseRequestBody(request);
+        const { serviceAccount, clientEmail, privateKey, projectId } = body;
+
+        let saJsonString = "";
+        if (serviceAccount) {
+          saJsonString = typeof serviceAccount === "string" ? serviceAccount : JSON.stringify(serviceAccount);
+        } else if (clientEmail && privateKey) {
+          saJsonString = JSON.stringify({
+            client_email: clientEmail,
+            private_key: privateKey,
+            project_id: projectId || "video-play-1c59f",
+          });
+        } else {
+          return errorResponse("serviceAccount JSON or clientEmail+privateKey required.");
+        }
+
+        // Verify valid JSON
+        JSON.parse(saJsonString);
+
+        if (env?.DB) {
+          const now = new Date().toISOString();
+          await env.DB.prepare("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)")
+            .bind("firebase_service_account", saJsonString, now)
+            .run();
+        }
+
+        // Invalidate cache
+        cachedFcmAccessToken = null;
+        fcmAccessTokenExpiresAt = 0;
+
+        return jsonResponse({ success: true, message: "FCM Service Account configured successfully!" });
+      } catch (e) {
+        return errorResponse("Set FCM credentials failed: " + e.message, 500);
+      }
+    }
+
+    // GET /api/chat/fcm-status (Check if FCM HTTP v1 is ready)
+    if (url.pathname === "/api/chat/fcm-status" && method === "GET") {
+      try {
+        let hasServiceAccount = !!(env?.FIREBASE_SERVICE_ACCOUNT || (env?.FIREBASE_CLIENT_EMAIL && env?.FIREBASE_PRIVATE_KEY));
+        if (!hasServiceAccount && env?.DB) {
+          const row = await env.DB.prepare("SELECT value FROM app_settings WHERE key = 'firebase_service_account'").first();
+          if (row && row.value) hasServiceAccount = true;
+        }
+
+        let tokenReady = false;
+        if (hasServiceAccount) {
+          const token = await getGoogleFcmAccessToken(env);
+          tokenReady = !!token;
+        }
+
+        return jsonResponse({
+          success: true,
+          fcm_v1_enabled: true,
+          service_account_configured: hasServiceAccount,
+          oauth2_token_ready: tokenReady,
+          project_id: env?.FIREBASE_PROJECT_ID || "video-play-1c59f",
+        });
+      } catch (e) {
+        return errorResponse("Get FCM status failed: " + e.message, 500);
       }
     }
 

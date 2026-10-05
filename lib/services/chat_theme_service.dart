@@ -13,7 +13,14 @@ class ChatThemeModel {
   final Color accentColor;
   final Color bubbleColorMe;
   final Color bubbleColorOther;
+  final Color bubbleTextMe;
+  final Color bubbleTextOther;
+  final Color textPrimary;
+  final Color textSecondary;
+  final Color podBackground;
+  final Color podBorder;
   final IconData icon;
+  final bool isLight;
 
   const ChatThemeModel({
     required this.id,
@@ -24,19 +31,15 @@ class ChatThemeModel {
     required this.accentColor,
     required this.bubbleColorMe,
     required this.bubbleColorOther,
+    this.bubbleTextMe = Colors.white,
+    this.bubbleTextOther = Colors.white,
+    this.textPrimary = Colors.white,
+    this.textSecondary = const Color(0xFF94A3B8),
+    this.podBackground = const Color(0xFF17212B),
+    this.podBorder = const Color(0xFF2B374A),
     required this.icon,
+    this.isLight = false,
   });
-
-  /// Dynamic glass island container background derived from active theme
-  Color get podBackground {
-    final base = gradientColors.isNotEmpty ? gradientColors[1] : const Color(0xFF101822);
-    return Color.alphaBlend(base.withValues(alpha: 0.65), const Color(0xFF0F1722)).withValues(alpha: 0.84);
-  }
-
-  /// Dynamic glass island border derived from active theme
-  Color get podBorder {
-    return Color.alphaBlend(accentColor.withValues(alpha: 0.22), Colors.white.withValues(alpha: 0.10));
-  }
 }
 
 class ChatThemeService extends ChangeNotifier {
@@ -49,11 +52,12 @@ class ChatThemeService extends ChangeNotifier {
   static const String _prefCustomImageKey = 'chat_theme_custom_image_path';
   static const String _prefWallpaperDimKey = 'chat_theme_wallpaper_dim';
 
-  String _currentThemeId = 'midnight';
+  String _currentThemeId = 'obsidian_mauve';
+  bool _hasCustomUserSelection = false;
   bool _isDoodleEnabled = true;
   double _doodleOpacity = 0.025;
   String? _customImagePath;
-  double _wallpaperDim = 0.35; // Default 35% dimming (higher = darker, lower = brighter)
+  double _wallpaperDim = 0.35; // Default 35% dimming
 
   String get currentThemeId => _currentThemeId;
   bool get isDoodleEnabled => _isDoodleEnabled;
@@ -62,6 +66,52 @@ class ChatThemeService extends ChangeNotifier {
   double get wallpaperDim => _wallpaperDim;
 
   static final List<ChatThemeModel> themes = [
+    const ChatThemeModel(
+      id: 'obsidian_mauve',
+      name: 'Obsidian Mauve (Helios Dark)',
+      gradientColors: [
+        Color(0xFF0F1014),
+        Color(0xFF17181F),
+        Color(0xFF1E1524),
+        Color(0xFF0F1014),
+      ],
+      primaryGlow: Color(0xFFC86D9C),
+      secondaryGlow: Color(0xFFE49EC6),
+      accentColor: Color(0xFFC86D9C),
+      bubbleColorMe: Color(0xFFB35787),
+      bubbleColorOther: Color(0xFF1F2029),
+      bubbleTextMe: Colors.white,
+      bubbleTextOther: Color(0xFFF9FAFB),
+      textPrimary: Color(0xFFF9FAFB),
+      textSecondary: Color(0xFF9CA3AF),
+      podBackground: Color(0xFF17181F),
+      podBorder: Color(0xFF2B2D38),
+      icon: Icons.auto_awesome_rounded,
+      isLight: false,
+    ),
+    const ChatThemeModel(
+      id: 'light_cream',
+      name: 'Royal Cream & Blue (Light)',
+      gradientColors: [
+        Color(0xFFFAF3E0),
+        Color(0xFFF6F4F0),
+        Color(0xFFEDE7DC),
+        Color(0xFFF6F4F0),
+      ],
+      primaryGlow: Color(0xFF0047AB),
+      secondaryGlow: Color(0xFF2563EB),
+      accentColor: Color(0xFF0047AB),
+      bubbleColorMe: Color(0xFF0047AB),
+      bubbleColorOther: Color(0xFFFFFFFF),
+      bubbleTextMe: Colors.white,
+      bubbleTextOther: Color(0xFF0A1128),
+      textPrimary: Color(0xFF0A1128),
+      textSecondary: Color(0xFF64748B),
+      podBackground: Color(0xFFFFFFFF),
+      podBorder: Color(0xFFE5DFD3),
+      icon: Icons.light_mode_rounded,
+      isLight: true,
+    ),
     const ChatThemeModel(
       id: 'midnight',
       name: 'Telegram Classic',
@@ -76,7 +126,14 @@ class ChatThemeService extends ChangeNotifier {
       accentColor: Color(0xFF2AABEE),
       bubbleColorMe: Color(0xFF2AABEE),
       bubbleColorOther: Color(0xFF232E3C),
+      bubbleTextMe: Colors.white,
+      bubbleTextOther: Colors.white,
+      textPrimary: Colors.white,
+      textSecondary: Color(0xFF7E90A2),
+      podBackground: Color(0xFF17212B),
+      podBorder: Color(0xFF2B374A),
       icon: Icons.nightlight_round,
+      isLight: false,
     ),
     const ChatThemeModel(
       id: 'emerald',
@@ -92,7 +149,14 @@ class ChatThemeService extends ChangeNotifier {
       accentColor: Color(0xFF10B981),
       bubbleColorMe: Color(0xFF059669),
       bubbleColorOther: Color(0xFF163E32),
+      bubbleTextMe: Colors.white,
+      bubbleTextOther: Colors.white,
+      textPrimary: Colors.white,
+      textSecondary: Color(0xFF6EE7B7),
+      podBackground: Color(0xFF0B231A),
+      podBorder: Color(0xFF1B4D3B),
       icon: Icons.eco_rounded,
+      isLight: false,
     ),
     const ChatThemeModel(
       id: 'cyberpunk',
@@ -108,7 +172,14 @@ class ChatThemeService extends ChangeNotifier {
       accentColor: Color(0xFFA855F7),
       bubbleColorMe: Color(0xFF9333EA),
       bubbleColorOther: Color(0xFF381F59),
+      bubbleTextMe: Colors.white,
+      bubbleTextOther: Colors.white,
+      textPrimary: Colors.white,
+      textSecondary: Color(0xFFC084FC),
+      podBackground: Color(0xFF200F3A),
+      podBorder: Color(0xFF4C1D95),
       icon: Icons.bolt_rounded,
+      isLight: false,
     ),
     const ChatThemeModel(
       id: 'sunset',
@@ -124,7 +195,14 @@ class ChatThemeService extends ChangeNotifier {
       accentColor: Color(0xFFF43F5E),
       bubbleColorMe: Color(0xFFE11D48),
       bubbleColorOther: Color(0xFF4A1C34),
+      bubbleTextMe: Colors.white,
+      bubbleTextOther: Colors.white,
+      textPrimary: Colors.white,
+      textSecondary: Color(0xFFFDA4AF),
+      podBackground: Color(0xFF2A0E1C),
+      podBorder: Color(0xFF5A1E3C),
       icon: Icons.wb_sunny_rounded,
+      isLight: false,
     ),
     const ChatThemeModel(
       id: 'amoled',
@@ -140,7 +218,14 @@ class ChatThemeService extends ChangeNotifier {
       accentColor: Color(0xFF818CF8),
       bubbleColorMe: Color(0xFF4338CA),
       bubbleColorOther: Color(0xFF27272A),
+      bubbleTextMe: Colors.white,
+      bubbleTextOther: Colors.white,
+      textPrimary: Colors.white,
+      textSecondary: Color(0xFFA1A1AA),
+      podBackground: Color(0xFF121214),
+      podBorder: Color(0xFF27272A),
       icon: Icons.dark_mode_rounded,
+      isLight: false,
     ),
     const ChatThemeModel(
       id: 'royal',
@@ -156,7 +241,14 @@ class ChatThemeService extends ChangeNotifier {
       accentColor: Color(0xFF38BDF8),
       bubbleColorMe: Color(0xFF0284C7),
       bubbleColorOther: Color(0xFF1E3A6B),
+      bubbleTextMe: Colors.white,
+      bubbleTextOther: Colors.white,
+      textPrimary: Colors.white,
+      textSecondary: Color(0xFF93C5FD),
+      podBackground: Color(0xFF0D224E),
+      podBorder: Color(0xFF1D4ED8),
       icon: Icons.water_drop_rounded,
+      isLight: false,
     ),
     const ChatThemeModel(
       id: 'coffee',
@@ -172,7 +264,14 @@ class ChatThemeService extends ChangeNotifier {
       accentColor: Color(0xFFF59E0B),
       bubbleColorMe: Color(0xFFB45309),
       bubbleColorOther: Color(0xFF4A3428),
+      bubbleTextMe: Colors.white,
+      bubbleTextOther: Colors.white,
+      textPrimary: Colors.white,
+      textSecondary: Color(0xFFFDE68A),
+      podBackground: Color(0xFF251811),
+      podBorder: Color(0xFF573B2B),
       icon: Icons.coffee_rounded,
+      isLight: false,
     ),
   ];
 
@@ -183,10 +282,25 @@ class ChatThemeService extends ChangeNotifier {
     );
   }
 
-  Future<void> init() async {
+  void syncWithAppTheme(bool isDarkMode) {
+    if (_hasCustomUserSelection) return;
+    final targetThemeId = isDarkMode ? 'obsidian_mauve' : 'light_cream';
+    if (_currentThemeId != targetThemeId) {
+      _currentThemeId = targetThemeId;
+      notifyListeners();
+    }
+  }
+
+  Future<void> init({bool? isDarkMode}) async {
     try {
       final sp = await SharedPreferences.getInstance();
-      _currentThemeId = sp.getString(_prefThemeKey) ?? 'midnight';
+      final savedTheme = sp.getString(_prefThemeKey);
+      if (savedTheme != null && savedTheme.isNotEmpty) {
+        _currentThemeId = savedTheme;
+        _hasCustomUserSelection = true;
+      } else if (isDarkMode != null) {
+        _currentThemeId = isDarkMode ? 'obsidian_mauve' : 'light_cream';
+      }
       _isDoodleEnabled = sp.getBool(_prefDoodleKey) ?? true;
       _doodleOpacity = sp.getDouble(_prefDoodleOpacityKey) ?? 0.025;
       _wallpaperDim = sp.getDouble(_prefWallpaperDimKey) ?? 0.35;
@@ -200,6 +314,7 @@ class ChatThemeService extends ChangeNotifier {
 
   Future<void> setTheme(String themeId) async {
     _currentThemeId = themeId;
+    _hasCustomUserSelection = true;
     notifyListeners();
     try {
       final sp = await SharedPreferences.getInstance();

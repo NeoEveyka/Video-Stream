@@ -33,9 +33,6 @@ import '../watch_party/watch_party_lobby_screen.dart';
 import '../chat/direct_chat_list_screen.dart';
 import '../hd_movies/hd_movies_screen.dart';
 import '../study/study_home_screen.dart';
-import '../study/batch_detail_screen.dart';
-import '../../providers/study_course_provider.dart';
-import '../../models/study_models.dart';
 import 'history_screen.dart';
 
 class HomeFeedScreen extends StatefulWidget {
@@ -367,13 +364,6 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                   const SliverToBoxAdapter(child: SizedBox(height: 4)),
                 ],
 
-                // ── Featured PW Study Courses & Batches ─────────────────────
-                if (!isSearchActive) ...[
-                  const SliverToBoxAdapter(
-                    child: _FeaturedPwBatchesSection(),
-                  ),
-                  const SliverToBoxAdapter(child: SizedBox(height: 6)),
-                ],
 
                 // ── Favourite Channels Section ──────────────────────────────
                 if (!isSearchActive && favouriteChannels.isNotEmpty) ...[
@@ -1978,241 +1968,6 @@ class _BigFeatureCardState extends State<_BigFeatureCard> {
   }
 }
 
-// ── Featured PW Study Courses Section ────────────────────────────────
-class _FeaturedPwBatchesSection extends StatelessWidget {
-  const _FeaturedPwBatchesSection();
-
-  @override
-  Widget build(BuildContext context) {
-    final studyProvider = context.watch<StudyCourseProvider>();
-    final batches = studyProvider.batches;
-
-    if (batches.isEmpty && !studyProvider.isLoading) {
-      return const SizedBox.shrink();
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _SectionHeader(
-          icon: Icons.school_rounded,
-          title: "PW Study Courses & Batches",
-          subtitle: "Live NEET, JEE, Dropper & Class Batches",
-          color: const Color(0xFF6366F1),
-          actionLabel: "View All",
-          actionIcon: Icons.arrow_forward_rounded,
-          onViewAll: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const StudyHomeScreen()),
-          ),
-        ),
-        SizedBox(
-          height: 180,
-          child: studyProvider.isLoading && batches.isEmpty
-              ? ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.only(left: 14, right: 6),
-                  itemCount: 4,
-                  itemBuilder: (_, __) => Container(
-                    width: 220,
-                    margin: const EdgeInsets.only(right: 12, bottom: 6),
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.glassBorder),
-                    ),
-                    child: const Center(
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Color(0xFF6366F1),
-                      ),
-                    ),
-                  ),
-                )
-              : ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.only(left: 14, right: 6),
-                  itemCount: batches.take(12).length,
-                  itemBuilder: (context, index) {
-                    final batch = batches[index];
-                    return _PwBatchCard(
-                      batch: batch,
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => BatchDetailScreen(batch: batch),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-        ),
-        const SizedBox(height: 6),
-      ],
-    );
-  }
-}
-
-class _PwBatchCard extends StatefulWidget {
-  final StudyBatch batch;
-  final VoidCallback onTap;
-
-  const _PwBatchCard({required this.batch, required this.onTap});
-
-  @override
-  State<_PwBatchCard> createState() => _PwBatchCardState();
-}
-
-class _PwBatchCardState extends State<_PwBatchCard> {
-  bool _isHovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final batch = widget.batch;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
-          transform: _isHovered
-              ? Matrix4.translationValues(0.0, -4.0, 0.0)
-              : Matrix4.identity(),
-          width: 220,
-          margin: const EdgeInsets.only(right: 12, bottom: 6),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            color: AppColors.cardBg,
-            border: Border.all(
-              color: _isHovered
-                  ? const Color(0xFF6366F1).withValues(alpha: 0.8)
-                  : AppColors.glassBorder,
-              width: _isHovered ? 1.4 : 1.0,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: _isHovered
-                    ? const Color(0xFF6366F1).withValues(alpha: 0.25)
-                    : AppColors.shadowColor,
-                blurRadius: _isHovered ? 12 : 8,
-                offset: _isHovered ? const Offset(0, 6) : const Offset(0, 3),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      FastNetworkImage(
-                        imageUrl: batch.thumbnail,
-                        fit: BoxFit.cover,
-                        memCacheWidth: 400,
-                      ),
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.transparent,
-                              Colors.black.withValues(alpha: 0.75),
-                            ],
-                            stops: const [0.4, 1.0],
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        top: 8,
-                        left: 8,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF6366F1),
-                            borderRadius: BorderRadius.circular(8),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.4),
-                                blurRadius: 4,
-                              ),
-                            ],
-                          ),
-                          child: Text(
-                            batch.category,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        bottom: 6,
-                        left: 8,
-                        right: 8,
-                        child: Row(
-                          children: [
-                            const Icon(Icons.language_rounded, color: Colors.white70, size: 12),
-                            const SizedBox(width: 4),
-                            Text(
-                              batch.language,
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 10,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        batch.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: _isHovered ? const Color(0xFF818CF8) : AppColors.textPrimary,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        batch.instructor.isNotEmpty ? batch.instructor : "PW Star Faculty",
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: AppColors.textSecondary,
-                          fontSize: 10.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 // ── Instagram-Style Story Bar Component ──────────────────────────────
 class _InstagramStoryBar extends StatefulWidget {
@@ -2785,58 +2540,14 @@ class _StylishHeyEVTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Text(
-          "Hey",
-          style: GoogleFonts.syne(
-            fontSize: 22.5,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.4,
-            color: AppColors.textPrimary,
-          ),
-        ),
-        ShaderMask(
-          blendMode: BlendMode.srcIn,
-          shaderCallback: (bounds) => const LinearGradient(
-            colors: [
-              Color(0xFF38BDF8),
-              Color(0xFF818CF8),
-              Color(0xFFC084FC),
-            ],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ).createShader(bounds),
-          child: Text(
-            "EV",
-            style: GoogleFonts.syne(
-              fontSize: 24,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 0.8,
-            ),
-          ),
-        ),
-        Container(
-          margin: const EdgeInsets.only(left: 3.5, bottom: 8),
-          width: 5,
-          height: 5,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: const LinearGradient(
-              colors: [Color(0xFF38BDF8), Color(0xFFC084FC)],
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF38BDF8).withValues(alpha: 0.8),
-                blurRadius: 6,
-                spreadRadius: 1,
-              ),
-            ],
-          ),
-        ),
-      ],
+    return Text(
+      "HeyEV",
+      style: GoogleFonts.originalSurfer(
+        fontSize: 24,
+        fontWeight: FontWeight.bold,
+        letterSpacing: 0.5,
+        color: AppColors.textPrimary,
+      ),
     );
   }
 }

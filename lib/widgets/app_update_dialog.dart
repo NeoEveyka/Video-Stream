@@ -1,9 +1,8 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../models/app_update_model.dart';
 import '../services/app_update_service.dart';
 import '../utils/constants.dart';
+import '../views/profile/sub_screens/app_update_screen.dart';
 
 /// Shows modern glassmorphic in-app update dialog
 Future<void> showAppUpdateDialog(
@@ -41,8 +40,26 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
   int _receivedBytes = 0;
   int _totalBytes = 0;
   String _speedText = '0 KB/s';
+  String _timeRemaining = '--';
   String? _errorMessage;
   bool _isComplete = false;
+  String? _downloadedFilePath;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkExistingCache();
+  }
+
+  Future<void> _checkExistingCache() async {
+    final cached = await AppUpdateService.instance.getCachedInstallerPath(widget.update);
+    if (cached != null && mounted) {
+      setState(() {
+        _downloadedFilePath = cached;
+        _isComplete = true;
+      });
+    }
+  }
 
   void _startDownload() {
     setState(() {
@@ -54,13 +71,14 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
 
     AppUpdateService.instance.downloadAndInstall(
       update: widget.update,
-      onProgress: (progress, received, total, speed) {
+      onProgress: (progress, received, total, speed, remaining) {
         if (mounted) {
           setState(() {
             _progress = progress;
             _receivedBytes = received;
             _totalBytes = total;
             _speedText = speed;
+            _timeRemaining = remaining;
           });
         }
       },
@@ -77,6 +95,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
           setState(() {
             _isDownloading = false;
             _isComplete = true;
+            _downloadedFilePath = filePath;
           });
         }
       },
@@ -87,8 +106,6 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
   Widget build(BuildContext context) {
     final update = widget.update;
     final formattedSize = update.formattedSize;
-    final isAndroid = Platform.isAndroid;
-    final isWindows = Platform.isWindows;
 
     return PopScope(
       canPop: !widget.isMandatory && !_isDownloading,
@@ -140,8 +157,8 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                   child: Row(
                     children: [
                       Container(
-                        width: 52,
-                        height: 52,
+                        width: 50,
+                        height: 50,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           gradient: const LinearGradient(
@@ -161,7 +178,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                           child: Icon(
                             Icons.system_update_alt_rounded,
                             color: Colors.white,
-                            size: 28,
+                            size: 26,
                           ),
                         ),
                       ),
@@ -199,23 +216,26 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                                 ),
                                 const Padding(
                                   padding: EdgeInsets.symmetric(horizontal: 6),
-                                  child: Icon(Icons.arrow_forward_rounded, color: Color(0xFF2AABEE), size: 14),
+                                  child: Icon(
+                                    Icons.arrow_forward_rounded,
+                                    color: Color(0xFF2AABEE),
+                                    size: 13,
+                                  ),
                                 ),
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFF2AABEE).withValues(alpha: 0.25),
+                                    color: const Color(0xFF2AABEE).withValues(alpha: 0.2),
                                     borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
-                                      color: const Color(0xFF2AABEE),
-                                      width: 0.8,
+                                      color: const Color(0xFF2AABEE).withValues(alpha: 0.5),
                                     ),
                                   ),
                                   child: Text(
                                     "v${update.version}",
                                     style: const TextStyle(
                                       color: Color(0xFF2AABEE),
-                                      fontSize: 11.5,
+                                      fontSize: 11,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
@@ -228,251 +248,278 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                       if (!widget.isMandatory && !_isDownloading)
                         IconButton(
                           icon: const Icon(Icons.close_rounded, color: Colors.white60, size: 20),
-                          onPressed: () => Navigator.pop(context),
+                          onPressed: () => Navigator.of(context).pop(),
                         ),
                     ],
                   ),
                 ),
 
-                const Divider(height: 1, thickness: 1, color: Color(0xFF232E3C)),
-
-                // ── Body Content: Changelog / Progress ──────────────────────
+                // ── Update Content Body ─────────────────────────────────────
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Release Title & File Info Row
+                      // Release title & tags
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Expanded(
                             child: Text(
                               update.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 color: Colors.white,
-                                fontSize: 14.5,
                                 fontWeight: FontWeight.bold,
+                                fontSize: 14.5,
                               ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                           if (formattedSize.isNotEmpty)
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF10B981).withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: const Color(0xFF10B981).withValues(alpha: 0.4),
-                                  width: 0.8,
-                                ),
+                                color: Colors.white.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
                                 formattedSize,
                                 style: const TextStyle(
-                                  color: Color(0xFF10B981),
+                                  color: Colors.white70,
                                   fontSize: 11,
-                                  fontWeight: FontWeight.bold,
+                                  fontWeight: FontWeight.w500,
                                 ),
                               ),
                             ),
                         ],
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
 
                       // What's New Box
-                      if (update.releaseNotes.isNotEmpty) ...[
-                        const Text(
-                          "What's New in this Version:",
-                          style: TextStyle(
-                            color: Color(0xFF8E9BAE),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
+                      Container(
+                        constraints: const BoxConstraints(maxHeight: 140),
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0F1820),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.06),
                           ),
                         ),
-                        const SizedBox(height: 6),
-                        Container(
-                          constraints: const BoxConstraints(maxHeight: 140),
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF0E1621),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
-                          ),
-                          child: SingleChildScrollView(
-                            child: Text(
-                              update.releaseNotes,
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 12.5,
-                                height: 1.4,
-                              ),
-                            ),
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: update.cleanNotesLines.map((line) {
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 5),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Padding(
+                                      padding: EdgeInsets.only(top: 4, right: 6),
+                                      child: Icon(
+                                        Icons.check_circle_outline_rounded,
+                                        size: 12,
+                                        color: Color(0xFF2AABEE),
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: Text(
+                                        line,
+                                        style: const TextStyle(
+                                          color: Colors.white70,
+                                          fontSize: 12,
+                                          height: 1.35,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }).toList(),
                           ),
                         ),
-                        const SizedBox(height: 14),
-                      ],
+                      ),
+                      const SizedBox(height: 16),
 
-                      // Downloading Progress State
+                      // Progress Bar or Error
                       if (_isDownloading) ...[
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text(
-                              "Downloading update (${(_progress * 100).toStringAsFixed(0)}%)...",
-                              style: const TextStyle(
-                                color: Color(0xFF2AABEE),
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.bold,
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  "Downloading APK... ${_speedText.isNotEmpty ? '($_speedText)' : ''}",
+                                  style: const TextStyle(
+                                    color: Color(0xFF2AABEE),
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  "${(_progress * 100).toStringAsFixed(0)}%",
+                                  style: const TextStyle(
+                                    color: Color(0xFF2AABEE),
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: LinearProgressIndicator(
+                                value: _progress > 0 ? _progress : null,
+                                minHeight: 8,
+                                backgroundColor: Colors.white12,
+                                valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF2AABEE)),
                               ),
                             ),
-                            Text(
-                              _speedText,
-                              style: const TextStyle(
-                                color: Colors.white54,
-                                fontSize: 11.5,
-                              ),
+                            const SizedBox(height: 4),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  "${(_receivedBytes / (1024 * 1024)).toStringAsFixed(1)} MB / ${_totalBytes > 0 ? (_totalBytes / (1024 * 1024)).toStringAsFixed(1) : '??'} MB",
+                                  style: const TextStyle(color: Colors.white60, fontSize: 11),
+                                ),
+                                if (_timeRemaining.isNotEmpty && _timeRemaining != '--')
+                                  Text(
+                                    _timeRemaining,
+                                    style: const TextStyle(color: Colors.white54, fontSize: 11),
+                                  ),
+                              ],
                             ),
                           ],
                         ),
-                        const SizedBox(height: 8),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(6),
-                          child: LinearProgressIndicator(
-                            value: _progress > 0 ? _progress : null,
-                            backgroundColor: const Color(0xFF232E3C),
-                            valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF2AABEE)),
-                            minHeight: 8,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        if (_totalBytes > 0)
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: Text(
-                              "${(_receivedBytes / (1024 * 1024)).toStringAsFixed(1)} MB / ${(_totalBytes / (1024 * 1024)).toStringAsFixed(1)} MB",
-                              style: const TextStyle(color: Colors.white38, fontSize: 10.5),
-                            ),
-                          ),
-                      ],
-
-                      // Error message if any
-                      if (_errorMessage != null) ...[
+                        const SizedBox(height: 12),
+                      ] else if (_isComplete) ...[
                         Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEF4444).withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0xFFEF4444).withValues(alpha: 0.4)),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.error_outline_rounded, color: Color(0xFFEF4444), size: 16),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  "Download failed: $_errorMessage",
-                                  style: const TextStyle(color: Color(0xFFEF4444), fontSize: 11.5),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                      ],
-
-                      // Complete state
-                      if (_isComplete) ...[
-                        Container(
-                          padding: const EdgeInsets.all(10),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                           decoration: BoxDecoration(
                             color: const Color(0xFF10B981).withValues(alpha: 0.15),
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.4)),
+                            border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.3)),
                           ),
                           child: const Row(
                             children: [
-                              Icon(Icons.check_circle_outline_rounded, color: Color(0xFF10B981), size: 18),
+                              Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 18),
                               SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  "Downloaded! Launching installer...",
-                                  style: TextStyle(color: Color(0xFF10B981), fontSize: 12, fontWeight: FontWeight.bold),
+                                  "Download complete! Package is ready to install.",
+                                  style: TextStyle(
+                                    color: Color(0xFF10B981),
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        const SizedBox(height: 10),
-                      ],
-                    ],
-                  ),
-                ),
-
-                const Divider(height: 1, thickness: 1, color: Color(0xFF232E3C)),
-
-                // ── Action Buttons ──────────────────────────────────────────
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                  child: Row(
-                    children: [
-                      if (!widget.isMandatory && !_isDownloading) ...[
-                        TextButton(
-                          onPressed: () {
-                            AppUpdateService.instance.ignoreVersion(update.version);
-                            Navigator.pop(context);
-                          },
-                          child: const Text(
-                            "Later",
-                            style: TextStyle(color: Color(0xFF8E9BAE), fontSize: 13),
+                        const SizedBox(height: 12),
+                      ] else if (_errorMessage != null) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEF4444).withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFEF4444).withValues(alpha: 0.3)),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.error_outline_rounded, color: Color(0xFFEF4444), size: 18),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _errorMessage!,
+                                  style: const TextStyle(color: Color(0xFFEF4444), fontSize: 11.5),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(height: 12),
                       ],
 
-                      // GitHub link fallback button
-                      IconButton(
-                        tooltip: "View on GitHub",
-                        icon: const Icon(Icons.open_in_new_rounded, color: Colors.white54, size: 18),
-                        onPressed: () => launchUrl(Uri.parse(update.releaseWebUrl), mode: LaunchMode.externalApplication),
-                      ),
-
-                      const Spacer(),
-
-                      // Primary Action: Download & Install
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF2AABEE),
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                          elevation: 3,
-                          shadowColor: const Color(0xFF2AABEE).withValues(alpha: 0.4),
+                      // Action Buttons
+                      if (_isComplete) ...[
+                        ElevatedButton.icon(
+                          icon: const Icon(Icons.system_update_rounded, size: 20),
+                          label: const Text(
+                            "Install Update Now",
+                            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF10B981),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            minimumSize: const Size(double.infinity, 46),
+                          ),
+                          onPressed: () {
+                            if (_downloadedFilePath != null) {
+                              AppUpdateService.instance.installDownloadedUpdate(_downloadedFilePath!);
+                            }
+                          },
                         ),
-                        icon: _isDownloading
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                              )
-                            : Icon(
-                                _isComplete
-                                    ? Icons.install_mobile_rounded
-                                    : (isAndroid
-                                        ? Icons.download_rounded
-                                        : (isWindows ? Icons.system_update_rounded : Icons.open_in_browser_rounded)),
-                                size: 18,
-                              ),
-                        label: Text(
-                          _isDownloading
-                              ? "Downloading..."
-                              : (_isComplete ? "Install Again" : "Update Now"),
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                      ] else ...[
+                        ElevatedButton.icon(
+                          icon: Icon(
+                            _isDownloading ? Icons.downloading_rounded : Icons.download_rounded,
+                            size: 19,
+                          ),
+                          label: Text(
+                            _isDownloading ? "Downloading..." : "Download & Install Now",
+                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF2AABEE),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            minimumSize: const Size(double.infinity, 46),
+                          ),
+                          onPressed: _isDownloading ? null : _startDownload,
                         ),
-                        onPressed: _isDownloading ? null : _startDownload,
+                      ],
+                      const SizedBox(height: 8),
+
+                      // Full Screen & Details Link
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          TextButton.icon(
+                            icon: const Icon(Icons.open_in_full_rounded, size: 14),
+                            label: const Text("Full Update Screen", style: TextStyle(fontSize: 12)),
+                            style: TextButton.styleFrom(foregroundColor: const Color(0xFF2AABEE)),
+                            onPressed: () {
+                              Navigator.of(context).pop();
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => const AppUpdateScreen(),
+                                ),
+                              );
+                            },
+                          ),
+                          if (!widget.isMandatory)
+                            TextButton(
+                              style: TextButton.styleFrom(foregroundColor: Colors.white54),
+                              onPressed: () {
+                                AppUpdateService.instance.ignoreVersion(update.version);
+                                Navigator.of(context).pop();
+                              },
+                              child: const Text("Skip", style: TextStyle(fontSize: 12)),
+                            ),
+                        ],
                       ),
                     ],
                   ),

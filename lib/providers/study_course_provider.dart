@@ -29,8 +29,16 @@ class StudyCourseProvider extends ChangeNotifier {
   int get userXp => _userXp;
 
   List<StudyBatch> get enrolledBatches {
-    final enrolledIds = _progressService.enrolledBatchIds;
-    return _batches.where((b) => enrolledIds.contains(b.id)).toList();
+    final Map<String, StudyBatch> map = {};
+    for (final b in _progressService.savedEnrolledBatches) {
+      map[b.id] = b;
+    }
+    for (final b in _batches) {
+      if (_progressService.isBatchEnrolled(b.id)) {
+        map[b.id] = b;
+      }
+    }
+    return map.values.toList();
   }
 
   bool isBatchEnrolled(String batchId) {
@@ -38,7 +46,7 @@ class StudyCourseProvider extends ChangeNotifier {
   }
 
   Future<void> enrollBatch(StudyBatch batch) async {
-    await _progressService.enrollBatch(batch.id);
+    await _progressService.enrollBatch(batch);
     _userXp += 25; // Reward XP for enrolling
     notifyListeners();
   }
@@ -67,9 +75,8 @@ class StudyCourseProvider extends ChangeNotifier {
     await _progressService.init();
     await loadBatches();
     loadRecentSessions();
-    // Default enroll the first batch if empty so user has demo batches right away
     if (_progressService.enrolledBatchIds.isEmpty && _batches.isNotEmpty) {
-      await _progressService.enrollBatch(_batches.first.id);
+      await _progressService.enrollBatch(_batches.first);
     }
   }
 

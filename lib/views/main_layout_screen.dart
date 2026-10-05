@@ -72,14 +72,14 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
       const WalletScreen(),
       const StudyHomeScreen(),
     ];
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       final user = context.read<AuthProvider>().userModel;
       context.read<LinkProvider>().listenToStreams(user.uid);
       context.read<AlbumProvider>().listenToAlbumStreams(user.uid);
       context.read<DirectCallProvider>().init(user);
       context.read<DirectChatProvider>().init(user);
-      AppNotificationService.requestPermission();
-      AppNotificationService.syncFCMToken(user.uid);
+      await AppNotificationService.requestPermission();
+      await AppNotificationService.syncFCMToken(user.uid);
       _initSharingListener();
       _checkAppUpdates();
     });
@@ -89,6 +89,9 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
     Future.delayed(const Duration(seconds: 3), () async {
       if (!mounted) return;
       try {
+        final enabled = await AppUpdateService.instance.isAutoCheckEnabled();
+        if (!enabled) return;
+
         final update = await AppUpdateService.instance.checkForUpdate();
         if (update != null && mounted) {
           showAppUpdateDialog(context, update: update);

@@ -116,46 +116,10 @@ class DirectChatProvider extends ChangeNotifier {
     _connectionsSubscription?.cancel();
     _connectionsSubscription =
         _chatService.streamUserConnections(_currentUser!.uid).listen((conns) {
-      // Trigger Phone System Notification on new incoming messages
-      if (!_isFirstConnectionsLoad && _currentUser != null) {
-        for (var conn in conns) {
-          final isFromOther = conn.lastMessageSenderId.isNotEmpty &&
-              conn.lastMessageSenderId != _currentUser!.uid;
-          final lastSeen = _lastSeenMessageTimes[conn.connectionId];
-          final isNewMessage =
-              lastSeen == null || conn.lastMessageTime.isAfter(lastSeen);
-
-          if (isFromOther && isNewMessage && conn.lastMessage.isNotEmpty) {
-            if (_activeChatId != conn.connectionId && !isChatMuted(conn.connectionId)) {
-              final otherName = conn.getOtherUserName(_currentUser!.uid);
-              final unreadCount = conn.getUnreadCount(_currentUser!.uid);
-
-              if (conn.isIncomingRequest(_currentUser!.uid)) {
-                AppNotificationService.showAppNotification(
-                  title: "👋 New Friend Request",
-                  body: "$otherName sent you a connection request",
-                  payload: jsonEncode({'type': 'chat', 'connectionId': conn.connectionId}),
-                );
-              } else {
-                AppNotificationService.showMessageNotification(
-                  connectionId: conn.connectionId,
-                  senderName: otherName,
-                  senderId: conn.getOtherUserId(_currentUser!.uid),
-                  messageText: conn.lastMessage,
-                  senderPhoto: conn.getOtherUserPhoto(_currentUser!.uid),
-                  unreadCount: unreadCount > 0 ? unreadCount : 1,
-                );
-              }
-            }
-          }
-        }
-      }
-
       for (var conn in conns) {
         _lastSeenMessageTimes[conn.connectionId] = conn.lastMessageTime;
       }
       _isFirstConnectionsLoad = false;
-
       _connections = conns;
       notifyListeners();
     });

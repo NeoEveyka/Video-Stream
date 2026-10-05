@@ -93,11 +93,14 @@ class DirectChatMessageModel {
     return {
       'id': id,
       'chatId': chatId,
+      'connectionId': chatId,
       'senderId': senderId,
       'senderName': senderName,
       'senderPhoto': senderPhoto,
       'receiverId': receiverId,
+      'recipientId': receiverId,
       'text': text,
+      'encryptedText': text,
       'type': type.name,
       'mediaUrl': mediaUrl,
       'localFilePath': localFilePath,
@@ -105,7 +108,8 @@ class DirectChatMessageModel {
       'mediaDurationSeconds': mediaDurationSeconds,
       'fileSizeBytes': fileSizeBytes,
       'status': status.name,
-      'timestamp': timestamp.toIso8601String(),
+      'timestamp': timestamp.millisecondsSinceEpoch,
+      'createdAt': timestamp.millisecondsSinceEpoch,
       'replyToMessageId': replyToMessageId,
       'replyToText': replyToText,
       'replyToSenderName': replyToSenderName,
@@ -117,23 +121,38 @@ class DirectChatMessageModel {
 
   factory DirectChatMessageModel.fromMap(
       Map<String, dynamic> map, String docId) {
-    DateTime parseTime(dynamic val) {
-      if (val is String) {
-        final parsed = DateTime.tryParse(val);
-        if (parsed != null && parsed.year > 1971) return parsed;
+    DateTime parseTime(dynamic val, [String? fallbackId]) {
+      if (val != null) {
+        if (val is String) {
+          final trimmed = val.trim();
+          final parsed = DateTime.tryParse(trimmed);
+          if (parsed != null && parsed.year > 1971) return parsed;
+          final numVal = num.tryParse(trimmed);
+          if (numVal != null && numVal > 0) {
+            final ms = numVal.toInt() < 10000000000 ? numVal.toInt() * 1000 : numVal.toInt();
+            final dt = DateTime.fromMillisecondsSinceEpoch(ms);
+            if (dt.year > 1971) return dt;
+          }
+        } else if (val is num && val > 0) {
+          final ms = val.toInt() < 10000000000 ? val.toInt() * 1000 : val.toInt();
+          final dt = DateTime.fromMillisecondsSinceEpoch(ms);
+          if (dt.year > 1971) return dt;
+        }
       }
-      if (val is int && val > 0) {
-        // Guard: if value looks like Unix seconds (< year 2100 in seconds = 4102444800)
-        // then multiply by 1000 to convert to ms. Otherwise treat as ms directly.
-        final ms = val < 10000000000 ? val * 1000 : val;
-        final dt = DateTime.fromMillisecondsSinceEpoch(ms);
-        if (dt.year > 1971) return dt;
+
+      // Check if message ID has embedded timestamp (e.g. "uid_1728054000000_...")
+      if (fallbackId != null && fallbackId.contains('_')) {
+        final parts = fallbackId.split('_');
+        for (final p in parts) {
+          final n = num.tryParse(p);
+          if (n != null && n > 1000000000) {
+            final ms = n.toInt() < 10000000000 ? n.toInt() * 1000 : n.toInt();
+            final dt = DateTime.fromMillisecondsSinceEpoch(ms);
+            if (dt.year > 1971 && dt.year < 2100) return dt;
+          }
+        }
       }
-      if (val is num && val > 0) {
-        final ms = val.toInt() < 10000000000 ? val.toInt() * 1000 : val.toInt();
-        final dt = DateTime.fromMillisecondsSinceEpoch(ms);
-        if (dt.year > 1971) return dt;
-      }
+
       return DateTime.now();
     }
 
@@ -187,12 +206,26 @@ class DirectChatMessageModel {
     }
 
     final id = docId.isNotEmpty ? docId : (map['id']?.toString() ?? '');
-    // Support both 'text' and 'content' (D1 offline queue may use different column name)
-    final rawText = map['text']?.toString() ??
-        map['content']?.toString() ??
-        map['encryptedText']?.toString() ??
-        map['encrypted_text']?.toString() ??
-        '';
+    String extractText() {
+      for (final key in [
+        'text',
+        'content',
+        'message',
+        'body',
+        'previewText',
+        'preview_text',
+        'encryptedText',
+        'encrypted_text',
+      ]) {
+        final val = map[key]?.toString();
+        if (val != null && val.trim().isNotEmpty) {
+          return val;
+        }
+      }
+      return '';
+    }
+
+    final rawText = extractText();
     final rawReceiver = map['receiverId']?.toString() ??
         map['recipientId']?.toString() ??
         map['recipient_id']?.toString() ??
@@ -224,7 +257,17 @@ class DirectChatMessageModel {
           map['file_size_bytes']?.toString() ??
           ''),
       status: parseStatus(map['status']?.toString()),
-      timestamp: parseTime(map['timestamp'] ?? map['createdAt'] ?? map['created_at']),
+      timestamp: parseTime(
+        map['timestamp'] ??
+            map['sentAt'] ??
+            map['sent_at'] ??
+            map['sentTime'] ??
+            map['sent_time'] ??
+            map['time'] ??
+            map['createdAt'] ??
+            map['created_at'],
+        id,
+      ),
       replyToMessageId: map['replyToMessageId']?.toString() ??
           map['reply_to_message_id']?.toString() ??
           map['replyToId']?.toString(),

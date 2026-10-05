@@ -6,10 +6,24 @@ import 'package:flutter/foundation.dart';
 class ChatEncryptionService {
   static const String _appMasterSalt = "LinkStream_E2EE_Secure_Salt_2026";
 
+  /// Helper to normalize connection IDs to canonical alphabetical order
+  static String _normalizeKeyString(String connectionId) {
+    final trimmed = connectionId.trim();
+    if (trimmed.contains('_')) {
+      final parts = trimmed.split('_');
+      if (parts.length == 2 && parts[0].isNotEmpty && parts[1].isNotEmpty) {
+        final sorted = [parts[0], parts[1]]..sort();
+        return "${sorted[0]}_${sorted[1]}";
+      }
+    }
+    return trimmed;
+  }
+
   /// Derive a 256-bit AES Key uniquely for a 1-to-1 chat connection
   static enc.Key deriveChatKey(String connectionId) {
+    final normalized = _normalizeKeyString(connectionId);
     // Generate deterministic 32-byte key from connectionId + master salt
-    final keyBytes = sha256.convert(utf8.encode("$connectionId:$_appMasterSalt")).bytes;
+    final keyBytes = sha256.convert(utf8.encode("$normalized:$_appMasterSalt")).bytes;
     return enc.Key(Uint8List.fromList(keyBytes));
   }
 
@@ -42,10 +56,19 @@ class ChatEncryptionService {
 
       final iv = enc.IV.fromBase64(parts[0]);
       final encrypted = enc.Encrypted.fromBase64(parts[1]);
-      final key = deriveChatKey(connectionId);
-      final encrypter = enc.Encrypter(enc.AES(key, mode: enc.AESMode.cbc));
 
-      return encrypter.decrypt(encrypted, iv: iv);
+      // 1. Try with normalized canonical key
+      try {
+        final key = deriveChatKey(connectionId);
+        final encrypter = enc.Encrypter(enc.AES(key, mode: enc.AESMode.cbc));
+        return encrypter.decrypt(encrypted, iv: iv);
+      } catch (_) {
+        // 2. Fallback: try with raw un-normalized key
+        final rawKeyBytes = sha256.convert(utf8.encode("$connectionId:$_appMasterSalt")).bytes;
+        final rawKey = enc.Key(Uint8List.fromList(rawKeyBytes));
+        final rawEncrypter = enc.Encrypter(enc.AES(rawKey, mode: enc.AESMode.cbc));
+        return rawEncrypter.decrypt(encrypted, iv: iv);
+      }
     } catch (e) {
       // If decryption fails (e.g. plain text legacy message), return original
       return cipherPayload;

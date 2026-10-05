@@ -5,17 +5,18 @@ import '../../../../models/link_model.dart';
 import '../../../../models/study_models.dart';
 import '../../../../providers/auth_provider.dart';
 import '../../../../providers/study_course_provider.dart';
+import '../../../../services/study_key_service.dart';
 import '../../../player/video_player_screen.dart';
 import '../pw_thor_sidebar.dart';
 import '../pw_thor_theme.dart';
 import '../pw_thor_top_bar.dart';
+import 'pw_thor_key_screen.dart';
 
 enum PWThorContentTab {
   lectures,
   notes,
   dppQuiz,
   dppPdf,
-  dppVideo,
 }
 
 class PWThorChapterContentView extends StatefulWidget {
@@ -75,28 +76,99 @@ class _PWThorChapterContentViewState extends State<PWThorChapterContentView> {
   List<StudyLecture> _getDisplayLectures() {
     if (_lectures.isNotEmpty) return _lectures;
 
-    // Fallback template lectures matching Screenshot 2
-    return List.generate(9, (index) {
-      final int num = 9 - index;
+    final fallbackThumb = widget.batch.thumbnail.isNotEmpty
+        ? widget.batch.thumbnail
+        : "https://images.unsplash.com/photo-1532094349884-543bc11b234d?auto=format&fit=crop&w=800&q=80";
+
+    return List.generate(8, (index) {
+      final int num = index + 1;
       final String numStr = num < 10 ? '0$num' : '$num';
-      final String partStr = num < 10 ? '0$num' : '$num';
-      final String prevPartStr = (num - 1) < 10 ? '0${num - 1}' : '${num - 1}';
 
       return StudyLecture(
         id: 'lec_$num',
         lectureNumber: num,
-        title: "${widget.chapter.title} $numStr : Basic Concepts (Part $partStr) and Questions (Part $prevPartStr)",
-        duration: "02:${14 + (index % 5)}:${20 + (index * 4) % 60}",
-        durationSeconds: 7200 + index * 60,
-        date: "${21 - (index ~/ 2)} Mar 2026",
-        teacher: widget.subject.teacher.isNotEmpty ? widget.subject.teacher : "By Nitin Sir",
+        title: "${widget.chapter.title} : Lecture $numStr (Concepts & Questions)",
+        duration: "01:${30 + (index * 7) % 30}:${20 + (index * 4) % 40}",
+        durationSeconds: 5400 + index * 120,
+        date: "2026-04-${10 + num}",
+        teacher: widget.subject.teacher.isNotEmpty ? widget.subject.teacher : "Sunil Keswani Sir",
         videoUrl: "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
-        thumbnail: "https://images.unsplash.com/photo-1577896851231-70ef18881754?auto=format&fit=crop&w=600&q=80",
+        thumbnail: fallbackThumb,
       );
     });
   }
 
-  void _playLecture(StudyLecture lecture) {
+  Future<void> _playLecture(StudyLecture lecture) async {
+    final keyInfo = await StudyKeyService.instance.getActiveKeyInfo();
+    if (!keyInfo.isValid && mounted) {
+      // Key expired prompt
+      showModalBottomSheet(
+        context: context,
+        backgroundColor: PWThorColors.surfaceCard,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        builder: (ctx) => Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: const [
+                  Icon(Icons.key_off_rounded, color: Color(0xFFEF4444), size: 24),
+                  SizedBox(width: 10),
+                  Text(
+                    "24h Study Pass Expired",
+                    style: TextStyle(
+                      color: PWThorColors.textPrimary,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                "Aapka 24-Hour Study Pass expire ho gaya hai. Ek baar key generate karne par sabhi users bina rukavat agle 24 ghante tak stream kar payenge.",
+                style: TextStyle(
+                  color: PWThorColors.textSecondary,
+                  fontSize: 13,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 18),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF10B981),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const PWThorKeyScreen()),
+                    );
+                  },
+                  icon: const Icon(Icons.bolt_rounded, size: 20),
+                  label: const Text(
+                    "Generate / Activate 24h Key Now",
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      return;
+    }
+
+    if (!mounted) return;
     final user = context.read<AuthProvider>().userModel;
     final studyProvider = context.read<StudyCourseProvider>();
 
@@ -108,32 +180,42 @@ class _PWThorChapterContentViewState extends State<PWThorChapterContentView> {
       lectureTitle: lecture.title,
       batchTitle: widget.batch.title,
       watchedSeconds: 15,
-      totalSeconds: lecture.durationSeconds > 0 ? lecture.durationSeconds : 7200,
+      totalSeconds: lecture.durationSeconds > 0 ? lecture.durationSeconds : 5400,
     );
+
+    String effectivePlayUrl = lecture.videoUrl;
+    if (effectivePlayUrl.contains('pwthor.live/watch') && effectivePlayUrl.contains('VideoUrl=')) {
+      try {
+        final parsed = Uri.parse(effectivePlayUrl);
+        final vParam = parsed.queryParameters['VideoUrl'] ?? parsed.queryParameters['videoUrl'];
+        if (vParam != null && vParam.isNotEmpty && (vParam.startsWith('http') || vParam.contains('.m3u8') || vParam.contains('.mp4'))) {
+          effectivePlayUrl = vParam;
+        }
+      } catch (_) {}
+    }
 
     final linkModel = LinkModel(
       id: 'pw_${lecture.id}',
       title: lecture.title,
-      originalUrl: lecture.videoUrl,
-      extractedMp4Url: lecture.videoUrl,
+      originalUrl: effectivePlayUrl,
+      extractedMp4Url: effectivePlayUrl,
       duration: lecture.duration,
       category: 'Educational',
-      thumbnailUrl: widget.batch.thumbnail,
+      thumbnailUrl: lecture.thumbnail.isNotEmpty ? lecture.thumbnail : widget.batch.thumbnail,
       userName: lecture.teacher.isNotEmpty ? lecture.teacher : widget.subject.teacher,
-      userId: user.uid.isNotEmpty ? user.uid : 'guest',
+      userId: user.uid.isNotEmpty ? user.uid : 'student',
       createdAt: DateTime.now(),
       isPublic: false,
     );
 
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => VideoPlayerScreen(
-          link: linkModel,
-          isTempPlayback: true,
-        ),
+      VideoPlayerScreen.route(
+        link: linkModel,
+        isTempPlayback: true,
       ),
     );
+
   }
 
   Future<void> _openPdf(StudyResource resource) async {
@@ -175,7 +257,6 @@ class _PWThorChapterContentViewState extends State<PWThorChapterContentView> {
             ),
       body: Row(
         children: [
-          // Sidebar on wide screen
           if (isWideScreen)
             PWThorSidebar(
               selectedTab: PWThorTab.batches,
@@ -184,42 +265,122 @@ class _PWThorChapterContentViewState extends State<PWThorChapterContentView> {
               },
             ),
 
-          // Main View
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 PWThorTopBar(
+                  title: widget.subject.name.isNotEmpty ? widget.subject.name : "Chapter Lectures",
                   showMenuButton: !isWideScreen,
                   onMenuToggle: () => _scaffoldKey.currentState?.openDrawer(),
                   onBack: () => Navigator.pop(context),
                 ),
                 Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  child: RefreshIndicator(
+                    color: PWThorColors.greenLight,
+                    backgroundColor: PWThorColors.surfaceCard,
+                    onRefresh: _loadLiveContents,
+                    child: ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
                       children: [
-                        // Chapter Title Header
-                        Text(
-                          widget.chapter.title,
-                          style: const TextStyle(
-                            color: PWThorColors.textPrimary,
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
+                        // ── Chapter Hero Banner ──────────────────────────────
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: PWThorColors.surfaceCard,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: PWThorColors.border),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.2),
+                                blurRadius: 10,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF6366F1).withValues(alpha: 0.2),
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.4)),
+                                    ),
+                                    child: Text(
+                                      widget.subject.name.isNotEmpty ? widget.subject.name : "Subject",
+                                      style: const TextStyle(
+                                        color: Color(0xFF818CF8),
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF10B981).withValues(alpha: 0.16),
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.3)),
+                                    ),
+                                    child: Text(
+                                      "${lectures.length} Lectures",
+                                      style: const TextStyle(
+                                        color: Color(0xFF34D399),
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                widget.chapter.title,
+                                style: const TextStyle(
+                                  color: PWThorColors.textPrimary,
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                  height: 1.3,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  const Icon(Icons.school_rounded, color: PWThorColors.textSecondary, size: 14),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      widget.batch.title,
+                                      style: const TextStyle(
+                                        color: PWThorColors.textSecondary,
+                                        fontSize: 12,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
                         ),
 
                         const SizedBox(height: 16),
 
-                        // Pill Filter Tabs Container
+                        // ── Pill Filter Tabs ─────────────────────────────────
                         _buildFilterTabs(),
 
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 20),
 
-                        // Tab Content
+                        // ── Tab Content ──────────────────────────────────────
                         if (_selectedTab == PWThorContentTab.lectures)
-                          _buildLecturesGrid(lectures)
+                          _buildLecturesList(lectures)
                         else
                           _buildResourcesSection(),
                       ],
@@ -238,50 +399,70 @@ class _PWThorChapterContentViewState extends State<PWThorChapterContentView> {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: const Color(0xFF161B26),
-        borderRadius: BorderRadius.circular(10),
+        color: const Color(0xFF0F141F),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: PWThorColors.border),
       ),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
           children: [
-            _buildFilterPill(PWThorContentTab.lectures, "Lectures"),
-            _buildFilterPill(PWThorContentTab.notes, "Notes"),
-            _buildFilterPill(PWThorContentTab.dppQuiz, "DPP Quiz"),
-            _buildFilterPill(PWThorContentTab.dppPdf, "DPP PDF"),
-            _buildFilterPill(PWThorContentTab.dppVideo, "DPP Video"),
+            _buildFilterPill(PWThorContentTab.lectures, "Lectures", Icons.play_circle_filled_rounded),
+            _buildFilterPill(PWThorContentTab.notes, "Class Notes", Icons.menu_book_rounded),
+            _buildFilterPill(PWThorContentTab.dppQuiz, "DPP Quiz", Icons.quiz_rounded),
+            _buildFilterPill(PWThorContentTab.dppPdf, "DPP PDF", Icons.picture_as_pdf_rounded),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildFilterPill(PWThorContentTab tab, String label) {
+  Widget _buildFilterPill(PWThorContentTab tab, String label, IconData icon) {
     final isSelected = _selectedTab == tab;
 
     return GestureDetector(
       onTap: () => setState(() => _selectedTab = tab),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         margin: const EdgeInsets.symmetric(horizontal: 2),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF4F46E5) : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          color: isSelected ? const Color(0xFF6366F1) : Colors.transparent,
+          borderRadius: BorderRadius.circular(9),
+          boxShadow: isSelected
+              ? [
+                  BoxShadow(
+                    color: const Color(0xFF6366F1).withValues(alpha: 0.4),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: isSelected ? Colors.white : PWThorColors.textSecondary,
-            fontSize: 13,
-            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 15,
+              color: isSelected ? Colors.white : PWThorColors.textSecondary,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                color: isSelected ? Colors.white : PWThorColors.textSecondary,
+                fontSize: 12.5,
+                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w500,
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildLecturesGrid(List<StudyLecture> lectures) {
+  Widget _buildLecturesList(List<StudyLecture> lectures) {
     if (_isLoading && lectures.isEmpty) {
       return const Center(
         child: Padding(
@@ -291,42 +472,44 @@ class _PWThorChapterContentViewState extends State<PWThorChapterContentView> {
       );
     }
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        int crossAxisCount = 4;
-        if (constraints.maxWidth < 600) {
-          crossAxisCount = 1;
-        } else if (constraints.maxWidth < 900) {
-          crossAxisCount = 2;
-        } else if (constraints.maxWidth < 1200) {
-          crossAxisCount = 3;
-        }
-
-        return GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: crossAxisCount,
-            crossAxisSpacing: 16,
-            mainAxisSpacing: 16,
-            childAspectRatio: crossAxisCount == 1 ? 1.05 : 0.88,
-          ),
-          itemCount: lectures.length,
-          itemBuilder: (context, index) {
-            final lecture = lectures[index];
-            return _buildLectureCard(lecture);
-          },
-        );
+    return ListView.separated(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: lectures.length,
+      separatorBuilder: (context, index) => const SizedBox(height: 14),
+      itemBuilder: (context, index) {
+        final lecture = lectures[index];
+        return _buildLectureCard(lecture);
       },
     );
   }
 
   Widget _buildLectureCard(StudyLecture lecture) {
+    final studyProvider = context.watch<StudyCourseProvider>();
+    final isCompleted = studyProvider.isLectureCompleted(lecture.id);
+
+    final effectiveThumbnail = lecture.thumbnail.isNotEmpty
+        ? lecture.thumbnail
+        : (widget.batch.thumbnail.isNotEmpty
+            ? widget.batch.thumbnail
+            : "https://images.unsplash.com/photo-1532094349884-543bc11b234d?auto=format&fit=crop&w=800&q=80");
+
+    final teacherName = lecture.teacher.isNotEmpty
+        ? lecture.teacher
+        : (widget.subject.teacher.isNotEmpty ? widget.subject.teacher : "PW Star Faculty");
+
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF0F141F),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: PWThorColors.border),
+        color: PWThorColors.surfaceCard,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: PWThorColors.border, width: 1.1),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.25),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       clipBehavior: Clip.antiAlias,
       child: Material(
@@ -335,181 +518,236 @@ class _PWThorChapterContentViewState extends State<PWThorChapterContentView> {
           onTap: () => _playLecture(lecture),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              // ── Top White/Light Thumbnail Area with Cutout & Play Button ───
-              Expanded(
-                flex: 6,
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.vertical(top: Radius.circular(13)),
-                  ),
-                  child: Stack(
-                    children: [
-                      // Left Title & Subtext
-                      Positioned(
-                        left: 0,
-                        top: 0,
-                        right: 80,
-                        bottom: 0,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  widget.chapter.title,
-                                  style: const TextStyle(
-                                    color: Color(0xFF7C3AED),
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  "Lec ${lecture.lectureNumber < 10 ? '0${lecture.lectureNumber}' : lecture.lectureNumber} : Basic Concepts & Questions",
-                                  style: const TextStyle(
-                                    color: Color(0xFF1E293B),
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
+              // ── 1. Video Thumbnail with Play Overlay & Badges ──────────────
+              AspectRatio(
+                aspectRatio: 16 / 9,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // Real Thumbnail Image
+                    Image.network(
+                      effectiveThumbnail,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) => Container(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [Color(0xFF1E1B4B), Color(0xFF0F172A)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                        ),
+                        child: const Center(
+                          child: Icon(Icons.play_circle_outline_rounded, color: Colors.white38, size: 48),
+                        ),
+                      ),
+                    ),
+
+                    // Gradient Overlay
+                    Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            Colors.black.withValues(alpha: 0.15),
+                            Colors.black.withValues(alpha: 0.75),
+                          ],
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                        ),
+                      ),
+                    ),
+
+                    // Top Left: Lecture Tag
+                    Positioned(
+                      top: 10,
+                      left: 10,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF6366F1),
+                          borderRadius: BorderRadius.circular(6),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF6366F1).withValues(alpha: 0.4),
+                              blurRadius: 6,
                             ),
+                          ],
+                        ),
+                        child: Text(
+                          "Lec ${lecture.lectureNumber < 10 ? '0${lecture.lectureNumber}' : lecture.lectureNumber}",
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    // Top Right: Completed Status Badge
+                    if (isCompleted)
+                      Positioned(
+                        top: 10,
+                        right: 10,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF065F46),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: const Color(0xFF10B981)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: const [
+                              Icon(Icons.check_circle_rounded, color: Color(0xFF34D399), size: 12),
+                              SizedBox(width: 4),
+                              Text(
+                                "Watched",
+                                style: TextStyle(
+                                  color: Color(0xFF34D399),
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+
+                    // Center: Glowing Play Button
+                    Center(
+                      child: Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: const Color(0xFF6366F1).withValues(alpha: 0.9),
+                          border: Border.all(color: Colors.white, width: 2),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF6366F1).withValues(alpha: 0.6),
+                              blurRadius: 16,
+                              spreadRadius: 2,
+                            ),
+                          ],
+                        ),
+                        child: const Center(
+                          child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 28),
+                        ),
+                      ),
+                    ),
+
+                    // Bottom Right: Duration Badge
+                    Positioned(
+                      bottom: 8,
+                      right: 10,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.8),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: Colors.white24, width: 0.8),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.access_time_rounded, color: Colors.white70, size: 12),
+                            const SizedBox(width: 4),
                             Text(
-                              lecture.teacher.isNotEmpty ? lecture.teacher : "By Nitin Sir",
+                              lecture.duration.isNotEmpty ? lecture.duration : "01:30:00",
                               style: const TextStyle(
-                                color: Color(0xFF64748B),
+                                color: Colors.white,
                                 fontSize: 11,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ],
                         ),
                       ),
-
-                      // Teacher Halo & Avatar Graphic (Right)
-                      Positioned(
-                        right: 0,
-                        top: 10,
-                        bottom: 10,
-                        child: Container(
-                          width: 70,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: const Color(0xFFEDE9FE),
-                            border: Border.all(color: const Color(0xFFC4B5FD), width: 2),
-                          ),
-                          child: const Center(
-                            child: Icon(Icons.person, color: Color(0xFF6366F1), size: 40),
-                          ),
-                        ),
-                      ),
-
-                      // Top Right Status Checkmark badge
-                      Positioned(
-                        top: 0,
-                        right: 0,
-                        child: Container(
-                          width: 22,
-                          height: 22,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFF1E293B),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Center(
-                            child: Icon(Icons.check, color: Colors.white, size: 13),
-                          ),
-                        ),
-                      ),
-
-                      // Floating Purple Play Button
-                      Positioned(
-                        bottom: 0,
-                        right: 14,
-                        child: Container(
-                          width: 32,
-                          height: 32,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFF6366F1),
-                            shape: BoxShape.circle,
-                            boxShadow: [
-                              BoxShadow(
-                                color: Color(0x666366F1),
-                                blurRadius: 8,
-                                offset: Offset(0, 2),
-                              ),
-                            ],
-                          ),
-                          child: const Center(
-                            child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 20),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
 
-              // ── Bottom Dark Meta Details Area ──────────────────────────────
-              Expanded(
-                flex: 4,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      // Date & Duration Row
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
+              // ── 2. Lecture Details & Launch Row ────────────────────────────
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      lecture.title,
+                      style: const TextStyle(
+                        color: PWThorColors.textPrimary,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        height: 1.3,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 8),
+
+                    // Meta: Faculty & Date Row
+                    Row(
+                      children: [
+                        const Icon(Icons.person_outline_rounded, color: PWThorColors.textSecondary, size: 14),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            teacherName,
+                            style: const TextStyle(
+                              color: PWThorColors.textSecondary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (lecture.date.isNotEmpty) ...[
+                          const Icon(Icons.calendar_today_outlined, color: PWThorColors.textMuted, size: 12),
+                          const SizedBox(width: 4),
                           Text(
-                            lecture.date.isNotEmpty ? lecture.date : "21 Mar 2026",
+                            lecture.date,
                             style: const TextStyle(
                               color: PWThorColors.textMuted,
-                              fontSize: 10,
+                              fontSize: 11,
                             ),
                           ),
-                          Row(
-                            children: [
-                              const Icon(Icons.access_time_rounded,
-                                  color: PWThorColors.textMuted, size: 11),
-                              const SizedBox(width: 3),
-                              Text(
-                                lecture.duration.isNotEmpty ? lecture.duration : "02:04:20",
-                                style: const TextStyle(
-                                  color: PWThorColors.textMuted,
-                                  fontSize: 10,
-                                ),
-                              ),
-                            ],
-                          ),
                         ],
-                      ),
+                      ],
+                    ),
 
-                      // Full Lecture Title
-                      Text(
-                        lecture.title,
-                        style: const TextStyle(
-                          color: PWThorColors.textPrimary,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          height: 1.25,
+                    const SizedBox(height: 12),
+
+                    // Watch Lecture Action Button
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF6366F1),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          elevation: 2,
                         ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+                        onPressed: () => _playLecture(lecture),
+                        icon: const Icon(Icons.play_circle_fill_rounded, size: 18, color: Colors.white),
+                        label: const Text(
+                          "Watch Lecture Now",
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -523,7 +761,9 @@ class _PWThorChapterContentViewState extends State<PWThorChapterContentView> {
     final filtered = _resources.where((r) {
       if (_selectedTab == PWThorContentTab.notes) return r.type.toLowerCase().contains('note');
       if (_selectedTab == PWThorContentTab.dppPdf) return r.type.toLowerCase().contains('dpp');
-      if (_selectedTab == PWThorContentTab.dppQuiz) return r.type.toLowerCase().contains('quiz') || r.type.toLowerCase().contains('test');
+      if (_selectedTab == PWThorContentTab.dppQuiz) {
+        return r.type.toLowerCase().contains('quiz') || r.type.toLowerCase().contains('test');
+      }
       return true;
     }).toList();
 
@@ -533,11 +773,19 @@ class _PWThorChapterContentViewState extends State<PWThorChapterContentView> {
           padding: const EdgeInsets.symmetric(vertical: 48),
           child: Column(
             children: [
-              const Icon(Icons.folder_open_rounded, color: PWThorColors.textMuted, size: 48),
-              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: PWThorColors.surfaceCard,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: PWThorColors.border),
+                ),
+                child: const Icon(Icons.folder_open_rounded, color: PWThorColors.textMuted, size: 40),
+              ),
+              const SizedBox(height: 14),
               Text(
                 "No ${_selectedTab.name.toUpperCase()} materials found in this chapter yet.",
-                style: const TextStyle(color: PWThorColors.textSecondary, fontSize: 14),
+                style: const TextStyle(color: PWThorColors.textSecondary, fontSize: 13.5),
               ),
             ],
           ),
@@ -545,45 +793,47 @@ class _PWThorChapterContentViewState extends State<PWThorChapterContentView> {
       );
     }
 
-    return ListView.builder(
+    return ListView.separated(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       itemCount: filtered.length,
+      separatorBuilder: (context, index) => const SizedBox(height: 10),
       itemBuilder: (context, index) {
         final resource = filtered[index];
         return Container(
-          margin: const EdgeInsets.only(bottom: 10),
           decoration: BoxDecoration(
-            color: const Color(0xFF0F141F),
-            borderRadius: BorderRadius.circular(10),
+            color: PWThorColors.surfaceCard,
+            borderRadius: BorderRadius.circular(12),
             border: Border.all(color: PWThorColors.border),
           ),
           child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
             leading: Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: const Color(0xFF1E293B),
+                color: const Color(0xFFEF4444).withValues(alpha: 0.16),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: const Icon(Icons.picture_as_pdf_rounded, color: Color(0xFFEF4444), size: 22),
             ),
             title: Text(
               resource.title,
-              style: const TextStyle(color: PWThorColors.textPrimary, fontSize: 13, fontWeight: FontWeight.w600),
+              style: const TextStyle(color: PWThorColors.textPrimary, fontSize: 13.5, fontWeight: FontWeight.w600),
             ),
             subtitle: Text(
               "${resource.type} • ${resource.size.isNotEmpty ? resource.size : 'PDF Document'}",
-              style: const TextStyle(color: PWThorColors.textMuted, fontSize: 11),
+              style: const TextStyle(color: PWThorColors.textMuted, fontSize: 11.5),
             ),
             trailing: ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF10B981),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
               ),
               onPressed: () => _openPdf(resource),
               icon: const Icon(Icons.download_rounded, size: 14, color: Colors.white),
-              label: const Text("Open", style: TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.bold)),
+              label: const Text("Open", style: TextStyle(fontSize: 12.5, color: Colors.white, fontWeight: FontWeight.w800)),
             ),
           ),
         );

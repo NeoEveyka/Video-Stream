@@ -482,7 +482,7 @@ class CloudflareDbService {
 
   /// Register User's FCM Token in Cloudflare D1
   Future<void> registerFcmToken(String userId, String fcmToken, {String platform = 'android'}) async {
-    if (userId.isEmpty || fcmToken.isEmpty) return;
+    if (userId.isEmpty || fcmToken.isEmpty || fcmToken.startsWith('cmf_') || fcmToken.startsWith('session_') || fcmToken.length < 20) return;
     final uri = Uri.parse("$_baseUrl/api/chat/fcm-token");
     try {
       await http.post(
@@ -534,7 +534,23 @@ class CloudflareDbService {
     return [];
   }
 
-  /// Dispatch FCM Call Notification via Cloudflare Worker
+  /// Mark messages as delivered in Cloudflare D1 (Turns message into double-tick)
+  Future<bool> markMessagesDelivered(List<String> messageIds) async {
+    if (messageIds.isEmpty) return true;
+    final uri = Uri.parse("$_baseUrl/api/chat/mark-delivered");
+    try {
+      final res = await http.post(
+        uri,
+        headers: _headers,
+        body: jsonEncode({'messageIds': messageIds}),
+      ).timeout(const Duration(seconds: 6));
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (e) {
+      debugPrint("CloudflareDbService markMessagesDelivered error: $e");
+      return false;
+    }
+  }
+
   Future<void> sendCallPushNotification({
     required String targetUserId,
     String? callerId,
@@ -560,6 +576,86 @@ class CloudflareDbService {
     } catch (e) {
       debugPrint("CloudflareDbService sendCallPushNotification error: $e");
     }
+  }
+
+  /// Generate/Register 6-digit connect code on Cloudflare Edge with 0ms cold start
+  Future<String?> generateConnectCode(UserModel user) async {
+    final uri = Uri.parse("$_baseUrl/api/connect/generate");
+    try {
+      final res = await http.post(
+        uri,
+        headers: _headers,
+        body: jsonEncode({
+          'userId': user.uid,
+          'userName': user.displayName,
+          'userPhoto': user.photoUrl,
+        }),
+      ).timeout(const Duration(seconds: 6));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        return data['code']?.toString();
+      }
+    } catch (e) {
+      debugPrint("CloudflareDbService generateConnectCode error: $e");
+    }
+    return null;
+  }
+
+  /// Resolve 6-digit connect code or UID on Cloudflare Edge
+  Future<Map<String, dynamic>?> resolveConnectCode(String code) async {
+    final uri = Uri.parse("$_baseUrl/api/connect/resolve?code=${Uri.encodeComponent(code)}");
+    try {
+      final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 6));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        return data;
+      }
+    } catch (e) {
+      debugPrint("CloudflareDbService resolveConnectCode error: $e");
+    }
+    return null;
+  }
+
+  /// Backup user connections to Cloudflare D1 permanently
+  Future<bool> saveUserConnectionsCloud(String userId, String connectionsJson) async {
+    if (userId.isEmpty) return false;
+    final uri = Uri.parse("$_baseUrl/api/chat/connections");
+    try {
+      final res = await http.post(
+        uri,
+        headers: _headers,
+        body: jsonEncode({
+          'userId': userId,
+          'connections': connectionsJson,
+        }),
+      ).timeout(const Duration(seconds: 8));
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (e) {
+      debugPrint("CloudflareDbService saveUserConnectionsCloud error: $e");
+      return false;
+    }
+  }
+
+  /// Restore user connections from Cloudflare D1 permanently
+  Future<List<Map<String, dynamic>>> fetchUserConnectionsCloud(String userId) async {
+    if (userId.isEmpty) return [];
+    final uri = Uri.parse("$_baseUrl/api/chat/connections?userId=${Uri.encodeComponent(userId)}");
+    try {
+      final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 8));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        final list = data['connections'];
+        if (list is List) {
+          return list.map((item) => Map<String, dynamic>.from(item)).toList();
+        } else if (list is String && list.isNotEmpty && list != "[]") {
+          final parsed = jsonDecode(list) as List;
+          return parsed.map((item) => Map<String, dynamic>.from(item)).toList();
+        }
+      }
+    } catch (e) {
+      debugPrint("CloudflareDbService fetchUserConnectionsCloud error: $e");
+    }
+    return [];
   }
 
   LinkModel _mapToLinkModel(Map<String, dynamic> row) {

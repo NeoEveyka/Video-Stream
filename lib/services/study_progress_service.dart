@@ -12,6 +12,7 @@ class StudyProgressService {
   static Directory? _cacheDir;
   final Map<String, StudyProgressRecord> _records = {};
   final Set<String> _enrolledBatchIds = {};
+  final Map<String, StudyBatch> _enrolledBatchesMap = {};
   bool _isInitialized = false;
 
   static Future<Directory> _getCacheDirectory() async {
@@ -53,6 +54,15 @@ class StudyProgressService {
             _enrolledBatchIds.add(id.toString());
           }
         }
+
+        if (jsonMap.containsKey('enrolledBatches') && jsonMap['enrolledBatches'] is Map) {
+          final bMap = jsonMap['enrolledBatches'] as Map;
+          bMap.forEach((key, value) {
+            if (value is Map) {
+              _enrolledBatchesMap[key.toString()] = StudyBatch.fromJson(Map<String, dynamic>.from(value));
+            }
+          });
+        }
       }
       _isInitialized = true;
     } catch (e) {
@@ -67,6 +77,7 @@ class StudyProgressService {
       final Map<String, dynamic> data = {
         'records': _records.map((k, v) => MapEntry(k, v.toJson())),
         'enrolledBatchIds': _enrolledBatchIds.toList(),
+        'enrolledBatches': _enrolledBatchesMap.map((k, v) => MapEntry(k, v.toJson())),
       };
       await file.writeAsString(jsonEncode(data));
     } catch (e) {
@@ -75,18 +86,21 @@ class StudyProgressService {
   }
 
   Set<String> get enrolledBatchIds => Set.unmodifiable(_enrolledBatchIds);
+  List<StudyBatch> get savedEnrolledBatches => _enrolledBatchesMap.values.toList();
 
   bool isBatchEnrolled(String batchId) => _enrolledBatchIds.contains(batchId);
 
-  Future<void> enrollBatch(String batchId) async {
+  Future<void> enrollBatch(StudyBatch batch) async {
     await init();
-    _enrolledBatchIds.add(batchId);
+    _enrolledBatchIds.add(batch.id);
+    _enrolledBatchesMap[batch.id] = batch;
     await _saveToDisk();
   }
 
   Future<void> unenrollBatch(String batchId) async {
     await init();
     _enrolledBatchIds.remove(batchId);
+    _enrolledBatchesMap.remove(batchId);
     await _saveToDisk();
   }
 

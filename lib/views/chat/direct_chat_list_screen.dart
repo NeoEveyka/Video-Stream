@@ -69,11 +69,11 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
 
             return Container(
               height: screenHeight * 0.85,
-              decoration: const BoxDecoration(
-                color: Color(0xFF0F172A),
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
                 border: Border(
-                  top: BorderSide(color: Colors.white24, width: 1.2),
+                  top: BorderSide(color: AppColors.glassBorder, width: 1.2),
                 ),
               ),
               child: Column(
@@ -85,7 +85,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                       width: 38,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: Colors.white30,
+                        color: AppColors.textMuted.withValues(alpha: 0.3),
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
@@ -109,10 +109,10 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
+                              Text(
                                 "Friend Requests",
                                 style: TextStyle(
-                                  color: Colors.white,
+                                  color: AppColors.textPrimary,
                                   fontWeight: FontWeight.bold,
                                   fontSize: 16,
                                 ),
@@ -122,7 +122,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                                     ? "${incomingRequests.length} incoming request${incomingRequests.length > 1 ? 's' : ''} pending"
                                     : "No pending incoming requests",
                                 style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.6),
+                                  color: AppColors.textMuted,
                                   fontSize: 11.5,
                                 ),
                               ),
@@ -131,13 +131,13 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                         ),
                         IconButton(
                           visualDensity: VisualDensity.compact,
-                          icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 20),
+                          icon: Icon(Icons.close_rounded, color: AppColors.textSecondary, size: 20),
                           onPressed: () => Navigator.pop(ctx),
                         ),
                       ],
                     ),
                   ),
-                  const Divider(color: Colors.white12, height: 1),
+                  Divider(color: AppColors.glassBorder, height: 1),
                   Expanded(
                     child: FriendRequestsView(
                       incomingRequests: incomingRequests,
@@ -695,7 +695,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                                 colors: [Color(0xFF6366F1), Color(0xFF4F46E5)],
                               ),
                               shape: BoxShape.circle,
-                              border: Border.all(color: const Color(0xFF0F172A), width: 2),
+                              border: Border.all(color: AppColors.surface, width: 2),
                               boxShadow: [
                                 BoxShadow(
                                   color: const Color(0xFF6366F1).withValues(alpha: 0.4),
@@ -804,7 +804,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                               color: const Color(0xFF10B981),
                               shape: BoxShape.circle,
                               border: Border.all(
-                                color: const Color(0xFF0F172A),
+                                color: AppColors.cardBg,
                                 width: 2.2,
                               ),
                             ),
@@ -862,27 +862,29 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
       margin: const EdgeInsets.fromLTRB(14, 4, 14, 6),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            const Color(0xFF312E81).withValues(alpha: 0.8),
-            const Color(0xFF1E293B),
-          ],
-        ),
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: const Color(0xFF6366F1).withValues(alpha: 0.45),
+          color: AppColors.primaryLight.withValues(alpha: 0.45),
         ),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.shadowColor,
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(7),
             decoration: BoxDecoration(
-              color: const Color(0xFF6366F1).withValues(alpha: 0.25),
+              color: AppColors.primaryLight.withValues(alpha: 0.15),
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.person_add_rounded,
-                color: Color(0xFF818CF8), size: 18),
+            child: Icon(Icons.person_add_rounded,
+                color: AppColors.primaryLight, size: 18),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -893,15 +895,15 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                   count == 1
                       ? "1 Friend Request Pending"
                       : "$count Friend Requests Pending",
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
                     fontWeight: FontWeight.bold,
                     fontSize: 13,
                   ),
                 ),
-                const Text(
+                Text(
                   "Tap to review and start chatting",
-                  style: TextStyle(color: Colors.white60, fontSize: 11),
+                  style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
                 ),
               ],
             ),
@@ -999,10 +1001,10 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: isSelected
-              ? const Color(0xFF818CF8)
+              ? AppColors.primary
               : (unread > 0
-                  ? const Color(0xFF6366F1).withValues(alpha: 0.4)
-                  : Colors.white.withValues(alpha: 0.06)),
+                  ? AppColors.primary.withValues(alpha: 0.4)
+                  : AppColors.glassBorder),
           width: isSelected ? 1.5 : 1.0,
         ),
         boxShadow: [
@@ -1275,7 +1277,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
   ) {
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF17212B),
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -1292,7 +1294,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                     width: 38,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: Colors.white24,
+                      color: AppColors.textMuted.withValues(alpha: 0.3),
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -1304,7 +1306,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                     children: [
                       CircleAvatar(
                         radius: 18,
-                        backgroundColor: const Color(0xFF6366F1),
+                        backgroundColor: AppColors.primary,
                         backgroundImage: otherPhoto.isNotEmpty
                             ? CachedNetworkImageProvider(otherPhoto)
                             : null,
@@ -1323,8 +1325,8 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                       Expanded(
                         child: Text(
                           otherName,
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: AppColors.textPrimary,
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
                           ),
@@ -1336,13 +1338,13 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                const Divider(color: Colors.white12, height: 1),
+                Divider(color: AppColors.glassBorder, height: 1),
                 const SizedBox(height: 6),
                 ListTile(
-                  leading: const Icon(Icons.chat_bubble_outline_rounded,
-                      color: Colors.white70),
-                  title: const Text("Open Chat",
-                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                  leading: Icon(Icons.chat_bubble_outline_rounded,
+                      color: AppColors.textSecondary),
+                  title: Text("Open Chat",
+                      style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
                   onTap: () {
                     Navigator.of(ctx).pop();
                     Navigator.of(context).push(
@@ -1354,8 +1356,8 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                 ),
                 ListTile(
                   leading: const Icon(Icons.call_rounded, color: Color(0xFF10B981)),
-                  title: const Text("Voice Call",
-                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                  title: Text("Voice Call",
+                      style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
                   onTap: () async {
                     Navigator.of(ctx).pop();
                     final callProvider = context.read<DirectCallProvider>();
@@ -1376,8 +1378,8 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                 ),
                 ListTile(
                   leading: const Icon(Icons.videocam_rounded, color: Color(0xFF38BDF8)),
-                  title: const Text("Video Call",
-                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                  title: Text("Video Call",
+                      style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
                   onTap: () async {
                     Navigator.of(ctx).pop();
                     final callProvider = context.read<DirectCallProvider>();
@@ -1396,7 +1398,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                     }
                   },
                 ),
-                const Divider(color: Colors.white12, height: 1),
+                Divider(color: AppColors.glassBorder, height: 1),
                 ListTile(
                   leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444)),
                   title: const Text("Delete Chat",
@@ -1419,20 +1421,20 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E293B),
+        backgroundColor: AppColors.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Text(
+        title: Text(
           "Delete Chat",
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+          style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold),
         ),
         content: Text(
           "Are you sure you want to remove the conversation with $otherName? Messages on this device will be cleared.",
-          style: const TextStyle(color: Colors.white70, fontSize: 13),
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text("Cancel", style: TextStyle(color: Colors.white60)),
+            child: Text("Cancel", style: TextStyle(color: AppColors.textMuted)),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -1497,21 +1499,21 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
           ),
           const SizedBox(height: 18),
 
-          const Text(
+          Text(
             "Connect & Chat with Friends",
             style: TextStyle(
-              color: Colors.white,
+              color: AppColors.textPrimary,
               fontSize: 18,
               fontWeight: FontWeight.bold,
               letterSpacing: -0.3,
             ),
           ),
           const SizedBox(height: 6),
-          const Text(
+          Text(
             "Send a request by scanning their QR code or sharing your 6-digit PIN. Messaging unlocks as soon as the request is accepted.",
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: Colors.white60,
+              color: AppColors.textSecondary,
               fontSize: 12.5,
               height: 1.4,
             ),
@@ -1525,7 +1527,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
               Expanded(
                 child: ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF6366F1),
+                    backgroundColor: AppColors.primary,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     shape: RoundedRectangleBorder(
@@ -1544,9 +1546,9 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
               Expanded(
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
+                    foregroundColor: AppColors.primary,
                     side: BorderSide(
-                        color: const Color(0xFF6366F1).withValues(alpha: 0.5)),
+                        color: AppColors.primary.withValues(alpha: 0.5)),
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16)),
@@ -1568,9 +1570,16 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: const Color(0xFF1E293B),
+              color: AppColors.surface,
               borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+              border: Border.all(color: AppColors.glassBorder),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.shadowColor,
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
             ),
             child: Column(
               children: [
@@ -1581,14 +1590,14 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                   desc:
                       "Chat opens only when both friends accept the connection",
                 ),
-                const Divider(color: Colors.white10, height: 16),
+                Divider(color: AppColors.glassBorder, height: 16),
                 _buildFeatureItem(
                   icon: Icons.video_call_rounded,
                   iconColor: const Color(0xFF38BDF8),
                   title: "HD Audio & Video Calls",
                   desc: "Direct WebRTC calling with zero media lag",
                 ),
-                const Divider(color: Colors.white10, height: 16),
+                Divider(color: AppColors.glassBorder, height: 16),
                 _buildFeatureItem(
                   icon: Icons.movie_outlined,
                   iconColor: const Color(0xFFF59E0B),
@@ -1627,14 +1636,14 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
             children: [
               Text(
                 title,
-                style: const TextStyle(
-                    color: Colors.white,
+                style: TextStyle(
+                    color: AppColors.textPrimary,
                     fontSize: 12.5,
                     fontWeight: FontWeight.bold),
               ),
               Text(
                 desc,
-                style: const TextStyle(color: Colors.white54, fontSize: 10.5),
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 10.5),
               ),
             ],
           ),
@@ -1648,13 +1657,13 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.search_off_rounded,
-              color: Colors.white38, size: 44),
+          Icon(Icons.search_off_rounded,
+              color: AppColors.textMuted, size: 44),
           const SizedBox(height: 10),
           Text(
             "No chats matching '$_searchQuery'",
-            style: const TextStyle(
-                color: Colors.white70,
+            style: TextStyle(
+                color: AppColors.textSecondary,
                 fontSize: 14,
                 fontWeight: FontWeight.w600),
           ),
@@ -1668,12 +1677,12 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 22),
         decoration: BoxDecoration(
-          color: const Color(0xFF1E293B).withValues(alpha: 0.6),
+          color: AppColors.surface,
           borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+          border: Border.all(color: AppColors.glassBorder),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.3),
+              color: AppColors.shadowColor,
               blurRadius: 20,
               offset: const Offset(0, 6),
             ),
@@ -1700,21 +1709,21 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
               child: const Icon(Icons.forum_rounded, size: 36, color: Colors.white),
             ),
             const SizedBox(height: 16),
-            const Text(
+            Text(
               "Select a Conversation",
               style: TextStyle(
-                color: Colors.white,
+                color: AppColors.textPrimary,
                 fontSize: 17,
                 fontWeight: FontWeight.bold,
                 letterSpacing: -0.2,
               ),
             ),
             const SizedBox(height: 6),
-            const Text(
+            Text(
               "Choose a friend from the left sidebar to start messaging.\nPress Enter to send messages & Shift+Enter for a new line.",
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: Colors.white54,
+                color: AppColors.textSecondary,
                 fontSize: 12.5,
                 height: 1.4,
               ),

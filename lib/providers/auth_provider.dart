@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/cloudflare_auth_service.dart';
 import '../services/cloudflare_db_service.dart';
 import '../services/go_relay_service.dart';
+import '../services/app_notification_service.dart';
 import '../models/user_model.dart';
 
 class AuthProvider extends ChangeNotifier {
@@ -101,6 +102,7 @@ class AuthProvider extends ChangeNotifier {
     _isAuthInitialized = true;
     if (isAuthenticated) {
       GoRelayService.instance.connect(userModel);
+      unawaited(AppNotificationService.syncFCMToken(userModel.uid));
     }
     notifyListeners();
   }
@@ -121,6 +123,7 @@ class AuthProvider extends ChangeNotifier {
       await prefs.setBool(_keyIsGuest, false);
 
       GoRelayService.instance.connect(userModel);
+      unawaited(AppNotificationService.syncFCMToken(userModel.uid));
       notifyListeners();
       return true;
     } catch (e) {
@@ -151,6 +154,7 @@ class AuthProvider extends ChangeNotifier {
       await prefs.setBool(_keyIsGuest, false);
 
       GoRelayService.instance.connect(userModel);
+      unawaited(AppNotificationService.syncFCMToken(userModel.uid));
       notifyListeners();
       return true;
     } catch (e) {

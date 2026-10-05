@@ -120,6 +120,8 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         _isAlbum;
     final timeStr = DateFormat('h:mm a').format(message.timestamp);
 
+    final currentTheme = ChatThemeService.instance.currentTheme;
+
     // 0. Telegram Centered System Event Pill for Connection Requests / Acceptances
     if (message.type == DirectMessageType.connectionAccepted ||
         message.type == DirectMessageType.connectionRequest) {
@@ -139,9 +141,20 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
           margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
           decoration: BoxDecoration(
-            color: const Color(0xFF1E293B).withValues(alpha: 0.8),
+            color: currentTheme.isLight
+                ? Colors.white.withValues(alpha: 0.95)
+                : const Color(0xFF1E293B).withValues(alpha: 0.8),
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.white12),
+            border: Border.all(color: currentTheme.podBorder),
+            boxShadow: [
+              BoxShadow(
+                color: currentTheme.isLight
+                    ? const Color(0x100A1128)
+                    : Colors.black.withValues(alpha: 0.25),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -159,8 +172,8 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
               Flexible(
                 child: Text(
                   displayText,
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: currentTheme.textPrimary,
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
                   ),
@@ -223,11 +236,11 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                         decoration: BoxDecoration(
                           color: widget.isHighlighted
                               ? (isMe
-                                  ? ChatThemeService.instance.currentTheme.bubbleColorMe.withValues(alpha: 0.95)
-                                  : ChatThemeService.instance.currentTheme.bubbleColorOther.withValues(alpha: 0.95))
+                                  ? currentTheme.bubbleColorMe.withValues(alpha: 0.95)
+                                  : currentTheme.bubbleColorOther.withValues(alpha: 0.95))
                               : (isMe
-                                  ? ChatThemeService.instance.currentTheme.bubbleColorMe
-                                  : ChatThemeService.instance.currentTheme.bubbleColorOther),
+                                  ? currentTheme.bubbleColorMe
+                                  : currentTheme.bubbleColorOther),
                           borderRadius: BorderRadius.only(
                             topLeft: const Radius.circular(16),
                             topRight: const Radius.circular(16),
@@ -238,9 +251,11 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                             color: widget.isHighlighted
                                 ? AppColors.primaryLight
                                 : (isMe
-                                    ? ChatThemeService.instance.currentTheme.accentColor.withValues(alpha: 0.35)
-                                    : Colors.white.withValues(alpha: 0.08)),
-                            width: widget.isHighlighted ? 2.4 : 1.2,
+                                    ? currentTheme.accentColor.withValues(alpha: 0.35)
+                                    : (currentTheme.isLight
+                                        ? const Color(0xFFE5DFD3)
+                                        : Colors.white.withValues(alpha: 0.08))),
+                            width: widget.isHighlighted ? 2.4 : 1.0,
                           ),
                           boxShadow: [
                             if (widget.isHighlighted)
@@ -251,7 +266,9 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                               )
                             else
                               BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.22),
+                                color: currentTheme.isLight
+                                    ? const Color(0x120A1128)
+                                    : Colors.black.withValues(alpha: 0.22),
                                 blurRadius: 5,
                                 offset: const Offset(0, 2),
                               ),
@@ -312,9 +329,15 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                                     runSpacing: 4,
                                     children: [
                                       Text(
-                                        message.text.isNotEmpty ? message.text : " ",
-                                        style: const TextStyle(
-                                          color: Colors.white,
+                                        message.text.trim().isNotEmpty
+                                            ? message.text
+                                            : (message.mediaUrl?.isNotEmpty == true
+                                                ? "📎 Media"
+                                                : (message.type == DirectMessageType.callLog
+                                                    ? "📞 Call"
+                                                    : "Message")),
+                                        style: TextStyle(
+                                          color: isMe ? currentTheme.bubbleTextMe : currentTheme.bubbleTextOther,
                                           fontSize: 14.5,
                                           height: 1.32,
                                           letterSpacing: 0.15,
@@ -403,6 +426,11 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
   }
 
   Widget _buildTimestampAndStatus(bool isMe, String timeStr) {
+    final currentTheme = ChatThemeService.instance.currentTheme;
+    final textColor = isMe
+        ? currentTheme.bubbleTextMe.withValues(alpha: 0.85)
+        : currentTheme.bubbleTextOther.withValues(alpha: 0.72);
+
     return Row(
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.end,
@@ -411,7 +439,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         Text(
           timeStr,
           style: TextStyle(
-            color: isMe ? Colors.white.withValues(alpha: 0.85) : Colors.white.withValues(alpha: 0.72),
+            color: textColor,
             fontSize: 10.5,
             fontWeight: FontWeight.w500,
             letterSpacing: 0.15,
@@ -426,25 +454,28 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
   }
 
   Widget _buildStatusTick(MessageDeliveryStatus status) {
+    final currentTheme = ChatThemeService.instance.currentTheme;
+    final tickColor = currentTheme.bubbleTextMe.withValues(alpha: 0.75);
+
     switch (status) {
       case MessageDeliveryStatus.sending:
-        return const Icon(
+        return Icon(
           Icons.access_time_rounded,
-          color: Colors.white60,
+          color: currentTheme.bubbleTextMe.withValues(alpha: 0.60),
           size: 11.0,
         );
       case MessageDeliveryStatus.sent:
         // Single Checkmark for Sent
-        return const Icon(
+        return Icon(
           Icons.check_rounded,
-          color: Colors.white70,
+          color: tickColor,
           size: 13.0,
         );
       case MessageDeliveryStatus.delivered:
         // Double Checkmark for Delivered
-        return const Icon(
+        return Icon(
           Icons.done_all_rounded,
-          color: Colors.white70,
+          color: tickColor,
           size: 14.0,
         );
       case MessageDeliveryStatus.read:
@@ -460,6 +491,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
   Widget _buildQuotedReplyBox() {
     final message = widget.message;
     final isMe = widget.isMe;
+    final currentTheme = ChatThemeService.instance.currentTheme;
 
     final senderName = message.replyToSenderName?.isNotEmpty == true
         ? message.replyToSenderName!
@@ -467,6 +499,10 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     final replyText = message.replyToText?.isNotEmpty == true
         ? message.replyToText!
         : 'Message';
+
+    final barColor = isMe
+        ? currentTheme.bubbleTextMe
+        : (currentTheme.isLight ? currentTheme.accentColor : const Color(0xFF38BDF8));
 
     return Material(
       color: Colors.transparent,
@@ -486,12 +522,16 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
             color: isMe
-                ? Colors.black.withValues(alpha: 0.16)
-                : Colors.black.withValues(alpha: 0.28),
+                ? (currentTheme.isLight
+                    ? Colors.black.withValues(alpha: 0.08)
+                    : Colors.black.withValues(alpha: 0.16))
+                : (currentTheme.isLight
+                    ? const Color(0xFFF1F5F9)
+                    : Colors.black.withValues(alpha: 0.28)),
             borderRadius: BorderRadius.circular(8),
             border: Border(
               left: BorderSide(
-                color: isMe ? Colors.white : const Color(0xFF38BDF8),
+                color: barColor,
                 width: 3.5,
               ),
             ),
@@ -509,7 +549,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: isMe ? Colors.white : const Color(0xFF38BDF8),
+                        color: barColor,
                         fontSize: 11.5,
                         fontWeight: FontWeight.bold,
                         letterSpacing: 0.2,
@@ -520,8 +560,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                   Icon(
                     Icons.subdirectory_arrow_right_rounded,
                     size: 13,
-                    color: (isMe ? Colors.white : const Color(0xFF38BDF8))
-                        .withValues(alpha: 0.7),
+                    color: barColor.withValues(alpha: 0.7),
                   ),
                 ],
               ),
@@ -532,8 +571,8 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: isMe
-                      ? Colors.white.withValues(alpha: 0.90)
-                      : Colors.white.withValues(alpha: 0.78),
+                      ? currentTheme.bubbleTextMe.withValues(alpha: 0.90)
+                      : currentTheme.bubbleTextOther.withValues(alpha: 0.80),
                   fontSize: 12,
                   height: 1.25,
                 ),
@@ -547,17 +586,20 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
 
   Widget _buildReactionPill() {
     final message = widget.message;
+    final currentTheme = ChatThemeService.instance.currentTheme;
     final reactionList = message.reactions.values.toSet().toList();
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: const Color(0xFF262C38),
+        color: currentTheme.isLight ? Colors.white : const Color(0xFF262C38),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white12),
+        border: Border.all(color: currentTheme.podBorder),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.3),
+            color: currentTheme.isLight
+                ? const Color(0x140A1128)
+                : Colors.black.withValues(alpha: 0.3),
             blurRadius: 4,
             offset: const Offset(0, 1),
           ),
@@ -591,6 +633,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
   Widget _buildSingleImageContent(BuildContext context) {
     final message = widget.message;
     final isMe = widget.isMe;
+    final currentTheme = ChatThemeService.instance.currentTheme;
     final timeStr = DateFormat('h:mm a').format(message.timestamp);
     final hasCaption = message.text.isNotEmpty && message.text != '📷 Photo';
 
@@ -641,8 +684,8 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
               children: [
                 Text(
                   message.text,
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: isMe ? currentTheme.bubbleTextMe : currentTheme.bubbleTextOther,
                     fontSize: 15,
                     height: 1.25,
                   ),
@@ -662,6 +705,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
       BuildContext context, List<DirectChatMessageModel> items) {
     final count = items.length;
     final isMe = widget.isMe;
+    final currentTheme = ChatThemeService.instance.currentTheme;
     final timeStr = DateFormat('h:mm a').format(items.last.timestamp);
 
     // Look for caption in any of the album items
@@ -727,8 +771,8 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
               children: [
                 Text(
                   caption,
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: isMe ? currentTheme.bubbleTextMe : currentTheme.bubbleTextOther,
                     fontSize: 15,
                     height: 1.25,
                   ),
@@ -1110,6 +1154,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
   Widget _buildVideoContent(BuildContext context) {
     final message = widget.message;
     final isMe = widget.isMe;
+    final currentTheme = ChatThemeService.instance.currentTheme;
     final timeStr = DateFormat('h:mm a').format(message.timestamp);
     final hasCaption = message.text.isNotEmpty &&
         message.text != '🎥 Video' &&
@@ -1156,8 +1201,8 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
               children: [
                 Text(
                   message.text,
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: isMe ? currentTheme.bubbleTextMe : currentTheme.bubbleTextOther,
                     fontSize: 15,
                     height: 1.25,
                   ),
@@ -1870,6 +1915,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
   Widget _buildCallLogContent(BuildContext context) {
     final message = widget.message;
     final isMe = widget.isMe;
+    final currentTheme = ChatThemeService.instance.currentTheme;
     final extra = message.extraData ?? {};
     final isVideo = (extra['callType']?.toString() == 'video') || message.text.toLowerCase().contains('video');
     final callStatus = extra['callStatus']?.toString().toLowerCase() ?? '';
@@ -1956,8 +2002,8 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
               children: [
                 Text(
                   isVideo ? "Video call" : "Voice call",
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: isMe ? currentTheme.bubbleTextMe : currentTheme.bubbleTextOther,
                     fontSize: 14.5,
                     fontWeight: FontWeight.bold,
                   ),
@@ -1974,7 +2020,9 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                     Text(
                       statusLabel,
                       style: TextStyle(
-                        color: isMissed || isDeclined ? const Color(0xFFFF5252) : Colors.white70,
+                        color: isMissed || isDeclined
+                            ? const Color(0xFFFF5252)
+                            : (isMe ? currentTheme.bubbleTextMe.withValues(alpha: 0.8) : currentTheme.bubbleTextOther.withValues(alpha: 0.75)),
                         fontSize: 12,
                         fontWeight: isMissed || isDeclined ? FontWeight.w600 : FontWeight.normal,
                       ),
@@ -1983,7 +2031,9 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                     Text(
                       timeStr,
                       style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.65),
+                        color: isMe
+                            ? currentTheme.bubbleTextMe.withValues(alpha: 0.7)
+                            : currentTheme.bubbleTextOther.withValues(alpha: 0.65),
                         fontSize: 10.5,
                         fontWeight: FontWeight.w500,
                       ),
@@ -2025,15 +2075,15 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                 padding: const EdgeInsets.all(7),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: ChatThemeService.instance.currentTheme.accentColor.withValues(alpha: 0.18),
+                  color: currentTheme.accentColor.withValues(alpha: 0.18),
                   border: Border.all(
-                    color: ChatThemeService.instance.currentTheme.accentColor.withValues(alpha: 0.35),
+                    color: currentTheme.accentColor.withValues(alpha: 0.35),
                     width: 1.0,
                   ),
                 ),
                 child: Icon(
                   isVideo ? Icons.videocam_rounded : Icons.phone_rounded,
-                  color: ChatThemeService.instance.currentTheme.accentColor,
+                  color: currentTheme.accentColor,
                   size: 17,
                 ),
               ),
@@ -2046,6 +2096,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
 
   /// 🚫 WhatsApp Style Deleted Message Content
   Widget _buildDeletedMessageContent(bool isMe, String timeStr) {
+    final currentTheme = ChatThemeService.instance.currentTheme;
     final deletedText =
         isMe ? "You deleted this message" : "This message was deleted";
 
@@ -2060,16 +2111,20 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
+              Icon(
                 Icons.block_rounded,
                 size: 14,
-                color: Colors.white38,
+                color: isMe
+                    ? currentTheme.bubbleTextMe.withValues(alpha: 0.5)
+                    : currentTheme.bubbleTextOther.withValues(alpha: 0.5),
               ),
               const SizedBox(width: 5),
               Text(
                 deletedText,
-                style: const TextStyle(
-                  color: Colors.white54,
+                style: TextStyle(
+                  color: isMe
+                      ? currentTheme.bubbleTextMe.withValues(alpha: 0.7)
+                      : currentTheme.bubbleTextOther.withValues(alpha: 0.6),
                   fontSize: 13.5,
                   fontStyle: FontStyle.italic,
                   height: 1.3,

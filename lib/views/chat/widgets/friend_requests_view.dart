@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../../../models/direct_connection_model.dart';
 import '../../../main.dart' show appNavigatorKey;
+import '../../../utils/constants.dart';
 import '../direct_chat_screen.dart';
 
 class FriendRequestsView extends StatefulWidget {
@@ -53,9 +54,9 @@ class _FriendRequestsViewState extends State<FriendRequestsView> {
           margin: const EdgeInsets.fromLTRB(16, 12, 16, 10),
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
-            color: const Color(0xFF1E293B),
+            color: AppColors.surfaceLight,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.07)),
+            border: Border.all(color: AppColors.glassBorder),
           ),
           child: Row(
             children: [
@@ -132,13 +133,13 @@ class _FriendRequestsViewState extends State<FriendRequestsView> {
             Icon(
               icon,
               size: 16,
-              color: isSelected ? Colors.white : Colors.white60,
+              color: isSelected ? Colors.white : AppColors.textSecondary,
             ),
             const SizedBox(width: 6),
             Text(
               title,
               style: TextStyle(
-                color: isSelected ? Colors.white : Colors.white70,
+                color: isSelected ? Colors.white : AppColors.textPrimary,
                 fontSize: 13,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
               ),
@@ -195,16 +196,14 @@ class _FriendRequestsViewState extends State<FriendRequestsView> {
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF1E293B), Color(0xFF182234)],
-            ),
+            color: AppColors.surface,
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: const Color(0xFF6366F1).withValues(alpha: 0.35),
+              color: AppColors.primaryLight.withValues(alpha: 0.35),
             ),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFF0F172A).withValues(alpha: 0.6),
+                color: AppColors.shadowColor,
                 blurRadius: 12,
                 offset: const Offset(0, 4),
               ),
@@ -243,8 +242,8 @@ class _FriendRequestsViewState extends State<FriendRequestsView> {
                             Flexible(
                               child: Text(
                                 name,
-                                style: const TextStyle(
-                                  color: Colors.white,
+                                style: TextStyle(
+                                  color: AppColors.textPrimary,
                                   fontSize: 15.5,
                                   fontWeight: FontWeight.bold,
                                 ),
@@ -257,18 +256,18 @@ class _FriendRequestsViewState extends State<FriendRequestsView> {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF6366F1)
-                                    .withValues(alpha: 0.2),
+                                color: AppColors.primary
+                                    .withValues(alpha: 0.15),
                                 borderRadius: BorderRadius.circular(6),
                                 border: Border.all(
-                                  color: const Color(0xFF818CF8)
+                                  color: AppColors.primaryLight
                                       .withValues(alpha: 0.4),
                                 ),
                               ),
-                              child: const Text(
+                              child: Text(
                                 "Request",
                                 style: TextStyle(
-                                  color: Color(0xFF818CF8),
+                                  color: AppColors.primaryLight,
                                   fontSize: 10,
                                   fontWeight: FontWeight.bold,
                                 ),
@@ -279,8 +278,8 @@ class _FriendRequestsViewState extends State<FriendRequestsView> {
                         const SizedBox(height: 2),
                         Text(
                           "Wants to connect with you • $time",
-                          style: const TextStyle(
-                            color: Colors.white54,
+                          style: TextStyle(
+                            color: AppColors.textSecondary,
                             fontSize: 12,
                           ),
                         ),
@@ -426,11 +425,18 @@ class _FriendRequestsViewState extends State<FriendRequestsView> {
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: const Color(0xFF1E293B),
+            color: AppColors.surface,
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
               color: const Color(0xFFF59E0B).withValues(alpha: 0.3),
             ),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.shadowColor,
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
           ),
           child: Row(
             children: [
@@ -458,8 +464,8 @@ class _FriendRequestsViewState extends State<FriendRequestsView> {
                   children: [
                     Text(
                       name,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
                         fontSize: 14.5,
                         fontWeight: FontWeight.bold,
                       ),
@@ -540,19 +546,19 @@ class _FriendRequestsViewState extends State<FriendRequestsView> {
               height: 72,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: const Color(0xFF1E293B),
+                color: AppColors.surfaceLight,
                 border: Border.all(
-                  color: const Color(0xFF6366F1).withValues(alpha: 0.3),
+                  color: AppColors.primary.withValues(alpha: 0.3),
                   width: 1.5,
                 ),
               ),
-              child: Icon(icon, color: const Color(0xFF818CF8), size: 34),
+              child: Icon(icon, color: AppColors.primary, size: 34),
             ),
             const SizedBox(height: 16),
             Text(
               title,
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: AppColors.textPrimary,
                 fontSize: 17,
                 fontWeight: FontWeight.bold,
               ),
@@ -561,8 +567,8 @@ class _FriendRequestsViewState extends State<FriendRequestsView> {
             Text(
               subtitle,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white60,
+              style: TextStyle(
+                color: AppColors.textSecondary,
                 fontSize: 12.5,
                 height: 1.4,
               ),
@@ -570,7 +576,7 @@ class _FriendRequestsViewState extends State<FriendRequestsView> {
             const SizedBox(height: 20),
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF6366F1),
+                backgroundColor: AppColors.primary,
                 foregroundColor: Colors.white,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 18, vertical: 12),

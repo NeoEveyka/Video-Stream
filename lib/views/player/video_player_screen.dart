@@ -30,6 +30,7 @@ import '../../services/pip_service.dart';
 import '../../services/watch_history_service.dart';
 import '../../services/recent_stream_service.dart';
 import '../../services/cloudflare_db_service.dart';
+import '../../services/study_key_service.dart';
 import '../../services/hd_movies_service.dart';
 import '../../providers/in_app_mini_player_provider.dart';
 import '../../providers/watch_party_provider.dart';
@@ -1303,6 +1304,33 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
       referer = 'https://hdmovieschannel.com/';
     }
 
+    final Map<String, String> requestHeaders = {
+      'User-Agent':
+          'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+      'Referer': referer,
+    };
+
+    if (lower.contains('pwthor.live')) {
+      referer = 'https://pwthor.live/study/batches';
+      requestHeaders['Referer'] = referer;
+      final activeToken = StudyKeyService.instance.keyInfoNotifier.value?.token ??
+          StudyKeyService.defaultFallbackToken;
+      requestHeaders['Cookie'] = 'auth_token=$activeToken; key=$activeToken; token=$activeToken';
+      try {
+        final cookieManager = WebViewCookieManager();
+        cookieManager.setCookie(
+          WebViewCookie(name: 'auth_token', value: activeToken, domain: 'pwthor.live', path: '/'),
+        );
+        cookieManager.setCookie(
+          WebViewCookie(name: 'key', value: activeToken, domain: 'pwthor.live', path: '/'),
+        );
+        cookieManager.setCookie(
+          WebViewCookie(name: 'token', value: activeToken, domain: 'pwthor.live', path: '/'),
+        );
+      } catch (_) {}
+    }
+
+
     final controller = WebViewController();
     controller
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
@@ -1318,11 +1346,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
       )
       ..loadRequest(
         Uri.parse(targetUrl),
-        headers: {
-          'User-Agent':
-              'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
-          'Referer': referer,
-        },
+        headers: requestHeaders,
       );
 
     if (mounted) {
@@ -1930,8 +1954,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
         } else if (cleanUrl.contains('hubstream') || cleanUrl.contains('luminaryvision') || cleanUrl.contains('riverstonecreativehub')) {
           referer = 'https://hubstream.art/';
           origin = 'https://hubstream.art';
+        } else if (cleanUrl.contains('pwthor') || origUrl.contains('pwthor') || cleanUrl.contains('penpencil') || cleanUrl.contains('pw.live')) {
+          referer = 'https://pwthor.live/study/batches';
+          origin = 'https://pwthor.live';
+          final activeToken = StudyKeyService.instance.keyInfoNotifier.value?.token ??
+              StudyKeyService.defaultFallbackToken;
+          headers['Cookie'] = 'auth_token=$activeToken; key=$activeToken; token=$activeToken';
+          headers['authorization'] = 'Bearer $activeToken';
         }
       } catch (_) {}
+
 
       // For KVS engine sites (e.g. freepornvideo.sex) or get_file URLs
       try {
@@ -2558,6 +2590,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
         lower.contains('2embed') ||
         (lower.contains('/embed/') && !lower.contains('youtube.com') && !lower.contains('youtu.be'));
   }
+
 
   // ── Main Player Initialization ─────────────────────────────────────────────
   Future<void> _initializePlayer() async {

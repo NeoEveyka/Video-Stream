@@ -540,7 +540,9 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.3),
+            color: theme.isLight
+                ? const Color(0x140A1128)
+                : Colors.black.withValues(alpha: 0.3),
             blurRadius: 12,
             offset: const Offset(0, 3),
           ),
@@ -557,7 +559,7 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
                 widget.isEmojiPickerOpen
                     ? Icons.keyboard_alt_outlined
                     : Icons.sentiment_satisfied_alt_outlined,
-                color: const Color(0xFF7E90A2),
+                color: theme.textSecondary,
                 size: 24,
               ),
               onPressed: () {
@@ -579,14 +581,14 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
                 textCapitalization: TextCapitalization.sentences,
                 textInputAction: TextInputAction.newline,
                 keyboardType: TextInputType.multiline,
-                style: const TextStyle(color: Colors.white, fontSize: 15),
+                style: TextStyle(color: theme.textPrimary, fontSize: 15),
                 cursorColor: theme.accentColor,
                 decoration: InputDecoration(
                   hintText: isDesktop
                       ? "Message (Enter to send, Shift+Enter for new line)"
                       : "Message...",
-                  hintStyle: const TextStyle(
-                    color: Color(0xFF6C7A89),
+                  hintStyle: TextStyle(
+                    color: theme.textSecondary,
                     fontSize: 14.5,
                   ),
                   filled: false,
@@ -611,9 +613,9 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
             padding: const EdgeInsets.only(bottom: 2),
             child: IconButton(
               tooltip: "Send Media / File",
-              icon: const Icon(
+              icon: Icon(
                 Icons.attach_file_rounded,
-                color: Color(0xFF7E90A2),
+                color: theme.textSecondary,
                 size: 23,
               ),
               onPressed: () => _showAttachmentSheet(context),
@@ -717,12 +719,12 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
           // Live Tenths-of-a-Second Timer: 0:04,7
           Text(
             _formatTenthsTimer(_recordMs),
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: theme.textPrimary,
               fontSize: 16,
               fontWeight: FontWeight.bold,
               letterSpacing: 0.5,
-              fontFeatures: [FontFeature.tabularFigures()],
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
 
@@ -741,7 +743,7 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
                       : Icons.chevron_left_rounded,
                   color: _isCancelHovered
                       ? const Color(0xFFEF4444)
-                      : Colors.white70,
+                      : theme.textSecondary,
                   size: _isCancelHovered ? 20 : 18,
                 ),
                 const SizedBox(width: 2),
@@ -750,7 +752,7 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
                   style: TextStyle(
                     color: _isCancelHovered
                         ? const Color(0xFFEF4444)
-                        : Colors.white70,
+                        : theme.textSecondary,
                     fontSize: 13.5,
                     fontWeight: _isCancelHovered
                         ? FontWeight.bold
@@ -885,12 +887,12 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
 
           Text(
             _formatTenthsTimer(_recordMs),
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: theme.textPrimary,
               fontSize: 15,
               fontWeight: FontWeight.bold,
               letterSpacing: 0.5,
-              fontFeatures: [FontFeature.tabularFigures()],
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
 
@@ -906,7 +908,7 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
             tooltip: _isPaused ? "Resume recording" : "Pause recording",
             icon: Icon(
               _isPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-              color: _isPaused ? const Color(0xFFF59E0B) : Colors.white,
+              color: _isPaused ? const Color(0xFFF59E0B) : theme.textPrimary,
               size: 26,
             ),
             onPressed: _togglePauseRecording,

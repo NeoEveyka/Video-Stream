@@ -10,6 +10,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../../models/user_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/direct_chat_provider.dart';
+import '../../../utils/constants.dart';
 import '../direct_chat_screen.dart';
 
 class ChatQrConnectSheet extends StatefulWidget {
@@ -291,14 +292,15 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
 
     return Container(
       height: sheetHeight + (keyboardHeight > 0 ? keyboardHeight * 0.4 : 0),
-      decoration: const BoxDecoration(
-        color: Color(0xFF0F172A),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+        border: Border(top: BorderSide(color: AppColors.glassBorder)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black54,
+            color: AppColors.shadowColor,
             blurRadius: 30,
-            offset: Offset(0, -10),
+            offset: const Offset(0, -10),
           ),
         ],
       ),
@@ -311,7 +313,7 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
               width: 44,
               height: 4.5,
               decoration: BoxDecoration(
-                color: Colors.white24,
+                color: AppColors.textMuted.withValues(alpha: 0.3),
                 borderRadius: BorderRadius.circular(3),
               ),
             ),
@@ -334,14 +336,14 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
                   child: const Icon(Icons.qr_code_scanner_rounded, color: Colors.white, size: 20),
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         "Add & Connect Friends",
                         style: TextStyle(
-                          color: Colors.white,
+                          color: AppColors.textPrimary,
                           fontSize: 17,
                           fontWeight: FontWeight.bold,
                           letterSpacing: -0.3,
@@ -349,14 +351,14 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
                       ),
                       Text(
                         "Scan QR code or enter 6-digit PIN",
-                        style: TextStyle(color: Colors.white54, fontSize: 11),
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
                       ),
                     ],
                   ),
                 ),
                 IconButton(
                   onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                  icon: Icon(Icons.close_rounded, color: AppColors.textSecondary),
                   visualDensity: VisualDensity.compact,
                 ),
               ],
@@ -369,9 +371,9 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
             margin: const EdgeInsets.symmetric(horizontal: 20),
             padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
-              color: const Color(0xFF1E293B),
+              color: AppColors.surfaceLight,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+              border: Border.all(color: AppColors.glassBorder),
             ),
             child: TabBar(
               controller: _tabController,
@@ -391,7 +393,7 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
                 ],
               ),
               labelColor: Colors.white,
-              unselectedLabelColor: Colors.white60,
+              unselectedLabelColor: AppColors.textSecondary,
               labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
               unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
               tabs: const [
@@ -438,19 +440,12 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
           Container(
             padding: const EdgeInsets.all(22),
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  const Color(0xFF1E293B),
-                  const Color(0xFF0F172A).withValues(alpha: 0.95),
-                ],
-              ),
+              color: AppColors.surface,
               borderRadius: BorderRadius.circular(28),
-              border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.3), width: 1.5),
+              border: Border.all(color: AppColors.glassBorder, width: 1.5),
               boxShadow: [
                 BoxShadow(
-                  color: const Color(0xFF6366F1).withValues(alpha: 0.15),
+                  color: AppColors.shadowColor,
                   blurRadius: 25,
                   offset: const Offset(0, 8),
                 ),
@@ -463,7 +458,7 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
                   children: [
                     CircleAvatar(
                       radius: 22,
-                      backgroundColor: const Color(0xFF6366F1),
+                      backgroundColor: AppColors.primary,
                       backgroundImage: user.photoUrl.isNotEmpty ? CachedNetworkImageProvider(user.photoUrl) : null,
                       child: user.photoUrl.isEmpty
                           ? Text(
@@ -479,8 +474,8 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
                         children: [
                           Text(
                             user.displayName.isNotEmpty ? user.displayName : "HeyEV User",
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: AppColors.textPrimary,
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
                             ),
@@ -520,7 +515,7 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
                     borderRadius: BorderRadius.circular(22),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.2),
+                        color: Colors.black.withValues(alpha: 0.1),
                         blurRadius: 15,
                         offset: const Offset(0, 6),
                       ),
@@ -547,9 +542,9 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.4),
+                    color: AppColors.background,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Colors.white12),
+                    border: Border.all(color: AppColors.glassBorder),
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -557,10 +552,10 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
+                          Text(
                             "YOUR CONNECT PIN",
                             style: TextStyle(
-                              color: Colors.white54,
+                              color: AppColors.textMuted,
                               fontSize: 9.5,
                               fontWeight: FontWeight.w700,
                               letterSpacing: 0.8,
@@ -569,8 +564,8 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
                           const SizedBox(height: 2),
                           Text(
                             "#$myCode",
-                            style: const TextStyle(
-                              color: Color(0xFF38BDF8),
+                            style: TextStyle(
+                              color: AppColors.primary,
                               fontSize: 18,
                               fontWeight: FontWeight.w900,
                               letterSpacing: 2.0,
@@ -580,7 +575,7 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
                       ),
                       ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF6366F1),
+                          backgroundColor: AppColors.primary,
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -605,17 +600,18 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.04),
+              color: AppColors.surfaceLight,
               borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.glassBorder),
             ),
-            child: const Row(
+            child: Row(
               children: [
-                Icon(Icons.info_outline_rounded, color: Colors.white60, size: 18),
-                SizedBox(width: 10),
+                Icon(Icons.info_outline_rounded, color: AppColors.textSecondary, size: 18),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     "Have your friend scan this QR code or share your 6-digit PIN to connect directly.",
-                    style: TextStyle(color: Colors.white70, fontSize: 11.5, height: 1.3),
+                    style: TextStyle(color: AppColors.textSecondary, fontSize: 11.5, height: 1.3),
                   ),
                 ),
               ],
@@ -836,32 +832,32 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: const Color(0xFF1E293B),
+              color: AppColors.surfaceLight,
               borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: Colors.white12),
+              border: Border.all(color: AppColors.glassBorder),
             ),
             child: Row(
               children: [
-                const Icon(Icons.dialpad_rounded, color: Color(0xFF38BDF8), size: 20),
+                Icon(Icons.dialpad_rounded, color: AppColors.primary, size: 20),
                 const SizedBox(width: 10),
                 Expanded(
                   child: TextField(
                     controller: _manualPinController,
                     keyboardType: TextInputType.text,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
                       fontSize: 14,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 1.2,
                     ),
                     decoration: InputDecoration(
                       hintText: "Or enter 6-digit PIN manually...",
-                      hintStyle: const TextStyle(color: Colors.white38, fontSize: 12, letterSpacing: 0),
+                      hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 12, letterSpacing: 0),
                       border: InputBorder.none,
                       isDense: true,
                       contentPadding: EdgeInsets.zero,
                       suffixIcon: IconButton(
-                        icon: const Icon(Icons.content_paste_rounded, color: Colors.white60, size: 18),
+                        icon: Icon(Icons.content_paste_rounded, color: AppColors.textSecondary, size: 18),
                         tooltip: "Paste",
                         onPressed: () async {
                           final data = await Clipboard.getData('text/plain');
@@ -877,7 +873,7 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
                 const SizedBox(width: 6),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF6366F1),
+                    backgroundColor: AppColors.primary,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

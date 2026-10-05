@@ -1288,7 +1288,10 @@ class _DirectChatScreenState extends State<DirectChatScreen>
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: LinearGradient(
-                  colors: [currentTheme.podBackground, const Color(0xFF0F172A)],
+                  colors: [
+                    currentTheme.podBackground,
+                    currentTheme.isLight ? const Color(0xFFF1F5F9) : const Color(0xFF0F172A),
+                  ],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
@@ -1298,7 +1301,9 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.5),
+                    color: currentTheme.isLight
+                        ? const Color(0x180A1128)
+                        : Colors.black.withValues(alpha: 0.5),
                     blurRadius: 14,
                     offset: const Offset(0, 4),
                   ),
@@ -1329,6 +1334,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     String myUid,
     String otherName,
   ) {
+    final currentTheme = ChatThemeService.instance.currentTheme;
     final isIncoming = currentConn.isIncomingRequest(myUid);
 
     if (isIncoming) {
@@ -1336,14 +1342,14 @@ class _DirectChatScreenState extends State<DirectChatScreen>
         margin: const EdgeInsets.all(12),
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
-          ),
+          color: currentTheme.podBackground,
           borderRadius: BorderRadius.circular(22),
           border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.35)),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFF6366F1).withValues(alpha: 0.15),
+              color: currentTheme.isLight
+                  ? const Color(0x120A1128)
+                  : const Color(0xFF6366F1).withValues(alpha: 0.15),
               blurRadius: 16,
               offset: const Offset(0, 4),
             ),
@@ -1369,16 +1375,16 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                     children: [
                       Text(
                         "Connection Request from $otherName",
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: currentTheme.textPrimary,
                           fontWeight: FontWeight.bold,
                           fontSize: 14,
                         ),
                       ),
                       const SizedBox(height: 2),
-                      const Text(
+                      Text(
                         "Accept to enable encrypted messaging and calling.",
-                        style: TextStyle(color: Colors.white60, fontSize: 11.5),
+                        style: TextStyle(color: currentTheme.textSecondary, fontSize: 11.5),
                       ),
                     ],
                   ),
@@ -1435,9 +1441,18 @@ class _DirectChatScreenState extends State<DirectChatScreen>
       margin: const EdgeInsets.all(12),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
-        color: const Color(0xFF1E293B),
+        color: currentTheme.podBackground,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.white12),
+        border: Border.all(color: currentTheme.podBorder),
+        boxShadow: [
+          BoxShadow(
+            color: currentTheme.isLight
+                ? const Color(0x120A1128)
+                : Colors.black.withValues(alpha: 0.25),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Row(
         children: [
@@ -1454,14 +1469,14 @@ class _DirectChatScreenState extends State<DirectChatScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   "Connection Request Pending",
-                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                  style: TextStyle(color: currentTheme.textPrimary, fontWeight: FontWeight.bold, fontSize: 13),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   "Waiting for $otherName to accept your request.",
-                  style: const TextStyle(color: Colors.white60, fontSize: 11),
+                  style: TextStyle(color: currentTheme.textSecondary, fontSize: 11),
                 ),
               ],
             ),
@@ -1494,7 +1509,9 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.25),
+                      color: currentTheme.isLight
+                          ? const Color(0x140A1128)
+                          : Colors.black.withValues(alpha: 0.25),
                       blurRadius: 10,
                       offset: const Offset(0, 2),
                     ),
@@ -1503,8 +1520,8 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                 child: Row(
                   children: [
                     IconButton(
-                      icon: const Icon(Icons.arrow_back_rounded,
-                          color: Colors.white, size: 22),
+                      icon: Icon(Icons.arrow_back_rounded,
+                          color: currentTheme.textPrimary, size: 22),
                       onPressed: () {
                         setState(() {
                           _isSearching = false;
@@ -1517,13 +1534,13 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                       child: TextField(
                         controller: _searchController,
                         autofocus: true,
-                        style: const TextStyle(
-                            color: Colors.white, fontSize: 14.5),
+                        style: TextStyle(
+                            color: currentTheme.textPrimary, fontSize: 14.5),
                         cursorColor: currentTheme.accentColor,
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           hintText: "Search messages...",
                           hintStyle: TextStyle(
-                              color: Color(0xFF7E90A2), fontSize: 14.5),
+                              color: currentTheme.textSecondary, fontSize: 14.5),
                           border: InputBorder.none,
                         ),
                         onChanged: (val) {
@@ -1535,8 +1552,8 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                     ),
                     if (_searchQuery.isNotEmpty)
                       IconButton(
-                        icon: const Icon(Icons.clear_rounded,
-                            color: Colors.white70, size: 20),
+                        icon: Icon(Icons.clear_rounded,
+                            color: currentTheme.textSecondary, size: 20),
                         onPressed: () {
                           setState(() {
                             _searchQuery = '';
@@ -1585,7 +1602,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
             subtitleColor = currentTheme.accentColor;
           } else {
             subtitleText = currentConn.getFormattedLastSeen(myUid);
-            subtitleColor = const Color(0xFF7E90A2);
+            subtitleColor = currentTheme.textSecondary;
           }
 
           return SafeArea(
@@ -1594,7 +1611,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               child: Row(
                 children: [
-                  // 1. Back Pod (Left Circular Floating Glass Island - Screenshot 3)
+                  // 1. Back Pod (Left Circular Floating Glass Island)
                   if (!widget.isEmbedded) ...[
                     Container(
                       width: 44,
@@ -1608,7 +1625,9 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.25),
+                            color: currentTheme.isLight
+                                ? const Color(0x140A1128)
+                                : Colors.black.withValues(alpha: 0.25),
                             blurRadius: 8,
                             offset: const Offset(0, 2),
                           ),
@@ -1616,15 +1635,15 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                       ),
                       child: IconButton(
                         padding: EdgeInsets.zero,
-                        icon: const Icon(Icons.arrow_back_rounded,
-                            color: Colors.white, size: 22),
+                        icon: Icon(Icons.arrow_back_rounded,
+                            color: currentTheme.textPrimary, size: 22),
                         onPressed: () => Navigator.of(context).pop(),
                       ),
                     ),
                     const SizedBox(width: 8),
                   ],
 
-                  // 2. Profile Capsule Pod (Middle Floating Glass Island - Screenshot 3)
+                  // 2. Profile Capsule Pod (Middle Floating Glass Island)
                   Expanded(
                     child: Container(
                       height: 48,
@@ -1637,7 +1656,9 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.25),
+                            color: currentTheme.isLight
+                                ? const Color(0x140A1128)
+                                : Colors.black.withValues(alpha: 0.25),
                             blurRadius: 8,
                             offset: const Offset(0, 2),
                           ),
@@ -1745,8 +1766,8 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                                           Flexible(
                                             child: Text(
                                               otherName,
-                                              style: const TextStyle(
-                                                color: Colors.white,
+                                              style: TextStyle(
+                                                color: currentTheme.textPrimary,
                                                 fontSize: 15.5,
                                                 fontWeight:
                                                     FontWeight.bold,
@@ -1759,10 +1780,10 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                                           ),
                                           if (isMuted) ...[
                                             const SizedBox(width: 4),
-                                            const Icon(
+                                            Icon(
                                                 Icons.volume_off_rounded,
                                                 size: 13,
-                                                color: Color(0xFF7E90A2)),
+                                                color: currentTheme.textSecondary),
                                           ],
                                         ],
                                       ),
@@ -1789,7 +1810,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                   ),
                   const SizedBox(width: 8),
 
-                  // 3. Action Capsule Pod (Right Floating Glass Island with Call, Search, Watch Together & 3-dots)
+                  // 3. Action Capsule Pod (Right Floating Glass Island)
                   Container(
                     height: 46,
                     padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -1802,7 +1823,9 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.25),
+                          color: currentTheme.isLight
+                              ? const Color(0x140A1128)
+                              : Colors.black.withValues(alpha: 0.25),
                           blurRadius: 8,
                           offset: const Offset(0, 2),
                         ),
@@ -1811,339 +1834,338 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                            // 1. Video Call Button
+                        // 1. Video Call Button
+                        IconButton(
+                          tooltip: "Video Call",
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                              minWidth: 38, minHeight: 38),
+                          icon: Icon(Icons.videocam_rounded,
+                              color: currentTheme.textPrimary, size: 21),
+                          onPressed: () {
+                            if (currentConn.isBlockedByMe(myUid)) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  backgroundColor: Color(0xFFEF4444),
+                                  content: Text("Unblock contact to make calls"),
+                                  duration: Duration(seconds: 2),
+                                ),
+                              );
+                              return;
+                            }
+                            if (currentConn.isBlockedByOther(myUid)) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  backgroundColor: Color(0xFF1E293B),
+                                  content: Text("User is currently unavailable for calls"),
+                                  duration: Duration(seconds: 2),
+                                ),
+                              );
+                              return;
+                            }
+                            _startCall(context, otherUid, otherName, otherPhoto,
+                                DirectCallType.video);
+                          },
+                        ),
+
+                        // Desktop-only extra quick actions (Voice Call, Search, Watch Together)
+                        if (MediaQuery.of(context).size.width >= 700 || widget.isEmbedded) ...[
+                          // 2. Audio Call Action Button
+                          IconButton(
+                            tooltip: "Voice Call",
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                                minWidth: 38, minHeight: 38),
+                            icon: Icon(Icons.call_rounded,
+                                color: currentTheme.textPrimary, size: 20),
+                            onPressed: () {
+                              if (currentConn.isBlockedByMe(myUid)) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    backgroundColor: Color(0xFFEF4444),
+                                    content: Text("Unblock contact to make calls"),
+                                    duration: Duration(seconds: 2),
+                                  ),
+                                );
+                                return;
+                              }
+                              if (currentConn.isBlockedByOther(myUid)) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    backgroundColor: Color(0xFF1E293B),
+                                    content: Text("User is currently unavailable for calls"),
+                                    duration: Duration(seconds: 2),
+                                  ),
+                                );
+                                return;
+                              }
+                              _startCall(context, otherUid, otherName, otherPhoto,
+                                  DirectCallType.audio);
+                            },
+                          ),
+
+                          // 3. Search in Chat Button
+                          IconButton(
+                            tooltip: "Search in chat",
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                                minWidth: 38, minHeight: 38),
+                            icon: Icon(Icons.search_rounded,
+                                color: currentTheme.textPrimary, size: 21),
+                            onPressed: () {
+                              setState(() => _isSearching = true);
+                            },
+                          ),
+
+                          // 4. Watch Together Button
+                          if (widget.isEmbedded)
                             IconButton(
-                              tooltip: "Video Call",
+                              tooltip: "Watch Video Together 🎬",
                               padding: EdgeInsets.zero,
                               constraints: const BoxConstraints(
                                   minWidth: 38, minHeight: 38),
-                              icon: const Icon(Icons.videocam_rounded,
-                                  color: Colors.white, size: 21),
+                              icon: const Icon(Icons.movie_creation_outlined,
+                                  color: Color(0xFFC084FC), size: 20),
                               onPressed: () {
-                                if (currentConn.isBlockedByMe(myUid)) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      backgroundColor: Color(0xFFEF4444),
-                                      content: Text("Unblock contact to make calls"),
-                                      duration: Duration(seconds: 2),
-                                    ),
-                                  );
-                                  return;
-                                }
-                                if (currentConn.isBlockedByOther(myUid)) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      backgroundColor: Color(0xFF1E293B),
-                                      content: Text("User is currently unavailable for calls"),
-                                      duration: Duration(seconds: 2),
-                                    ),
-                                  );
-                                  return;
-                                }
-                                _startCall(context, otherUid, otherName, otherPhoto,
-                                    DirectCallType.video);
+                                _showWatchTogetherSheet(context, otherUid, otherName);
                               },
                             ),
+                        ],
 
-                            // Desktop-only extra quick actions (Voice Call, Search, Watch Together)
-                            if (MediaQuery.of(context).size.width >= 700 || widget.isEmbedded) ...[
-                              // 2. Audio Call Action Button
-                              IconButton(
-                                tooltip: "Voice Call",
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                    minWidth: 38, minHeight: 38),
-                                icon: const Icon(Icons.call_rounded,
-                                    color: Colors.white, size: 20),
-                                onPressed: () {
-                                  if (currentConn.isBlockedByMe(myUid)) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        backgroundColor: Color(0xFFEF4444),
-                                        content: Text("Unblock contact to make calls"),
-                                        duration: Duration(seconds: 2),
+                        // 5. 3-Dots Popup Menu Button
+                        PopupMenuButton<String>(
+                          tooltip: "More options",
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                              minWidth: 36, minHeight: 38),
+                          icon: Icon(Icons.more_vert_rounded,
+                              color: currentTheme.textPrimary, size: 21),
+                          color: currentTheme.isLight ? Colors.white : const Color(0xFF1F2936),
+                          elevation: currentTheme.isLight ? 6 : 10,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                            side: BorderSide(
+                                color: currentTheme.podBorder),
+                          ),
+                          offset: const Offset(0, 48),
+                          onSelected: (value) {
+                            switch (value) {
+                              case 'mute':
+                                _showMuteOptionsSheet(
+                                    context, currentConn.connectionId);
+                                break;
+                              case 'search':
+                                setState(() => _isSearching = true);
+                                break;
+                              case 'wallpaper':
+                                ChatThemePickerSheet.show(context);
+                                break;
+                              case 'watch_party':
+                                _showWatchTogetherSheet(
+                                    context, otherUid, otherName);
+                                break;
+                              case 'clear_history':
+                                _showClearHistoryDialog(
+                                    context, currentConn.connectionId);
+                                break;
+                              case 'block_user':
+                                _showBlockUserDialog(context, currentConn,
+                                    otherUid, otherName);
+                                break;
+                              case 'unblock_user':
+                                _showUnblockUserDialog(context, currentConn,
+                                    otherUid, otherName);
+                                break;
+                              case 'delete_chat':
+                                _showDeleteChatDialog(context,
+                                    currentConn.connectionId, otherName);
+                                break;
+                            }
+                          },
+                          itemBuilder: (ctx) => [
+                            // 1. Mute
+                            PopupMenuItem<String>(
+                              value: 'mute',
+                              height: 46,
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    isMuted
+                                        ? Icons.volume_off_rounded
+                                        : Icons.volume_up_outlined,
+                                    color: currentTheme.textPrimary,
+                                    size: 21,
+                                  ),
+                                  const SizedBox(width: 14),
+                                  Expanded(
+                                    child: Text(
+                                      isMuted ? "Unmute" : "Mute",
+                                      style: TextStyle(
+                                        color: currentTheme.textPrimary,
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w500,
                                       ),
-                                    );
-                                    return;
-                                  }
-                                  if (currentConn.isBlockedByOther(myUid)) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        backgroundColor: Color(0xFF1E293B),
-                                        content: Text("User is currently unavailable for calls"),
-                                        duration: Duration(seconds: 2),
+                                    ),
+                                  ),
+                                  Icon(Icons.chevron_right_rounded,
+                                      color: currentTheme.textSecondary, size: 20),
+                                ],
+                              ),
+                            ),
+                            // 2. Search
+                            PopupMenuItem<String>(
+                              value: 'search',
+                              height: 46,
+                              child: Row(
+                                children: [
+                                  Icon(Icons.search_rounded,
+                                      color: currentTheme.textPrimary, size: 21),
+                                  const SizedBox(width: 14),
+                                  Text(
+                                    "Search",
+                                    style: TextStyle(
+                                      color: currentTheme.textPrimary,
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            // 3. Change Wallpaper
+                            PopupMenuItem<String>(
+                              value: 'wallpaper',
+                              height: 46,
+                              child: Row(
+                                children: [
+                                  Icon(Icons.image_outlined,
+                                      color: currentTheme.textPrimary, size: 21),
+                                  const SizedBox(width: 14),
+                                  Text(
+                                    "Change Wallpaper",
+                                    style: TextStyle(
+                                      color: currentTheme.textPrimary,
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            // 4. Watch Together 🎬
+                            const PopupMenuItem<String>(
+                              value: 'watch_party',
+                              height: 46,
+                              child: Row(
+                                children: [
+                                  Icon(Icons.live_tv_rounded,
+                                      color: Color(0xFF9333EA), size: 21),
+                                  SizedBox(width: 14),
+                                  Text(
+                                    "Watch Together 🎬",
+                                    style: TextStyle(
+                                      color: Color(0xFF9333EA),
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            // 5. Clear History
+                            PopupMenuItem<String>(
+                              value: 'clear_history',
+                              height: 46,
+                              child: Row(
+                                children: [
+                                  Icon(Icons.cleaning_services_outlined,
+                                      color: currentTheme.textPrimary, size: 21),
+                                  const SizedBox(width: 14),
+                                  Text(
+                                    "Clear History",
+                                    style: TextStyle(
+                                      color: currentTheme.textPrimary,
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            // 6. Block / Unblock Contact
+                            if (currentConn.isBlockedByMe(myUid))
+                              const PopupMenuItem<String>(
+                                value: 'unblock_user',
+                                height: 46,
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.lock_open_rounded,
+                                        color: Color(0xFF10B981), size: 21),
+                                    SizedBox(width: 14),
+                                    Text(
+                                      "Unblock Contact",
+                                      style: TextStyle(
+                                        color: Color(0xFF10B981),
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w500,
                                       ),
-                                    );
-                                    return;
-                                  }
-                                  _startCall(context, otherUid, otherName, otherPhoto,
-                                      DirectCallType.audio);
-                                },
-                              ),
-
-                              // 3. Search in Chat Button
-                              IconButton(
-                                tooltip: "Search in chat",
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                    minWidth: 38, minHeight: 38),
-                                icon: const Icon(Icons.search_rounded,
-                                    color: Colors.white, size: 21),
-                                onPressed: () {
-                                  setState(() => _isSearching = true);
-                                },
-                              ),
-
-                              // 4. Watch Together Button
-                              if (widget.isEmbedded)
-                                IconButton(
-                                  tooltip: "Watch Video Together 🎬",
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints(
-                                      minWidth: 38, minHeight: 38),
-                                  icon: const Icon(Icons.movie_creation_outlined,
-                                      color: Color(0xFFC084FC), size: 20),
-                                  onPressed: () {
-                                    _showWatchTogetherSheet(context, otherUid, otherName);
-                                  },
+                                    ),
+                                  ],
                                 ),
-                            ],
-
-                            // 5. 3-Dots Popup Menu Button
-                            PopupMenuButton<String>(
-                              tooltip: "More options",
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(
-                                  minWidth: 36, minHeight: 38),
-                              icon: const Icon(Icons.more_vert_rounded,
-                                  color: Colors.white, size: 21),
-                              color: const Color(0xFF1F2936),
-                              elevation: 10,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                side: BorderSide(
-                                    color:
-                                        Colors.white.withValues(alpha: 0.08)),
+                              )
+                            else
+                              const PopupMenuItem<String>(
+                                value: 'block_user',
+                                height: 46,
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.block_rounded,
+                                        color: Color(0xFFEF4444), size: 21),
+                                    SizedBox(width: 14),
+                                    Text(
+                                      "Block Contact",
+                                      style: TextStyle(
+                                        color: Color(0xFFEF4444),
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                              offset: const Offset(0, 48),
-                              onSelected: (value) {
-                                switch (value) {
-                                  case 'mute':
-                                    _showMuteOptionsSheet(
-                                        context, currentConn.connectionId);
-                                    break;
-                                  case 'search':
-                                    setState(() => _isSearching = true);
-                                    break;
-                                  case 'wallpaper':
-                                    ChatThemePickerSheet.show(context);
-                                    break;
-                                  case 'watch_party':
-                                    _showWatchTogetherSheet(
-                                        context, otherUid, otherName);
-                                    break;
-                                  case 'clear_history':
-                                    _showClearHistoryDialog(
-                                        context, currentConn.connectionId);
-                                    break;
-                                  case 'block_user':
-                                    _showBlockUserDialog(context, currentConn,
-                                        otherUid, otherName);
-                                    break;
-                                  case 'unblock_user':
-                                    _showUnblockUserDialog(context, currentConn,
-                                        otherUid, otherName);
-                                    break;
-                                  case 'delete_chat':
-                                    _showDeleteChatDialog(context,
-                                        currentConn.connectionId, otherName);
-                                    break;
-                                }
-                              },
-                              itemBuilder: (ctx) => [
-                                // 1. Mute
-                        PopupMenuItem<String>(
-                          value: 'mute',
-                          height: 46,
-                          child: Row(
-                            children: [
-                              Icon(
-                                isMuted
-                                    ? Icons.volume_off_rounded
-                                    : Icons.volume_up_outlined,
-                                color: Colors.white,
-                                size: 21,
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Text(
-                                  isMuted ? "Unmute" : "Mute",
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 14.5,
-                                    fontWeight: FontWeight.w500,
+                            // 7. Delete Chat
+                            const PopupMenuItem<String>(
+                              value: 'delete_chat',
+                              height: 46,
+                              child: Row(
+                                children: [
+                                  Icon(Icons.delete_outline_rounded,
+                                      color: Color(0xFFEF4444), size: 21),
+                                  SizedBox(width: 14),
+                                  Text(
+                                    "Delete Chat",
+                                    style: TextStyle(
+                                      color: Color(0xFFEF4444),
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w500,
+                                    ),
                                   ),
-                                ),
+                                ],
                               ),
-                              const Icon(Icons.chevron_right_rounded,
-                                  color: Colors.white54, size: 20),
-                            ],
-                          ),
-                        ),
-                        // 2. Search
-                        const PopupMenuItem<String>(
-                          value: 'search',
-                          height: 46,
-                          child: Row(
-                            children: [
-                              Icon(Icons.search_rounded,
-                                  color: Colors.white, size: 21),
-                              SizedBox(width: 14),
-                              Text(
-                                "Search",
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        // 3. Change Wallpaper
-                        const PopupMenuItem<String>(
-                          value: 'wallpaper',
-                          height: 46,
-                          child: Row(
-                            children: [
-                              Icon(Icons.image_outlined,
-                                  color: Colors.white, size: 21),
-                              SizedBox(width: 14),
-                              Text(
-                                "Change Wallpaper",
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        // 4. Watch Together 🎬
-                        const PopupMenuItem<String>(
-                          value: 'watch_party',
-                          height: 46,
-                          child: Row(
-                            children: [
-                              Icon(Icons.live_tv_rounded,
-                                  color: Color(0xFFD8B4FE), size: 21),
-                              SizedBox(width: 14),
-                              Text(
-                                "Watch Together 🎬",
-                                style: TextStyle(
-                                  color: Color(0xFFD8B4FE),
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        // 5. Clear History
-                        const PopupMenuItem<String>(
-                          value: 'clear_history',
-                          height: 46,
-                          child: Row(
-                            children: [
-                              Icon(Icons.cleaning_services_outlined,
-                                  color: Colors.white, size: 21),
-                              SizedBox(width: 14),
-                              Text(
-                                "Clear History",
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        // 6. Block / Unblock Contact
-                        if (currentConn.isBlockedByMe(myUid))
-                          const PopupMenuItem<String>(
-                            value: 'unblock_user',
-                            height: 46,
-                            child: Row(
-                              children: [
-                                Icon(Icons.lock_open_rounded,
-                                    color: Color(0xFF10B981), size: 21),
-                                SizedBox(width: 14),
-                                Text(
-                                  "Unblock Contact",
-                                  style: TextStyle(
-                                    color: Color(0xFF10B981),
-                                    fontSize: 14.5,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ],
                             ),
-                          )
-                        else
-                          const PopupMenuItem<String>(
-                            value: 'block_user',
-                            height: 46,
-                            child: Row(
-                              children: [
-                                Icon(Icons.block_rounded,
-                                    color: Color(0xFFEF4444), size: 21),
-                                SizedBox(width: 14),
-                                Text(
-                                  "Block Contact",
-                                  style: TextStyle(
-                                    color: Color(0xFFEF4444),
-                                    fontSize: 14.5,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        // 7. Delete Chat
-                        const PopupMenuItem<String>(
-                          value: 'delete_chat',
-                          height: 46,
-                          child: Row(
-                            children: [
-                              Icon(Icons.delete_outline_rounded,
-                                  color: Color(0xFFEF4444), size: 21),
-                              SizedBox(width: 14),
-                              Text(
-                                "Delete Chat",
-                                style: TextStyle(
-                                  color: Color(0xFFEF4444),
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
+                          ],
                         ),
                       ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
-          ),
-        ),
-      );
-    },
-  ),
-);
-}
+            ),
+          );
+        },
+      ),
+    );
+  }
 
   Widget _buildBlockedByMeBottomBanner(
     BuildContext context,
@@ -2151,16 +2173,19 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     String otherUid,
     String otherName,
   ) {
+    final currentTheme = ChatThemeService.instance.currentTheme;
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: const Color(0xFF1E293B).withValues(alpha: 0.95),
+        color: currentTheme.podBackground,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: const Color(0xFFEF4444).withValues(alpha: 0.35)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.3),
+            color: currentTheme.isLight
+                ? const Color(0x140A1128)
+                : Colors.black.withValues(alpha: 0.3),
             blurRadius: 10,
             offset: const Offset(0, 3),
           ),
@@ -2182,10 +2207,10 @@ class _DirectChatScreenState extends State<DirectChatScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text(
+                Text(
                   "You blocked this contact",
                   style: TextStyle(
-                    color: Colors.white,
+                    color: currentTheme.textPrimary,
                     fontWeight: FontWeight.bold,
                     fontSize: 13.5,
                   ),
@@ -2193,7 +2218,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                 Text(
                   "Unblock to send messages or calls",
                   style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.6),
+                    color: currentTheme.textSecondary,
                     fontSize: 11.5,
                   ),
                 ),
@@ -2224,16 +2249,19 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     BuildContext context,
     String otherName,
   ) {
+    final currentTheme = ChatThemeService.instance.currentTheme;
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
-        color: const Color(0xFF1E293B).withValues(alpha: 0.95),
+        color: currentTheme.podBackground,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white12),
+        border: Border.all(color: currentTheme.podBorder),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.3),
+            color: currentTheme.isLight
+                ? const Color(0x140A1128)
+                : Colors.black.withValues(alpha: 0.3),
             blurRadius: 10,
             offset: const Offset(0, 3),
           ),
@@ -2242,12 +2270,12 @@ class _DirectChatScreenState extends State<DirectChatScreen>
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Icon(Icons.lock_outline_rounded, color: Color(0xFF94A3B8), size: 18),
+          Icon(Icons.lock_outline_rounded, color: currentTheme.textSecondary, size: 18),
           const SizedBox(width: 8),
           Text(
             "You cannot reply to this conversation",
             style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.7),
+              color: currentTheme.textSecondary,
               fontSize: 13,
               fontWeight: FontWeight.w500,
             ),
@@ -2259,11 +2287,12 @@ class _DirectChatScreenState extends State<DirectChatScreen>
 
   void _showBlockUserDialog(BuildContext context,
       DirectConnectionModel currentConn, String otherUid, String otherName) {
+    final currentTheme = ChatThemeService.instance.currentTheme;
     showDialog(
       context: context,
       builder: (ctx) {
         return AlertDialog(
-          backgroundColor: const Color(0xFF1E293B),
+          backgroundColor: currentTheme.isLight ? Colors.white : const Color(0xFF1E293B),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           title: Row(
             children: [
@@ -2279,8 +2308,8 @@ class _DirectChatScreenState extends State<DirectChatScreen>
               const SizedBox(width: 10),
               Expanded(
                 child: Text("Block $otherName?",
-                    style: const TextStyle(
-                        color: Colors.white,
+                    style: TextStyle(
+                        color: currentTheme.textPrimary,
                         fontWeight: FontWeight.bold,
                         fontSize: 16.5)),
               ),
@@ -2288,14 +2317,14 @@ class _DirectChatScreenState extends State<DirectChatScreen>
           ),
           content: Text(
             "Blocked contacts will no longer be able to call you or send you messages. They won't be notified that you blocked them.",
-            style: const TextStyle(color: Colors.white70, fontSize: 13.5, height: 1.4),
+            style: TextStyle(color: currentTheme.textSecondary, fontSize: 13.5, height: 1.4),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text("Cancel",
+              child: Text("Cancel",
                   style: TextStyle(
-                      color: Color(0xFF7E90A2), fontWeight: FontWeight.bold)),
+                      color: currentTheme.textSecondary, fontWeight: FontWeight.bold)),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
@@ -2337,11 +2366,12 @@ class _DirectChatScreenState extends State<DirectChatScreen>
 
   void _showUnblockUserDialog(BuildContext context,
       DirectConnectionModel currentConn, String otherUid, String otherName) {
+    final currentTheme = ChatThemeService.instance.currentTheme;
     showDialog(
       context: context,
       builder: (ctx) {
         return AlertDialog(
-          backgroundColor: const Color(0xFF1E293B),
+          backgroundColor: currentTheme.isLight ? Colors.white : const Color(0xFF1E293B),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           title: Row(
             children: [
@@ -2357,8 +2387,8 @@ class _DirectChatScreenState extends State<DirectChatScreen>
               const SizedBox(width: 10),
               Expanded(
                 child: Text("Unblock $otherName?",
-                    style: const TextStyle(
-                        color: Colors.white,
+                    style: TextStyle(
+                        color: currentTheme.textPrimary,
                         fontWeight: FontWeight.bold,
                         fontSize: 16.5)),
               ),
@@ -2366,14 +2396,14 @@ class _DirectChatScreenState extends State<DirectChatScreen>
           ),
           content: Text(
             "$otherName will be able to send you messages and make calls again.",
-            style: const TextStyle(color: Colors.white70, fontSize: 13.5, height: 1.4),
+            style: TextStyle(color: currentTheme.textSecondary, fontSize: 13.5, height: 1.4),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text("Cancel",
+              child: Text("Cancel",
                   style: TextStyle(
-                      color: Color(0xFF7E90A2), fontWeight: FontWeight.bold)),
+                      color: currentTheme.textSecondary, fontWeight: FontWeight.bold)),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
@@ -2414,47 +2444,57 @@ class _DirectChatScreenState extends State<DirectChatScreen>
   }
 
   Widget _buildEmptyChatState(String otherName) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFF6366F1).withValues(alpha: 0.35),
-                    blurRadius: 20,
+    return AnimatedBuilder(
+      animation: ChatThemeService.instance,
+      builder: (context, _) {
+        final currentTheme = ChatThemeService.instance.currentTheme;
+        return Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF6366F1).withValues(alpha: 0.35),
+                        blurRadius: 20,
+                      ),
+                    ],
                   ),
-                ],
-              ),
-              child: const Icon(Icons.lock_rounded, color: Colors.white, size: 32),
+                  child: const Icon(Icons.lock_rounded, color: Colors.white, size: 32),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  "Chat with $otherName is\nEnd-to-End Encrypted 🔒",
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: currentTheme.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  "Messages and calls are secured with AES-256 encryption. No one outside of this chat can read or listen to them.",
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: currentTheme.textSecondary,
+                    fontSize: 11.5,
+                    height: 1.4,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 16),
-            Text(
-              "Chat with $otherName is\nEnd-to-End Encrypted 🔒",
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              "Messages and calls are secured with AES-256 encryption. No one outside of this chat can read or listen to them.",
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.white60, fontSize: 11.5, height: 1.4),
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }

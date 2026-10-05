@@ -1,6 +1,9 @@
 package realtime
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // Event types sent over WebSocket
 const (
@@ -65,6 +68,95 @@ type ChatMessagePayload struct {
 	DurationMs     int    `json:"durationMs,omitempty"`
 	ReplyToID      string `json:"replyToId,omitempty"`
 	CreatedAt      int64  `json:"createdAt"`
+}
+
+// UnmarshalJSON custom unmarshaler supporting both Flutter and Go client formats
+func (p *ChatMessagePayload) UnmarshalJSON(data []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+
+	getString := func(keys ...string) string {
+		for _, k := range keys {
+			if v, ok := raw[k]; ok && v != nil {
+				if s, ok := v.(string); ok && s != "" {
+					return s
+				}
+			}
+		}
+		return ""
+	}
+
+	getInt64 := func(keys ...string) int64 {
+		for _, k := range keys {
+			if v, ok := raw[k]; ok && v != nil {
+				switch n := v.(type) {
+				case float64:
+					return int64(n)
+				case int64:
+					return n
+				case int:
+					return int64(n)
+				case string:
+					if t, err := time.Parse(time.RFC3339, n); err == nil {
+						return t.UnixMilli()
+					}
+				}
+			}
+		}
+		return 0
+	}
+
+	p.ID = getString("id", "messageId", "docId")
+	p.ChatID = getString("chatId", "chat_id", "connectionId", "connection_id")
+	p.SenderID = getString("senderId", "sender_id", "userId")
+	p.SenderName = getString("senderName", "sender_name")
+	p.SenderPhoto = getString("senderPhoto", "sender_photo")
+	p.RecipientID = getString("recipientId", "recipient_id", "receiverId", "receiver_id", "targetId")
+	p.EncryptedText = getString("encryptedText", "encrypted_text", "text", "content", "message", "body")
+	p.Type = getString("type", "messageType")
+	if p.Type == "" {
+		p.Type = "text"
+	}
+	p.MediaURL = getString("mediaUrl", "media_url")
+	p.ThumbnailURL = getString("thumbnailUrl", "thumbnail_url")
+	p.FileName = getString("fileName", "file_name")
+	p.ReplyToID = getString("replyToId", "reply_to_id", "replyToMessageId")
+	p.CreatedAt = getInt64("createdAt", "created_at", "timestamp", "sentAt", "sent_at")
+	if p.CreatedAt == 0 {
+		p.CreatedAt = time.Now().UnixMilli()
+	}
+
+	if fs, ok := raw["fileSize"].(float64); ok {
+		p.FileSize = int64(fs)
+	} else if fs, ok := raw["fileSizeBytes"].(float64); ok {
+		p.FileSize = int64(fs)
+	}
+
+	if d, ok := raw["durationMs"].(float64); ok {
+		p.DurationMs = int(d)
+	} else if d, ok := raw["mediaDurationSeconds"].(float64); ok {
+		p.DurationMs = int(d * 1000)
+	}
+
+	return nil
+}
+
+// MarshalJSON provides both Dart-friendly and Go-friendly keys so no client fails
+func (p *ChatMessagePayload) MarshalJSON() ([]byte, error) {
+	type Alias ChatMessagePayload
+	return json.Marshal(&struct {
+		*Alias
+		Text       string `json:"text"`
+		ReceiverID string `json:"receiverId"`
+		Timestamp  int64  `json:"timestamp"`
+	}{
+		Alias:      (*Alias)(p),
+		Text:       p.EncryptedText,
+		ReceiverID: p.RecipientID,
+		Timestamp:  p.CreatedAt,
+	})
 }
 
 // QueuedOfflineMessage holds an undelivered message while recipient is offline

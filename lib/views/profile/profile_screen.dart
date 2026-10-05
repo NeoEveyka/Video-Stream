@@ -19,14 +19,13 @@ import 'sub_screens/security_screen.dart';
 import 'sub_screens/help_faq_screen.dart';
 import 'sub_screens/feedback_screen.dart';
 import 'sub_screens/about_app_screen.dart';
+import 'sub_screens/app_update_screen.dart';
 import 'sub_screens/adult_content_settings_screen.dart';
 import '../home/history_screen.dart';
 import '../admin/admin_panel_screen.dart';
 import '../wallet/wallet_screen.dart';
 import '../../providers/wallet_provider.dart';
 import '../../services/playback_settings_service.dart';
-import '../../services/app_update_service.dart';
-import '../../widgets/app_update_dialog.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -48,23 +47,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF17212B),
+        backgroundColor: AppColors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: Color(0xFF232E3C)),
+          side: BorderSide(color: AppColors.glassBorder),
         ),
-        title: const Text(
+        title: Text(
           "Sign Out?",
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+          style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold),
         ),
-        content: const Text(
+        content: Text(
           "Are you sure you want to sign out of your account?",
-          style: TextStyle(color: Color(0xFF8E9AA8)),
+          style: TextStyle(color: AppColors.textSecondary),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text("Cancel", style: TextStyle(color: Color(0xFF8E9AA8))),
+            child: Text("Cancel", style: TextStyle(color: AppColors.textMuted)),
           ),
           ElevatedButton(
             onPressed: () async {
@@ -95,10 +94,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E293B),
+        backgroundColor: AppColors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
+          side: BorderSide(color: AppColors.glassBorder),
         ),
         title: Row(
           children: [
@@ -112,24 +111,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   color: Color(0xFFEF4444), size: 22),
             ),
             const SizedBox(width: 12),
-            const Text(
+            Text(
               "Delete Account?",
               style: TextStyle(
-                  color: Colors.white,
+                  color: AppColors.textPrimary,
                   fontWeight: FontWeight.bold,
                   fontSize: 17),
             ),
           ],
         ),
-        content: const Text(
+        content: Text(
           "Are you sure you want to permanently delete your account? All your chats, connections, and personal data will be erased. Only your account will be removed.",
-          style: TextStyle(color: Colors.white70, fontSize: 13.5),
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 13.5),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text("Cancel",
-                style: TextStyle(color: Color(0xFF8E9AA8))),
+            child: Text("Cancel",
+                style: TextStyle(color: AppColors.textMuted)),
           ),
           ElevatedButton(
             onPressed: () async {
@@ -185,65 +184,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         reverseTransitionDuration: const Duration(milliseconds: 120),
       ),
     );
-  }
-
-  Future<void> _checkForUpdatesManually(BuildContext context) async {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Row(
-          children: [
-            SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-            ),
-            SizedBox(width: 12),
-            Text("Checking for updates..."),
-          ],
-        ),
-        duration: Duration(seconds: 2),
-        backgroundColor: Color(0xFF17212B),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-
-    try {
-      final update = await AppUpdateService.instance.checkForUpdate(force: true);
-      if (!context.mounted) return;
-
-      ScaffoldMessenger.of(context).hideCurrentSnackBar();
-
-      if (update != null) {
-        showAppUpdateDialog(context, update: update);
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 20),
-                const SizedBox(width: 10),
-                Text(
-                  "You're using the latest version (v${AppConstants.appVersion})!",
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-              ],
-            ),
-            backgroundColor: const Color(0xFF17212B),
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
-    } catch (e) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text("Failed to check for updates: $e"),
-          backgroundColor: const Color(0xFFEF4444),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
   }
 
   @override
@@ -666,9 +606,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                       _TelegramTile(
                         iconWidget: _buildTgIcon(Icons.system_update_rounded, const Color(0xFF6366F1)),
-                        title: "Check for Updates",
+                        title: "Software Update & APK",
                         subtitle: "Current version: v${AppConstants.appVersion}",
-                        onTap: () => _checkForUpdatesManually(context),
+                        onTap: () => _navigateTo(context, const AppUpdateScreen(autoTriggerCheck: true)),
                       ),
                       _TelegramTile(
                         iconWidget: _buildTgIcon(Icons.info_outline_rounded, const Color(0xFF10B981)),
