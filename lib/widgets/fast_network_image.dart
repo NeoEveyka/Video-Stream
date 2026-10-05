@@ -21,7 +21,7 @@ class FastNetworkImage extends StatelessWidget {
     this.fit = BoxFit.cover,
     this.width,
     this.height,
-    this.memCacheWidth = 600,
+    this.memCacheWidth = 320,
     this.placeholderColor,
     this.customPlaceholder,
     this.borderRadius,

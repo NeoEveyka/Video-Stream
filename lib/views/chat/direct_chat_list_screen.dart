@@ -617,6 +617,8 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                     );
                   },
                   childCount: filteredChats.length,
+                  addRepaintBoundaries: true,
+                  addAutomaticKeepAlives: true,
                 ),
               ),
             ),
