@@ -137,3 +137,50 @@ func TestPornhubExtractionLive(t *testing.T) {
 	}
 }
 
+func TestHotPicExtraction(t *testing.T) {
+	cfg := &config.Config{Port: "8080"}
+	router := NewRouter(cfg)
+
+	// 1. Direct stream fast path (< 1ms)
+	directUrl := "https://videos.kiwi99.space/videos/Jazzlike-Version9711/14dcvj7.mp4"
+	start := time.Now()
+	res, err := router.Extract(directUrl)
+	elapsed := time.Since(start)
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res == nil || !res.Success {
+		t.Fatalf("expected success")
+	}
+	if res.PlayableURL != directUrl {
+		t.Errorf("expected %s, got %s", directUrl, res.PlayableURL)
+	}
+	if elapsed > 10*time.Millisecond {
+		t.Errorf("expected direct resolution <10ms, took %v", elapsed)
+	}
+	if res.Category != "18+ / Adult" {
+		t.Errorf("expected 18+ / Adult, got %s", res.Category)
+	}
+	if res.Headers["Referer"] != "https://hotpic2.cc/" {
+		t.Errorf("expected HotPic referer, got %s", res.Headers["Referer"])
+	}
+
+	// 2. Web page live extraction
+	pageUrl := "https://hotpic2.cc/video/14dcvj7"
+	res2, err2 := router.Extract(pageUrl)
+	if err2 != nil {
+		t.Skipf("skipping live network test: %v", err2)
+		return
+	}
+	if res2 != nil && res2.Success {
+		if !strings.Contains(res2.PlayableURL, ".mp4") {
+			t.Errorf("expected .mp4 playable URL, got %s", res2.PlayableURL)
+		}
+		t.Logf("HotPic extracted title: %s", res2.Title)
+		t.Logf("HotPic playable URL: %s", res2.PlayableURL)
+		t.Logf("HotPic thumbnail: %s", res2.ThumbnailURL)
+	}
+}
+
+
