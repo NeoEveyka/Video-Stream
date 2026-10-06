@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import '../../../models/watch_party_room_model.dart';
 import '../../../providers/watch_party_provider.dart';
@@ -102,13 +103,46 @@ class WebRTCCallOverlayWidget extends StatelessWidget {
 
               const Spacer(),
 
-              // Quick Controls
-              _buildCompactButton(
-                icon: Icons.mic_rounded,
-                isActive: !provider.isAudioMuted,
-                activeColor: AppColors.primaryLight,
-                inactiveColor: AppColors.danger,
-                onTap: () => provider.toggleMute(),
+              // Quick Controls: Mic (Hold to Speak)
+              GestureDetector(
+                onTapDown: (_) {
+                  HapticFeedback.heavyImpact();
+                  provider.setPushToTalkActive(true);
+                },
+                onTapUp: (_) {
+                  HapticFeedback.lightImpact();
+                  provider.setPushToTalkActive(false);
+                },
+                onTapCancel: () => provider.setPushToTalkActive(false),
+                onLongPressStart: (_) {
+                  HapticFeedback.heavyImpact();
+                  provider.setPushToTalkActive(true);
+                },
+                onLongPressEnd: (_) {
+                  HapticFeedback.lightImpact();
+                  provider.setPushToTalkActive(false);
+                },
+                onLongPressCancel: () => provider.setPushToTalkActive(false),
+                child: Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: provider.isPushToTalkTalking
+                        ? AppColors.primaryLight.withValues(alpha: 0.25)
+                        : Colors.white.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: provider.isPushToTalkTalking
+                          ? AppColors.primaryLight
+                          : Colors.white24,
+                      width: provider.isPushToTalkTalking ? 1.5 : 0.8,
+                    ),
+                  ),
+                  child: Icon(
+                    provider.isPushToTalkTalking ? Icons.mic_rounded : Icons.mic_off_rounded,
+                    size: 16,
+                    color: provider.isPushToTalkTalking ? AppColors.primaryLight : Colors.white60,
+                  ),
+                ),
               ),
               const SizedBox(width: 6),
               _buildCompactButton(

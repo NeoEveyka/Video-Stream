@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:ffmpeg_kit_flutter_new_min_gpl/ffprobe_kit.dart';
 import '../../models/link_model.dart';
 import '../../utils/constants.dart';
 import '../../utils/responsive_util.dart';
@@ -41,6 +42,8 @@ import '../../widgets/edit_link_dialog.dart';
 import '../watch_party/watch_party_room_screen.dart';
 import 'fullscreen_video_player.dart';
 import '../chat/widgets/direct_media_share_sheet.dart';
+import 'package:media_kit/media_kit.dart' as mk;
+import '../../services/app_media_kit_video_player.dart';
 
 class VideoPlayerScreen extends StatefulWidget {
   final LinkModel link;
@@ -424,6 +427,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
   final List<HlsAudioTrack> _parsedAudioTracks = [];
   String? _rawMasterM3u8Content;
   String? _rawMasterM3u8Url;
+  StreamSubscription? _mpvTracksSubscription;
 
   // Download State & Cancellation
   bool _isDownloading = false;
@@ -1118,6 +1122,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
 
   void _disposeControllers() {
     _cancelCountdown();
+    _mpvTracksSubscription?.cancel();
+    _mpvTracksSubscription = null;
     if (_chewieController != null && _chewieController!.isFullScreen) {
       try {
         _chewieController!.exitFullScreen();
@@ -1401,6 +1407,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
     final value = _videoPlayerController!.value;
 
     final isPlaying = value.isPlaying;
+    if (isPlaying) {
+      try {
+        WakelockPlus.enable();
+      } catch (_) {}
+    }
     PipService.setPipEnabled(
       enabled: PlaybackSettingsService.showMiniPlayer && isPlaying,
       isPlaying: isPlaying,
@@ -1725,6 +1736,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
     final value = _youtubeController!.value;
 
     final isPlaying = value.isPlaying;
+    if (isPlaying) {
+      try {
+        WakelockPlus.enable();
+      } catch (_) {}
+    }
     PipService.setPipEnabled(
       enabled: PlaybackSettingsService.showMiniPlayer && isPlaying,
       isPlaying: isPlaying,
@@ -2550,7 +2566,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
 
       // 🚀 Instant Playback active: Scan for extra qualities & audio tracks in non-blocking background task
       _discoverQualitiesInBackground(url);
-      _fetchAndParseHlsAudioTracks(url);
+      _fetchAndParseAudioTracks(url);
 
       return true;
     } catch (_) {
@@ -5011,6 +5027,197 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
     return 'Audio Track';
   }
 
+  Future<void> _fetchAndParseAudioTracks(String url) async {
+    if (url.isEmpty) return;
+    final lower = url.toLowerCase();
+
+    // 1. Direct High-Speed MPV / MediaKit Audio Tracks Extraction & Live Stream Listener
+    final mpvPlayer = AppMediaKitVideoPlayer.getPlayer();
+    if (mpvPlayer != null) {
+      void updateFromMpv(mk.Tracks tracks) {
+        final audioTracks = tracks.audio;
+        if (audioTracks.isNotEmpty) {
+          final List<HlsAudioTrack> mediaKitAudioTracks = [];
+          for (final at in audioTracks) {
+            if (at.id == 'no') continue;
+            if (at.id == 'auto') {
+              mediaKitAudioTracks.add(HlsAudioTrack(
+                rawName: 'auto',
+                displayName: 'Auto / Default',
+                language: '',
+                uri: url,
+                isDefault: true,
+              ));
+              continue;
+            }
+
+            final rawTitle = at.title ?? '';
+            final rawLang = at.language ?? '';
+            final codec = at.codec?.toUpperCase() ?? '';
+            final channels = at.channels;
+
+            String channelLabel = '';
+            final chStr = channels?.toString();
+            if (chStr == '6') {
+              channelLabel = ' (5.1 Surround)';
+            } else if (chStr == '2') {
+              channelLabel = ' (Stereo)';
+            } else if (chStr == '8') {
+              channelLabel = ' (7.1 Atmos)';
+            }
+
+            String langFormatted = _formatLanguageName(rawTitle.isNotEmpty ? rawTitle : rawLang, rawLang);
+            if (langFormatted == 'Audio Track') {
+              langFormatted = 'Audio Track ${at.id}';
+            }
+
+            final fullLabel = "$langFormatted$channelLabel${codec.isNotEmpty ? ' [$codec]' : ''}";
+            mediaKitAudioTracks.add(HlsAudioTrack(
+              rawName: at.id,
+              displayName: fullLabel,
+              language: rawLang,
+              uri: url,
+              isDefault: at.isDefault ?? false,
+              trackIndex: int.tryParse(at.id),
+              codec: codec,
+            ));
+          }
+
+          if (mediaKitAudioTracks.isNotEmpty && mounted) {
+            setState(() {
+              _parsedAudioTracks.clear();
+              _parsedAudioTracks.addAll(mediaKitAudioTracks);
+            });
+          }
+        }
+      }
+
+      updateFromMpv(mpvPlayer.state.tracks);
+      _mpvTracksSubscription?.cancel();
+      _mpvTracksSubscription = mpvPlayer.stream.tracks.listen((tracks) {
+        if (mounted) {
+          updateFromMpv(tracks);
+        }
+      });
+    }
+
+    // 2. If HLS stream (.m3u8), parse HLS playlist tags
+    if (lower.contains('.m3u8') || lower.contains('hls') || lower.contains('mpegurl')) {
+      await _fetchAndParseHlsAudioTracks(url);
+      return;
+    }
+
+    // 3. For Direct Video Streams (MKV, MP4, HubDrive, HubCloud, GDFlix, etc.) Heuristic + Probing Fallback
+    if (_parsedAudioTracks.isEmpty) {
+      final combinedMeta = "${_currentLink.title} ${_currentHdMediaItem?.cleanTitle ?? ''} ${_currentLink.originalUrl} $url".toLowerCase();
+      final List<HlsAudioTrack> heuristicTracks = [];
+
+      void checkAndAdd(String label, String code, List<String> triggers) {
+        if (triggers.any((t) => combinedMeta.contains(t.toLowerCase()))) {
+          heuristicTracks.add(HlsAudioTrack(
+            rawName: label,
+            displayName: label,
+            language: code,
+            uri: url,
+            isDefault: heuristicTracks.isEmpty,
+          ));
+        }
+      }
+
+      checkAndAdd('Hindi [Org Audio]', 'hi', ['hindi', 'hin', 'dual audio', 'multi audio', 'org audio']);
+      checkAndAdd('English [Main]', 'en', ['english', 'eng', 'dual audio', 'multi audio', 'esub']);
+      checkAndAdd('Tamil', 'ta', ['tamil', 'tam', 'multi audio']);
+      checkAndAdd('Telugu', 'te', ['telugu', 'tel', 'multi audio']);
+      checkAndAdd('Kannada', 'kn', ['kannada', 'kan']);
+      checkAndAdd('Malayalam', 'ml', ['malayalam', 'mal']);
+      checkAndAdd('Bengali', 'bn', ['bengali', 'bangla']);
+      checkAndAdd('Marathi', 'mr', ['marathi']);
+      checkAndAdd('Punjabi', 'pa', ['punjabi']);
+
+      if (heuristicTracks.isNotEmpty && mounted) {
+        setState(() {
+          _parsedAudioTracks.addAll(heuristicTracks);
+        });
+      }
+
+      // FFprobe probing fallback
+      if (!kIsWeb && (Platform.isAndroid || Platform.isIOS || Platform.isMacOS || Platform.isWindows)) {
+        try {
+          final mediaInfo = await FFprobeKit.getMediaInformation(url).timeout(const Duration(seconds: 7));
+          final info = mediaInfo.getMediaInformation();
+          if (info != null) {
+            final streams = info.getStreams();
+            final audioStreams = streams.where((s) => s.getType() == 'audio').toList();
+
+            if (audioStreams.isNotEmpty) {
+              final List<HlsAudioTrack> probedTracks = [];
+              for (int i = 0; i < audioStreams.length; i++) {
+                final s = audioStreams[i];
+                final rawLang = s.getProperty('language')?.toString() ?? s.getTags()?['language']?.toString() ?? '';
+                final rawTitle = s.getProperty('title')?.toString() ?? s.getTags()?['title']?.toString() ?? '';
+                final codec = s.getCodec()?.toString().toUpperCase() ?? '';
+                final channels = s.getProperty('channels')?.toString() ?? '';
+
+                String channelLabel = '';
+                if (channels == '6') {
+                  channelLabel = ' (5.1 Surround)';
+                } else if (channels == '2') {
+                  channelLabel = ' (Stereo)';
+                } else if (channels == '8') {
+                  channelLabel = ' (7.1 Atmos)';
+                }
+
+                String langFormatted = _formatLanguageName(rawTitle.isNotEmpty ? rawTitle : rawLang, rawLang);
+                if (langFormatted == 'Audio Track') {
+                  langFormatted = 'Audio Track ${i + 1}';
+                }
+
+                final fullLabel = "$langFormatted$channelLabel${codec.isNotEmpty ? ' [$codec]' : ''}";
+                probedTracks.add(HlsAudioTrack(
+                  rawName: rawTitle.isNotEmpty ? rawTitle : "Track ${i + 1}",
+                  displayName: fullLabel,
+                  language: rawLang,
+                  uri: url,
+                  isDefault: i == 0,
+                  trackIndex: s.getIndex() ?? (i + 1),
+                  codec: codec,
+                ));
+              }
+
+              if (probedTracks.isNotEmpty && mounted) {
+                setState(() {
+                  _parsedAudioTracks.clear();
+                  _parsedAudioTracks.addAll(probedTracks);
+                });
+              }
+            }
+          }
+        } catch (probeErr) {
+          debugPrint("FFprobe media audio extraction note: $probeErr");
+        }
+      }
+    }
+
+    // Auto-apply Default Audio Language setting if matching track exists
+    if (mounted && _parsedAudioTracks.isNotEmpty) {
+      await PlaybackSettingsService.loadSettings();
+      final prefLang = PlaybackSettingsService.defaultAudioLanguage.toLowerCase();
+      if (prefLang != "default / auto") {
+        for (final track in _parsedAudioTracks) {
+          if (track.displayName.toLowerCase().contains(prefLang) ||
+              track.language.toLowerCase() == prefLang ||
+              (prefLang.contains("hindi") && (track.displayName.toLowerCase().contains("hindi") || track.language == "hi")) ||
+              (prefLang.contains("telugu") && (track.displayName.toLowerCase().contains("telugu") || track.language == "te")) ||
+              (prefLang.contains("tamil") && (track.displayName.toLowerCase().contains("tamil") || track.language == "ta")) ||
+              (prefLang.contains("english") && (track.displayName.toLowerCase().contains("english") || track.language == "en"))) {
+            _changeAudioTrack(track);
+            break;
+          }
+        }
+      }
+    }
+  }
+
   Future<void> _fetchAndParseHlsAudioTracks(String m3u8Url) async {
     if (!m3u8Url.toLowerCase().contains('.m3u8')) return;
     try {
@@ -5148,9 +5355,44 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
 
   Future<void> _changeAudioTrack(HlsAudioTrack selectedTrack) async {
     if (_selectedAudioTrack == selectedTrack.displayName) return;
-    if (_rawMasterM3u8Content == null || _rawMasterM3u8Url == null) return;
 
-    final currentPosition = _videoPlayerController?.value.position ?? Duration.zero;
+    // ── 1. Instant Native MPV / MediaKit Audio Track Switch (Zero Buffering & Instant) ──
+    final mpvPlayer = AppMediaKitVideoPlayer.getPlayer();
+    if (mpvPlayer != null) {
+      mk.AudioTrack? targetTrack;
+      if (selectedTrack.rawName == "auto" || selectedTrack.displayName.contains("Auto")) {
+        targetTrack = mk.AudioTrack.auto();
+      } else {
+        final currentAudioTracks = mpvPlayer.state.tracks.audio;
+        targetTrack = currentAudioTracks.firstWhere(
+          (t) =>
+              t.id == selectedTrack.rawName ||
+              (t.language != null && t.language!.isNotEmpty && t.language == selectedTrack.language) ||
+              (t.title != null && t.title!.isNotEmpty && (t.title == selectedTrack.rawName || t.title == selectedTrack.displayName)),
+          orElse: () {
+            final parsedIdx = selectedTrack.trackIndex;
+            if (parsedIdx != null && parsedIdx >= 0 && parsedIdx < currentAudioTracks.length) {
+              return currentAudioTracks[parsedIdx];
+            }
+            return mk.AudioTrack(selectedTrack.rawName, selectedTrack.displayName, selectedTrack.language);
+          },
+        );
+      }
+
+      await mpvPlayer.setAudioTrack(targetTrack);
+      if (mounted) {
+        setState(() {
+          _selectedAudioTrack = selectedTrack.displayName;
+        });
+        _showInPlayerToast("🎧 Audio switched to: ${selectedTrack.displayName}");
+      }
+      return;
+    }
+
+    // ── 2. Fallback Controller Reinitialization (For Non-MediaKit controllers) ──
+    final currentPosition = _isYouTube
+        ? (_youtubeController?.value.position ?? Duration.zero)
+        : (_videoPlayerController?.value.position ?? Duration.zero);
 
     setState(() {
       _selectedAudioTrack = selectedTrack.displayName;
@@ -5158,97 +5400,163 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
       _statusMessage = "Switching audio track to ${selectedTrack.displayName}...";
     });
 
+    _prepareForControllerSwitch();
+    _disposeControllers();
+
     try {
-      String modifiedM3u8;
-      if (selectedTrack.displayName == "Auto / Default") {
-        modifiedM3u8 = _rawMasterM3u8Content!;
-      } else {
-        final lines = _rawMasterM3u8Content!.split('\n');
-        final newLines = <String>[];
-        for (var line in lines) {
-          if (line.contains('#EXT-X-MEDIA') && line.contains('TYPE=AUDIO')) {
-            bool isTarget = false;
-            if (selectedTrack.rawName.isNotEmpty && line.contains('NAME="${selectedTrack.rawName}"')) {
-              isTarget = true;
-            } else if (selectedTrack.language.isNotEmpty && line.contains('LANGUAGE="${selectedTrack.language}"')) {
-              isTarget = true;
-            } else if (selectedTrack.uri.isNotEmpty) {
-              final uriMatch = RegExp(r'URI="([^"]+)"', caseSensitive: false).firstMatch(line);
-              if (uriMatch != null && selectedTrack.uri.contains(uriMatch.group(1)!)) {
+      if (_rawMasterM3u8Content != null && _rawMasterM3u8Url != null) {
+        String modifiedM3u8;
+        if (selectedTrack.displayName == "Auto / Default") {
+          modifiedM3u8 = _rawMasterM3u8Content!;
+        } else {
+          final lines = _rawMasterM3u8Content!.split('\n');
+          final newLines = <String>[];
+          for (var line in lines) {
+            if (line.contains('#EXT-X-MEDIA') && line.contains('TYPE=AUDIO')) {
+              bool isTarget = false;
+              if (selectedTrack.rawName.isNotEmpty && line.contains('NAME="${selectedTrack.rawName}"')) {
                 isTarget = true;
+              } else if (selectedTrack.language.isNotEmpty && line.contains('LANGUAGE="${selectedTrack.language}"')) {
+                isTarget = true;
+              } else if (selectedTrack.uri.isNotEmpty) {
+                final uriMatch = RegExp(r'URI="([^"]+)"', caseSensitive: false).firstMatch(line);
+                if (uriMatch != null && selectedTrack.uri.contains(uriMatch.group(1)!)) {
+                  isTarget = true;
+                }
+              }
+
+              if (isTarget) {
+                line = line.replaceAll('DEFAULT=NO', 'DEFAULT=YES').replaceAll('AUTOSELECT=NO', 'AUTOSELECT=YES');
+              } else {
+                line = line.replaceAll('DEFAULT=YES', 'DEFAULT=NO').replaceAll('AUTOSELECT=YES', 'AUTOSELECT=NO');
               }
             }
-
-            if (isTarget) {
-              line = line.replaceAll('DEFAULT=NO', 'DEFAULT=YES').replaceAll('AUTOSELECT=NO', 'AUTOSELECT=YES');
-            } else {
-              line = line.replaceAll('DEFAULT=YES', 'DEFAULT=NO').replaceAll('AUTOSELECT=YES', 'AUTOSELECT=NO');
-            }
+            newLines.add(line);
           }
-          newLines.add(line);
+          modifiedM3u8 = newLines.join('\n');
         }
-        modifiedM3u8 = newLines.join('\n');
-      }
 
-      final absoluteM3u8 = _makeM3u8UrlsAbsolute(modifiedM3u8, _rawMasterM3u8Url!);
-      final tempDir = await getTemporaryDirectory();
-      final file = File('${tempDir.path}/audio_${DateTime.now().millisecondsSinceEpoch}.m3u8');
-      await file.writeAsString(absoluteM3u8);
+        final absoluteM3u8 = _makeM3u8UrlsAbsolute(modifiedM3u8, _rawMasterM3u8Url!);
+        final tempDir = await getTemporaryDirectory();
+        final file = File('${tempDir.path}/audio_${DateTime.now().millisecondsSinceEpoch}.m3u8');
+        await file.writeAsString(absoluteM3u8);
 
-      _disposeControllers();
-      final controller = VideoPlayerController.file(
-        file,
-        httpHeaders: _getDownloadHeaders(),
-      );
-      controller.addListener(_onVideoUpdate);
-      await controller.initialize();
+        final controller = VideoPlayerController.file(
+          file,
+          httpHeaders: _getDownloadHeaders(),
+        );
+        controller.addListener(_onVideoUpdate);
+        await controller.initialize();
 
-      final chewie = ChewieController(
-        videoPlayerController: controller,
-        aspectRatio: null,
-        autoPlay: true,
-        startAt: currentPosition,
-        looping: false,
-        allowFullScreen: true,
-        allowedScreenSleep: false,
-        allowPlaybackSpeedChanging: true,
-        deviceOrientationsOnEnterFullScreen: const [
-          DeviceOrientation.portraitUp,
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-        ],
-        deviceOrientationsAfterFullScreen: const [
-          DeviceOrientation.portraitUp,
-          DeviceOrientation.portraitDown,
-        ],
-        routePageBuilder: (context, animation, secondaryAnimation, controllerProvider) {
-          return _buildFullScreenRoute(context, controller);
-        },
-        materialProgressColors: ChewieProgressColors(
-          playedColor: AppColors.primary,
-          handleColor: AppColors.primaryLight,
-          backgroundColor: Colors.white24,
-          bufferedColor: AppColors.primaryLight.withValues(alpha: 0.4),
-        ),
-      );
+        final chewie = ChewieController(
+          videoPlayerController: controller,
+          aspectRatio: null,
+          autoPlay: true,
+          startAt: currentPosition,
+          looping: false,
+          allowFullScreen: true,
+          allowedScreenSleep: false,
+          allowPlaybackSpeedChanging: true,
+          deviceOrientationsOnEnterFullScreen: const [
+            DeviceOrientation.portraitUp,
+            DeviceOrientation.landscapeLeft,
+            DeviceOrientation.landscapeRight,
+          ],
+          deviceOrientationsAfterFullScreen: const [
+            DeviceOrientation.portraitUp,
+            DeviceOrientation.portraitDown,
+          ],
+          routePageBuilder: (context, animation, secondaryAnimation, controllerProvider) {
+            return _buildFullScreenRoute(context, controller);
+          },
+          materialProgressColors: ChewieProgressColors(
+            playedColor: AppColors.primary,
+            handleColor: AppColors.primaryLight,
+            backgroundColor: Colors.white24,
+            bufferedColor: AppColors.primaryLight.withValues(alpha: 0.4),
+          ),
+        );
 
-      if (mounted) {
-        setState(() {
-          _isYouTube = false;
-          _videoPlayerController = controller;
-          _chewieController = chewie;
-          _isInitializing = false;
-        });
-        _showInPlayerToast("🔊 Audio track set to: ${selectedTrack.displayName}");
-        _restoreFullScreenIfNeeded();
+        if (mounted) {
+          setState(() {
+            _isYouTube = false;
+            _videoPlayerController = controller;
+            _chewieController = chewie;
+            _isInitializing = false;
+          });
+          _showInPlayerToast("🎧 Audio set to: ${selectedTrack.displayName}");
+          _restoreFullScreenIfNeeded();
+        }
+      } else {
+        final String rawTargetStream = selectedTrack.uri.isNotEmpty
+            ? selectedTrack.uri
+            : (_activePlayingDirectUrl ?? _currentLink.originalUrl);
+        final trackIndex = selectedTrack.trackIndex ?? 1;
+        final trackParam = "&audio_track=$trackIndex&lang=${selectedTrack.language}";
+
+        final String audioStreamUrl;
+        if (rawTargetStream.contains('/api/proxy?url=')) {
+          audioStreamUrl = "$rawTargetStream$trackParam";
+        } else {
+          final ref = _activeStreamHeaders?['Referer'] ?? (_currentLink.originalUrl.startsWith('http') ? _currentLink.originalUrl : null);
+          audioStreamUrl = "${BackendExtractorService.getProxiedStreamUrl(rawTargetStream, referer: ref)}$trackParam";
+        }
+
+        final controller = _createVideoController(audioStreamUrl);
+        controller.addListener(_onVideoUpdate);
+        await controller.initialize();
+
+        final chewie = ChewieController(
+          videoPlayerController: controller,
+          aspectRatio: null,
+          autoPlay: true,
+          startAt: currentPosition,
+          looping: false,
+          allowFullScreen: true,
+          allowedScreenSleep: false,
+          allowPlaybackSpeedChanging: true,
+          deviceOrientationsOnEnterFullScreen: const [
+            DeviceOrientation.portraitUp,
+            DeviceOrientation.landscapeLeft,
+            DeviceOrientation.landscapeRight,
+          ],
+          deviceOrientationsAfterFullScreen: const [
+            DeviceOrientation.portraitUp,
+            DeviceOrientation.portraitDown,
+          ],
+          routePageBuilder: (context, animation, secondaryAnimation, controllerProvider) {
+            return _buildFullScreenRoute(context, controller);
+          },
+          materialProgressColors: ChewieProgressColors(
+            playedColor: AppColors.primary,
+            handleColor: AppColors.primaryLight,
+            backgroundColor: Colors.white24,
+            bufferedColor: AppColors.primaryLight.withValues(alpha: 0.4),
+          ),
+        );
+
+        if (mounted) {
+          setState(() {
+            _isYouTube = false;
+            _activePlayingDirectUrl = audioStreamUrl;
+            _videoPlayerController = controller;
+            _chewieController = chewie;
+            _isInitializing = false;
+          });
+          _showInPlayerToast("🎧 Audio set to: ${selectedTrack.displayName}");
+          _restoreFullScreenIfNeeded();
+        }
       }
     } catch (e) {
+      debugPrint("_changeAudioTrack error: $e");
       if (mounted) {
         setState(() {
           _isInitializing = false;
           _errorMessage = "Failed to switch audio track to ${selectedTrack.displayName}.";
         });
+        _showInPlayerToast("⚠️ Failed to switch audio track. Restoring playback.");
       }
+      _initializePlayer();
     }
   }
 
@@ -8178,6 +8486,8 @@ class HlsAudioTrack {
   final String language;
   final String uri;
   final bool isDefault;
+  final int? trackIndex;
+  final String? codec;
 
   HlsAudioTrack({
     required this.rawName,
@@ -8185,6 +8495,8 @@ class HlsAudioTrack {
     required this.language,
     required this.uri,
     this.isDefault = false,
+    this.trackIndex,
+    this.codec,
   });
 }
 

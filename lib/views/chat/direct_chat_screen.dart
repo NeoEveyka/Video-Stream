@@ -241,6 +241,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
 
   void _cleanupChatSession() {
     try {
+      _chatProvider?.setTyping(widget.connection.connectionId, false);
       _chatProvider?.markConversationAsRead(widget.connection.connectionId);
       _chatProvider?.setViewingLatestMessages(false, widget.connection.connectionId);
       _chatProvider?.closeChat();
@@ -967,9 +968,9 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                             addRepaintBoundaries: true,
                             addAutomaticKeepAlives: true,
                             padding: EdgeInsets.only(
-                              top: MediaQuery.of(context).padding.top + 62,
+                              top: MediaQuery.paddingOf(context).top + 62,
                               bottom: (chatProvider.replyingToMessage != null ? 124 : 76) +
-                                  MediaQuery.of(context).padding.bottom +
+                                  MediaQuery.paddingOf(context).bottom +
                                   (_showEmojiPicker ? 260 : 0) +
                                   (currentConn.hasDisappearingMessages ? 30 : 0),
                               left: 12,
@@ -1262,7 +1263,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                     (chatProvider.replyingToMessage != null ? 48.0 : 0.0) +
                     (currentConn.hasDisappearingMessages ? 30.0 : 0.0) +
                     (_showEmojiPicker ? 260.0 : 0.0) +
-                    MediaQuery.of(context).padding.bottom,
+                    MediaQuery.paddingOf(context).bottom,
                 child: _buildScrollToBottomFloatingButton(),
               ),
           ],

@@ -21,6 +21,7 @@ class WatchPartyChatWidget extends StatefulWidget {
 
 class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with SingleTickerProviderStateMixin {
   final TextEditingController _textController = TextEditingController();
+  final FocusNode _focusNode = FocusNode();
   final ScrollController _scrollController = ScrollController();
   late AnimationController _pulseController;
 
@@ -46,6 +47,7 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
 
   @override
   void dispose() {
+    _focusNode.dispose();
     _textController.dispose();
     _scrollController.dispose();
     _pulseController.dispose();
@@ -283,6 +285,7 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                                 ],
                               )
                             : TextField(
+                                focusNode: _focusNode,
                                 controller: _textController,
                                 style: TextStyle(color: AppColors.textPrimary, fontSize: 12.5),
                                 decoration: InputDecoration(
@@ -298,18 +301,25 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                     ),
                     const SizedBox(width: 6),
 
-                    // Mic Toggle & Push-To-Talk Button
+                    // Mic Push-To-Talk Button (Hold to Speak)
                     GestureDetector(
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        widget.provider.toggleMute();
+                      onTapDown: (_) {
+                        HapticFeedback.heavyImpact();
+                        widget.provider.setPushToTalkActive(true);
+                      },
+                      onTapUp: (_) {
+                        HapticFeedback.lightImpact();
+                        widget.provider.setPushToTalkActive(false);
+                      },
+                      onTapCancel: () {
+                        widget.provider.setPushToTalkActive(false);
                       },
                       onLongPressStart: (_) {
                         HapticFeedback.heavyImpact();
                         widget.provider.setPushToTalkActive(true);
                       },
                       onLongPressEnd: (_) {
-                        HapticFeedback.mediumImpact();
+                        HapticFeedback.lightImpact();
                         widget.provider.setPushToTalkActive(false);
                       },
                       onLongPressCancel: () {

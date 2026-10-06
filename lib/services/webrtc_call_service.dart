@@ -5,6 +5,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../models/watch_party_participant_model.dart';
 import 'go_relay_service.dart';
+import 'playback_settings_service.dart';
 
 /// Mesh WebRTC Video/Audio Calling for Watch Party powered by Go Relay
 /// Zero Firebase dependencies! Systematic & crash-proof on PC Desktop & Mobile.
@@ -226,9 +227,17 @@ class WebRTCCallService {
         _localStream = await navigator.mediaDevices.getUserMedia(mediaConstraints);
         _localRenderer.srcObject = wantVideo ? _localStream : null;
         if (_localStream != null && _localStream!.getAudioTracks().isNotEmpty) {
-          _localStream!.getAudioTracks()[0].enabled = !isAudioMuted;
+          _localStream!.getAudioTracks()[0].enabled = false; // Always start muted
         }
+        isAudioMuted = true;
         isVideoOff = !wantVideo;
+
+        if (isMobile) {
+          try {
+            await PlaybackSettingsService.enforceMediaAudioMode();
+          } catch (_) {}
+        }
+
         _startAudioLevelMonitoring();
         _onStateChanged?.call();
       } catch (primaryErr) {
@@ -242,9 +251,17 @@ class WebRTCCallService {
           });
           _localRenderer.srcObject = wantVideo ? _localStream : null;
           if (_localStream != null && _localStream!.getAudioTracks().isNotEmpty) {
-            _localStream!.getAudioTracks()[0].enabled = !isAudioMuted;
+            _localStream!.getAudioTracks()[0].enabled = false;
           }
+          isAudioMuted = true;
           isVideoOff = !wantVideo;
+
+          if (isMobile) {
+            try {
+              await PlaybackSettingsService.enforceMediaAudioMode();
+            } catch (_) {}
+          }
+
           _startAudioLevelMonitoring();
           _onStateChanged?.call();
         } catch (fbErr1) {
@@ -259,9 +276,17 @@ class WebRTCCallService {
               });
               _localRenderer.srcObject = null;
               if (_localStream != null && _localStream!.getAudioTracks().isNotEmpty) {
-                _localStream!.getAudioTracks()[0].enabled = !isAudioMuted;
+                _localStream!.getAudioTracks()[0].enabled = false;
               }
+              isAudioMuted = true;
               isVideoOff = true;
+
+              if (isMobile) {
+                try {
+                  await PlaybackSettingsService.enforceMediaAudioMode();
+                } catch (_) {}
+              }
+
               _startAudioLevelMonitoring();
               _onStateChanged?.call();
             } catch (fbErr2) {
@@ -424,6 +449,13 @@ class WebRTCCallService {
           if (renderer.srcObject != stream) {
             renderer.srcObject = stream;
           }
+        } else if (event.track.kind == 'audio') {
+          try {
+            event.track.enableSpeakerphone(isSpeakerOn);
+            if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+              Helper.setSpeakerphoneOn(isSpeakerOn);
+            }
+          } catch (_) {}
         }
         _remoteStream = stream;
       }
@@ -605,6 +637,7 @@ class WebRTCCallService {
     if (isAudioMuted) {
       isLocalSpeaking = false;
     }
+    PlaybackSettingsService.enforceMediaAudioMode();
     _onStateChanged?.call();
   }
 
@@ -616,6 +649,7 @@ class WebRTCCallService {
     if (mute) {
       isLocalSpeaking = false;
     }
+    PlaybackSettingsService.enforceMediaAudioMode();
     _onStateChanged?.call();
   }
 

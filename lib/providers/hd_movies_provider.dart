@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import '../models/hd_media_model.dart';
 import '../models/link_model.dart';
 import '../services/hd_movies_service.dart';
@@ -44,6 +45,17 @@ class HdMoviesProvider extends ChangeNotifier {
   ];
 
   HdMoviesProvider();
+
+  @override
+  void notifyListeners() {
+    if (WidgetsBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        super.notifyListeners();
+      });
+    } else {
+      super.notifyListeners();
+    }
+  }
 
   /// Initial catalog & trending load
   Future<void> loadCatalog({bool refresh = false}) async {

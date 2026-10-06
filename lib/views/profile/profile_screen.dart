@@ -24,6 +24,8 @@ import 'sub_screens/adult_content_settings_screen.dart';
 import '../home/history_screen.dart';
 import '../admin/admin_panel_screen.dart';
 import '../wallet/wallet_screen.dart';
+import '../plugins/plugins_screen.dart';
+import '../../providers/plugin_provider.dart';
 import '../../providers/wallet_provider.dart';
 import '../../services/playback_settings_service.dart';
 
@@ -429,8 +431,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         iconWidget: _buildTgIcon(Icons.bookmark_rounded, const Color(0xFF10B981)),
                         title: "Saved Bookmarks",
                         subtitle: "${savedLinks.length} pinned links",
-                        isLast: true,
+                        isLast: false,
                         onTap: () => _navigateTo(context, const ExtractedLinksScreen(mode: 'Saved')),
+                      ),
+                      _TelegramTile(
+                        iconWidget: _buildTgIcon(Icons.extension_rounded, const Color(0xFF6366F1)),
+                        title: "Plugins & Extensions",
+                        subtitle: "${context.watch<PluginProvider>().installedPlugins.length} installed • Community scrapers & repos",
+                        trailingBadge: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF6366F1),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            "${context.watch<PluginProvider>().installedPlugins.length}",
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        isLast: true,
+                        onTap: () => _navigateTo(context, const PluginsScreen()),
                       ),
                     ],
                   ),

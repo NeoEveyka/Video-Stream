@@ -518,17 +518,24 @@ class CloudflareDbService {
   Future<List<Map<String, dynamic>>> fetchPendingMessages(String userId) async {
     if (userId.isEmpty) return [];
     final uri = Uri.parse("$_baseUrl/api/chat/pending?userId=${Uri.encodeComponent(userId)}");
-    try {
-      final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 8));
-      if (res.statusCode >= 200 && res.statusCode < 300) {
-        final data = jsonDecode(res.body) as Map<String, dynamic>;
-        final list = (data['messages'] as List? ?? [])
-            .map((item) => Map<String, dynamic>.from(item))
-            .toList();
-        return list;
+    for (int attempt = 1; attempt <= 2; attempt++) {
+      try {
+        final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 8));
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          final data = jsonDecode(res.body) as Map<String, dynamic>;
+          final list = (data['messages'] as List? ?? [])
+              .map((item) => Map<String, dynamic>.from(item))
+              .toList();
+          return list;
+        }
+        break;
+      } catch (e) {
+        if (attempt < 2) {
+          await Future.delayed(const Duration(milliseconds: 600));
+          continue;
+        }
+        debugPrint("CloudflareDbService fetchPendingMessages error: $e");
       }
-    } catch (e) {
-      debugPrint("CloudflareDbService fetchPendingMessages error: $e");
     }
     return [];
   }

@@ -45,18 +45,19 @@ class AppNotificationService {
   static void Function(String payload)? onNotificationTapped;
 
   // ── Deduplication: Prevent double notifications from same message ID ───────
-  // Keeps last 50 processed message IDs (auto-cleaned after 90s to save memory)
+  // Keeps processed message IDs across isolates and app lifecycles (auto-cleaned after 120s)
   static final Map<String, DateTime> _processedMsgIds = {};
-  static const int _maxDedupeEntries = 50;
-  static const Duration _dedupeWindow = Duration(seconds: 90);
+  static const int _maxDedupeEntries = 100;
+  static const Duration _dedupeWindow = Duration(seconds: 120);
 
   static bool isDuplicateMessage(String msgId) {
     if (msgId.isEmpty) return false;
     final now = DateTime.now();
-    // Clean expired entries
-    _processedMsgIds.removeWhere(
-        (_, ts) => now.difference(ts) > _dedupeWindow);
+
+    // 1. In-memory check
+    _processedMsgIds.removeWhere((_, ts) => now.difference(ts) > _dedupeWindow);
     if (_processedMsgIds.containsKey(msgId)) return true;
+
     // Evict oldest if at capacity
     if (_processedMsgIds.length >= _maxDedupeEntries) {
       final oldest = _processedMsgIds.entries
@@ -65,7 +66,71 @@ class AppNotificationService {
       _processedMsgIds.remove(oldest);
     }
     _processedMsgIds[msgId] = now;
+
+    // 2. Async persistent cross-isolate deduplication (saves to SharedPreferences)
+    _persistDedupeId(msgId, now.millisecondsSinceEpoch);
     return false;
+  }
+
+  static Future<bool> isDuplicateMessagePersistent(String msgId) async {
+    if (msgId.isEmpty) return false;
+    final now = DateTime.now();
+
+    // In-memory quick check
+    if (_processedMsgIds.containsKey(msgId)) return true;
+    _processedMsgIds[msgId] = now;
+
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.reload();
+      final list = sp.getStringList('recent_notified_msg_ids') ?? [];
+      final nowMs = now.millisecondsSinceEpoch;
+      final valid = <String>[];
+      bool found = false;
+
+      for (final item in list) {
+        final parts = item.split('|');
+        if (parts.length >= 2) {
+          final id = parts[0];
+          final ts = int.tryParse(parts[1]) ?? 0;
+          if (nowMs - ts < 120000) {
+            valid.add(item);
+            if (id == msgId) found = true;
+          }
+        } else if (item == msgId) {
+          found = true;
+        }
+      }
+
+      if (found) return true;
+
+      valid.add("$msgId|$nowMs");
+      if (valid.length > 100) valid.removeRange(0, valid.length - 100);
+      await sp.setStringList('recent_notified_msg_ids', valid);
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static void _persistDedupeId(String msgId, int timestampMs) {
+    unawaited(Future(() async {
+      try {
+        final sp = await SharedPreferences.getInstance();
+        final list = sp.getStringList('recent_notified_msg_ids') ?? [];
+        final valid = <String>[];
+        for (final item in list) {
+          final parts = item.split('|');
+          if (parts.length >= 2) {
+            final ts = int.tryParse(parts[1]) ?? 0;
+            if (timestampMs - ts < 120000) valid.add(item);
+          }
+        }
+        valid.add("$msgId|$timestampMs");
+        if (valid.length > 100) valid.removeRange(0, valid.length - 100);
+        await sp.setStringList('recent_notified_msg_ids', valid);
+      } catch (_) {}
+    }));
   }
 
   // Action IDs for interactive system notifications
@@ -206,9 +271,9 @@ class AppNotificationService {
         );
 
         await messaging.setForegroundNotificationPresentationOptions(
-          alert: true,
+          alert: false,
           badge: true,
-          sound: true,
+          sound: false,
         );
 
         // Listen for foreground FCM messages
@@ -277,9 +342,8 @@ class AppNotificationService {
         final msgId = data['id']?.toString() ?? data['messageId']?.toString() ?? '';
 
         // ── Deduplication: Skip if we already processed this message ID ────────
-        // Prevents double notification when both firebaseMessagingBackgroundHandler
-        // and foreground onMessage.listen fire for the same FCM message
-        if (isDuplicateMessage(msgId)) {
+        // Persistent check works across background isolate, main isolate, and WebSocket
+        if (msgId.isNotEmpty && await isDuplicateMessagePersistent(msgId)) {
           debugPrint("🔁 [Dedupe] Skipping duplicate FCM message: $msgId");
           return;
         }
@@ -312,6 +376,7 @@ class AppNotificationService {
         if (connectionId.isNotEmpty && !isActivelyViewing) {
           await showMessageNotification(
             connectionId: connectionId,
+            messageId: msgId,
             senderName: senderName,
             messageText: messageText,
             senderId: senderId,
@@ -602,6 +667,7 @@ class AppNotificationService {
   /// Show Phone System Notification for Incoming Chat Message with Inline Quick Reply
   static Future<void> showMessageNotification({
     required String connectionId,
+    String? messageId,
     required String senderName,
     required String messageText,
     String? senderId,
@@ -614,6 +680,14 @@ class AppNotificationService {
     if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) {
       debugPrint("💬 [ChatMessage]: $senderName - $messageText");
       return;
+    }
+
+    // Secondary safety check: ensure this message hasn't already triggered a notification
+    if (messageId != null && messageId.isNotEmpty) {
+      if (await isDuplicateMessagePersistent(messageId)) {
+        debugPrint("🔁 [Dedupe] showMessageNotification skipping duplicate message: $messageId");
+        return;
+      }
     }
 
     try {

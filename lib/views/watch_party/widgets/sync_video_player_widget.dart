@@ -7,6 +7,7 @@ import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 import '../../../models/watch_party_room_model.dart';
 import '../../../providers/watch_party_provider.dart';
 import '../../../utils/constants.dart';
+import '../../../services/playback_settings_service.dart';
 import 'floating_reactions_widget.dart';
 import 'danmaku_comments_widget.dart';
 
@@ -52,6 +53,9 @@ class _SyncVideoPlayerWidgetState extends State<SyncVideoPlayerWidget> {
     super.initState();
     try {
       WakelockPlus.enable();
+    } catch (_) {}
+    try {
+      PlaybackSettingsService.enforceMediaAudioMode();
     } catch (_) {}
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !widget.provider.isVideoInitialized && !widget.provider.isVideoError) {
@@ -637,432 +641,461 @@ class _SyncVideoPlayerWidgetState extends State<SyncVideoPlayerWidget> {
           behavior: HitTestBehavior.opaque,
           onTap: _toggleControls,
           child: Container(
-            color: Colors.black.withValues(alpha: 0.5),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.black.withValues(alpha: 0.7),
+                  Colors.transparent,
+                  Colors.black.withValues(alpha: 0.82),
+                ],
+                stops: const [0.0, 0.4, 1.0],
+              ),
+            ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-            // Top Bar with Live Badge (Left) and Screen Fit + Chat (Right)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
-              child: Row(
-                children: [
-                  // Left: Live Party Badge & Role Badge
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.black54,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: isHost
-                            ? Colors.amberAccent.withValues(alpha: 0.5)
-                            : canControl
-                                ? Colors.cyanAccent.withValues(alpha: 0.5)
-                                : Colors.white12,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: isHost
-                                ? Colors.amberAccent
-                                : canControl
-                                    ? Colors.cyanAccent
-                                    : Colors.redAccent,
-                          ),
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          isHost
-                              ? "👑 Host (Full Control)"
-                              : canControl
-                                  ? "🎮 Controller Active"
-                                  : "Live Party • Synced",
-                          style: TextStyle(
-                            color: isHost
-                                ? Colors.amberAccent
-                                : canControl
-                                    ? Colors.cyanAccent
-                                    : Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  const Spacer(),
-
-                  // Right: Screen Fit / Zoom Button
-                  InkWell(
-                    onTap: () {
-                      _startHideControlsTimer();
-                      _cycleFitMode();
-                    },
-                    borderRadius: BorderRadius.circular(20),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.black54,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: _videoFit != BoxFit.contain ? Colors.greenAccent.withValues(alpha: 0.6) : Colors.white24,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            _videoFit == BoxFit.contain
-                                ? Icons.fit_screen_rounded
-                                : _videoFit == BoxFit.cover
-                                    ? Icons.zoom_out_map_rounded
-                                    : Icons.aspect_ratio_rounded,
-                            color: _videoFit != BoxFit.contain ? Colors.greenAccent : Colors.white,
-                            size: 15,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            _videoFit == BoxFit.contain
-                                ? "Fit"
-                                : _videoFit == BoxFit.cover
-                                    ? "Zoom"
-                                    : "Stretch",
-                            style: TextStyle(
-                              color: _videoFit != BoxFit.contain ? Colors.greenAccent : Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  // Right: Danmaku Toggle Button
-                  const SizedBox(width: 8),
-                  InkWell(
-                    onTap: () {
-                      _startHideControlsTimer();
-                      widget.provider.toggleDanmaku();
-                    },
-                    borderRadius: BorderRadius.circular(20),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: widget.provider.isDanmakuEnabled ? Colors.cyan.withValues(alpha: 0.25) : Colors.black54,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: widget.provider.isDanmakuEnabled ? Colors.cyanAccent : Colors.white24,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            widget.provider.isDanmakuEnabled ? Icons.subtitles_rounded : Icons.subtitles_off_rounded,
-                            color: widget.provider.isDanmakuEnabled ? Colors.cyanAccent : Colors.white60,
-                            size: 15,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            "Danmaku",
-                            style: TextStyle(
-                              color: widget.provider.isDanmakuEnabled ? Colors.cyanAccent : Colors.white70,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  // Right: Chat Toggle Button (if available)
-                  if (widget.onToggleChat != null) ...[
-                    const SizedBox(width: 8),
-                    InkWell(
-                      onTap: () {
-                        _startHideControlsTimer();
-                        widget.onToggleChat?.call();
-                      },
-                      borderRadius: BorderRadius.circular(20),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                // ── Top Bar with Live Badge (Left) and Screen Fit + Danmaku (Right) ──
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+                  child: Row(
+                    children: [
+                      // Left: Compact Live Party & Role Badge
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                         decoration: BoxDecoration(
-                          color: widget.isChatOpen ? AppColors.primary.withValues(alpha: 0.6) : Colors.black54,
-                          borderRadius: BorderRadius.circular(20),
+                          color: Colors.black.withValues(alpha: 0.6),
+                          borderRadius: BorderRadius.circular(8),
                           border: Border.all(
-                            color: widget.isChatOpen ? AppColors.primaryLight : Colors.white24,
+                            color: isHost
+                                ? Colors.amberAccent.withValues(alpha: 0.4)
+                                : canControl
+                                    ? Colors.cyanAccent.withValues(alpha: 0.4)
+                                    : Colors.white12,
+                            width: 0.8,
                           ),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
-                              widget.isChatOpen ? Icons.chat_bubble_rounded : Icons.chat_bubble_outline_rounded,
-                              color: Colors.white,
-                              size: 15,
+                            Container(
+                              width: 5,
+                              height: 5,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: isHost
+                                    ? Colors.amberAccent
+                                    : canControl
+                                        ? Colors.cyanAccent
+                                        : (isPlaying ? AppColors.success : Colors.redAccent),
+                              ),
                             ),
                             const SizedBox(width: 4),
-                            const Text(
-                              "Chat",
+                            Text(
+                              isHost
+                                  ? "👑 Host"
+                                  : canControl
+                                      ? "🎮 Controller"
+                                      : "🔴 Live Synced",
                               style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
+                                color: isHost
+                                    ? Colors.amberAccent
+                                    : canControl
+                                        ? Colors.cyanAccent
+                                        : Colors.white,
+                                fontSize: 9.5,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
+                            if (!canControl) ...[
+                              const SizedBox(width: 4),
+                              const Icon(Icons.lock_rounded, color: Colors.white38, size: 10),
+                            ],
                           ],
                         ),
                       ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
 
-            // Center Play / Skip Controls (Permission Enforced)
-            if (canControl)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  // Skip -10s
-                  IconButton(
-                    icon: const Icon(Icons.replay_10_rounded, color: Colors.white, size: 30),
-                    tooltip: "Replay 10s",
-                    onPressed: () {
-                      _startHideControlsTimer();
-                      widget.provider.skipSeconds(-10, controller: controller);
-                    },
-                  ),
-                  const SizedBox(width: 14),
+                      const Spacer(),
 
-                  // Main Play/Pause Button
-                  InkWell(
-                    onTap: () {
-                      _startHideControlsTimer();
-                      widget.provider.togglePlayPause(controller);
-                    },
-                    borderRadius: BorderRadius.circular(36),
-                    child: Container(
-                      padding: const EdgeInsets.all(13),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: AppColors.primaryGradient,
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.primaryLight.withValues(alpha: 0.5),
-                            blurRadius: 16,
+                      // Right: Screen Fit / Zoom Button (Compact)
+                      InkWell(
+                        onTap: () {
+                          _startHideControlsTimer();
+                          _cycleFitMode();
+                        },
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.6),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: _videoFit != BoxFit.contain ? Colors.greenAccent.withValues(alpha: 0.5) : Colors.white12,
+                              width: 0.8,
+                            ),
                           ),
-                        ],
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                _videoFit == BoxFit.contain
+                                    ? Icons.fit_screen_rounded
+                                    : _videoFit == BoxFit.cover
+                                        ? Icons.zoom_out_map_rounded
+                                        : Icons.aspect_ratio_rounded,
+                                color: _videoFit != BoxFit.contain ? Colors.greenAccent : Colors.white70,
+                                size: 12,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                _videoFit == BoxFit.contain
+                                    ? "Fit"
+                                    : _videoFit == BoxFit.cover
+                                        ? "Zoom"
+                                        : "Stretch",
+                                style: TextStyle(
+                                  color: _videoFit != BoxFit.contain ? Colors.greenAccent : Colors.white70,
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                      child: Icon(
-                        isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                        color: Colors.white,
-                        size: 32,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 14),
 
-                  // Skip +10s
-                  IconButton(
-                    icon: const Icon(Icons.forward_10_rounded, color: Colors.white, size: 30),
-                    tooltip: "Skip 10s",
-                    onPressed: () {
-                      _startHideControlsTimer();
-                      widget.provider.skipSeconds(10, controller: controller);
-                    },
-                  ),
-
-                  // Next in Queue (if queue exists)
-                  if (widget.provider.videoQueue.isNotEmpty) ...[
-                    const SizedBox(width: 10),
-                    IconButton(
-                      icon: const Icon(Icons.skip_next_rounded, color: Colors.amberAccent, size: 30),
-                      tooltip: "Play Next in Queue",
-                      onPressed: () {
-                        _startHideControlsTimer();
-                        widget.provider.playNextInQueue();
-                      },
-                    ),
-                  ],
-                ],
-              )
-            else
-              // View-Only Locked Status Pill for Non-Controllers
-              GestureDetector(
-                onTap: () {
-                  _startHideControlsTimer();
-                  _showToast("Host controls video playback", Icons.lock_rounded);
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.75),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: Colors.white24),
-                    boxShadow: const [
-                      BoxShadow(color: Colors.black45, blurRadius: 10),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        isPlaying ? Icons.play_circle_fill_rounded : Icons.pause_circle_filled_rounded,
-                        color: Colors.amberAccent,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        isPlaying ? "Playing (Host Controlled)" : "Paused by Host",
-                        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
-                      ),
+                      // Right: Danmaku Toggle Button (Compact)
                       const SizedBox(width: 6),
-                      const Icon(Icons.lock_rounded, color: Colors.white54, size: 14),
+                      InkWell(
+                        onTap: () {
+                          _startHideControlsTimer();
+                          widget.provider.toggleDanmaku();
+                        },
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: widget.provider.isDanmakuEnabled ? Colors.cyan.withValues(alpha: 0.2) : Colors.black.withValues(alpha: 0.6),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: widget.provider.isDanmakuEnabled ? Colors.cyanAccent.withValues(alpha: 0.6) : Colors.white12,
+                              width: 0.8,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                widget.provider.isDanmakuEnabled ? Icons.subtitles_rounded : Icons.subtitles_off_rounded,
+                                color: widget.provider.isDanmakuEnabled ? Colors.cyanAccent : Colors.white60,
+                                size: 12,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                "Danmaku",
+                                style: TextStyle(
+                                  color: widget.provider.isDanmakuEnabled ? Colors.cyanAccent : Colors.white60,
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+
+                      // Right: Chat Toggle Button (if in Fullscreen)
+                      if (widget.onToggleChat != null) ...[
+                        const SizedBox(width: 6),
+                        InkWell(
+                          onTap: () {
+                            _startHideControlsTimer();
+                            widget.onToggleChat?.call();
+                          },
+                          borderRadius: BorderRadius.circular(8),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: widget.isChatOpen ? AppColors.primary.withValues(alpha: 0.5) : Colors.black.withValues(alpha: 0.6),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: widget.isChatOpen ? AppColors.primaryLight : Colors.white12,
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  widget.isChatOpen ? Icons.chat_bubble_rounded : Icons.chat_bubble_outline_rounded,
+                                  color: Colors.white,
+                                  size: 12,
+                                ),
+                                const SizedBox(width: 3),
+                                const Text(
+                                  "Chat",
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
-              ),
 
-            // Bottom Progress Bar & Hold-to-Talk (Right Above Timeline)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Row 1: Single Click Toggle & Press-and-Hold Mic Pill (Right above timeline)
+                // ── Center Controls (Clean, Compact, Non-blocking) ──
+                if (canControl)
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Builder(
-                        builder: (context) {
-                          final isMicActive = !widget.provider.isAudioMuted || widget.provider.isPushToTalkTalking;
-                          return GestureDetector(
-                            onTap: () {
-                              HapticFeedback.selectionClick();
-                              widget.provider.toggleMute();
-                            },
-                            onLongPressStart: (_) {
-                              HapticFeedback.heavyImpact();
-                              widget.provider.setPushToTalkActive(true);
-                            },
-                            onLongPressEnd: (_) {
-                              HapticFeedback.mediumImpact();
-                              widget.provider.setPushToTalkActive(false);
-                            },
-                            onLongPressCancel: () {
-                              widget.provider.setPushToTalkActive(false);
-                            },
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 150),
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                              decoration: BoxDecoration(
-                                color: isMicActive
-                                    ? Colors.greenAccent.withValues(alpha: 0.25)
-                                    : Colors.black54,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: isMicActive ? Colors.greenAccent : Colors.white24,
-                                  width: isMicActive ? 1.5 : 1,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    isMicActive ? Icons.mic_rounded : Icons.mic_off_rounded,
-                                    color: isMicActive ? Colors.greenAccent : Colors.white60,
-                                    size: 14,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    isMicActive
-                                        ? (widget.provider.isPushToTalkTalking ? "Talking..." : "Mic ON")
-                                        : "Mic OFF • Hold to Talk",
-                                    style: TextStyle(
-                                      color: isMicActive ? Colors.greenAccent : Colors.white70,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
+                      // Replay 10s
+                      IconButton(
+                        icon: const Icon(Icons.replay_10_rounded, color: Colors.white, size: 26),
+                        tooltip: "Replay 10s",
+                        padding: const EdgeInsets.all(6),
+                        constraints: const BoxConstraints(),
+                        onPressed: () {
+                          _startHideControlsTimer();
+                          widget.provider.skipSeconds(-10, controller: controller);
                         },
                       ),
-                    ],
-                  ),
+                      const SizedBox(width: 16),
 
-                  const SizedBox(height: 2),
-
-                  // Row 2: Timeline Seekbar & Fullscreen
-                  Row(
-                    children: [
-                      Text(
-                        _formatDuration(position),
-                        style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                      // Main Play/Pause Button
+                      InkWell(
+                        onTap: () {
+                          _startHideControlsTimer();
+                          widget.provider.togglePlayPause(controller);
+                        },
+                        borderRadius: BorderRadius.circular(28),
+                        child: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: AppColors.primaryGradient,
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppColors.primaryLight.withValues(alpha: 0.4),
+                                blurRadius: 12,
+                              ),
+                            ],
+                          ),
+                          child: Icon(
+                            isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                            color: Colors.white,
+                            size: 26,
+                          ),
+                        ),
                       ),
-                      Expanded(
+                      const SizedBox(width: 16),
+
+                      // Forward 10s
+                      IconButton(
+                        icon: const Icon(Icons.forward_10_rounded, color: Colors.white, size: 26),
+                        tooltip: "Skip 10s",
+                        padding: const EdgeInsets.all(6),
+                        constraints: const BoxConstraints(),
+                        onPressed: () {
+                          _startHideControlsTimer();
+                          widget.provider.skipSeconds(10, controller: controller);
+                        },
+                      ),
+
+                      // Next in Queue (if queue exists)
+                      if (widget.provider.videoQueue.isNotEmpty) ...[
+                        const SizedBox(width: 10),
+                        IconButton(
+                          icon: const Icon(Icons.skip_next_rounded, color: Colors.amberAccent, size: 24),
+                          tooltip: "Play Next in Queue",
+                          padding: const EdgeInsets.all(6),
+                          constraints: const BoxConstraints(),
+                          onPressed: () {
+                            _startHideControlsTimer();
+                            widget.provider.playNextInQueue();
+                          },
+                        ),
+                      ],
+                    ],
+                  )
+                else
+                  // Non-controllers: Clean view (no giant blocking box)
+                  const SizedBox.shrink(),
+
+                // ── Bottom Progress Bar & Responsive Unified Controls Bar ──
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // 1. Timeline Seekbar Slider
+                      SizedBox(
+                        height: 18,
                         child: SliderTheme(
                           data: SliderThemeData(
-                            trackHeight: 3,
-                            thumbShape: RoundSliderThumbShape(enabledThumbRadius: canControl ? 6 : 0),
-                            overlayShape: RoundSliderOverlayShape(overlayRadius: canControl ? 12 : 0),
+                            trackHeight: 2.5,
+                            thumbShape: RoundSliderThumbShape(enabledThumbRadius: canControl ? 4.5 : 0),
+                            overlayShape: RoundSliderOverlayShape(overlayRadius: canControl ? 10 : 0),
                             activeTrackColor: canControl ? AppColors.primaryLight : Colors.amberAccent,
                             inactiveTrackColor: Colors.white24,
                             thumbColor: AppColors.primaryLight,
                             disabledActiveTrackColor: Colors.amberAccent.withValues(alpha: 0.8),
                             disabledInactiveTrackColor: Colors.white12,
+                            trackShape: const RectangularSliderTrackShape(),
                           ),
                           child: Slider(
-                            value: position.inMilliseconds.toDouble().clamp(0.0, duration.inMilliseconds.toDouble() > 0 ? duration.inMilliseconds.toDouble() : 1.0),
+                            value: position.inMilliseconds.toDouble().clamp(
+                                  0.0,
+                                  duration.inMilliseconds.toDouble() > 0 ? duration.inMilliseconds.toDouble() : 1.0,
+                                ),
                             max: duration.inMilliseconds.toDouble() > 0 ? duration.inMilliseconds.toDouble() : 1.0,
                             onChanged: canControl
                                 ? (val) {
                                     _startHideControlsTimer();
                                     widget.provider.seekTo(Duration(milliseconds: val.toInt()), controller);
                                   }
-                                : null, // Read-only progress synced to Host when not permitted
+                                : null,
                           ),
                         ),
-                      ),
-                      Text(
-                        _formatDuration(duration),
-                        style: const TextStyle(color: Colors.white70, fontSize: 11),
                       ),
 
-                      if (widget.onToggleFullscreen != null) ...[
-                        const SizedBox(width: 4),
-                        IconButton(
-                          icon: Icon(
-                            widget.isFullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
-                            color: Colors.white,
-                            size: 20,
+                      // 2. Structured Bottom Controls Row
+                      Row(
+                        children: [
+                          // Left: Mini Play/Pause (or Lock Sync Indicator) & Time
+                          if (canControl) ...[
+                            InkWell(
+                              onTap: () {
+                                _startHideControlsTimer();
+                                widget.provider.togglePlayPause(controller);
+                              },
+                              borderRadius: BorderRadius.circular(14),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                                child: Icon(
+                                  isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                                  color: Colors.white,
+                                  size: 16,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 2),
+                          ] else ...[
+                            Icon(
+                              isPlaying ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                              color: Colors.amberAccent,
+                              size: 14,
+                            ),
+                            const SizedBox(width: 2),
+                          ],
+
+                          // Timestamps
+                          Text(
+                            "${_formatDuration(position)} / ${_formatDuration(duration)}",
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.2,
+                            ),
                           ),
-                          onPressed: () {
-                            _startHideControlsTimer();
-                            widget.onToggleFullscreen?.call();
-                          },
-                        ),
-                      ],
+
+                          const Spacer(),
+
+                          // Right: Push-To-Talk Mic Button (Hold to Speak)
+                          Builder(
+                            builder: (context) {
+                              final isTalking = widget.provider.isPushToTalkTalking;
+                              return GestureDetector(
+                                onTapDown: (_) {
+                                  HapticFeedback.heavyImpact();
+                                  widget.provider.setPushToTalkActive(true);
+                                },
+                                onTapUp: (_) {
+                                  HapticFeedback.lightImpact();
+                                  widget.provider.setPushToTalkActive(false);
+                                },
+                                onTapCancel: () => widget.provider.setPushToTalkActive(false),
+                                onLongPressStart: (_) {
+                                  HapticFeedback.heavyImpact();
+                                  widget.provider.setPushToTalkActive(true);
+                                },
+                                onLongPressEnd: (_) {
+                                  HapticFeedback.lightImpact();
+                                  widget.provider.setPushToTalkActive(false);
+                                },
+                                onLongPressCancel: () => widget.provider.setPushToTalkActive(false),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 150),
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                                  decoration: BoxDecoration(
+                                    color: isTalking
+                                        ? AppColors.success.withValues(alpha: 0.35)
+                                        : Colors.black.withValues(alpha: 0.6),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: isTalking ? AppColors.success : Colors.white24,
+                                      width: isTalking ? 1.2 : 0.8,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        isTalking ? Icons.mic_rounded : Icons.mic_off_rounded,
+                                        color: isTalking ? AppColors.success : Colors.white60,
+                                        size: 12,
+                                      ),
+                                      const SizedBox(width: 3.5),
+                                      Text(
+                                        isTalking ? "Speaking..." : "Hold Mic",
+                                        style: TextStyle(
+                                          color: isTalking ? AppColors.success : Colors.white70,
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+
+                          // Fullscreen Toggle
+                          if (widget.onToggleFullscreen != null) ...[
+                            const SizedBox(width: 6),
+                            InkWell(
+                              onTap: () {
+                                _startHideControlsTimer();
+                                widget.onToggleFullscreen?.call();
+                              },
+                              borderRadius: BorderRadius.circular(8),
+                              child: Padding(
+                                padding: const EdgeInsets.all(4),
+                                child: Icon(
+                                  widget.isFullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+                                  color: Colors.white,
+                                  size: 18,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                     ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
-    );
+          ),
+        );
   },
 );
 }

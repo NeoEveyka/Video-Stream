@@ -342,6 +342,20 @@ class MainActivity : FlutterFragmentActivity() {
                         result.success(0.5)
                     }
                 }
+                "setMediaAudioMode" -> {
+                    try {
+                        val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                        if (audioManager != null) {
+                            audioManager.mode = AudioManager.MODE_NORMAL
+                            audioManager.isSpeakerphoneOn = false
+                            result.success(true)
+                        } else {
+                            result.success(false)
+                        }
+                    } catch (e: Exception) {
+                        result.error("AUDIO_MODE_ERROR", e.message, null)
+                    }
+                }
                 "setScreenOrientation" -> {
                     val mode = call.argument<String>("mode") ?: "sensor"
                     try {

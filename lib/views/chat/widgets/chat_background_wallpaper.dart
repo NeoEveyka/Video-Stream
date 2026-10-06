@@ -21,13 +21,16 @@ class ChatBackgroundWallpaper extends StatelessWidget {
       builder: (context, _) {
         final currentTheme = themeService.currentTheme;
 
-        return Stack(
-          children: [
-            // 1. Isolate Heavy Background & Pattern Painter inside RepaintBoundary to eliminate scroll lag
-            RepaintBoundary(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
+        return ClipRect(
+          child: Stack(
+            children: [
+              // 1. Isolate Heavy Background & Pattern Painter inside a RepaintBoundary
+              // strictly bounded to parent container (prevents desktop overflow leaks)
+              Positioned.fill(
+                child: RepaintBoundary(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
                   // Dynamic Theme Gradient Background or Custom Image Wallpaper
                   if (themeService.customImagePath != null &&
                       File(themeService.customImagePath!).existsSync()) ...[
@@ -110,13 +113,15 @@ class ChatBackgroundWallpaper extends StatelessWidget {
                 ],
               ),
             ),
+          ),
 
-            // 2. Foreground Content
-            child,
-          ],
-        );
-      },
+          // 2. Foreground Content
+          child,
+        ],
+      ),
     );
+  },
+);
   }
 }
 

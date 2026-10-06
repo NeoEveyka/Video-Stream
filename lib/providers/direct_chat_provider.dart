@@ -82,8 +82,6 @@ class DirectChatProvider extends ChangeNotifier {
 
   StreamSubscription? _connectionsSubscription;
   StreamSubscription? _messagesSubscription;
-  Timer? _typingDebounceTimer;
-  bool _isCurrentlyTypingSent = false;
 
   final Map<String, DateTime> _lastSeenMessageTimes = {};
 
@@ -408,9 +406,6 @@ class DirectChatProvider extends ChangeNotifier {
 
   /// Close Active Chat
   void closeChat() {
-    _typingDebounceTimer?.cancel();
-    _isCurrentlyTypingSent = false;
-
     if (_activeChatId != null && _currentUser != null) {
       _chatService.setUserOnlineStatus(
         connectionId: _activeChatId!,
@@ -448,42 +443,16 @@ class DirectChatProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Set Typing Indicator Status with Smart 2.0s Debounce
+  /// Set Typing Indicator Status
   void setTyping(String connectionId, bool isTyping, {bool? isUser1}) {
     if (_currentUser == null) return;
 
-    if (isTyping) {
-      if (!_isCurrentlyTypingSent) {
-        _isCurrentlyTypingSent = true;
-        _chatService.setTypingStatus(
-          connectionId: connectionId,
-          currentUserId: _currentUser!.uid,
-          isTyping: true,
-          isUser1: isUser1 ?? _isActiveChatIsUser1,
-        );
-      }
-      _typingDebounceTimer?.cancel();
-      _typingDebounceTimer = Timer(const Duration(milliseconds: 2000), () {
-        _isCurrentlyTypingSent = false;
-        _chatService.setTypingStatus(
-          connectionId: connectionId,
-          currentUserId: _currentUser!.uid,
-          isTyping: false,
-          isUser1: isUser1 ?? _isActiveChatIsUser1,
-        );
-      });
-    } else {
-      _typingDebounceTimer?.cancel();
-      if (_isCurrentlyTypingSent) {
-        _isCurrentlyTypingSent = false;
-        _chatService.setTypingStatus(
-          connectionId: connectionId,
-          currentUserId: _currentUser!.uid,
-          isTyping: false,
-          isUser1: isUser1 ?? _isActiveChatIsUser1,
-        );
-      }
-    }
+    _chatService.setTypingStatus(
+      connectionId: connectionId,
+      currentUserId: _currentUser!.uid,
+      isTyping: isTyping,
+      isUser1: isUser1 ?? _isActiveChatIsUser1,
+    );
   }
 
   /// Set User Online / Offline Status

@@ -186,7 +186,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
       );
     }
 
-    final screenWidth = MediaQuery.of(context).size.width;
+    final screenWidth = MediaQuery.sizeOf(context).width;
     final maxBubbleWidth = screenWidth < 500
         ? screenWidth * (_isAlbum ? 0.82 : 0.78)
         : (_isAlbum ? 440.0 : 380.0);

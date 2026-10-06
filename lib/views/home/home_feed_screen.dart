@@ -13,9 +13,7 @@ import '../../providers/album_provider.dart';
 import '../../providers/favourite_channels_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../providers/direct_chat_provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/cloudflare_db_service.dart';
-import '../../services/iptv_service.dart';
 import '../../utils/constants.dart';
 import '../../utils/responsive_util.dart';
 import '../../widgets/link_card.dart';
@@ -32,7 +30,11 @@ import '../player/video_player_screen.dart';
 import '../watch_party/watch_party_lobby_screen.dart';
 import '../chat/direct_chat_list_screen.dart';
 import '../hd_movies/hd_movies_screen.dart';
+import '../hd_movies/widgets/hd_episode_quality_sheet.dart';
+import '../../models/hd_media_model.dart';
+import '../../services/hd_movies_service.dart';
 import '../study/study_home_screen.dart';
+import '../plugins/plugins_screen.dart';
 import 'history_screen.dart';
 
 class HomeFeedScreen extends StatefulWidget {
@@ -298,7 +300,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                 controller: _scrollController,
                 slivers: [
                 // Spacer for normal top header on mobile, or compact top spacing on desktop
-                SliverToBoxAdapter(child: SizedBox(height: isDesktop ? 16 : 60)),
+                SliverToBoxAdapter(child: SizedBox(height: isDesktop ? 16 : 70)),
 
                 // ── Stationary Desktop Category Pills Bar ──────────────────
                 if (isDesktop && !isSearchActive)
@@ -598,6 +600,25 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                                     onPressed: () => Navigator.push(
                                       context,
                                       MaterialPageRoute(builder: (_) => const LiveTvScreen()),
+                                    ),
+                                  ),
+                                  ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFF6366F1),
+                                      foregroundColor: Colors.white,
+                                      elevation: 4,
+                                      shadowColor: const Color(0xFF6366F1).withValues(alpha: 0.4),
+                                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                    ),
+                                    icon: const Icon(Icons.extension_rounded, size: 18),
+                                    label: const Text(
+                                      "Plugins",
+                                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                                    ),
+                                    onPressed: () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(builder: (_) => const PluginsScreen()),
                                     ),
                                   ),
                                   if (linkProvider.selectedCategory != "All")
@@ -961,27 +982,42 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                                                   ),
                                                   if (unreadCount > 0)
                                                     Positioned(
-                                                      top: -3,
-                                                      right: -3,
+                                                      top: -4,
+                                                      right: -4,
                                                       child: Container(
-                                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                                        constraints: const BoxConstraints(
+                                                          minWidth: 18,
+                                                          minHeight: 18,
+                                                        ),
+                                                        padding: EdgeInsets.symmetric(
+                                                          horizontal: unreadCount > 9 ? 5 : 2,
+                                                          vertical: 1,
+                                                        ),
                                                         decoration: BoxDecoration(
                                                           color: const Color(0xFFEF4444),
-                                                          borderRadius: BorderRadius.circular(10),
-                                                          border: Border.all(color: theme.cardBgColor, width: 1.5),
+                                                          shape: unreadCount > 9 ? BoxShape.rectangle : BoxShape.circle,
+                                                          borderRadius: unreadCount > 9 ? BorderRadius.circular(10) : null,
+                                                          border: Border.all(
+                                                            color: theme.backgroundColor,
+                                                            width: 1.8,
+                                                          ),
                                                           boxShadow: [
                                                             BoxShadow(
-                                                              color: Colors.redAccent.withValues(alpha: 0.5),
+                                                              color: const Color(0xFFEF4444).withValues(alpha: 0.55),
                                                               blurRadius: 6,
+                                                              offset: const Offset(0, 1),
                                                             ),
                                                           ],
                                                         ),
+                                                        alignment: Alignment.center,
                                                         child: Text(
                                                           unreadCount > 99 ? "99+" : "$unreadCount",
+                                                          textAlign: TextAlign.center,
                                                           style: const TextStyle(
                                                             color: Colors.white,
-                                                            fontSize: 9,
+                                                            fontSize: 9.5,
                                                             fontWeight: FontWeight.w900,
+                                                            height: 1.0,
                                                           ),
                                                         ),
                                                       ),
@@ -1109,6 +1145,8 @@ class _SectionHeader extends StatelessWidget {
   final VoidCallback? onViewAll;
   final String? actionLabel;
   final IconData? actionIcon;
+  final bool isTrailingActionIcon;
+  final EdgeInsetsGeometry? padding;
 
   const _SectionHeader({
     required this.icon,
@@ -1118,12 +1156,14 @@ class _SectionHeader extends StatelessWidget {
     this.onViewAll,
     this.actionLabel = "View All",
     this.actionIcon,
+    this.isTrailingActionIcon = false,
+    this.padding,
   });
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+      padding: padding ?? const EdgeInsets.fromLTRB(16, 16, 16, 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -1203,7 +1243,7 @@ class _SectionHeader extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (actionIcon != null) ...[
+                    if (actionIcon != null && !isTrailingActionIcon) ...[
                       Icon(actionIcon, color: color, size: 13),
                       const SizedBox(width: 5),
                     ],
@@ -1215,7 +1255,10 @@ class _SectionHeader extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    if (actionIcon == null) ...[
+                    if (actionIcon != null && isTrailingActionIcon) ...[
+                      const SizedBox(width: 4),
+                      Icon(actionIcon, color: color, size: 16),
+                    ] else if (actionIcon == null) ...[
                       const SizedBox(width: 4),
                       Icon(Icons.chevron_right_rounded, color: color, size: 15),
                     ],
@@ -1529,9 +1572,16 @@ class _FavChannelCardState extends State<_FavChannelCard> {
 }
 
 // ── Quick Feature Navigation Grid Widget ─────────────────────────────
-class _HomeNavigationGrid extends StatelessWidget {
+class _HomeNavigationGrid extends StatefulWidget {
   final void Function(int)? onSelectTab;
   const _HomeNavigationGrid({this.onSelectTab});
+
+  @override
+  State<_HomeNavigationGrid> createState() => _HomeNavigationGridState();
+}
+
+class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
+  bool _isExpanded = false;
 
   @override
   Widget build(BuildContext context) {
@@ -1550,272 +1600,301 @@ class _HomeNavigationGrid extends StatelessWidget {
         ? linkProvider.uploadedLinks.length
         : linkProvider.extractedVideos.length;
 
+    // 1. Primary 2 Default Feature Cards (HD Movies & Direct Chats)
+    final hdMoviesCard = _BigFeatureCard(
+      title: "HD Movies",
+      subtitle: "4K & 1080p Streams",
+      icon: Icons.movie_filter_rounded,
+      badgeText: "Direct CDN",
+      gradientColors: const [Color(0xFFE50914)],
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const HdMoviesScreen(),
+          ),
+        );
+      },
+    );
+
+    final directChatsCard = _BigFeatureCard(
+      title: "Direct Chats",
+      subtitle: "E2EE Encrypted",
+      icon: Icons.chat_rounded,
+      badgeText: "Chat & Call",
+      gradientColors: const [Color(0xFF38BDF8)],
+      onTap: () {
+        if (widget.onSelectTab != null) {
+          widget.onSelectTab!(1);
+        } else {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => const DirectChatListScreen(),
+            ),
+          );
+        }
+      },
+    );
+
+    // 2. Extra Feature Cards (Revealed on View More)
+    final pwCoursesCard = _BigFeatureCard(
+      title: "PW Courses",
+      subtitle: "Live Batches & DPPs",
+      icon: Icons.school_rounded,
+      badgeText: "PW Live",
+      gradientColors: const [Color(0xFF6366F1)],
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const StudyHomeScreen(),
+          ),
+        );
+      },
+    );
+
+    final albumsCard = _BigFeatureCard(
+      title: "Albums",
+      subtitle: "$userAlbumCount Collections",
+      icon: Icons.folder_special_rounded,
+      badgeText: "Public & Private",
+      gradientColors: const [Color(0xFF8B5CF6)],
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const AlbumsScreen(),
+          ),
+        );
+      },
+    );
+
+    final recentAddedCard = _BigFeatureCard(
+      title: "Recent Added",
+      subtitle: "$extractedCount Extracted",
+      icon: Icons.flash_on_rounded,
+      badgeText: "Direct MP4s",
+      gradientColors: const [Color(0xFF10B981)],
+      onTap: () {
+        if (widget.onSelectTab != null) {
+          widget.onSelectTab!(8);
+        } else {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => const ExtractedLinksScreen(),
+            ),
+          );
+        }
+      },
+    );
+
+    final watchPartyCard = _BigFeatureCard(
+      title: "Watch Party",
+      subtitle: "Live Stream Sync",
+      icon: Icons.groups_rounded,
+      badgeText: "Party Room",
+      gradientColors: const [Color(0xFFF97316)],
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const WatchPartyLobbyScreen(),
+          ),
+        );
+      },
+    );
+
+    final liveTvCard = _BigFeatureCard(
+      title: "Live TV Channels",
+      subtitle: "300+ Live Channels",
+      icon: Icons.live_tv_rounded,
+      badgeText: "Live Stream",
+      gradientColors: const [Color(0xFFFF8C00)],
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const LiveTvScreen(),
+          ),
+        );
+      },
+    );
+
+    final pluginsCard = _BigFeatureCard(
+      title: "Plugins & Extensions",
+      subtitle: "Community Scrapers",
+      icon: Icons.extension_rounded,
+      badgeText: "Public Git",
+      gradientColors: const [Color(0xFF6366F1)],
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const PluginsScreen(),
+          ),
+        );
+      },
+    );
+
+    final allDesktopFeatures = [
+      hdMoviesCard,
+      directChatsCard,
+      pwCoursesCard,
+      albumsCard,
+      recentAddedCard,
+      watchPartyCard,
+      liveTvCard,
+      pluginsCard,
+    ];
+
     if (isDesktop) {
       final int cols = width >= 1500 ? 7 : (width >= 1050 ? 4 : 3);
-      final features = [
-        _BigFeatureCard(
-          title: "PW Study Courses",
-          subtitle: "Batches, Lectures & DPPs",
-          icon: Icons.school_rounded,
-          badgeText: "PW Live",
-          gradientColors: const [Color(0xFF6366F1)],
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const StudyHomeScreen()),
-          ),
-        ),
-        _BigFeatureCard(
-          title: "HD Movies & Shows",
-          subtitle: "1080p & 4K Direct Streams",
-          icon: Icons.movie_filter_rounded,
-          badgeText: "Direct CDN",
-          gradientColors: const [Color(0xFFE50914)],
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const HdMoviesScreen()),
-          ),
-        ),
-        _BigFeatureCard(
-          title: "Live TV Channels",
-          subtitle: "300+ Indian & Global Channels",
-          icon: Icons.live_tv_rounded,
-          badgeText: "Live Stream",
-          gradientColors: const [Color(0xFFFF8C00)],
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const LiveTvScreen()),
-          ),
-        ),
-        _BigFeatureCard(
-          title: "Watch Party",
-          subtitle: "Synchronized Video Lobby",
-          icon: Icons.groups_rounded,
-          badgeText: "Party Room",
-          gradientColors: const [Color(0xFF8B5CF6)],
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const WatchPartyLobbyScreen()),
-          ),
-        ),
-        _BigFeatureCard(
-          title: "Albums & Folders",
-          subtitle: "$userAlbumCount Collections",
-          icon: Icons.folder_special_rounded,
-          badgeText: "Public & Private",
-          gradientColors: const [Color(0xFF06B6D4)],
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const AlbumsScreen()),
-          ),
-        ),
-        _BigFeatureCard(
-          title: "Recent Added",
-          subtitle: "$extractedCount Extracted MP4s",
-          icon: Icons.flash_on_rounded,
-          badgeText: "Direct MP4s",
-          gradientColors: const [Color(0xFF10B981)],
-          onTap: () {
-            if (onSelectTab != null) {
-              onSelectTab!(8);
-            } else {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const ExtractedLinksScreen()),
-              );
-            }
-          },
-        ),
-        _BigFeatureCard(
-          title: "Direct Chats",
-          subtitle: "E2EE Encrypted Messaging",
-          icon: Icons.chat_rounded,
-          badgeText: "Chat & Call",
-          gradientColors: const [Color(0xFF38BDF8)],
-          onTap: () {
-            if (onSelectTab != null) {
-              onSelectTab!(1);
-            } else {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const DirectChatListScreen()),
-              );
-            }
-          },
-        ),
-      ];
+      final displayedFeatures = _isExpanded
+          ? allDesktopFeatures
+          : [hdMoviesCard, directChatsCard];
 
       return Padding(
         padding: EdgeInsets.fromLTRB(hPad, 4, hPad, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const _SectionHeader(
+            _SectionHeader(
               icon: Icons.dashboard_customize_rounded,
               title: "Quick Access & Features",
-              subtitle: "Explore features & libraries",
-              color: Color(0xFF38BDF8),
+              subtitle: _isExpanded
+                  ? "All 7 features & direct shortcuts"
+                  : "Quick access features & shortcuts",
+              color: const Color(0xFF38BDF8),
+              actionLabel: _isExpanded ? "Show Less" : "View More (${allDesktopFeatures.length - 2}+)",
+              actionIcon: _isExpanded
+                  ? Icons.keyboard_arrow_up_rounded
+                  : Icons.keyboard_arrow_down_rounded,
+              isTrailingActionIcon: true,
+              padding: const EdgeInsets.fromLTRB(0, 8, 0, 10),
+              onViewAll: () => setState(() => _isExpanded = !_isExpanded),
             ),
             GridView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              itemCount: features.length,
+              itemCount: displayedFeatures.length,
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: cols,
+                crossAxisCount: _isExpanded ? cols : 2,
                 crossAxisSpacing: 12,
                 mainAxisSpacing: 12,
                 mainAxisExtent: 114,
               ),
-              itemBuilder: (context, index) => features[index],
+              itemBuilder: (context, index) => displayedFeatures[index],
             ),
           ],
         ),
       );
     }
 
+    // ── Mobile Responsive Layout (Default 2 Cards + View More Toggle) ──
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const _SectionHeader(
+          _SectionHeader(
             icon: Icons.widgets_rounded,
             title: "Quick Library & Features",
             subtitle: "Access saved collections & shortcuts",
-            color: Color(0xFF38BDF8),
+            color: const Color(0xFF38BDF8),
+            actionLabel: _isExpanded ? "Show Less" : "View More",
+            actionIcon: _isExpanded
+                ? Icons.keyboard_arrow_up_rounded
+                : Icons.keyboard_arrow_down_rounded,
+            isTrailingActionIcon: true,
+            padding: const EdgeInsets.fromLTRB(2, 8, 2, 10),
+            onViewAll: () {
+              setState(() => _isExpanded = !_isExpanded);
+            },
           ),
+
+          // Default Row: 1. HD Movies + 2. Direct Chats
           Row(
             children: [
-              // 0. PW Study Courses Card
-              Expanded(
-                child: _BigFeatureCard(
-                  title: "PW Courses",
-                  subtitle: "Live Batches & DPPs",
-                  icon: Icons.school_rounded,
-                  badgeText: "PW Live",
-                  gradientColors: const [Color(0xFF6366F1)],
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const StudyHomeScreen(),
-                      ),
-                    );
-                  },
-                ),
-              ),
+              Expanded(child: hdMoviesCard),
               const SizedBox(width: 10),
-              // 1. Albums Card
-              Expanded(
-                child: _BigFeatureCard(
-                  title: "Albums",
-                  subtitle: "$userAlbumCount Collections",
-                  icon: Icons.folder_special_rounded,
-                  badgeText: "Public & Private",
-                  gradientColors: const [Color(0xFF8B5CF6)],
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const AlbumsScreen(),
-                      ),
-                    );
-                  },
-                ),
-              ),
+              Expanded(child: directChatsCard),
             ],
           ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              // 2. My Recent Added Card
-              Expanded(
-                child: _BigFeatureCard(
-                  title: "Recent Added",
-                  subtitle: "$extractedCount Extracted",
-                  icon: Icons.flash_on_rounded,
-                  badgeText: "Direct MP4s",
-                  gradientColors: const [Color(0xFF10B981)],
-                  onTap: () {
-                    if (onSelectTab != null) {
-                      onSelectTab!(8);
-                    } else {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const ExtractedLinksScreen(),
-                        ),
-                      );
-                    }
-                  },
+
+          // Expandable Remaining Features Section
+          AnimatedCrossFade(
+            duration: const Duration(milliseconds: 260),
+            crossFadeState: _isExpanded
+                ? CrossFadeState.showSecond
+                : CrossFadeState.showFirst,
+            firstChild: const SizedBox.shrink(),
+            secondChild: Column(
+              children: [
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(child: pwCoursesCard),
+                    const SizedBox(width: 10),
+                    Expanded(child: albumsCard),
+                  ],
                 ),
-              ),
-              const SizedBox(width: 10),
-              // 3. Direct Chats & Calling Card
-              Expanded(
-                child: _BigFeatureCard(
-                  title: "Direct Chats",
-                  subtitle: "E2EE Encrypted",
-                  icon: Icons.chat_rounded,
-                  badgeText: "Chat & Call",
-                  gradientColors: const [Color(0xFF38BDF8)],
-                  onTap: () {
-                    if (onSelectTab != null) {
-                      onSelectTab!(1);
-                    } else {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const DirectChatListScreen(),
-                        ),
-                      );
-                    }
-                  },
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(child: recentAddedCard),
+                    const SizedBox(width: 10),
+                    Expanded(child: watchPartyCard),
+                  ],
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              // 4. Watch Party Card
-              Expanded(
-                child: _BigFeatureCard(
-                  title: "Watch Party",
-                  subtitle: "Live Stream Sync",
-                  icon: Icons.groups_rounded,
-                  badgeText: "Party Room",
-                  gradientColors: const [Color(0xFFF97316)],
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const WatchPartyLobbyScreen(),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(child: liveTvCard),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                // Optional Show Less button at bottom when expanded for ease of navigation
+                Center(
+                  child: GestureDetector(
+                    onTap: () {
+                      setState(() => _isExpanded = false);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: AppColors.surfaceLight.withValues(alpha: 0.6),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: AppColors.glassBorder, width: 1),
                       ),
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(width: 10),
-              // 5. HD Movies Card
-              Expanded(
-                child: _BigFeatureCard(
-                  title: "HD Movies",
-                  subtitle: "4K & 1080p Shows",
-                  icon: Icons.movie_filter_rounded,
-                  badgeText: "Direct CDN",
-                  gradientColors: const [Color(0xFFE50914)],
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const HdMoviesScreen(),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            "Show Less",
+                            style: TextStyle(
+                              color: AppColors.textSecondary,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            Icons.keyboard_arrow_up_rounded,
+                            color: AppColors.textSecondary,
+                            size: 16,
+                          ),
+                        ],
                       ),
-                    );
-                  },
+                    ),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
+
+          const SizedBox(height: 4),
         ],
       ),
     );
@@ -1978,119 +2057,27 @@ class _InstagramStoryBar extends StatefulWidget {
 }
 
 class _InstagramStoryBarState extends State<_InstagramStoryBar> {
-  List<ChannelModel> _storyChannels = [];
-  Set<String> _homePinnedChannelNames = {};
-  bool _isLoading = false;
+  List<HdMediaItem> _featuredMovies = [];
+  bool _isLoading = true;
 
   @override
   void initState() {
     super.initState();
-    _loadStoryChannels();
+    _loadFeaturedMovies();
   }
 
   @override
   void didUpdateWidget(covariant _InstagramStoryBar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _loadStoryChannels();
+    _loadFeaturedMovies();
   }
 
-  bool _isIndianChannel(ChannelModel c) {
-    final country = c.country.toUpperCase();
-    final group = c.groupTitle.toLowerCase();
-    if (country == 'IN' || country == 'INDIA' || group == 'india' || group.contains('india')) {
-      return true;
-    }
-    final lang = c.language.toLowerCase();
-    return lang == 'hindi' ||
-        lang == 'bengali' ||
-        lang == 'bangla' ||
-        lang == 'tamil' ||
-        lang == 'telugu' ||
-        lang == 'kannada' ||
-        lang == 'malayalam' ||
-        lang == 'marathi' ||
-        lang == 'gujarati' ||
-        lang == 'punjabi' ||
-        lang == 'urdu';
-  }
-
-  Future<void> _loadStoryChannels() async {
-    if (!mounted) return;
-    final userId = context.read<AuthProvider>().userModel.uid;
-    setState(() => _isLoading = true);
+  Future<void> _loadFeaturedMovies() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-
-      if (userId.isNotEmpty) {
-        final firestorePins = await IptvService.loadPinnedChannelsFromFirestore(userId);
-        if (firestorePins.containsKey('pinnedHomeChannels')) {
-          await prefs.setStringList('iptv_home_pinned_channels', firestorePins['pinnedHomeChannels']!);
-        }
-      }
-
-      final homePinnedList = prefs.getStringList('iptv_home_pinned_channels') ?? [];
-      final customAdminChannels = await IptvService.loadCustomChannels();
-
-      final channels = await IptvService.fetchChannels();
-
-      final channelMap = <String, ChannelModel>{};
-      for (final c in channels) {
-        channelMap[c.name.toLowerCase()] = c;
-      }
-      for (final c in customAdminChannels) {
-        channelMap[c.name.toLowerCase()] = c;
-      }
-
-      if (!mounted) return;
-      final favProvider = context.read<FavouriteChannelsProvider>();
-      final favList = favProvider.favourites;
-
-      final List<ChannelModel> finalStoryList = [];
-      final Set<String> addedKeys = {};
-
-      // 0. User's Favourite Channels FIRST
-      for (final favCh in favList) {
-        final key = favCh.name.toLowerCase();
-        if (!addedKeys.contains(key)) {
-          addedKeys.add(key);
-          finalStoryList.add(favCh);
-        }
-      }
-
-      // 1. Pinned Channels SECOND
-      for (final pinnedName in homePinnedList) {
-        final key = pinnedName.toLowerCase();
-        if (!addedKeys.contains(key) && channelMap.containsKey(key)) {
-          addedKeys.add(key);
-          finalStoryList.add(channelMap[key]!);
-        }
-      }
-
-      // 2. Admin Custom Channels THIRD
-      for (final adminCh in customAdminChannels) {
-        final key = adminCh.name.toLowerCase();
-        if (!addedKeys.contains(key)) {
-          addedKeys.add(key);
-          finalStoryList.add(adminCh);
-        }
-      }
-
-      // 3. Remaining Server Channels
-      final indianChannels = channels.where((c) => _isIndianChannel(c)).toList();
-      final otherChannels = channels.where((c) => !_isIndianChannel(c)).toList();
-
-      for (final ch in [...indianChannels, ...otherChannels]) {
-        final key = ch.name.toLowerCase();
-        if (!addedKeys.contains(key)) {
-          addedKeys.add(key);
-          finalStoryList.add(ch);
-        }
-      }
-
+      final movies = await HdMoviesService.instance.fetchCatalog(page: 1, category: 'All');
       if (mounted) {
         setState(() {
-          _homePinnedChannelNames = homePinnedList.toSet();
-          _storyChannels = finalStoryList.take(25).toList();
+          _featuredMovies = movies.take(5).toList();
           _isLoading = false;
         });
       }
@@ -2103,76 +2090,13 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
 
   @override
   Widget build(BuildContext context) {
-    context.watch<FavouriteChannelsProvider>();
-    final isDesktop = ResponsiveUtil.isDesktop(context);
-    final double hPad = ResponsiveUtil.horizontalPadding(context);
-
-    if (isDesktop) {
-      if (_storyChannels.isEmpty && !_isLoading) {
-        return const SizedBox.shrink();
-      }
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _SectionHeader(
-            icon: Icons.live_tv_rounded,
-            title: "Featured Live TV Channels",
-            subtitle: "${_storyChannels.length} Channels • Instant Live Stream",
-            color: const Color(0xFFFF8C00),
-            onViewAll: () async {
-              await Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const LiveTvScreen()),
-              );
-              _loadStoryChannels();
-            },
-          ),
-          SizedBox(
-            height: 110,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              padding: EdgeInsets.symmetric(horizontal: hPad),
-              itemCount: _isLoading ? 6 : _storyChannels.length,
-              itemBuilder: (context, index) {
-                if (_isLoading) {
-                  return Container(
-                    width: 96,
-                    margin: const EdgeInsets.only(right: 10, bottom: 4),
-                    decoration: BoxDecoration(
-                      color: AppColors.cardBg,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  );
-                }
-                final ch = _storyChannels[index];
-                return _FavChannelCard(
-                  channel: ch,
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => LiveTvPlayerScreen(
-                          channel: ch,
-                          channelList: _storyChannels,
-                        ),
-                      ),
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-          const SizedBox(height: 10),
-        ],
-      );
-    }
-
     return Container(
-      height: 106,
-      margin: const EdgeInsets.only(top: 4, bottom: 8),
+      height: 114,
+      margin: const EdgeInsets.only(top: 6, bottom: 8),
       child: ListView(
+        clipBehavior: Clip.none,
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
         children: [
           // 1. Watch Party Story Avatar
           _StoryAvatar(
@@ -2190,23 +2114,7 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
             },
           ),
 
-          // 2. Live TV Story Avatar
-          _StoryAvatar(
-            title: "Live TV",
-            icon: Icons.live_tv_rounded,
-            gradientColors: const [Color(0xFFFF8C00), Color(0xFFFFA500)],
-            onTap: () async {
-              await Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const LiveTvScreen(),
-                ),
-              );
-              _loadStoryChannels();
-            },
-          ),
-
-          // 3. HD Movies Story Avatar
+          // 2. HD Movies Story Avatar
           _StoryAvatar(
             title: "HD Movies",
             icon: Icons.movie_filter_rounded,
@@ -2221,7 +2129,7 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
             },
           ),
 
-          // 4. PW Study Story Avatar
+          // 3. PW Study Story Avatar
           _StoryAvatar(
             title: "PW Study",
             icon: Icons.school_rounded,
@@ -2236,8 +2144,8 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
             },
           ),
 
-          // 4..N Channels Story Avatars
-          if (_isLoading)
+          // 4. Top 5 HD Movies
+          if (_isLoading && _featuredMovies.isEmpty)
             ...List.generate(
               5,
               (index) => const Padding(
@@ -2252,29 +2160,19 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
               ),
             )
           else
-            ..._storyChannels.map((ch) {
-              final isPinned = _homePinnedChannelNames.contains(ch.name);
+            ..._featuredMovies.map((movie) {
               return _StoryAvatar(
-                title: ch.name,
-                imageUrl: ch.logoUrl,
-                isPinnedToHome: isPinned,
-                gradientColors: isPinned
-                    ? const [Color(0xFFFFD700), Color(0xFFFF8C00)]
-                    : const [
-                        Color(0xFFE1306C),
-                        Color(0xFFF77737),
-                        Color(0xFFFCAF45),
-                      ],
+                title: movie.title,
+                imageUrl: movie.posterUrl,
+                isMovie: true,
+                badgeText: "HD",
+                gradientColors: const [
+                  Color(0xFFE50914),
+                  Color(0xFFFF3366),
+                  Color(0xFFFF8C00),
+                ],
                 onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => LiveTvPlayerScreen(
-                        channel: ch,
-                        channelList: _storyChannels,
-                      ),
-                    ),
-                  );
+                  HdEpisodeQualitySheet.show(context, movie);
                 },
               );
             }),
@@ -2291,7 +2189,8 @@ class _StoryAvatar extends StatefulWidget {
   final String? imageUrl;
   final List<Color> gradientColors;
   final bool isParty;
-  final bool isPinnedToHome;
+  final bool isMovie;
+  final String? badgeText;
   final VoidCallback onTap;
 
   const _StoryAvatar({
@@ -2300,7 +2199,8 @@ class _StoryAvatar extends StatefulWidget {
     this.imageUrl,
     required this.gradientColors,
     this.isParty = false,
-    this.isPinnedToHome = false,
+    this.isMovie = false,
+    this.badgeText,
     required this.onTap,
   });
 
@@ -2335,7 +2235,7 @@ class _StoryAvatarState extends State<_StoryAvatar> with SingleTickerProviderSta
   Widget build(BuildContext context) {
     final hasImage = widget.imageUrl != null && widget.imageUrl!.trim().isNotEmpty;
     final isLiveTvAll = widget.title == "Live TV";
-    final isChannel = !widget.isParty && !isLiveTvAll;
+    final isChannel = !widget.isParty && !isLiveTvAll && !widget.isMovie;
 
     return GestureDetector(
       onTapDown: (_) => setState(() => _isPressed = true),
@@ -2461,53 +2361,79 @@ class _StoryAvatarState extends State<_StoryAvatar> with SingleTickerProviderSta
                       ),
                     ),
                   ),
-                  if (isChannel)
+                  if (widget.isMovie || isChannel)
                     Positioned(
                       top: -1,
                       right: -3,
-                      child: AnimatedBuilder(
-                        animation: _pulseAnimation,
-                        builder: (context, child) {
-                          return Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [
-                                  Colors.redAccent,
-                                  Color.lerp(Colors.redAccent, Colors.red[900], _pulseAnimation.value)!,
+                      child: widget.isMovie
+                          ? Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [Color(0xFFE50914), Color(0xFFFF5252)],
+                                ),
+                                borderRadius: BorderRadius.circular(6),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFFE50914).withValues(alpha: 0.5),
+                                    blurRadius: 4,
+                                    spreadRadius: 0.5,
+                                  ),
                                 ],
                               ),
-                              borderRadius: BorderRadius.circular(6),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.redAccent.withValues(alpha: 0.4 * _pulseAnimation.value),
-                                  blurRadius: 6 * _pulseAnimation.value,
-                                  spreadRadius: 0.5,
+                              child: Text(
+                                widget.badgeText ?? "HD",
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 7.5,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 0.5,
                                 ),
-                              ],
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Opacity(
-                                  opacity: _pulseAnimation.value,
-                                  child: const Icon(Icons.circle, color: Colors.white, size: 4),
-                                ),
-                                const SizedBox(width: 2.5),
-                                const Text(
-                                  "LIVE",
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 7.5,
-                                    fontWeight: FontWeight.w900,
-                                    letterSpacing: 0.5,
+                              ),
+                            )
+                          : AnimatedBuilder(
+                              animation: _pulseAnimation,
+                              builder: (context, child) {
+                                return Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: [
+                                        Colors.redAccent,
+                                        Color.lerp(Colors.redAccent, Colors.red[900], _pulseAnimation.value)!,
+                                      ],
+                                    ),
+                                    borderRadius: BorderRadius.circular(6),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.redAccent.withValues(alpha: 0.4 * _pulseAnimation.value),
+                                        blurRadius: 6 * _pulseAnimation.value,
+                                        spreadRadius: 0.5,
+                                      ),
+                                    ],
                                   ),
-                                ),
-                              ],
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Opacity(
+                                        opacity: _pulseAnimation.value,
+                                        child: const Icon(Icons.circle, color: Colors.white, size: 4),
+                                      ),
+                                      const SizedBox(width: 2.5),
+                                      const Text(
+                                        "LIVE",
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 7.5,
+                                          fontWeight: FontWeight.w900,
+                                          letterSpacing: 0.5,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
                             ),
-                          );
-                        },
-                      ),
                     ),
                 ],
               ),
@@ -2518,11 +2444,9 @@ class _StoryAvatarState extends State<_StoryAvatar> with SingleTickerProviderSta
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: widget.isPinnedToHome
-                      ? Colors.amberAccent
-                      : AppColors.textPrimary,
+                  color: AppColors.textPrimary,
                   fontSize: 11,
-                  fontWeight: widget.isPinnedToHome ? FontWeight.bold : FontWeight.w600,
+                  fontWeight: FontWeight.w600,
                   letterSpacing: 0.1,
                 ),
               ),

@@ -280,31 +280,35 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
           ),
           const SizedBox(width: 4),
 
-          // Mic Button (Single Click Toggle + Hold to Talk)
+          // Mic Button (Hold to Talk - Auto Mute on release)
           GestureDetector(
+            onTapDown: (_) {
+              HapticFeedback.heavyImpact();
+              widget.provider.setPushToTalkActive(true);
+            },
+            onTapUp: (_) {
+              HapticFeedback.lightImpact();
+              widget.provider.setPushToTalkActive(false);
+            },
+            onTapCancel: () => widget.provider.setPushToTalkActive(false),
             onLongPressStart: (_) {
               HapticFeedback.heavyImpact();
               widget.provider.setPushToTalkActive(true);
             },
             onLongPressEnd: (_) {
-              HapticFeedback.mediumImpact();
+              HapticFeedback.lightImpact();
               widget.provider.setPushToTalkActive(false);
             },
-            onLongPressCancel: () {
-              widget.provider.setPushToTalkActive(false);
-            },
+            onLongPressCancel: () => widget.provider.setPushToTalkActive(false),
             child: _buildIconButton(
-              icon: (!widget.provider.isAudioMuted || widget.provider.isPushToTalkTalking)
+              icon: widget.provider.isPushToTalkTalking
                   ? Icons.mic_rounded
                   : Icons.mic_off_rounded,
               color: widget.provider.isPushToTalkTalking
                   ? Colors.greenAccent
-                  : (!widget.provider.isAudioMuted ? Colors.greenAccent : Colors.white60),
-              tooltip: (!widget.provider.isAudioMuted || widget.provider.isPushToTalkTalking) ? "Mic ON (Tap to Mute)" : "Mic OFF (Tap to Unmute)",
-              onTap: () {
-                HapticFeedback.selectionClick();
-                widget.provider.toggleMute();
-              },
+                  : Colors.white60,
+              tooltip: "Hold to Speak (Release to Mute)",
+              onTap: () {},
             ),
           ),
           const SizedBox(width: 4),
@@ -656,35 +660,39 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              // Mic Control (Single Click Toggle + Hold to Talk)
+              // Mic Control (Hold to Talk)
               GestureDetector(
+                onTapDown: (_) {
+                  HapticFeedback.heavyImpact();
+                  widget.provider.setPushToTalkActive(true);
+                },
+                onTapUp: (_) {
+                  HapticFeedback.lightImpact();
+                  widget.provider.setPushToTalkActive(false);
+                },
+                onTapCancel: () => widget.provider.setPushToTalkActive(false),
                 onLongPressStart: (_) {
                   HapticFeedback.heavyImpact();
                   widget.provider.setPushToTalkActive(true);
                 },
                 onLongPressEnd: (_) {
-                  HapticFeedback.mediumImpact();
+                  HapticFeedback.lightImpact();
                   widget.provider.setPushToTalkActive(false);
                 },
-                onLongPressCancel: () {
-                  widget.provider.setPushToTalkActive(false);
-                },
+                onLongPressCancel: () => widget.provider.setPushToTalkActive(false),
                 child: _buildLargeControl(
-                  icon: (!widget.provider.isAudioMuted || widget.provider.isPushToTalkTalking)
+                  icon: widget.provider.isPushToTalkTalking
                       ? Icons.mic_rounded
                       : Icons.mic_off_rounded,
                   label: widget.provider.isPushToTalkTalking
                       ? "Speaking..."
-                      : (!widget.provider.isAudioMuted ? "Mic ON" : "Mic OFF"),
-                  isActive: !widget.provider.isAudioMuted || widget.provider.isPushToTalkTalking,
+                      : "Hold Mic",
+                  isActive: widget.provider.isPushToTalkTalking,
                   color: widget.provider.isPushToTalkTalking
                       ? Colors.greenAccent
-                      : (!widget.provider.isAudioMuted ? Colors.greenAccent : Colors.tealAccent),
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    widget.provider.toggleMute();
-                  },
-                  onLongPress: () => AudioDeviceSelectorSheet.showAudioInputSelector(context, widget.provider),
+                      : Colors.white70,
+                  onTap: () {},
+                  onLongPress: null,
                 ),
               ),
               _buildLargeControl(

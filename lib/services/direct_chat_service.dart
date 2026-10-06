@@ -124,7 +124,7 @@ class DirectChatService {
     _offlineMessagesSub =
         _relay.offlineMessagesDeliveredStream.listen((messages) async {
       for (final msg in messages) {
-        await _handleIncomingMessage(msg);
+        await _handleIncomingMessage(msg, isOfflineSync: true);
       }
     });
 
@@ -161,11 +161,10 @@ class DirectChatService {
           );
           _connectionsStreamController.add(List.from(_connectionsCache));
 
-      // Auto-reset typing after 3 seconds to prevent stuck indicator
-          // (2.5s sender debounce + 0.5s network buffer)
+          // Auto-reset typing after 4 seconds to prevent stuck indicator on disconnect
           _typingTimers[targetConnId]?.cancel();
           if (isTyping) {
-            _typingTimers[targetConnId] = Timer(const Duration(seconds: 3), () {
+            _typingTimers[targetConnId] = Timer(const Duration(seconds: 4), () {
               final curIdx = _connectionsCache.indexWhere((c) => c.connectionId == targetConnId);
               if (curIdx >= 0) {
                 _connectionsCache[curIdx] = _connectionsCache[curIdx].copyWithUserTyping(
@@ -500,9 +499,12 @@ class DirectChatService {
 
   /// Public method to process incoming message from FCM / Background notifications
   Future<void> handleExternalIncomingMessage(DirectChatMessageModel msg) =>
-      _handleIncomingMessage(msg);
+      _handleIncomingMessage(msg, isOfflineSync: true);
 
-  Future<void> _handleIncomingMessage(DirectChatMessageModel msg) async {
+  Future<void> _handleIncomingMessage(
+    DirectChatMessageModel msg, {
+    bool isOfflineSync = false,
+  }) async {
     final chatId = msg.chatId;
     final myUid = _relay.currentUser?.uid ?? '';
     final isFromOther = msg.senderId != myUid;
@@ -580,21 +582,19 @@ class DirectChatService {
       }
     }
 
-    // 5. Trigger notification if received over WebSocket and user is not viewing chat
-    if (isFromOther && !isViewing) {
-      final isDup = AppNotificationService.isDuplicateMessage(msg.id);
-      if (!isDup) {
-        final senderName = msg.senderName.isNotEmpty ? msg.senderName : 'Friend';
-        final displayBody = displayMsg.text.isNotEmpty ? displayMsg.text : 'Sent a message';
-        unawaited(AppNotificationService.showMessageNotification(
-          connectionId: chatId,
-          senderName: senderName,
-          messageText: displayBody,
-          senderId: msg.senderId,
-          senderPhoto: msg.senderPhoto,
-          originalTimestamp: msg.createdAt,
-        ));
-      }
+    // 5. Trigger notification ONLY for live real-time messages when user is not viewing chat
+    if (isFromOther && !isViewing && !isOfflineSync) {
+      final senderName = msg.senderName.isNotEmpty ? msg.senderName : 'Friend';
+      final displayBody = displayMsg.text.isNotEmpty ? displayMsg.text : 'Sent a message';
+      unawaited(AppNotificationService.showMessageNotification(
+        connectionId: chatId,
+        messageId: msg.id,
+        senderName: senderName,
+        messageText: displayBody,
+        senderId: msg.senderId,
+        senderPhoto: msg.senderPhoto,
+        originalTimestamp: msg.createdAt,
+      ));
     }
 
     // 6. Update connection preview, unread counts, and ensure connection exists in conversation list
@@ -758,7 +758,7 @@ class DirectChatService {
 
         final msg = DirectChatMessageModel.fromMap(
             normalized, normalized['id']?.toString() ?? '');
-        await _handleIncomingMessage(msg);
+        await _handleIncomingMessage(msg, isOfflineSync: true);
       }
     } catch (e) {
       debugPrint("syncPendingMessagesFromCloud error: $e");

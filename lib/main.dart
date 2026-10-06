@@ -19,6 +19,7 @@ import 'providers/direct_call_provider.dart';
 import 'providers/hd_movies_provider.dart';
 import 'providers/study_course_provider.dart';
 import 'providers/update_provider.dart';
+import 'providers/plugin_provider.dart';
 import 'models/direct_connection_model.dart';
 import 'models/call_session_model.dart';
 import 'services/local_db_cache_service.dart';
@@ -30,8 +31,7 @@ import 'services/domain_resolver_service.dart';
 import 'services/chat_theme_service.dart';
 import 'services/direct_chat_service.dart';
 import 'services/study_key_service.dart';
-import 'package:media_kit/media_kit.dart';
-import 'package:video_player_media_kit/video_player_media_kit.dart';
+import 'services/app_media_kit_video_player.dart';
 import 'views/auth/login_screen.dart';
 import 'views/main_layout_screen.dart';
 import 'views/splash/splash_screen.dart';
@@ -177,8 +177,7 @@ void main() async {
   // This solves MKV seeking (EOF Cues index), 10-bit HEVC x265, dual audio, and smooth skipping
   try {
     if (!kIsWeb) {
-      MediaKit.ensureInitialized();
-      VideoPlayerMediaKit.ensureInitialized(
+      AppMediaKitVideoPlayer.ensureInitialized(
         android: true,
         windows: true,
         linux: true,
@@ -328,6 +327,7 @@ class LinkSaverApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => HdMoviesProvider()),
         ChangeNotifierProvider(create: (_) => StudyCourseProvider()),
         ChangeNotifierProvider(create: (_) => UpdateProvider()),
+        ChangeNotifierProvider(create: (_) => PluginProvider()),
       ],
       child: Consumer<ThemeProvider>(
         builder: (context, themeProvider, _) {

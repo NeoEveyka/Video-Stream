@@ -21,6 +21,7 @@ import '../../widgets/custom_text_field.dart';
 import '../../widgets/in_app_notification.dart';
 import '../albums/album_detail_screen.dart';
 import 'admin_hotpic_cdn_screen.dart';
+import 'admin_plugins_control_screen.dart';
 
 /// Helper to pop screen safely without crashing if stack is empty
 void _safePop(BuildContext context) {
@@ -568,6 +569,29 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           context,
                           MaterialPageRoute(
                             builder: (_) => const AdminHotPicCdnScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  // 11. Plugins & Extensions Manager Card
+                  Expanded(
+                    child: _AdminBigCard(
+                      title: "Plugins & Extensions",
+                      subtitle: "Git Store, Rules & Moderation",
+                      icon: Icons.extension_rounded,
+                      badgeText: "Git Store",
+                      gradientColors: const [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const AdminPluginsControlScreen(),
                           ),
                         );
                       },

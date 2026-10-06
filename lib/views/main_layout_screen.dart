@@ -16,6 +16,7 @@ import 'albums/albums_screen.dart';
 import 'chat/direct_chat_list_screen.dart';
 import 'wallet/wallet_screen.dart';
 import 'study/study_home_screen.dart';
+import 'plugins/plugins_screen.dart';
 import '../utils/constants.dart';
 import '../utils/responsive_util.dart';
 import '../providers/theme_provider.dart';
@@ -71,6 +72,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
       const ExtractedLinksScreen(),
       const WalletScreen(),
       const StudyHomeScreen(),
+      const PluginsScreen(),
     ];
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final user = context.read<AuthProvider>().userModel;
@@ -546,6 +548,13 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                 activeIcon: Icons.collections_bookmark_rounded,
                 label: "Collections & Albums",
                 activeColor: Colors.orangeAccent,
+              ),
+              _buildSidebarItem(
+                index: 11,
+                icon: Icons.extension_outlined,
+                activeIcon: Icons.extension_rounded,
+                label: "Plugins & Extensions",
+                activeColor: const Color(0xFF6366F1),
               ),
 
               const SizedBox(height: 12),

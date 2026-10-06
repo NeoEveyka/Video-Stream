@@ -42,6 +42,7 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
   bool _hasText = false;
   bool _isCurrentlyTyping = false;
   Timer? _typingDebounceTimer;
+  DateTime? _lastTypingSignalSentTime;
 
   // 🎙️ Voice Recording State
   bool _isRecordingVoice = false;
@@ -166,15 +167,22 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
     }
 
     if (hasNow) {
-      if (!_isCurrentlyTyping) {
+      final now = DateTime.now();
+      final shouldSendHeartbeat = !_isCurrentlyTyping ||
+          _lastTypingSignalSentTime == null ||
+          now.difference(_lastTypingSignalSentTime!).inMilliseconds > 1500;
+
+      if (shouldSendHeartbeat) {
         _isCurrentlyTyping = true;
+        _lastTypingSignalSentTime = now;
         widget.onTypingChanged(true);
       }
+
       _typingDebounceTimer?.cancel();
-      _typingDebounceTimer =
-          Timer(const Duration(milliseconds: 2500), () {
+      _typingDebounceTimer = Timer(const Duration(milliseconds: 2500), () {
         if (mounted) {
           _isCurrentlyTyping = false;
+          _lastTypingSignalSentTime = null;
           widget.onTypingChanged(false);
         }
       });
@@ -182,6 +190,7 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
       _typingDebounceTimer?.cancel();
       if (_isCurrentlyTyping) {
         _isCurrentlyTyping = false;
+        _lastTypingSignalSentTime = null;
         widget.onTypingChanged(false);
       }
     }
@@ -192,6 +201,7 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
     if (text.isNotEmpty) {
       _typingDebounceTimer?.cancel();
       _isCurrentlyTyping = false;
+      _lastTypingSignalSentTime = null;
       widget.onTypingChanged(false);
 
       widget.controller.clear();
@@ -526,7 +536,7 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
 
   /// 💬 Normal Typing Bar Island (Responsive on Phone & PC)
   Widget _buildNormalInputBar(ChatThemeModel theme) {
-    final screenWidth = MediaQuery.of(context).size.width;
+    final screenWidth = MediaQuery.sizeOf(context).width;
     final isDesktop = screenWidth >= 700;
 
     return Container(

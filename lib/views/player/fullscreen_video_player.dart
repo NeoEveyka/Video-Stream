@@ -620,7 +620,9 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     if (_isSystemUiRestored) return;
     _isSystemUiRestored = true;
     try {
-      WakelockPlus.disable();
+      if (!widget.controller.value.isPlaying) {
+        WakelockPlus.disable();
+      }
     } catch (_) {}
     try {
       if (!kIsWeb && Platform.isAndroid) {

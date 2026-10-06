@@ -9,6 +9,7 @@ import '../../models/watch_party_room_model.dart';
 import '../../models/watch_party_participant_model.dart';
 import '../../providers/watch_party_provider.dart';
 import '../../utils/constants.dart';
+import '../../services/playback_settings_service.dart';
 import 'widgets/sync_video_player_widget.dart';
 import 'widgets/draggable_call_pip_widget.dart';
 import 'widgets/draggable_mini_movie_pip_widget.dart';
@@ -39,6 +40,9 @@ class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
     super.initState();
     try {
       WakelockPlus.enable();
+    } catch (_) {}
+    try {
+      PlaybackSettingsService.enforceMediaAudioMode();
     } catch (_) {}
   }
 
@@ -209,6 +213,7 @@ class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
             builder: (context, constraints) {
               final isDesktop = !kIsWeb && Platform.isWindows;
               final isDesktopTheater = isDesktop || constraints.maxWidth >= 750;
+              final isKeyboardOpen = MediaQuery.of(context).viewInsets.bottom > 0;
 
               return Stack(
                 children: [
@@ -221,8 +226,9 @@ class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
                   else
                     _buildPortraitLayout(partyProvider, room),
 
-                  if (!_isCallFullscreen && _isCallPipVisible)
+                  if (!_isCallFullscreen && _isCallPipVisible && !isKeyboardOpen)
                     DraggableCallPipWidget(
+                      key: const ValueKey('party_draggable_call_pip'),
                       provider: partyProvider,
                       room: room,
                       onClose: () => setState(() => _isCallPipVisible = false),
@@ -549,15 +555,69 @@ class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              // Mic Toggle
-              IconButton(
-                onPressed: () => partyProvider.toggleMute(),
-                icon: Icon(
-                  partyProvider.isAudioMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
-                  color: partyProvider.isAudioMuted ? AppColors.danger : AppColors.success,
-                  size: 20,
+              // Push to Talk Mic Button (Hold to Speak, Auto Mute on release)
+              GestureDetector(
+                onTapDown: (_) {
+                  HapticFeedback.heavyImpact();
+                  partyProvider.setPushToTalkActive(true);
+                },
+                onTapUp: (_) {
+                  HapticFeedback.lightImpact();
+                  partyProvider.setPushToTalkActive(false);
+                },
+                onTapCancel: () => partyProvider.setPushToTalkActive(false),
+                onLongPressStart: (_) {
+                  HapticFeedback.heavyImpact();
+                  partyProvider.setPushToTalkActive(true);
+                },
+                onLongPressEnd: (_) {
+                  HapticFeedback.lightImpact();
+                  partyProvider.setPushToTalkActive(false);
+                },
+                onLongPressCancel: () => partyProvider.setPushToTalkActive(false),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: partyProvider.isPushToTalkTalking
+                        ? AppColors.success
+                        : Colors.white.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: partyProvider.isPushToTalkTalking
+                          ? AppColors.success
+                          : Colors.white24,
+                      width: partyProvider.isPushToTalkTalking ? 1.5 : 1,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        partyProvider.isPushToTalkTalking
+                            ? Icons.mic_rounded
+                            : Icons.mic_off_rounded,
+                        size: 15,
+                        color: partyProvider.isPushToTalkTalking
+                            ? Colors.black
+                            : Colors.white70,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        partyProvider.isPushToTalkTalking
+                            ? "Speaking..."
+                            : "Hold to Talk 🎙️",
+                        style: TextStyle(
+                          color: partyProvider.isPushToTalkTalking
+                              ? Colors.black
+                              : Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                tooltip: partyProvider.isAudioMuted ? "Unmute Mic" : "Mute Mic",
               ),
               // Camera Toggle
               IconButton(
@@ -568,35 +628,6 @@ class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
                   size: 20,
                 ),
                 tooltip: partyProvider.isVideoOff ? "Turn On Camera" : "Turn Off Camera",
-              ),
-              // Push to Talk Button
-              GestureDetector(
-                onTapDown: (_) => partyProvider.setPushToTalkActive(true),
-                onTapUp: (_) => partyProvider.setPushToTalkActive(false),
-                onTapCancel: () => partyProvider.setPushToTalkActive(false),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: partyProvider.isPushToTalkTalking ? AppColors.success : Colors.white10,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: partyProvider.isPushToTalkTalking ? AppColors.success : Colors.white24),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.touch_app_rounded, size: 13, color: partyProvider.isPushToTalkTalking ? Colors.black : Colors.white),
-                      const SizedBox(width: 4),
-                      Text(
-                        partyProvider.isPushToTalkTalking ? "Speaking..." : "Hold to Talk",
-                        style: TextStyle(
-                          color: partyProvider.isPushToTalkTalking ? Colors.black : Colors.white,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
               ),
               // Re-open Floating PiP Button
               IconButton(
@@ -781,11 +812,14 @@ class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
           ),
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              maxHeight: (screenH * 0.40).clamp(160.0, 360.0),
+              maxHeight: isKeyboardOpen
+                  ? (screenH * 0.25).clamp(120.0, 200.0)
+                  : (screenH * 0.40).clamp(160.0, 360.0),
             ),
             child: AspectRatio(
               aspectRatio: 16 / 9,
               child: SyncVideoPlayerWidget(
+                key: const ValueKey('party_portrait_sync_video_player'),
                 provider: partyProvider,
                 room: room,
                 onToggleFullscreen: _toggleFullscreen,
@@ -795,9 +829,13 @@ class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
           ),
         ),
 
-        // 2. Video Title & Change Button Row
-        if (!isKeyboardOpen)
-          Padding(
+        // 2. Video Title & Change Button Row (Preserved in tree to prevent widget re-creation)
+        Visibility(
+          visible: !isKeyboardOpen,
+          maintainState: true,
+          maintainAnimation: true,
+          maintainSize: false,
+          child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             child: Row(
               children: [
@@ -838,17 +876,21 @@ class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
               ],
             ),
           ),
+        ),
 
-        const SizedBox(height: 4),
+        const SizedBox(height: 2),
 
-        // 3. Integrated Realtime Live Chat & Reactions
+        // 3. Integrated Realtime Live Chat & Reactions (Stable Keyed Node)
         Expanded(
           child: Padding(
             padding: EdgeInsets.symmetric(
               horizontal: 14,
               vertical: isKeyboardOpen ? 2 : 6,
             ),
-            child: WatchPartyChatWidget(provider: partyProvider),
+            child: WatchPartyChatWidget(
+              key: const ValueKey('party_live_chat_widget_main'),
+              provider: partyProvider,
+            ),
           ),
         ),
       ],

@@ -1,0 +1,535 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+import '../../models/plugin_model.dart';
+import '../../providers/theme_provider.dart';
+import '../../services/plugin_service.dart';
+import '../../utils/constants.dart';
+import '../../utils/responsive_util.dart';
+
+class PluginCatalogScreen extends StatefulWidget {
+  final PluginModel plugin;
+
+  const PluginCatalogScreen({super.key, required this.plugin});
+
+  @override
+  State<PluginCatalogScreen> createState() => _PluginCatalogScreenState();
+}
+
+class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
+  final TextEditingController _searchController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
+
+  List<PluginMediaItem> _items = [];
+  bool _isLoading = true;
+  bool _isLoadingMore = false;
+  int _currentPage = 1;
+  String _selectedCategory = 'All';
+  String _lastSearchQuery = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchCatalog();
+    _scrollController.addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (_scrollController.position.pixels >=
+            _scrollController.position.maxScrollExtent - 300 &&
+        !_isLoading &&
+        !_isLoadingMore) {
+      _loadMore();
+    }
+  }
+
+  Future<void> _fetchCatalog({bool refresh = false}) async {
+    if (refresh) {
+      _currentPage = 1;
+    }
+    setState(() => _isLoading = true);
+
+    try {
+      List<PluginMediaItem> results;
+      if (_lastSearchQuery.isNotEmpty) {
+        results = await PluginService.instance.searchContent(
+          widget.plugin,
+          _lastSearchQuery,
+          page: _currentPage,
+        );
+      } else {
+        results = await PluginService.instance.fetchCatalog(
+          widget.plugin,
+          page: _currentPage,
+          category: _selectedCategory,
+        );
+      }
+
+      setState(() {
+        _items = results;
+        _isLoading = false;
+      });
+    } catch (e) {
+      debugPrint("Error fetching catalog: $e");
+      setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _loadMore() async {
+    setState(() => _isLoadingMore = true);
+    _currentPage++;
+
+    try {
+      List<PluginMediaItem> results;
+      if (_lastSearchQuery.isNotEmpty) {
+        results = await PluginService.instance.searchContent(
+          widget.plugin,
+          _lastSearchQuery,
+          page: _currentPage,
+        );
+      } else {
+        results = await PluginService.instance.fetchCatalog(
+          widget.plugin,
+          page: _currentPage,
+          category: _selectedCategory,
+        );
+      }
+
+      setState(() {
+        _items.addAll(results);
+        _isLoadingMore = false;
+      });
+    } catch (e) {
+      debugPrint("Error loading more items: $e");
+      setState(() => _isLoadingMore = false);
+    }
+  }
+
+  void _handleSearch(String query) {
+    _lastSearchQuery = query.trim();
+    _currentPage = 1;
+    _fetchCatalog();
+  }
+
+  void _showItemActionSheet(PluginMediaItem item) {
+    HapticFeedback.lightImpact();
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.glassBorder,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  if (item.thumbnailUrl.isNotEmpty)
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Image.network(
+                        item.thumbnailUrl,
+                        width: 50,
+                        height: 70,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => Container(
+                          width: 50,
+                          height: 70,
+                          color: AppColors.surfaceLight,
+                          child: const Icon(Icons.movie_rounded, color: Colors.white),
+                        ),
+                      ),
+                    ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: AppColors.textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          "${widget.plugin.name} • ${item.category}",
+                          style: TextStyle(color: AppColors.primaryLight, fontSize: 11.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Divider(color: AppColors.glassBorder),
+              ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    gradient: AppColors.primaryGradient,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 20),
+                ),
+                title: Text(
+                  "Play Video Now",
+                  style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold),
+                ),
+                subtitle: Text(
+                  "Streams directly & tracks in Watch History",
+                  style: TextStyle(color: AppColors.textMuted, fontSize: 11.5),
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  PluginService.instance.playMediaItem(context, item, plugin: widget.plugin);
+                },
+              ),
+              ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppColors.success.withValues(alpha: 0.2),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.bookmark_add_rounded, color: AppColors.success, size: 20),
+                ),
+                title: Text(
+                  "Save to My Library & Database",
+                  style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold),
+                ),
+                subtitle: Text(
+                  "Saves permanently in Cloudflare D1 database",
+                  style: TextStyle(color: AppColors.textMuted, fontSize: 11.5),
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  PluginService.instance.saveMediaItemToDatabase(context, item, plugin: widget.plugin);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.watch<ThemeProvider>();
+    final isDesktop = ResponsiveUtil.isDesktop(context);
+
+    // Read categories from plugin config if available
+    final rawCats = widget.plugin.config['categories'] as List? ?? ['All'];
+    final categories = rawCats.map((e) => e.toString()).toList();
+
+    return Scaffold(
+      backgroundColor: theme.backgroundColor,
+      appBar: AppBar(
+        backgroundColor: theme.cardBgColor,
+        elevation: 0,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              widget.plugin.name,
+              style: TextStyle(
+                color: AppColors.textPrimary,
+                fontSize: 16.5,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            Text(
+              "Powered by Community Plugin",
+              style: TextStyle(
+                color: AppColors.primaryLight,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh_rounded),
+            color: AppColors.textSecondary,
+            onPressed: () => _fetchCatalog(refresh: true),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          // ── Search Bar ──────────────────────────────────────────────────────
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+            child: Container(
+              height: 42,
+              decoration: BoxDecoration(
+                color: theme.cardBgColor,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.glassBorder),
+              ),
+              child: TextField(
+                controller: _searchController,
+                textInputAction: TextInputAction.search,
+                style: TextStyle(color: AppColors.textPrimary, fontSize: 13.5),
+                onSubmitted: _handleSearch,
+                decoration: InputDecoration(
+                  hintText: "Search on ${widget.plugin.name}...",
+                  hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 13),
+                  prefixIcon: Icon(Icons.search_rounded, size: 20, color: AppColors.textMuted),
+                  suffixIcon: _searchController.text.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear_rounded, size: 18),
+                          color: AppColors.textMuted,
+                          onPressed: () {
+                            _searchController.clear();
+                            _handleSearch('');
+                          },
+                        )
+                      : null,
+                  border: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                ),
+              ),
+            ),
+          ),
+
+          // ── Categories Row ──────────────────────────────────────────────────
+          if (categories.length > 1)
+            Container(
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: categories.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 6),
+                itemBuilder: (context, i) {
+                  final cat = categories[i];
+                  final isSel = _selectedCategory == cat;
+                  return ChoiceChip(
+                    label: Text(cat),
+                    selected: isSel,
+                    onSelected: (_) {
+                      setState(() {
+                        _selectedCategory = cat;
+                        _currentPage = 1;
+                      });
+                      _fetchCatalog();
+                    },
+                    selectedColor: AppColors.primary,
+                    backgroundColor: theme.cardBgColor,
+                    labelStyle: TextStyle(
+                      color: isSel ? Colors.white : AppColors.textSecondary,
+                      fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
+                      fontSize: 11.5,
+                    ),
+                    side: BorderSide(
+                      color: isSel ? AppColors.primary : AppColors.glassBorder,
+                    ),
+                  );
+                },
+              ),
+            ),
+
+          // ── Media Catalog Grid ──────────────────────────────────────────────
+          Expanded(
+            child: _isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : _items.isEmpty
+                    ? Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.movie_outlined, size: 60, color: AppColors.textMuted.withValues(alpha: 0.4)),
+                            const SizedBox(height: 12),
+                            Text(
+                              "No media found",
+                              style: TextStyle(color: AppColors.textPrimary, fontSize: 16, fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              "Try a different search term or category.",
+                              style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                            ),
+                          ],
+                        ),
+                      )
+                    : RefreshIndicator(
+                        onRefresh: () => _fetchCatalog(refresh: true),
+                        child: GridView.builder(
+                          controller: _scrollController,
+                          padding: const EdgeInsets.all(14),
+                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: isDesktop ? 5 : 2,
+                            childAspectRatio: 0.64,
+                            crossAxisSpacing: 12,
+                            mainAxisSpacing: 12,
+                          ),
+                          itemCount: _items.length + (_isLoadingMore ? 1 : 0),
+                          itemBuilder: (context, index) {
+                            if (index == _items.length) {
+                              return const Center(child: CircularProgressIndicator());
+                            }
+                            final item = _items[index];
+                            return _buildMediaCard(context, item, theme);
+                          },
+                        ),
+                      ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMediaCard(
+    BuildContext context,
+    PluginMediaItem item,
+    ThemeProvider theme,
+  ) {
+    return GestureDetector(
+      onTap: () => _showItemActionSheet(item),
+      child: Container(
+        decoration: BoxDecoration(
+          color: theme.cardBgColor,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.glassBorder),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.18),
+              blurRadius: 6,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Poster Image
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (item.thumbnailUrl.isNotEmpty)
+                    Image.network(
+                      item.thumbnailUrl,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => Container(
+                        color: AppColors.surfaceLight,
+                        child: const Center(
+                          child: Icon(Icons.movie_rounded, color: Colors.white, size: 36),
+                        ),
+                      ),
+                    )
+                  else
+                    Container(
+                      color: AppColors.surfaceLight,
+                      child: const Center(
+                        child: Icon(Icons.movie_rounded, color: Colors.white, size: 36),
+                      ),
+                    ),
+                  // Gradient shadow at bottom of poster
+                  Positioned(
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    height: 50,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.bottomCenter,
+                          end: Alignment.topCenter,
+                          colors: [
+                            Colors.black.withValues(alpha: 0.8),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  // Play button badge
+                  Positioned(
+                    bottom: 8,
+                    right: 8,
+                    child: Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        gradient: AppColors.primaryGradient,
+                        shape: BoxShape.circle,
+                        boxShadow: AppColors.glowShadow,
+                      ),
+                      child: const Icon(
+                        Icons.play_arrow_rounded,
+                        color: Colors.white,
+                        size: 16,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Title & Info
+            Padding(
+              padding: const EdgeInsets.all(8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.bold,
+                      height: 1.2,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    item.category.isNotEmpty ? item.category : widget.plugin.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: AppColors.primaryLight,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,992 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../models/plugin_model.dart';
+import '../models/link_model.dart';
+import '../providers/auth_provider.dart';
+import '../providers/link_provider.dart';
+import '../services/watch_history_service.dart';
+import '../services/cloudflare_db_service.dart';
+import '../services/extractors/models/extraction_result.dart';
+import '../views/player/video_player_screen.dart';
+
+/// Central Core Service for Dynamic Community Plugins & Extensible Git Repositories
+class PluginService {
+  static final PluginService instance = PluginService._internal();
+  PluginService._internal();
+
+  static const String officialRepoUrl =
+      'https://raw.githubusercontent.com/Rohanbania009/HeyEV-Plugins/main/repo.json';
+
+  static const String _installedPluginsKey = 'heyev_installed_plugins_v1';
+  static const String _repositoriesKey = 'heyev_plugin_repositories_v1';
+  static const String _initialSetupKey = 'heyev_plugins_initialized_v1';
+  static const String _adminVerifiedKey = 'heyev_admin_verified_plugins_v1';
+  static const String _adminFeaturedKey = 'heyev_admin_featured_plugins_v1';
+  static const String _adminBlacklistedKey = 'heyev_admin_blacklisted_plugins_v1';
+
+  final List<PluginModel> _installedPlugins = [];
+  final List<PluginRepositoryModel> _loadedRepositories = [];
+  final List<String> _repositoryUrls = [officialRepoUrl];
+  final Set<String> _verifiedPluginIds = {};
+  final Set<String> _featuredPluginIds = {};
+  final Set<String> _blacklistedPluginIds = {};
+  final List<PluginModel> _adminCustomPlugins = [];
+  bool _isInitialized = false;
+
+  List<PluginModel> get installedPlugins => List.unmodifiable(_installedPlugins);
+  List<PluginRepositoryModel> get loadedRepositories => List.unmodifiable(_loadedRepositories);
+  List<String> get repositoryUrls => List.unmodifiable(_repositoryUrls);
+  Set<String> get verifiedPluginIds => Set.unmodifiable(_verifiedPluginIds);
+  Set<String> get featuredPluginIds => Set.unmodifiable(_featuredPluginIds);
+  Set<String> get blacklistedPluginIds => Set.unmodifiable(_blacklistedPluginIds);
+  List<PluginModel> get adminCustomPlugins => List.unmodifiable(_adminCustomPlugins);
+
+  // ── Initialization & Local Storage ────────────────────────────────────────
+
+  Future<void> init() async {
+    if (_isInitialized) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+
+      // 1. Load saved repository URLs
+      final savedRepos = prefs.getStringList(_repositoriesKey);
+      if (savedRepos != null && savedRepos.isNotEmpty) {
+        _repositoryUrls.clear();
+        _repositoryUrls.addAll(savedRepos);
+        if (!_repositoryUrls.contains(officialRepoUrl)) {
+          _repositoryUrls.insert(0, officialRepoUrl);
+        }
+      }
+
+      // 2. Load installed plugins
+      final installedJson = prefs.getString(_installedPluginsKey);
+      if (installedJson != null && installedJson.isNotEmpty) {
+        final List<dynamic> list = jsonDecode(installedJson);
+        _installedPlugins.clear();
+        for (final item in list) {
+          if (item is Map) {
+            _installedPlugins.add(PluginModel.fromJson(Map<String, dynamic>.from(item)));
+          }
+        }
+      }
+
+      // 3. Seed pre-bundled default plugins on first install
+      final isFirstTime = !(prefs.getBool(_initialSetupKey) ?? false);
+      if (isFirstTime && _installedPlugins.isEmpty) {
+        _seedDefaultPlugins();
+        await _saveInstalledPlugins();
+        await prefs.setBool(_initialSetupKey, true);
+      }
+
+      // 4. Load local admin cached flags
+      final savedVerified = prefs.getStringList(_adminVerifiedKey);
+      _verifiedPluginIds.addAll(savedVerified ?? ['in.stream.hdhub4u', 'in.stream.livetv.india', 'com.community.dailymotion', 'org.community.archiveorg']);
+      final savedFeatured = prefs.getStringList(_adminFeaturedKey);
+      _featuredPluginIds.addAll(savedFeatured ?? ['in.stream.hdhub4u', 'in.stream.livetv.india']);
+      final savedBlacklisted = prefs.getStringList(_adminBlacklistedKey);
+      if (savedBlacklisted != null) _blacklistedPluginIds.addAll(savedBlacklisted);
+
+      _isInitialized = true;
+
+      // 5. Background refresh repositories from GitHub & Cloudflare D1
+      refreshRepositories();
+      syncWithCloudflareAdmin();
+    } catch (e) {
+      debugPrint("PluginService init error: $e");
+    }
+  }
+
+  void _seedDefaultPlugins() {
+    _installedPlugins.addAll([
+      const PluginModel(
+        id: 'in.stream.hdhub4u',
+        name: 'HDHub4u Movies & Series',
+        version: '1.0.2',
+        description: 'Streams latest Bollywood, Hollywood & South Hindi Dubbed movies & web series.',
+        author: 'Stream Community',
+        type: PluginType.moviesScraper,
+        iconUrl: 'https://raw.githubusercontent.com/Rohanbania009/HeyEV-Plugins/main/assets/hdhub.png',
+        downloadUrl: 'https://raw.githubusercontent.com/Rohanbania009/HeyEV-Plugins/main/plugins/hdhub4u_provider.json',
+        sourceUrl: 'https://github.com/Rohanbania009/HeyEV-Plugins',
+        supportedDomains: ['hdhub4u.tv', 'hdhub4u.bi', 'hdhub4u.ms', 'hdhub4u.mom', 'hubcloud.club'],
+        isEnabled: true,
+        isInstalled: true,
+        config: {
+          'fallbackMirrors': [
+            'https://new1.hdhub4u.free',
+            'https://new6.hdhub4u.cl',
+            'https://hdhub4u.bi',
+            'https://hdhub4u.tv',
+            'https://hdhub4u.mom',
+            'https://hdhub4u.ms',
+            'https://4khdhub.one',
+          ],
+          'categories': [
+            'All',
+            'Bollywood',
+            'Hollywood',
+            'Web Series',
+            'Hindi Dubbed',
+            '4K UHD',
+            'South Hindi',
+          ],
+        },
+      ),
+      const PluginModel(
+        id: 'in.stream.livetv.india',
+        name: 'Live TV India (IPTV)',
+        version: '1.0.1',
+        description: 'Watch 100+ Live Indian TV channels including News, Entertainment, Music & Sports.',
+        author: 'IPTV Org / Community',
+        type: PluginType.iptv,
+        iconUrl: 'https://raw.githubusercontent.com/Rohanbania009/HeyEV-Plugins/main/assets/iptv.png',
+        downloadUrl: 'https://raw.githubusercontent.com/Rohanbania009/HeyEV-Plugins/main/plugins/livetv_india_provider.json',
+        sourceUrl: 'https://github.com/Rohanbania009/HeyEV-Plugins',
+        supportedDomains: ['iptv-org.github.io'],
+        isEnabled: true,
+        isInstalled: true,
+        config: {
+          'playlistUrls': [
+            'https://iptv-org.github.io/iptv/countries/in.m3u',
+            'https://raw.githubusercontent.com/iptv-org/iptv/master/streams/in.m3u',
+            'https://iptv-org.github.io/iptv/languages/hin.m3u',
+            'https://raw.githubusercontent.com/Rohanbania009/HeyEV-Plugins/main/plugins/livetv_channels.m3u',
+          ],
+        },
+      ),
+      const PluginModel(
+        id: 'com.community.dailymotion',
+        name: 'Dailymotion Extractor',
+        version: '1.0.0',
+        description: 'Resolves Dailymotion video URLs to high-speed playable HLS/MP4 streams.',
+        author: 'Open Community',
+        type: PluginType.videoExtractor,
+        iconUrl: 'https://static1.dmcdn.net/images/neon/favicons/favicon-32x32.png',
+        downloadUrl: 'https://raw.githubusercontent.com/Rohanbania009/HeyEV-Plugins/main/plugins/dailymotion_provider.json',
+        sourceUrl: 'https://github.com/Rohanbania009/HeyEV-Plugins',
+        supportedDomains: ['dailymotion.com', 'dai.ly'],
+        isEnabled: true,
+        isInstalled: true,
+        config: {
+          'extractType': 'api',
+          'metadataEndpoint': 'https://api.dailymotion.com/video/{id}?fields=id,title,thumbnail_720_url,duration',
+          'streamEndpoint': 'https://www.dailymotion.com/player/metadata/video/{id}',
+        },
+      ),
+      const PluginModel(
+        id: 'org.community.archiveorg',
+        name: 'Internet Archive Media',
+        version: '1.0.0',
+        description: 'Browse, search and stream classic public domain movies and media from Archive.org.',
+        author: 'Archive.org Community',
+        type: PluginType.websiteScraper,
+        iconUrl: 'https://archive.org/images/glogo.png',
+        downloadUrl: 'https://raw.githubusercontent.com/Rohanbania009/HeyEV-Plugins/main/plugins/archiveorg_provider.json',
+        sourceUrl: 'https://github.com/Rohanbania009/HeyEV-Plugins',
+        supportedDomains: ['archive.org'],
+        isEnabled: true,
+        isInstalled: true,
+        config: {
+          'baseUrl': 'https://archive.org',
+          'catalogEndpoint': 'https://archive.org/advancedsearch.php?q=mediatype%3Amovies&fl%5B%5D=identifier,title,description,downloads&sort%5B%5D=downloads+desc&rows=30&page={page}&output=json',
+          'searchEndpoint': 'https://archive.org/advancedsearch.php?q=mediatype%3Amovies+AND+{query}&fl%5B%5D=identifier,title,description,downloads&sort%5B%5D=downloads+desc&rows=30&page={page}&output=json',
+          'streamTemplate': 'https://archive.org/download/{id}/{id}.mp4',
+          'thumbnailTemplate': 'https://archive.org/services/img/{id}',
+        },
+      ),
+    ]);
+  }
+
+  Future<void> _saveInstalledPlugins() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final jsonList = _installedPlugins.map((p) => p.toJson()).toList();
+      await prefs.setString(_installedPluginsKey, jsonEncode(jsonList));
+    } catch (e) {
+      debugPrint("Error saving installed plugins: $e");
+    }
+  }
+
+  Future<void> _saveRepositories() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_repositoriesKey, _repositoryUrls);
+    } catch (e) {
+      debugPrint("Error saving repository URLs: $e");
+    }
+  }
+
+  // ── Public Repository Management ──────────────────────────────────────────
+
+  /// Fetches repo.json from all configured Git repositories
+  Future<List<PluginRepositoryModel>> refreshRepositories() async {
+    final List<PluginRepositoryModel> updated = [];
+
+    for (final repoUrl in _repositoryUrls) {
+      try {
+        final res = await http.get(Uri.parse(repoUrl)).timeout(const Duration(seconds: 8));
+        if (res.statusCode == 200) {
+          final data = jsonDecode(res.body);
+          if (data is Map) {
+            final repo = PluginRepositoryModel.fromJson(
+              Map<String, dynamic>.from(data),
+              sourceUrl: repoUrl,
+            );
+            updated.add(repo);
+          }
+        }
+      } catch (e) {
+        debugPrint("Failed to fetch repository from $repoUrl: $e");
+      }
+    }
+
+    _loadedRepositories.clear();
+    _loadedRepositories.addAll(updated);
+    return _loadedRepositories;
+  }
+
+  /// Adds a new public GitHub or custom git repository URL
+  Future<bool> addRepository(String url) async {
+    final clean = url.trim();
+    if (clean.isEmpty) return false;
+    if (_repositoryUrls.contains(clean)) return true;
+
+    // Validate by attempting to fetch
+    try {
+      final res = await http.get(Uri.parse(clean)).timeout(const Duration(seconds: 6));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map && (data.containsKey('plugins') || data.containsKey('repositoryName'))) {
+          _repositoryUrls.add(clean);
+          await _saveRepositories();
+          await refreshRepositories();
+          return true;
+        }
+      }
+    } catch (e) {
+      debugPrint("Validation error for new repository: $e");
+    }
+    return false;
+  }
+
+  Future<void> removeRepository(String url) async {
+    _repositoryUrls.remove(url);
+    _loadedRepositories.removeWhere((r) => r.repositoryUrl == url);
+    await _saveRepositories();
+  }
+
+  /// Returns all available plugins from all loaded repositories
+  List<PluginModel> getAvailablePlugins() {
+    final Map<String, PluginModel> map = {};
+    for (final repo in _loadedRepositories) {
+      for (final p in repo.plugins) {
+        // Match with local installed status
+        final installedIndex = _installedPlugins.indexWhere((ip) => ip.id == p.id);
+        if (installedIndex != -1) {
+          final installed = _installedPlugins[installedIndex];
+          map[p.id] = p.copyWith(
+            isInstalled: true,
+            isEnabled: installed.isEnabled,
+            installedAt: installed.installedAt,
+          );
+        } else {
+          map[p.id] = p.copyWith(isInstalled: false);
+        }
+      }
+    }
+
+    // Also include any locally installed plugin not present in remote repos
+    for (final ip in _installedPlugins) {
+      if (!map.containsKey(ip.id)) {
+        map[ip.id] = ip;
+      }
+    }
+
+    // Merge any Admin Custom Plugins deployed via Cloudflare D1
+    for (final acp in _adminCustomPlugins) {
+      if (!map.containsKey(acp.id)) {
+        map[acp.id] = acp;
+      }
+    }
+
+    final List<PluginModel> list = [];
+    for (final p in map.values) {
+      final isVer = _verifiedPluginIds.contains(p.id) || p.isVerified;
+      final isFeat = _featuredPluginIds.contains(p.id) || p.isFeatured;
+      final isBlack = _blacklistedPluginIds.contains(p.id) || p.isBlacklisted;
+
+      list.add(p.copyWith(
+        isVerified: isVer,
+        isFeatured: isFeat,
+        isBlacklisted: isBlack,
+      ));
+    }
+
+    // Sort: Featured first, then verified, then name
+    list.sort((a, b) {
+      if (a.isFeatured != b.isFeatured) {
+        return a.isFeatured ? -1 : 1;
+      }
+      if (a.isVerified != b.isVerified) {
+        return a.isVerified ? -1 : 1;
+      }
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+
+    return list;
+  }
+
+  // ── Plugin Installation & Control ─────────────────────────────────────────
+
+  Future<bool> installPlugin(PluginModel plugin) async {
+    try {
+      PluginModel toInstall = plugin;
+
+      // If plugin provides a downloadUrl for extended config, fetch it
+      if (plugin.downloadUrl.isNotEmpty && (plugin.config.isEmpty || plugin.downloadUrl.endsWith('.json'))) {
+        try {
+          final res = await http.get(Uri.parse(plugin.downloadUrl)).timeout(const Duration(seconds: 6));
+          if (res.statusCode == 200) {
+            final data = jsonDecode(res.body);
+            if (data is Map) {
+              toInstall = PluginModel.fromJson(Map<String, dynamic>.from(data));
+            }
+          }
+        } catch (_) {}
+      }
+
+      toInstall = toInstall.copyWith(
+        isInstalled: true,
+        isEnabled: true,
+        installedAt: DateTime.now(),
+      );
+
+      final index = _installedPlugins.indexWhere((p) => p.id == toInstall.id);
+      if (index != -1) {
+        _installedPlugins[index] = toInstall;
+      } else {
+        _installedPlugins.add(toInstall);
+      }
+
+      await _saveInstalledPlugins();
+      return true;
+    } catch (e) {
+      debugPrint("Error installing plugin: $e");
+      return false;
+    }
+  }
+
+  Future<void> uninstallPlugin(String pluginId) async {
+    _installedPlugins.removeWhere((p) => p.id == pluginId);
+    await _saveInstalledPlugins();
+  }
+
+  Future<void> togglePlugin(String pluginId, bool enabled) async {
+    final index = _installedPlugins.indexWhere((p) => p.id == pluginId);
+    if (index != -1) {
+      _installedPlugins[index] = _installedPlugins[index].copyWith(isEnabled: enabled);
+      await _saveInstalledPlugins();
+    }
+  }
+
+  Future<bool> importPluginFromJson(String jsonString) async {
+    try {
+      final data = jsonDecode(jsonString);
+      if (data is Map) {
+        final plugin = PluginModel.fromJson(Map<String, dynamic>.from(data));
+        if (plugin.id.isNotEmpty && plugin.name.isNotEmpty) {
+          return await installPlugin(plugin);
+        }
+      }
+    } catch (e) {
+      debugPrint("Failed to import plugin from JSON: $e");
+    }
+    return false;
+  }
+
+  Future<bool> importPluginFromUrl(String url) async {
+    try {
+      final res = await http.get(Uri.parse(url.trim())).timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        return await importPluginFromJson(res.body);
+      }
+    } catch (e) {
+      debugPrint("Failed to import plugin from URL: $e");
+    }
+    return false;
+  }
+
+  // ── URL Extraction Interceptor Hook ───────────────────────────────────────
+
+  /// Intercepts any URL in the app and checks if an active installed plugin can extract it
+  Future<ExtractionResult?> tryExtractWithPlugins(String rawUrl) async {
+    if (!_isInitialized) await init();
+
+    final cleanUrl = rawUrl.trim();
+    if (cleanUrl.isEmpty) return null;
+
+    Uri? uri;
+    try {
+      uri = Uri.parse(cleanUrl);
+    } catch (_) {
+      return null;
+    }
+
+    final host = uri.host.toLowerCase();
+
+    for (final plugin in _installedPlugins) {
+      if (!plugin.isEnabled || _blacklistedPluginIds.contains(plugin.id)) continue;
+
+      bool matches = false;
+      for (final domain in plugin.supportedDomains) {
+        if (host.contains(domain) || cleanUrl.toLowerCase().contains(domain)) {
+          matches = true;
+          break;
+        }
+      }
+
+      if (matches) {
+        try {
+          final res = await _executePluginExtraction(plugin, cleanUrl);
+          if (res != null && res.success) {
+            return res;
+          }
+        } catch (e) {
+          debugPrint("Plugin ${plugin.id} extraction attempt note: $e");
+        }
+      }
+    }
+
+    return null;
+  }
+
+  Future<ExtractionResult?> _executePluginExtraction(PluginModel plugin, String targetUrl) async {
+    final cfg = plugin.config;
+    final extractType = (cfg['extractType'] ?? 'api').toString().toLowerCase();
+
+    // 1. Dailymotion built-in plugin engine rule
+    if (plugin.id == 'com.community.dailymotion' || extractType == 'dailymotion') {
+      final idMatch = RegExp(r'(?:video/|dai\.ly/)([a-zA-Z0-9]+)').firstMatch(targetUrl);
+      final videoId = idMatch?.group(1);
+      if (videoId != null && videoId.isNotEmpty) {
+        try {
+          final metaUrl = 'https://api.dailymotion.com/video/$videoId?fields=id,title,thumbnail_720_url,duration';
+          final playerMetaUrl = 'https://www.dailymotion.com/player/metadata/video/$videoId';
+
+          final resMeta = await http.get(Uri.parse(metaUrl)).timeout(const Duration(seconds: 5));
+          final resPlayer = await http.get(Uri.parse(playerMetaUrl)).timeout(const Duration(seconds: 5));
+
+          String title = "Dailymotion Video";
+          String thumb = "";
+          String stream = "";
+
+          if (resMeta.statusCode == 200) {
+            final j = jsonDecode(resMeta.body);
+            title = j['title'] ?? title;
+            thumb = j['thumbnail_720_url'] ?? "";
+          }
+
+          if (resPlayer.statusCode == 200) {
+            final jp = jsonDecode(resPlayer.body);
+            final qualities = jp['qualities'] as Map<String, dynamic>?;
+            if (qualities != null) {
+              final autoList = qualities['auto'] as List?;
+              if (autoList != null && autoList.isNotEmpty) {
+                stream = autoList.first['url'] ?? '';
+              }
+            }
+          }
+
+          if (stream.isNotEmpty) {
+            return ExtractionResult(
+              success: true,
+              title: title,
+              thumbnailUrl: thumb,
+              extractedMp4Url: stream,
+              category: "Plugin Extracted",
+              headers: {
+                'Referer': 'https://www.dailymotion.com/',
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+              },
+              message: "Extracted via ${plugin.name}",
+            );
+          }
+        } catch (_) {}
+      }
+    }
+
+    // 2. Internet Archive direct streaming rule
+    if (plugin.id == 'org.community.archiveorg' || targetUrl.contains('archive.org/details/')) {
+      final idMatch = RegExp(r'archive\.org/details/([^/?#]+)').firstMatch(targetUrl);
+      final identifier = idMatch?.group(1);
+      if (identifier != null && identifier.isNotEmpty) {
+        final streamUrl = 'https://archive.org/download/$identifier/$identifier.mp4';
+        final thumbUrl = 'https://archive.org/services/img/$identifier';
+        final title = identifier.replaceAll(RegExp(r'[-_]'), ' ');
+
+        return ExtractionResult(
+          success: true,
+          title: title,
+          thumbnailUrl: thumbUrl,
+          extractedMp4Url: streamUrl,
+          category: "Public Domain / Archive",
+          message: "Extracted via ${plugin.name}",
+        );
+      }
+    }
+
+    // 3. Generic Declarative API / JSON Rule
+    if (extractType == 'api') {
+      final endpoint = cfg['streamEndpoint']?.toString();
+      if (endpoint != null && endpoint.isNotEmpty) {
+        final resolvedUrl = endpoint.replaceAll('{url}', Uri.encodeComponent(targetUrl));
+        final res = await http.get(Uri.parse(resolvedUrl)).timeout(const Duration(seconds: 6));
+        if (res.statusCode == 200) {
+          final data = jsonDecode(res.body);
+          if (data is Map) {
+            final stream = data['streamUrl'] ?? data['stream'] ?? data['url'] ?? data['file'];
+            final title = data['title'] ?? "Stream";
+            final thumb = data['thumbnail'] ?? data['poster'] ?? "";
+            if (stream != null && stream.toString().isNotEmpty) {
+              return ExtractionResult(
+                success: true,
+                title: title.toString(),
+                thumbnailUrl: thumb.toString(),
+                extractedMp4Url: stream.toString(),
+                category: "Plugin",
+                headers: cfg['headers'] is Map ? Map<String, String>.from(cfg['headers']) : null,
+                message: "Extracted via ${plugin.name}",
+              );
+            }
+          }
+        }
+      }
+    }
+
+    return null;
+  }
+
+  // ── Scraper Catalog & Content Engine ──────────────────────────────────────
+
+  /// Fetches media catalog from a website scraper or movies scraper plugin
+  Future<List<PluginMediaItem>> fetchCatalog(
+    PluginModel plugin, {
+    int page = 1,
+    String category = 'All',
+  }) async {
+    final List<PluginMediaItem> items = [];
+
+    // 1. Internet Archive Catalog Engine
+    if (plugin.id == 'org.community.archiveorg') {
+      try {
+        final url = 'https://archive.org/advancedsearch.php?q=mediatype%3Amovies&fl%5B%5D=identifier,title,description,downloads&sort%5B%5D=downloads+desc&rows=30&page=$page&output=json';
+        final res = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 8));
+        if (res.statusCode == 200) {
+          final data = jsonDecode(res.body);
+          final docs = data['response']?['docs'] as List? ?? [];
+          for (final d in docs) {
+            final id = d['identifier']?.toString() ?? '';
+            final title = d['title']?.toString() ?? id;
+            final desc = d['description']?.toString() ?? '';
+            if (id.isNotEmpty) {
+              items.add(PluginMediaItem(
+                id: 'ia_$id',
+                pluginId: plugin.id,
+                title: title,
+                originalUrl: 'https://archive.org/details/$id',
+                streamUrl: 'https://archive.org/download/$id/$id.mp4',
+                thumbnailUrl: 'https://archive.org/services/img/$id',
+                description: desc,
+                category: 'Movies & Cinema',
+              ));
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint("ArchiveOrg catalog fetch note: $e");
+      }
+      return items;
+    }
+
+    // 2. Generic Declarative API Catalog Engine
+    final cfg = plugin.config;
+    final catalogEndpoint = cfg['catalogEndpoint']?.toString();
+    if (catalogEndpoint != null && catalogEndpoint.isNotEmpty) {
+      try {
+        final finalUrl = catalogEndpoint
+            .replaceAll('{page}', page.toString())
+            .replaceAll('{category}', Uri.encodeComponent(category));
+        final res = await http.get(Uri.parse(finalUrl)).timeout(const Duration(seconds: 8));
+        if (res.statusCode == 200) {
+          final data = jsonDecode(res.body);
+          final list = (data is List) ? data : (data['items'] ?? data['data'] ?? data['results'] as List? ?? []);
+          for (final item in list) {
+            if (item is Map) {
+              items.add(PluginMediaItem.fromJson(Map<String, dynamic>.from(item)));
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint("Catalog endpoint error: $e");
+      }
+    }
+
+    return items;
+  }
+
+  /// Searches media within a website scraper plugin
+  Future<List<PluginMediaItem>> searchContent(
+    PluginModel plugin,
+    String query, {
+    int page = 1,
+  }) async {
+    final List<PluginMediaItem> items = [];
+    final cleanQ = query.trim();
+    if (cleanQ.isEmpty) return items;
+
+    // 1. Internet Archive Search
+    if (plugin.id == 'org.community.archiveorg') {
+      try {
+        final url = 'https://archive.org/advancedsearch.php?q=mediatype%3Amovies+AND+${Uri.encodeComponent(cleanQ)}&fl%5B%5D=identifier,title,description,downloads&sort%5B%5D=downloads+desc&rows=30&page=$page&output=json';
+        final res = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 8));
+        if (res.statusCode == 200) {
+          final data = jsonDecode(res.body);
+          final docs = data['response']?['docs'] as List? ?? [];
+          for (final d in docs) {
+            final id = d['identifier']?.toString() ?? '';
+            final title = d['title']?.toString() ?? id;
+            final desc = d['description']?.toString() ?? '';
+            if (id.isNotEmpty) {
+              items.add(PluginMediaItem(
+                id: 'ia_$id',
+                pluginId: plugin.id,
+                title: title,
+                originalUrl: 'https://archive.org/details/$id',
+                streamUrl: 'https://archive.org/download/$id/$id.mp4',
+                thumbnailUrl: 'https://archive.org/services/img/$id',
+                description: desc,
+                category: 'Movies & Cinema',
+              ));
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint("Archive search error: $e");
+      }
+      return items;
+    }
+
+    // 2. Generic Search Endpoint
+    final cfg = plugin.config;
+    final searchEndpoint = cfg['searchEndpoint']?.toString();
+    if (searchEndpoint != null && searchEndpoint.isNotEmpty) {
+      try {
+        final finalUrl = searchEndpoint
+            .replaceAll('{query}', Uri.encodeComponent(cleanQ))
+            .replaceAll('{page}', page.toString());
+        final res = await http.get(Uri.parse(finalUrl)).timeout(const Duration(seconds: 8));
+        if (res.statusCode == 200) {
+          final data = jsonDecode(res.body);
+          final list = (data is List) ? data : (data['items'] ?? data['data'] ?? data['results'] as List? ?? []);
+          for (final item in list) {
+            if (item is Map) {
+              items.add(PluginMediaItem.fromJson(Map<String, dynamic>.from(item)));
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint("Search endpoint error: $e");
+      }
+    }
+
+    return items;
+  }
+
+  // ── Database & Watch History Seamless Integration ─────────────────────────
+
+  /// Plays a media item with automatic Watch History tracking and resumes
+  Future<void> playMediaItem(
+    BuildContext context,
+    PluginMediaItem item, {
+    PluginModel? plugin,
+  }) async {
+    final authUser = context.read<AuthProvider>().userModel;
+    String? streamUrl = item.streamUrl;
+
+    // Resolve stream if not yet loaded
+    if (streamUrl == null || streamUrl.isEmpty) {
+      if (plugin != null) {
+        final extracted = await _executePluginExtraction(plugin, item.originalUrl);
+        if (extracted != null && extracted.success) {
+          streamUrl = extracted.extractedMp4Url;
+        }
+      }
+    }
+
+    if (streamUrl == null || streamUrl.isEmpty) {
+      streamUrl = item.originalUrl;
+    }
+
+    // 1. Prepare LinkModel for video player
+    final link = LinkModel(
+      id: item.id.isNotEmpty ? item.id : 'plugin_play_${DateTime.now().millisecondsSinceEpoch}',
+      userId: authUser.uid,
+      userName: authUser.displayName,
+      userAvatar: authUser.photoUrl,
+      title: item.title,
+      description: item.description,
+      originalUrl: item.originalUrl.isNotEmpty ? item.originalUrl : streamUrl,
+      extractedMp4Url: streamUrl,
+      thumbnailUrl: item.thumbnailUrl,
+      category: item.category,
+      duration: item.duration.isNotEmpty ? item.duration : null,
+      createdAt: DateTime.now(),
+    );
+
+    // 2. Record in local Watch History immediately
+    await WatchHistoryService.record(
+      link.id,
+      link: link,
+    );
+
+    if (context.mounted) {
+      Navigator.push(
+        context,
+        VideoPlayerScreen.route(link: link),
+      );
+    }
+  }
+
+  /// Saves a media item directly into user's Cloudflare D1 database and library
+  Future<bool> saveMediaItemToDatabase(
+    BuildContext context,
+    PluginMediaItem item, {
+    PluginModel? plugin,
+  }) async {
+    try {
+      final auth = context.read<AuthProvider>();
+      final linkProvider = context.read<LinkProvider>();
+
+      final linkModel = item.toLinkModel(auth.userModel.uid);
+      final success = await linkProvider.addLink(linkModel);
+
+      if (success && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Saved to your Library: ${item.title}"),
+            backgroundColor: const Color(0xFF10B981),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return success;
+    } catch (e) {
+      debugPrint("Error saving plugin item to database: $e");
+      return false;
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // ADMIN CONTROL & CLOUDFLARE D1 SYNCHRONIZATION
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  /// Synchronizes admin verification, featured tags, and blacklists from Cloudflare D1
+  Future<void> syncWithCloudflareAdmin() async {
+    try {
+      final settings = await CloudflareDbService.instance.getAppSettings();
+
+      // 1. Sync Verified Plugins
+      if (settings.containsKey('admin_verified_plugins')) {
+        final raw = settings['admin_verified_plugins'] ?? '[]';
+        try {
+          final List<dynamic> list = jsonDecode(raw);
+          _verifiedPluginIds.clear();
+          _verifiedPluginIds.addAll(list.map((e) => e.toString()));
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setStringList(_adminVerifiedKey, _verifiedPluginIds.toList());
+        } catch (_) {}
+      }
+
+      // 2. Sync Featured Plugins
+      if (settings.containsKey('admin_featured_plugins')) {
+        final raw = settings['admin_featured_plugins'] ?? '[]';
+        try {
+          final List<dynamic> list = jsonDecode(raw);
+          _featuredPluginIds.clear();
+          _featuredPluginIds.addAll(list.map((e) => e.toString()));
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setStringList(_adminFeaturedKey, _featuredPluginIds.toList());
+        } catch (_) {}
+      }
+
+      // 3. Sync Blacklisted Plugins
+      if (settings.containsKey('admin_blacklisted_plugins')) {
+        final raw = settings['admin_blacklisted_plugins'] ?? '[]';
+        try {
+          final List<dynamic> list = jsonDecode(raw);
+          _blacklistedPluginIds.clear();
+          _blacklistedPluginIds.addAll(list.map((e) => e.toString()));
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setStringList(_adminBlacklistedKey, _blacklistedPluginIds.toList());
+        } catch (_) {}
+      }
+
+      // 4. Sync Global Admin Master Repo URL
+      if (settings.containsKey('global_plugins_repo_url')) {
+        final masterUrl = settings['global_plugins_repo_url']?.trim() ?? '';
+        if (masterUrl.isNotEmpty && !_repositoryUrls.contains(masterUrl)) {
+          _repositoryUrls.insert(0, masterUrl);
+          await _saveRepositories();
+        }
+      }
+
+      // 5. Sync Admin Custom Plugins
+      if (settings.containsKey('admin_custom_plugins')) {
+        final raw = settings['admin_custom_plugins'] ?? '[]';
+        try {
+          final List<dynamic> list = jsonDecode(raw);
+          _adminCustomPlugins.clear();
+          for (final item in list) {
+            if (item is Map) {
+              _adminCustomPlugins.add(PluginModel.fromJson(Map<String, dynamic>.from(item)));
+            }
+          }
+        } catch (_) {}
+      }
+    } catch (e) {
+      debugPrint("syncWithCloudflareAdmin note: $e");
+    }
+  }
+
+  /// Admin toggle to certify/verify a plugin
+  Future<void> setPluginVerified(String pluginId, bool isVerified) async {
+    if (isVerified) {
+      _verifiedPluginIds.add(pluginId);
+    } else {
+      _verifiedPluginIds.remove(pluginId);
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_adminVerifiedKey, _verifiedPluginIds.toList());
+    await CloudflareDbService.instance.saveAppSetting(
+      'admin_verified_plugins',
+      jsonEncode(_verifiedPluginIds.toList()),
+    );
+  }
+
+  /// Admin toggle to feature a plugin at top of Discover tab
+  Future<void> setPluginFeatured(String pluginId, bool isFeatured) async {
+    if (isFeatured) {
+      _featuredPluginIds.add(pluginId);
+    } else {
+      _featuredPluginIds.remove(pluginId);
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_adminFeaturedKey, _featuredPluginIds.toList());
+    await CloudflareDbService.instance.saveAppSetting(
+      'admin_featured_plugins',
+      jsonEncode(_featuredPluginIds.toList()),
+    );
+  }
+
+  /// Admin kill-switch to blacklist a broken/malicious plugin
+  Future<void> setPluginBlacklisted(String pluginId, bool isBlacklisted) async {
+    if (isBlacklisted) {
+      _blacklistedPluginIds.add(pluginId);
+    } else {
+      _blacklistedPluginIds.remove(pluginId);
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_adminBlacklistedKey, _blacklistedPluginIds.toList());
+    await CloudflareDbService.instance.saveAppSetting(
+      'admin_blacklisted_plugins',
+      jsonEncode(_blacklistedPluginIds.toList()),
+    );
+  }
+
+  /// Admin saves/deploys a custom plugin to Cloudflare D1
+  Future<void> saveAdminCustomPlugin(PluginModel plugin) async {
+    final index = _adminCustomPlugins.indexWhere((p) => p.id == plugin.id);
+    if (index != -1) {
+      _adminCustomPlugins[index] = plugin;
+    } else {
+      _adminCustomPlugins.add(plugin);
+    }
+
+    // Also install locally
+    await installPlugin(plugin);
+
+    await CloudflareDbService.instance.saveAppSetting(
+      'admin_custom_plugins',
+      jsonEncode(_adminCustomPlugins.map((p) => p.toJson()).toList()),
+    );
+  }
+
+  /// Admin deletes a custom plugin from Cloudflare D1
+  Future<void> deleteAdminCustomPlugin(String pluginId) async {
+    _adminCustomPlugins.removeWhere((p) => p.id == pluginId);
+    await uninstallPlugin(pluginId);
+    await CloudflareDbService.instance.saveAppSetting(
+      'admin_custom_plugins',
+      jsonEncode(_adminCustomPlugins.map((p) => p.toJson()).toList()),
+    );
+  }
+
+  /// Admin real-time Dry-Run Scraper Playground: tests extraction or search
+  Future<Map<String, dynamic>> dryRunTestPlugin(
+    PluginModel plugin,
+    String input,
+  ) async {
+    final stopwatch = Stopwatch()..start();
+    try {
+      if (plugin.isExtractor) {
+        final res = await _executePluginExtraction(plugin, input);
+        stopwatch.stop();
+        if (res != null && res.success) {
+          return {
+            'success': true,
+            'timeMs': stopwatch.elapsedMilliseconds,
+            'title': res.title ?? '',
+            'streamUrl': res.extractedMp4Url ?? '',
+            'thumbnailUrl': res.thumbnailUrl ?? '',
+            'headers': res.headers ?? {},
+            'message': res.message.isNotEmpty ? res.message : 'Extraction successful',
+          };
+        } else {
+          return {
+            'success': false,
+            'timeMs': stopwatch.elapsedMilliseconds,
+            'error': (res != null && res.message.isNotEmpty) ? res.message : 'Failed to extract stream from URL',
+          };
+        }
+      } else {
+        // Scraper test: search if query or catalog if empty/URL
+        List<PluginMediaItem> items;
+        if (input.trim().isNotEmpty && !input.startsWith('http')) {
+          items = await searchContent(plugin, input);
+        } else {
+          items = await fetchCatalog(plugin, page: 1);
+        }
+        stopwatch.stop();
+        return {
+          'success': items.isNotEmpty,
+          'timeMs': stopwatch.elapsedMilliseconds,
+          'itemCount': items.length,
+          'sampleItem': items.isNotEmpty ? items.first.toJson() : null,
+          'message': items.isNotEmpty
+              ? 'Found ${items.length} items successfully.'
+              : 'Zero items returned by scraper.',
+        };
+      }
+    } catch (e) {
+      stopwatch.stop();
+      return {
+        'success': false,
+        'timeMs': stopwatch.elapsedMilliseconds,
+        'error': e.toString(),
+      };
+    }
+  }
+}

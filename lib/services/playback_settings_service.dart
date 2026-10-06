@@ -55,6 +55,13 @@ class PlaybackSettingsService {
     } catch (_) {}
   }
 
+  /// Enforce High-Definition Media Audio Mode (MODE_NORMAL) so movies & videos do NOT sound like tinny phone calls
+  static Future<void> enforceMediaAudioMode() async {
+    try {
+      await _platformChannel.invokeMethod('setMediaAudioMode');
+    } catch (_) {}
+  }
+
   /// Load playback settings from SharedPreferences
   static Future<void> loadSettings() async {
     if (_isLoaded) return;

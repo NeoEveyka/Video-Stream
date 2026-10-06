@@ -9,6 +9,7 @@ import 'extractors/models/bulk_media_item.dart';
 
 import 'extractors/models/bulk_extraction_result.dart';
 import 'extractors/models/extraction_result.dart';
+import 'plugin_service.dart';
 import '../utils/constants.dart';
 
 export 'backend_extractor_service.dart';
@@ -592,6 +593,16 @@ class UrlExtractorService {
         thumbnailUrl: getYouTubeThumbnail(clean),
         message: "Direct video stream detected! Saved for instant play.",
       );
+    }
+
+    // 1b. Active Community Plugins Interceptor Hook
+    try {
+      final pluginResult = await PluginService.instance.tryExtractWithPlugins(clean);
+      if (pluginResult != null && pluginResult.success) {
+        return pluginResult;
+      }
+    } catch (e) {
+      debugPrint("Community plugin extraction note: $e");
     }
 
     // 2. YouTube Fast-Path (with real title/channel via oEmbed)
