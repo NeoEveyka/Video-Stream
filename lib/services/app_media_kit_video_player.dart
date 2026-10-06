@@ -189,9 +189,30 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
     return _players[textureId]?.setPlaylistMode(playlistMode);
   }
 
+  /// Ensures only this player is playing; pauses all other active MPV instances.
+  static void pauseAllOtherPlayers([int? exceptTextureId]) {
+    for (final entry in instance._players.entries) {
+      if (entry.key != exceptTextureId) {
+        try {
+          entry.value.pause();
+        } catch (_) {}
+      }
+    }
+  }
+
+  /// Pauses ALL active MPV player instances immediately.
+  static void pauseAllPlayers() {
+    for (final player in instance._players.values) {
+      try {
+        player.pause();
+      } catch (_) {}
+    }
+  }
+
   /// Starts the video playback.
   @override
   Future<void> play(int textureId) async {
+    pauseAllOtherPlayers(textureId);
     return _players[textureId]?.play();
   }
 

@@ -18,6 +18,8 @@ import '../../widgets/epg_schedule_sheet.dart';
 import '../../services/youtube_downloader_service.dart';
 import '../player/fullscreen_video_player.dart';
 import '../chat/widgets/direct_media_share_sheet.dart';
+import '../../services/global_playback_manager.dart';
+import '../../main.dart';
 
 class LiveTvPlayerScreen extends StatefulWidget {
   final ChannelModel channel;
@@ -33,11 +35,50 @@ class LiveTvPlayerScreen extends StatefulWidget {
   State<LiveTvPlayerScreen> createState() => _LiveTvPlayerScreenState();
 }
 
-class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBindingObserver {
+class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
+    with WidgetsBindingObserver, RouteAware {
   late ChannelModel _currentChannel;
   VideoPlayerController? _videoController;
   ChewieController? _chewieController;
   YoutubePlayerController? _youtubeController;
+  String? _playbackSessionId;
+
+  void _pausePlayerImmediately() {
+    try {
+      _videoController?.pause();
+      _chewieController?.pause();
+      _youtubeController?.pause();
+    } catch (_) {}
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final modalRoute = ModalRoute.of(context);
+    if (modalRoute != null) {
+      appRouteObserver.subscribe(this, modalRoute);
+    }
+  }
+
+  @override
+  void didPushNext() {
+    // When another route/player is pushed on top, pause live TV playback immediately!
+    _pausePlayerImmediately();
+    super.didPushNext();
+  }
+
+  @override
+  void didPopNext() {
+    if (_playbackSessionId != null) {
+      GlobalPlaybackManager.instance.requestPlaybackAuthority(
+        sessionId: _playbackSessionId!,
+        onStopRequested: () {
+          if (mounted) _pausePlayerImmediately();
+        },
+      );
+    }
+    super.didPopNext();
+  }
 
   bool _isInitializing = true;
   bool _isYouTube = false;
@@ -91,6 +132,13 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
     WidgetsBinding.instance.addObserver(this);
     PlaybackSettingsService.loadSettings();
     _currentChannel = widget.channel;
+    _playbackSessionId = 'live_tv_${widget.channel.name}_${identityHashCode(this)}';
+    GlobalPlaybackManager.instance.requestPlaybackAuthority(
+      sessionId: _playbackSessionId!,
+      onStopRequested: () {
+        if (mounted) _pausePlayerImmediately();
+      },
+    );
 
     _pipModeUnsubscribe = PipService.listenPipMode((isInPip) {
       if (mounted) {
@@ -124,6 +172,11 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
     try {
       WakelockPlus.disable();
     } catch (_) {}
+    appRouteObserver.unsubscribe(this);
+    if (_playbackSessionId != null) {
+      GlobalPlaybackManager.instance.releasePlaybackAuthority(_playbackSessionId!);
+    }
+    _pausePlayerImmediately();
     WidgetsBinding.instance.removeObserver(this);
     _searchController.dispose();
     _pipModeUnsubscribe?.call();
@@ -191,6 +244,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
   }
 
   void _disposeControllers() {
+    _pausePlayerImmediately();
     if (_chewieController != null && _chewieController!.isFullScreen) {
       try {
         _chewieController!.exitFullScreen();
@@ -482,6 +536,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
 
   void _switchChannel(ChannelModel newChannel) {
     if (_currentChannel.streamUrl == newChannel.streamUrl) return;
+    _pausePlayerImmediately();
     HapticFeedback.lightImpact();
     setState(() {
       _currentChannel = newChannel;
@@ -489,6 +544,13 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen> with WidgetsBin
       _hasReExtracted = false;
       _isReExtractingOnRuntimeError = false;
     });
+    _playbackSessionId = 'live_tv_${newChannel.name}_${identityHashCode(this)}';
+    GlobalPlaybackManager.instance.requestPlaybackAuthority(
+      sessionId: _playbackSessionId!,
+      onStopRequested: () {
+        if (mounted) _pausePlayerImmediately();
+      },
+    );
     _initPlayer();
   }
 

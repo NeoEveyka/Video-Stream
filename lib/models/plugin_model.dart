@@ -105,6 +105,7 @@ class PluginModel {
       type == PluginType.websiteScraper || type == PluginType.moviesScraper;
   bool get isExtractor => type == PluginType.videoExtractor;
   bool get isIptv => type == PluginType.iptv;
+  bool get isHotPic => id == 'com.community.hotpic' || id.contains('hotpic');
 
   PluginModel copyWith({
     String? id,
@@ -180,7 +181,9 @@ class PluginModel {
       downloadUrl: json['downloadUrl']?.toString() ?? '',
       sourceUrl: json['sourceUrl']?.toString() ?? '',
       supportedDomains: domains,
-      isEnabled: json['isEnabled'] == true || json['enabled'] != false,
+      isEnabled: json.containsKey('isEnabled')
+          ? (json['isEnabled'] == true)
+          : (json.containsKey('enabled') ? json['enabled'] == true : true),
       isInstalled: json['isInstalled'] == true,
       isVerified: json['isVerified'] == true,
       isFeatured: json['isFeatured'] == true,

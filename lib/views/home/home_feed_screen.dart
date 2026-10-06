@@ -32,9 +32,11 @@ import '../chat/direct_chat_list_screen.dart';
 import '../hd_movies/hd_movies_screen.dart';
 import '../hd_movies/widgets/hd_episode_quality_sheet.dart';
 import '../../models/hd_media_model.dart';
+import '../../providers/plugin_provider.dart';
 import '../../services/hd_movies_service.dart';
 import '../study/study_home_screen.dart';
 import '../plugins/plugins_screen.dart';
+import '../plugins/hotpic/hotpic_explorer_screen.dart';
 import 'history_screen.dart';
 
 class HomeFeedScreen extends StatefulWidget {
@@ -775,23 +777,10 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                   child: BackdropFilter(
                     filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
                     child: Container(
-                      height: 58,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      height: 62,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                       decoration: BoxDecoration(
                         color: theme.backgroundColor.withValues(alpha: 0.94),
-                        border: Border(
-                          bottom: BorderSide(
-                            color: theme.glassBorderColor.withValues(alpha: 0.5),
-                            width: 1.0,
-                          ),
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.shadowColor,
-                            blurRadius: 14,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
                       ),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -982,8 +971,8 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                                                   ),
                                                   if (unreadCount > 0)
                                                     Positioned(
-                                                      top: -4,
-                                                      right: -4,
+                                                      top: -2,
+                                                      right: -2,
                                                       child: Container(
                                                         constraints: const BoxConstraints(
                                                           minWidth: 18,
@@ -999,7 +988,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                                                           borderRadius: unreadCount > 9 ? BorderRadius.circular(10) : null,
                                                           border: Border.all(
                                                             color: theme.backgroundColor,
-                                                            width: 1.8,
+                                                            width: 1.5,
                                                           ),
                                                           boxShadow: [
                                                             BoxShadow(
@@ -1220,14 +1209,16 @@ class _SectionHeader extends StatelessWidget {
               ],
             ),
           ),
-          if (onViewAll != null && actionLabel != null)
+          if (onViewAll != null && ((actionLabel != null && actionLabel!.isNotEmpty) || actionIcon != null))
             GestureDetector(
               onTap: onViewAll,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: (actionLabel != null && actionLabel!.isNotEmpty)
+                    ? const EdgeInsets.symmetric(horizontal: 12, vertical: 6)
+                    : const EdgeInsets.all(6),
                 decoration: BoxDecoration(
                   color: AppColors.cardBg,
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular((actionLabel != null && actionLabel!.isNotEmpty) ? 18 : 12),
                   border: Border.all(
                     color: color.withValues(alpha: 0.35),
                     width: 1,
@@ -1244,21 +1235,22 @@ class _SectionHeader extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (actionIcon != null && !isTrailingActionIcon) ...[
-                      Icon(actionIcon, color: color, size: 13),
-                      const SizedBox(width: 5),
+                      Icon(actionIcon, color: color, size: (actionLabel != null && actionLabel!.isNotEmpty) ? 13 : 18),
+                      if (actionLabel != null && actionLabel!.isNotEmpty) const SizedBox(width: 5),
                     ],
-                    Text(
-                      actionLabel!,
-                      style: TextStyle(
-                        color: color,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
+                    if (actionLabel != null && actionLabel!.isNotEmpty)
+                      Text(
+                        actionLabel!,
+                        style: TextStyle(
+                          color: color,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
                     if (actionIcon != null && isTrailingActionIcon) ...[
-                      const SizedBox(width: 4),
-                      Icon(actionIcon, color: color, size: 16),
-                    ] else if (actionIcon == null) ...[
+                      if (actionLabel != null && actionLabel!.isNotEmpty) const SizedBox(width: 4),
+                      Icon(actionIcon, color: color, size: (actionLabel != null && actionLabel!.isNotEmpty) ? 16 : 18),
+                    ] else if (actionIcon == null && (actionLabel != null && actionLabel!.isNotEmpty)) ...[
                       const SizedBox(width: 4),
                       Icon(Icons.chevron_right_rounded, color: color, size: 15),
                     ],
@@ -1767,7 +1759,7 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
                   ? "All 7 features & direct shortcuts"
                   : "Quick access features & shortcuts",
               color: const Color(0xFF38BDF8),
-              actionLabel: _isExpanded ? "Show Less" : "View More (${allDesktopFeatures.length - 2}+)",
+              actionLabel: null,
               actionIcon: _isExpanded
                   ? Icons.keyboard_arrow_up_rounded
                   : Icons.keyboard_arrow_down_rounded,
@@ -1803,7 +1795,7 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
             title: "Quick Library & Features",
             subtitle: "Access saved collections & shortcuts",
             color: const Color(0xFF38BDF8),
-            actionLabel: _isExpanded ? "Show Less" : "View More",
+            actionLabel: null,
             actionIcon: _isExpanded
                 ? Icons.keyboard_arrow_up_rounded
                 : Icons.keyboard_arrow_down_rounded,
@@ -1855,37 +1847,23 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                // Optional Show Less button at bottom when expanded for ease of navigation
+                // Collapse icon button at bottom when expanded
                 Center(
                   child: GestureDetector(
                     onTap: () {
                       setState(() => _isExpanded = false);
                     },
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                       decoration: BoxDecoration(
                         color: AppColors.surfaceLight.withValues(alpha: 0.6),
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(color: AppColors.glassBorder, width: 1),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            "Show Less",
-                            style: TextStyle(
-                              color: AppColors.textSecondary,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          Icon(
-                            Icons.keyboard_arrow_up_rounded,
-                            color: AppColors.textSecondary,
-                            size: 16,
-                          ),
-                        ],
+                      child: Icon(
+                        Icons.keyboard_arrow_up_rounded,
+                        color: AppColors.textSecondary,
+                        size: 20,
                       ),
                     ),
                   ),
@@ -2090,6 +2068,10 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
 
   @override
   Widget build(BuildContext context) {
+    final pluginProv = context.watch<PluginProvider>();
+    final isHotPicActive = pluginProv.isPluginActive('com.community.hotpic') ||
+        pluginProv.activePlugins.any((p) => p.isHotPic);
+
     return Container(
       height: 114,
       margin: const EdgeInsets.only(top: 6, bottom: 8),
@@ -2129,7 +2111,28 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
             },
           ),
 
-          // 3. PW Study Story Avatar
+          // 3. HotPic Story Avatar (only shown when HotPic plugin is installed and active)
+          if (isHotPicActive)
+            _StoryAvatar(
+              title: "HotPic",
+              icon: Icons.local_fire_department_rounded,
+              badgeText: "18+",
+              gradientColors: const [
+                Color(0xFFFF1744),
+                Color(0xFFFF5252),
+                Color(0xFFFF8C00),
+              ],
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const HotPicExplorerScreen(),
+                  ),
+                );
+              },
+            ),
+
+          // 4. PW Study Story Avatar
           _StoryAvatar(
             title: "PW Study",
             icon: Icons.school_rounded,

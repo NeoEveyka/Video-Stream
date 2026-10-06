@@ -38,7 +38,10 @@ class AuthProvider extends ChangeNotifier {
 
   bool get isAdmin {
     final email = _userModel?.email.toLowerCase() ?? '';
-    return email == 'jupiterbania009@gmail.com' || email == 'rohanbania009@gmail.com';
+    return email == 'heyeveyka@gmail.com' ||
+        email == 'jupiterbania009@gmail.com' ||
+        email == 'baniarohan009@gmail.com' ||
+        email == 'rohanbania009@gmail.com';
   }
 
   UserModel get userModel {

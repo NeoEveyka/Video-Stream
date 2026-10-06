@@ -13,6 +13,7 @@ import '../../../providers/direct_chat_provider.dart';
 import '../../../utils/responsive_util.dart';
 import '../../../widgets/fast_network_image.dart';
 import '../../../widgets/in_app_notification.dart';
+import '../../../services/deep_link_service.dart';
 
 class DirectMediaShareSheet extends StatefulWidget {
   final String shareType; // 'video', 'movie', 'album', 'liveTv', 'extractedLink', 'image', 'link'
@@ -289,20 +290,36 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
   }
 
   void _copyLink() {
-    Clipboard.setData(ClipboardData(text: widget.url));
+    final smartUrl = DeepLinkService.createVideoShareUrl(
+      url: widget.url,
+      title: widget.title,
+      thumbnailUrl: widget.thumbnailUrl,
+      category: widget.category,
+      shareType: widget.shareType,
+      linkId: widget.extraMeta?['linkId']?.toString(),
+    );
+
+    Clipboard.setData(ClipboardData(text: smartUrl));
     InAppNotification.show(
       context,
-      title: "Link Copied 📋",
-      message: "Media link copied to clipboard.",
+      title: "HeyEV Link Copied 📋",
+      message: "Direct App Play link copied to clipboard.",
       type: NotificationType.success,
     );
   }
 
   void _shareViaOtherApps() {
-    final text = "${widget.title}\n${widget.url}";
+    final message = DeepLinkService.createShareMessage(
+      title: widget.title,
+      url: widget.url,
+      thumbnailUrl: widget.thumbnailUrl,
+      category: widget.category,
+      shareType: widget.shareType,
+    );
+
     SharePlus.instance.share(
       ShareParams(
-        text: text,
+        text: message,
         subject: widget.title,
       ),
     );

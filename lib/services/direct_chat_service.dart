@@ -1754,8 +1754,7 @@ class DirectChatService {
       targetId = _connectionsCache[idx].getOtherUserId(currentUserId);
     }
     if (targetId.isEmpty) {
-      final parts = connectionId.split('_');
-      targetId = parts.firstWhere((p) => p != currentUserId, orElse: () => '');
+      targetId = DirectConnectionModel.extractPeerId(connectionId, currentUserId);
     }
     if (targetId.isNotEmpty) {
       _relay.sendMessageStatus('user_typing', {
@@ -1780,8 +1779,7 @@ class DirectChatService {
       targetId = _connectionsCache[idx].getOtherUserId(currentUserId);
     }
     if (targetId.isEmpty) {
-      final parts = connectionId.split('_');
-      targetId = parts.firstWhere((p) => p != currentUserId, orElse: () => '');
+      targetId = DirectConnectionModel.extractPeerId(connectionId, currentUserId);
     }
     if (targetId.isNotEmpty) {
       _relay.sendPresenceStatus(
@@ -2122,6 +2120,9 @@ class DirectChatService {
     String? targetUserId,
   }) async {
     try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.reload();
+
       final relay = GoRelayService.instance;
       UserModel? sender = relay.currentUser;
 
@@ -2134,7 +2135,6 @@ class DirectChatService {
       }
 
       if (sender == null) {
-        final sp = await SharedPreferences.getInstance();
         final rawUser = sp.getString('cf_auth_user_data');
         if (rawUser != null && rawUser.isNotEmpty) {
           try {
@@ -2180,11 +2180,8 @@ class DirectChatService {
         } catch (_) {}
       }
 
-      if (receiverId.isEmpty && connectionId.contains('_')) {
-        final parts = connectionId.split('_');
-        if (parts.length >= 2) {
-          receiverId = parts[0] == sender.uid ? parts[1] : parts[0];
-        }
+      if (receiverId.isEmpty && connectionId.isNotEmpty) {
+        receiverId = DirectConnectionModel.extractPeerId(connectionId, sender.uid);
       }
 
       if (receiverId.isEmpty) {
@@ -2210,20 +2207,28 @@ class DirectChatService {
         timestamp: DateTime.now(),
       );
 
-      // 3. Dispatch to Go WebSocket Relay (0ms)
-      // If relay has no current user (background/killed state), reconnect it
-      // so the outbox message gets flushed as soon as WebSocket connects
+      // 3. Dispatch to Go WebSocket Relay
+      // Await connection if needed so socket frames are actually transmitted
+      // before Android OS terminates the background isolate
       try {
-        if (!relay.isConnected && relay.currentUser == null) {
-          unawaited(relay.connect(sender));
+        if (!relay.isConnected) {
+          try {
+            await relay.connect(sender).timeout(const Duration(seconds: 4));
+          } catch (_) {}
         }
         relay.sendChatMessage(replyMsg);
-      } catch (_) {}
+        if (relay.isConnected) {
+          // Allow brief grace period (300ms) for socket frames to flush over network
+          await Future.delayed(const Duration(milliseconds: 300));
+        }
+      } catch (e) {
+        debugPrint("Quick reply WebSocket dispatch note: $e");
+      }
 
       // 4. Dispatch to Cloudflare D1 Serverless (Awaited so background isolate doesn't terminate before HTTP completes)
       final cloudMsgPayload = {
         'id': replyMsg.id,
-        'chatId': replyMsg.chatId,
+        'chatId': activeChatId,
         'senderId': replyMsg.senderId,
         'senderName': replyMsg.senderName,
         'senderPhoto': replyMsg.senderPhoto,
@@ -2247,11 +2252,24 @@ class DirectChatService {
       final localClearMsg = replyMsg.copyWith(text: replyText);
       try {
         final existingMsgs = await ChatLocalStorageService.loadLocalCachedMessages(activeChatId);
-        existingMsgs.add(localClearMsg);
-        await ChatLocalStorageService.cacheMessagesLocally(
-          chatId: activeChatId,
-          messages: existingMsgs,
-        );
+        if (!existingMsgs.any((m) => m.id == localClearMsg.id)) {
+          existingMsgs.add(localClearMsg);
+          await ChatLocalStorageService.cacheMessagesLocally(
+            chatId: activeChatId,
+            messages: existingMsgs,
+          );
+        }
+
+        if (connectionId.isNotEmpty && connectionId != activeChatId) {
+          final conExisting = await ChatLocalStorageService.loadLocalCachedMessages(connectionId);
+          if (!conExisting.any((m) => m.id == localClearMsg.id)) {
+            conExisting.add(localClearMsg);
+            await ChatLocalStorageService.cacheMessagesLocally(
+              chatId: connectionId,
+              messages: conExisting,
+            );
+          }
+        }
 
         final conns = await ChatLocalStorageService.loadLocalCachedConnections();
         final idx = conns.indexWhere((c) =>

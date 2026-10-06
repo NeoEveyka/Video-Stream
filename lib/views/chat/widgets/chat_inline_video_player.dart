@@ -4,7 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import '../../../models/direct_chat_message_model.dart';
 import '../../../models/link_model.dart';
-import '../../../services/video_thumbnail_service.dart';
+import '../../../widgets/video_thumbnail_widget.dart';
+import '../../../services/global_playback_manager.dart';
 import '../../player/video_player_screen.dart';
 
 /// WhatsApp / Telegram Style Inline Video Player for Chat Bubbles
@@ -31,11 +32,34 @@ class _ChatInlineVideoPlayerState extends State<ChatInlineVideoPlayer> {
   bool _isMuted = false;
   bool _showControls = true;
   bool _hasError = false;
+  String? _playbackSessionId;
+
+  void _requestInlineAuthority() {
+    _playbackSessionId = 'chat_inline_${widget.message.id}_${identityHashCode(this)}';
+    GlobalPlaybackManager.instance.requestPlaybackAuthority(
+      sessionId: _playbackSessionId!,
+      onStopRequested: () {
+        if (mounted && _controller != null && _controller!.value.isPlaying) {
+          _controller!.pause();
+          setState(() {
+            _isPlaying = false;
+            _showControls = true;
+          });
+        }
+      },
+    );
+  }
 
   @override
   void dispose() {
+    if (_playbackSessionId != null) {
+      GlobalPlaybackManager.instance.releasePlaybackAuthority(_playbackSessionId!);
+    }
     _controller?.removeListener(_videoListener);
-    _controller?.dispose();
+    try {
+      _controller?.pause();
+      _controller?.dispose();
+    } catch (_) {}
     super.dispose();
   }
 
@@ -86,6 +110,7 @@ class _ChatInlineVideoPlayerState extends State<ChatInlineVideoPlayer> {
 
         await _controller!.initialize();
         _controller!.addListener(_videoListener);
+        _requestInlineAuthority();
         await _controller!.play();
 
         if (mounted) {
@@ -116,6 +141,7 @@ class _ChatInlineVideoPlayerState extends State<ChatInlineVideoPlayer> {
         if (_controller!.value.position >= _controller!.value.duration) {
           await _controller!.seekTo(Duration.zero);
         }
+        _requestInlineAuthority();
         await _controller!.play();
         setState(() {
           _isPlaying = true;
@@ -446,7 +472,7 @@ class _ChatInlineVideoPlayerState extends State<ChatInlineVideoPlayer> {
 
     if (hasLocal) {
       return VideoThumbnailWidget(
-        videoPath: message.localFilePath!,
+        videoUrl: message.localFilePath!,
         fit: BoxFit.cover,
         height: 190,
         placeholder: _buildFallbackPoster(),

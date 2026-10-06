@@ -11,6 +11,7 @@ import '../../services/recent_stream_service.dart';
 import '../../services/url_extractor_service.dart';
 import '../../utils/constants.dart';
 import '../../widgets/duplicate_video_dialog.dart';
+import '../../widgets/fast_network_image.dart';
 import 'video_player_screen.dart';
 
 class PlayByUrlScreen extends StatefulWidget {
@@ -34,6 +35,12 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
   // Persisted Recent Stream Links with Thumbnails & Titles
   final List<RecentStreamItem> _recentItems = [];
 
+  // Filter & Search state for History
+  String _historyFilter = 'All'; // 'All', 'YouTube', 'Direct', 'Other'
+  String _historySearchQuery = '';
+  final TextEditingController _historySearchController = TextEditingController();
+  bool _isHistorySearchVisible = false;
+
   @override
   void initState() {
     super.initState();
@@ -41,9 +48,20 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
       vsync: this,
       duration: const Duration(milliseconds: 1600),
     )..repeat(reverse: true);
-    _pulseAnimation = Tween<double>(begin: 0.88, end: 1.0).animate(
+    _pulseAnimation = Tween<double>(begin: 0.92, end: 1.05).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
+
+    _urlController.addListener(() {
+      if (mounted) setState(() {});
+    });
+
+    _historySearchController.addListener(() {
+      final q = _historySearchController.text.trim().toLowerCase();
+      if (_historySearchQuery != q) {
+        setState(() => _historySearchQuery = q);
+      }
+    });
 
     _loadRecentStreamItems();
   }
@@ -51,6 +69,7 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
   @override
   void dispose() {
     _urlController.dispose();
+    _historySearchController.dispose();
     _focusNode.dispose();
     _pulseController.dispose();
     super.dispose();
@@ -124,28 +143,49 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(
-          "Clear Stream History?",
-          style: TextStyle(color: AppColors.textPrimary, fontSize: 16, fontWeight: FontWeight.bold),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: AppColors.glassBorder),
+        ),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: AppColors.danger.withValues(alpha: 0.15),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.delete_sweep_rounded, color: AppColors.danger, size: 18),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              "Clear History?",
+              style: TextStyle(
+                color: AppColors.textPrimary,
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
         ),
         content: Text(
-          "This will remove all instant play history stored on this phone. This cannot be undone.",
-          style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+          "Remove all stream history saved on this phone? This cannot be undone.",
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: Text("Cancel", style: TextStyle(color: AppColors.textSecondary)),
+            child: Text("Cancel", style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5)),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.danger,
               foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text("Clear All"),
+            child: const Text("Clear All", style: TextStyle(fontSize: 12.5)),
           ),
         ],
       ),
@@ -167,7 +207,7 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
     return match?.group(0)?.trim();
   }
 
-  /// Direct Temporary Playback — Auto-Saves to database if user enabled setting
+  /// Direct Temporary Playback — Auto-Saves to recent items, zero Firestore writes
   Future<void> _playUrl([String? overrideUrl]) async {
     final rawInput = overrideUrl ?? _urlController.text.trim();
     if (rawInput.isEmpty) {
@@ -212,7 +252,7 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
       createdAt: DateTime.now(),
     );
 
-    // Fast pre-flight extraction (up to 3s) so stream URL, title & thumb are ready
+    // Fast pre-flight extraction (up to 8s) so stream URL, title & thumb are ready
     final bool isDirect = VideoPlayerScreen.isDirectMediaUrl(cleanOriginalUrl);
     final bool isYt = cleanOriginalUrl.contains('youtube.com') || cleanOriginalUrl.contains('youtu.be');
 
@@ -359,517 +399,444 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
   }
 
   Future<void> _pasteFromClipboard() async {
+    HapticFeedback.lightImpact();
     final data = await Clipboard.getData(Clipboard.kTextPlain);
-    if (data?.text != null && data!.text!.isNotEmpty) {
+    final text = data?.text?.trim() ?? '';
+    if (text.isNotEmpty) {
       setState(() {
-        _urlController.text = data.text!.trim();
+        _urlController.text = text;
         _errorMessage = null;
       });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                Icon(Icons.check_circle_rounded, color: AppColors.success, size: 16),
+                const SizedBox(width: 8),
+                const Text("Link pasted from clipboard", style: TextStyle(fontSize: 12)),
+              ],
+            ),
+            backgroundColor: AppColors.surfaceLight,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(milliseconds: 1200),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          ),
+        );
+      }
+    } else {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text("Clipboard is empty", style: TextStyle(fontSize: 12)),
+            backgroundColor: AppColors.surfaceLight,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(milliseconds: 1000),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          ),
+        );
+      }
     }
+  }
+
+  /// Detected Protocol Details based on user input
+  Map<String, dynamic>? _detectUrlProtocol(String url) {
+    final lower = url.toLowerCase().trim();
+    if (lower.isEmpty) return null;
+    if (lower.contains('youtube.com') || lower.contains('youtu.be')) {
+      return {
+        'label': 'YouTube Stream',
+        'icon': Icons.play_circle_filled_rounded,
+        'color': Colors.redAccent,
+        'badge': 'YOUTUBE',
+      };
+    } else if (lower.contains('instagram.com')) {
+      return {
+        'label': 'Instagram Reel / Media',
+        'icon': Icons.camera_alt_rounded,
+        'color': const Color(0xFFE1306C),
+        'badge': 'INSTAGRAM',
+      };
+    } else if (lower.contains('.m3u8') || lower.contains('.m3u')) {
+      return {
+        'label': 'HLS / M3U8 Live Stream',
+        'icon': Icons.live_tv_rounded,
+        'color': Colors.cyanAccent,
+        'badge': 'HLS STREAM',
+      };
+    } else if (lower.contains('.mp4') || lower.contains('.mkv') || lower.contains('.webm') || lower.contains('.mov')) {
+      return {
+        'label': 'Direct Video File',
+        'icon': Icons.movie_filter_rounded,
+        'color': AppColors.success,
+        'badge': 'DIRECT MP4',
+      };
+    } else if (lower.contains('eporner') || lower.contains('pornhub') || lower.contains('xvideos')) {
+      return {
+        'label': 'Adult Web Stream',
+        'icon': Icons.explicit_rounded,
+        'color': AppColors.warningYellow,
+        'badge': '18+ ADULT',
+      };
+    } else if (lower.startsWith('http://') || lower.startsWith('https://')) {
+      return {
+        'label': 'Web Media URL',
+        'icon': Icons.language_rounded,
+        'color': AppColors.secondary,
+        'badge': 'WEB URL',
+      };
+    }
+    return null;
+  }
+
+  void _showInfoDialog() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 22),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+            border: Border.all(color: AppColors.glassBorder),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 3.5,
+                  decoration: BoxDecoration(
+                    color: AppColors.textMuted.withValues(alpha: 0.4),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(Icons.bolt_rounded, color: AppColors.primary, size: 18),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    "About Instant Stream",
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              _buildInfoRow(
+                icon: Icons.play_arrow_rounded,
+                title: "Play Instant",
+                desc: "Streams video directly in the native player without adding anything to the cloud database.",
+                color: AppColors.primary,
+              ),
+              const SizedBox(height: 10),
+              _buildInfoRow(
+                icon: Icons.lock_outline_rounded,
+                title: "Save to Private Library",
+                desc: "Stores link securely in your private cloud account so only you can access it across devices.",
+                color: AppColors.secondary,
+              ),
+              const SizedBox(height: 10),
+              _buildInfoRow(
+                icon: Icons.phone_android_rounded,
+                title: "Local Phone History",
+                desc: "Recent plays are saved strictly on this phone's internal storage for 1-tap replay.",
+                color: AppColors.success,
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  child: const Text("Got it", style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInfoRow({
+    required IconData icon,
+    required String title,
+    required String desc,
+    required Color color,
+  }) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          margin: const EdgeInsets.only(top: 2),
+          padding: const EdgeInsets.all(5),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.12),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon, color: color, size: 13),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: TextStyle(
+                  color: AppColors.textPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 1.5),
+              Text(
+                desc,
+                style: TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 11.5,
+                  height: 1.3,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _showFormatSheet(String name, String details, IconData icon, Color color) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+        child: Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+            border: Border.all(color: AppColors.glassBorder),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(icon, color: color, size: 18),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name,
+                          style: TextStyle(
+                            color: AppColors.textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Text(
+                          "Streaming Protocol Info",
+                          style: TextStyle(color: AppColors.textMuted, fontSize: 10.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: Icon(Icons.close_rounded, color: AppColors.textMuted, size: 18),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                details,
+                style: TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 12,
+                  height: 1.35,
+                ),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _focusNode.requestFocus();
+                  },
+                  icon: const Icon(Icons.paste_rounded, size: 14),
+                  label: Text("Enter $name URL", style: const TextStyle(fontSize: 12.5)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: color.withValues(alpha: 0.18),
+                    foregroundColor: color,
+                    elevation: 0,
+                    side: BorderSide(color: color.withValues(alpha: 0.35)),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<RecentStreamItem> get _filteredHistoryItems {
+    var list = _recentItems;
+    if (_historyFilter == 'YouTube') {
+      list = list.where((i) => i.category.contains('YouTube') || i.url.contains('youtu')).toList();
+    } else if (_historyFilter == 'Direct') {
+      final terms = ['.mp4', '.m3u8', '.m3u', '.mkv', '.webm'];
+      list = list.where((i) => terms.any((t) => i.url.toLowerCase().contains(t))).toList();
+    } else if (_historyFilter == 'Other') {
+      list = list.where((i) => !i.category.contains('YouTube') && !i.url.contains('youtu')).toList();
+    }
+
+    if (_historySearchQuery.isNotEmpty) {
+      list = list.where((i) {
+        return i.title.toLowerCase().contains(_historySearchQuery) ||
+            i.url.toLowerCase().contains(_historySearchQuery) ||
+            i.category.toLowerCase().contains(_historySearchQuery);
+      }).toList();
+    }
+
+    return list;
   }
 
   @override
   Widget build(BuildContext context) {
+    final protocol = _detectUrlProtocol(_urlController.text);
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: Stack(
         children: [
-          // 🌌 Ambient Glowing Backdrops
+          // 🌌 Ambient Glowing Radial Backdrops
           Positioned(
-            top: -90,
-            left: -70,
-            child: Container(
-              width: 320,
-              height: 320,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  colors: [
-                    AppColors.primary.withValues(alpha: 0.3),
-                    Colors.transparent,
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            bottom: -110,
-            right: -80,
-            child: Container(
-              width: 300,
-              height: 300,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  colors: [
-                    AppColors.secondary.withValues(alpha: 0.22),
-                    Colors.transparent,
-                  ],
-                ),
-              ),
-            ),
-          ),
-
-          // 📱 Main Body
-          SafeArea(
-            child: Column(
-              children: [
-                // ── App Bar Header ──────────────────────────────────────────
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                  child: Row(
-                    children: [
-                      InkWell(
-                        onTap: () => Navigator.pop(context),
-                        borderRadius: BorderRadius.circular(12),
-                        child: Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: AppColors.surfaceLight.withValues(alpha: 0.6),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: AppColors.glassBorder),
-                          ),
-                          child: Icon(
-                            Icons.arrow_back_rounded,
-                            color: AppColors.textPrimary,
-                            size: 20,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Row(
-                              children: [
-                                Text(
-                                  "Play Instant & Stream",
-                                  style: TextStyle(
-                                    color: AppColors.textPrimary,
-                                    fontSize: 19,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.secondary.withValues(alpha: 0.2),
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(color: AppColors.secondary.withValues(alpha: 0.4)),
-                                  ),
-                                  child: Text(
-                                    "INSTANT",
-                                    style: TextStyle(
-                                      color: AppColors.secondary,
-                                      fontSize: 9,
-                                      fontWeight: FontWeight.bold,
-                                      letterSpacing: 0.5,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              "Paste any video link to play or save privately",
-                              style: TextStyle(
-                                color: AppColors.textSecondary,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+            top: -80,
+            left: -60,
+            child: IgnorePointer(
+              child: Container(
+                width: 260,
+                height: 260,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      AppColors.primary.withValues(alpha: 0.22),
+                      Colors.transparent,
                     ],
                   ),
                 ),
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: -90,
+            right: -60,
+            child: IgnorePointer(
+              child: Container(
+                width: 240,
+                height: 240,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      AppColors.secondary.withValues(alpha: 0.16),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
 
-                const SizedBox(height: 12),
+          // 📱 Main Structured Compact Layout
+          SafeArea(
+            child: Column(
+              children: [
+                // ── Top Navigation Bar Header ─────────────────────────────
+                _buildTopAppBar(),
 
+                // ── Structured Scroll Body ────────────────────────────────
                 Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // ── Hero Animated Banner ───────────────────────────
-                        Center(
-                          child: AnimatedBuilder(
-                            animation: _pulseAnimation,
-                            builder: (context, child) => Transform.scale(
-                              scale: _pulseAnimation.value,
-                              child: child,
-                            ),
-                            child: Image.asset(
-                              'assets/images/image.png',
-                              width: 88,
-                              height: 88,
-                              fit: BoxFit.contain,
-                            ),
-                          ),
-                        ),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final screenWidth = constraints.maxWidth;
+                      final hPadding = screenWidth < 360
+                          ? 10.0
+                          : (screenWidth < 600 ? 14.0 : 20.0);
 
-                        const SizedBox(height: 20),
-
-                        // ── URL Input Card ─────────────────────────────────
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(22),
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                            child: Container(
-                              padding: const EdgeInsets.all(20),
-                              decoration: BoxDecoration(
-                                color: AppColors.cardBg.withValues(alpha: 0.85),
-                                borderRadius: BorderRadius.circular(22),
-                                border: Border.all(
-                                  color: AppColors.primaryLight.withValues(alpha: 0.4),
-                                  width: 1.2,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.35),
-                                    blurRadius: 24,
-                                    offset: const Offset(0, 8),
-                                  ),
-                                ],
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Icon(Icons.link_rounded,
-                                          color: AppColors.secondary, size: 20),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        "Enter Stream URL",
-                                        style: TextStyle(
-                                          color: AppColors.textPrimary,
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                      const Spacer(),
-                                      // 1-Tap Paste Button
-                                      ElevatedButton.icon(
-                                        onPressed: _pasteFromClipboard,
-                                        icon: const Icon(Icons.content_paste_rounded, size: 13),
-                                        label: const Text("Paste"),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: AppColors.secondary.withValues(alpha: 0.18),
-                                          foregroundColor: AppColors.secondary,
-                                          elevation: 0,
-                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                          minimumSize: Size.zero,
-                                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(10),
-                                            side: BorderSide(
-                                              color: AppColors.secondary.withValues(alpha: 0.4),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 12),
-
-                                  // Text Field
-                                  AnimatedContainer(
-                                    duration: const Duration(milliseconds: 200),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.background.withValues(alpha: 0.7),
-                                      borderRadius: BorderRadius.circular(14),
-                                      border: Border.all(
-                                        color: _errorMessage != null
-                                            ? AppColors.danger.withValues(alpha: 0.7)
-                                            : AppColors.glassBorder,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: TextField(
-                                            controller: _urlController,
-                                            focusNode: _focusNode,
-                                            style: TextStyle(
-                                              color: AppColors.textPrimary,
-                                              fontSize: 13.5,
-                                            ),
-                                            decoration: InputDecoration(
-                                              hintText: "https://youtube.com/... or mp4/eporner link",
-                                              hintStyle: TextStyle(
-                                                color: AppColors.textMuted,
-                                                fontSize: 13,
-                                              ),
-                                              border: InputBorder.none,
-                                              contentPadding: EdgeInsets.symmetric(
-                                                  horizontal: 16, vertical: 14),
-                                            ),
-                                            keyboardType: TextInputType.url,
-                                            textInputAction: TextInputAction.go,
-                                            onSubmitted: (_) => _playUrl(),
-                                            onChanged: (_) {
-                                              if (_errorMessage != null) {
-                                                setState(() => _errorMessage = null);
-                                              }
-                                            },
-                                          ),
-                                        ),
-                                        if (_urlController.text.isNotEmpty)
-                                          IconButton(
-                                            icon: Icon(Icons.clear_rounded,
-                                                color: AppColors.textMuted, size: 18),
-                                            onPressed: () => setState(() {
-                                              _urlController.clear();
-                                              _errorMessage = null;
-                                            }),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-
-                                  // Error message
-                                  if (_errorMessage != null) ...[
-                                    const SizedBox(height: 8),
-                                    Row(
-                                      children: [
-                                        Icon(Icons.error_outline_rounded,
-                                            color: AppColors.danger, size: 14),
-                                        const SizedBox(width: 6),
-                                        Expanded(
-                                          child: Text(
-                                            _errorMessage!,
-                                            style: TextStyle(
-                                              color: AppColors.danger,
-                                              fontSize: 12,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-
-                                  const SizedBox(height: 16),
-
-                                  // 🔘 Action Buttons Row: [Play Instant] & [Save Link (Private)]
-                                  Row(
-                                    children: [
-                                      // 1. Instant Play Button
-                                      Expanded(
-                                        flex: 6,
-                                        child: ElevatedButton.icon(
-                                          onPressed: _isLoading ? null : () => _playUrl(),
-                                          icon: _isLoading
-                                              ? const SizedBox(
-                                                  width: 18,
-                                                  height: 18,
-                                                  child: CircularProgressIndicator(
-                                                    strokeWidth: 2,
-                                                    color: Colors.white,
-                                                  ),
-                                                )
-                                              : const Icon(Icons.play_arrow_rounded, size: 22),
-                                          label: Text(
-                                            _isLoading ? "Buffering..." : "Play Instant",
-                                            style: const TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                          ),
-                                          style: ElevatedButton.styleFrom(
-                                            backgroundColor: AppColors.primary,
-                                            foregroundColor: Colors.white,
-                                            padding: const EdgeInsets.symmetric(vertical: 14),
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius: BorderRadius.circular(14),
-                                            ),
-                                            elevation: 4,
-                                            shadowColor: AppColors.primary.withValues(alpha: 0.4),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 10),
-
-                                      // 2. Private Save Button
-                                      Expanded(
-                                        flex: 5,
-                                        child: OutlinedButton.icon(
-                                          onPressed: _isSaving ? null : () => _saveUrlToLibrary(),
-                                          icon: _isSaving
-                                              ? SizedBox(
-                                                  width: 16,
-                                                  height: 16,
-                                                  child: CircularProgressIndicator(
-                                                    strokeWidth: 2,
-                                                    color: AppColors.secondary,
-                                                  ),
-                                                )
-                                              : const Icon(Icons.lock_outline_rounded, size: 18),
-                                          label: Text(
-                                            _isSaving ? "Saving..." : "Save Private",
-                                            style: const TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                          style: OutlinedButton.styleFrom(
-                                            foregroundColor: AppColors.secondary,
-                                            side: BorderSide(
-                                              color: AppColors.secondary.withValues(alpha: 0.6),
-                                            ),
-                                            padding: const EdgeInsets.symmetric(vertical: 14),
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius: BorderRadius.circular(14),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-
-                        const SizedBox(height: 20),
-
-                        // ── Supported Sources Grid ─────────────────────────
-                        Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            color: AppColors.surface.withValues(alpha: 0.5),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: AppColors.glassBorder),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Icon(Icons.video_library_rounded,
-                                      color: AppColors.secondary, size: 16),
-                                  SizedBox(width: 6),
-                                  Text(
-                                    "Supported Formats",
-                                    style: TextStyle(
-                                      color: AppColors.textPrimary,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 10),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  _buildFormatChip("YouTube", Icons.play_circle_filled, Colors.red),
-                                  _buildFormatChip("Instagram / Reels", Icons.camera_alt_rounded, const Color(0xFFE1306C)),
-                                  _buildFormatChip("MP4 / M3U8", Icons.movie_rounded, AppColors.success),
-                                  _buildFormatChip("Eporner / 18+", Icons.explicit_rounded, AppColors.warningYellow),
-                                  _buildFormatChip("Live IPTV", Icons.live_tv_rounded, const Color(0xFFEC4899)),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-
-                        // ── Dedicated Play Instant & Stream History ─────────
-                        const SizedBox(height: 24),
-                        Row(
-                          children: [
-                            Icon(Icons.history_toggle_off_rounded, color: AppColors.secondary, size: 20),
-                            const SizedBox(width: 8),
-                            Text(
-                              "Play Instant & Stream History",
-                              style: TextStyle(
-                                color: AppColors.textPrimary,
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: AppColors.secondary.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: AppColors.secondary.withValues(alpha: 0.3)),
-                              ),
-                              child: Text(
-                                "${_recentItems.length}",
-                                style: TextStyle(
-                                  color: AppColors.secondary,
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                            const Spacer(),
-                            if (_recentItems.isNotEmpty)
-                              TextButton(
-                                onPressed: _confirmClearAllHistory,
-                                child: Text("Clear All", style: TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
-                              ),
-                          ],
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2, bottom: 12),
-                          child: Row(
-                            children: [
-                              Icon(Icons.phone_android_rounded, size: 12, color: AppColors.primaryLight),
-                              const SizedBox(width: 4),
-                              Text(
-                                "Stored locally on phone • Zero database sync",
-                                style: TextStyle(
-                                  color: AppColors.textMuted,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-
-                        if (_recentItems.isEmpty)
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
-                            margin: const EdgeInsets.only(bottom: 20),
-                            decoration: BoxDecoration(
-                              color: AppColors.surface.withValues(alpha: 0.4),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: AppColors.glassBorder),
-                            ),
+                      return Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 620),
+                          child: SingleChildScrollView(
+                            physics: const BouncingScrollPhysics(),
+                            padding: EdgeInsets.symmetric(horizontal: hPadding, vertical: 8),
                             child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Icon(Icons.history_rounded, size: 34, color: AppColors.textMuted.withValues(alpha: 0.5)),
-                                const SizedBox(height: 8),
-                                Text(
-                                  "No Stream History Yet",
-                                  style: TextStyle(color: AppColors.textPrimary, fontSize: 13, fontWeight: FontWeight.w600),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  "Videos played via 'Play Instant' will stay safely in your phone's storage only.",
-                                  style: TextStyle(color: AppColors.textMuted, fontSize: 11),
-                                  textAlign: TextAlign.center,
-                                ),
+                                // ── Compact Engine Status Strip ───────────────
+                                _buildCompactEngineStrip(),
+
+                                const SizedBox(height: 12),
+
+                                // ── Step 01: Stream Console Card ──────────────
+                                _buildStreamConsoleCard(screenWidth, protocol),
+
+                                const SizedBox(height: 12),
+
+                                // ── Step 02: Supported Formats Grid ───────────
+                                _buildSupportedFormatsCard(),
+
+                                const SizedBox(height: 14),
+
+                                // ── Step 03: Stream History ───────────────────
+                                _buildHistorySection(screenWidth),
+
+                                const SizedBox(height: 24),
                               ],
                             ),
-                          )
-                        else
-                          ..._recentItems.map((item) => _buildRecentStreamCard(item)),
-
-                        const SizedBox(height: 30),
-                      ],
-                    ),
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ],
@@ -880,54 +847,965 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
     );
   }
 
-  Widget _buildRecentStreamCard(RecentStreamItem item) {
+  // ══════════════════════════════════════════════════════════════════════════════
+  // ── SUB-COMPONENTS & SYSTEMATIC SECTIONS (COMPACT DESIGN) ─────────────────
+  // ══════════════════════════════════════════════════════════════════════════════
+
+  /// Compact Top App Bar
+  Widget _buildTopAppBar() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
+      decoration: BoxDecoration(
+        color: AppColors.background.withValues(alpha: 0.85),
+        border: Border(
+          bottom: BorderSide(color: AppColors.glassBorder.withValues(alpha: 0.5)),
+        ),
+      ),
+      child: Row(
+        children: [
+          // Back button
+          InkWell(
+            onTap: () => Navigator.pop(context),
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: AppColors.surfaceLight.withValues(alpha: 0.7),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.glassBorder),
+              ),
+              child: Icon(
+                Icons.arrow_back_rounded,
+                color: AppColors.textPrimary,
+                size: 18,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+
+          // Title & Subtitle
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        "Play Instant & Stream",
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: AppColors.textPrimary,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                      decoration: BoxDecoration(
+                        color: AppColors.secondary.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: AppColors.secondary.withValues(alpha: 0.35),
+                          width: 0.7,
+                        ),
+                      ),
+                      child: Text(
+                        "INSTANT",
+                        style: TextStyle(
+                          color: AppColors.secondary,
+                          fontSize: 8.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.4,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                Text(
+                  "Zero cloud sync • Direct local buffer",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: AppColors.textMuted,
+                    fontSize: 10.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Info / Help button
+          IconButton(
+            onPressed: _showInfoDialog,
+            icon: Icon(Icons.info_outline_rounded, color: AppColors.textMuted, size: 19),
+            tooltip: "About",
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Compact Engine Status Strip
+  Widget _buildCompactEngineStrip() {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: AppColors.cardBg.withValues(alpha: 0.7),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.glassBorder.withValues(alpha: 0.7)),
+          ),
+          child: Row(
+            children: [
+              // Mini 3D Pulsing Logo
+              AnimatedBuilder(
+                animation: _pulseAnimation,
+                builder: (context, child) => Transform.scale(
+                  scale: _pulseAnimation.value,
+                  child: child,
+                ),
+                child: Image.asset(
+                  'assets/images/image.png',
+                  width: 32,
+                  height: 32,
+                  fit: BoxFit.contain,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      "Direct Stream Engine",
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        _buildCompactPill("100% Private", AppColors.success),
+                        const SizedBox(width: 5),
+                        _buildCompactPill("Direct Buffer", AppColors.primaryLight),
+                        const SizedBox(width: 5),
+                        _buildCompactPill("No Cloud Sync", AppColors.secondary),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCompactPill(String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: color,
+          fontSize: 8.5,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+
+  /// Step 01: Stream Console Input Box (Compact & Structured)
+  Widget _buildStreamConsoleCard(double screenWidth, Map<String, dynamic>? protocol) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+        child: Container(
+          padding: const EdgeInsets.all(13),
+          decoration: BoxDecoration(
+            color: AppColors.cardBg.withValues(alpha: 0.85),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: _errorMessage != null
+                  ? AppColors.danger.withValues(alpha: 0.6)
+                  : AppColors.primaryLight.withValues(alpha: 0.3),
+              width: 1.0,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Header Row: Section indicator + Paste button
+              Row(
+                children: [
+                  _buildSectionBadge("01"),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          "STREAM CONSOLE",
+                          style: TextStyle(
+                            color: AppColors.textPrimary,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                        Text(
+                          "Paste video or stream link to begin",
+                          style: TextStyle(
+                            color: AppColors.textMuted,
+                            fontSize: 10,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  // Compact Paste Button
+                  ElevatedButton.icon(
+                    onPressed: _pasteFromClipboard,
+                    icon: const Icon(Icons.content_paste_rounded, size: 11),
+                    label: const Text("Paste", style: TextStyle(fontSize: 11)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.secondary.withValues(alpha: 0.16),
+                      foregroundColor: AppColors.secondary,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        side: BorderSide(
+                          color: AppColors.secondary.withValues(alpha: 0.35),
+                          width: 0.8,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 10),
+
+              // Compact Text Field Box
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                decoration: BoxDecoration(
+                  color: AppColors.background.withValues(alpha: 0.75),
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(
+                    color: _errorMessage != null
+                        ? AppColors.danger.withValues(alpha: 0.8)
+                        : (_focusNode.hasFocus
+                            ? AppColors.primary.withValues(alpha: 0.8)
+                            : AppColors.glassBorder),
+                    width: _focusNode.hasFocus ? 1.3 : 0.9,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(left: 10, right: 4),
+                      child: Icon(
+                        Icons.link_rounded,
+                        color: protocol != null
+                            ? protocol['color'] as Color
+                            : AppColors.textMuted,
+                        size: 17,
+                      ),
+                    ),
+                    Expanded(
+                      child: TextField(
+                        controller: _urlController,
+                        focusNode: _focusNode,
+                        style: TextStyle(
+                          color: AppColors.textPrimary,
+                          fontSize: 12.5,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: "Paste YouTube, Reels, MP4, M3U8, or Web link...",
+                          hintStyle: TextStyle(
+                            color: AppColors.textMuted.withValues(alpha: 0.55),
+                            fontSize: 11.5,
+                          ),
+                          border: InputBorder.none,
+                          contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                          isDense: true,
+                        ),
+                        keyboardType: TextInputType.url,
+                        textInputAction: TextInputAction.go,
+                        onSubmitted: (_) => _playUrl(),
+                        onChanged: (_) {
+                          if (_errorMessage != null) {
+                            setState(() => _errorMessage = null);
+                          }
+                        },
+                      ),
+                    ),
+                    if (_urlController.text.isNotEmpty)
+                      IconButton(
+                        icon: Icon(Icons.close_rounded, color: AppColors.textMuted, size: 15),
+                        onPressed: () {
+                          setState(() {
+                            _urlController.clear();
+                            _errorMessage = null;
+                          });
+                        },
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ],
+                ),
+              ),
+
+              // Live Protocol Detection Pill
+              if (protocol != null) ...[
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: (protocol['color'] as Color).withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: (protocol['color'] as Color).withValues(alpha: 0.3),
+                          width: 0.7,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(protocol['icon'] as IconData, size: 10, color: protocol['color'] as Color),
+                          const SizedBox(width: 3.5),
+                          Text(
+                            protocol['badge'] as String,
+                            style: TextStyle(
+                              color: protocol['color'] as Color,
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 0.4,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        protocol['label'] as String,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 10.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+
+              // Error Feedback Pill
+              if (_errorMessage != null) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: AppColors.danger.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.danger.withValues(alpha: 0.3)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.error_outline_rounded, color: AppColors.danger, size: 13),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          _errorMessage!,
+                          style: const TextStyle(
+                            color: AppColors.danger,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+
+              const SizedBox(height: 12),
+
+              // Action Buttons: Play Instant & Save Private
+              _buildConsoleActionButtons(screenWidth),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Compact Action Buttons
+  Widget _buildConsoleActionButtons(double screenWidth) {
+    final isNarrow = screenWidth < 340;
+
+    final playButton = ElevatedButton.icon(
+      onPressed: _isLoading ? null : () => _playUrl(),
+      icon: _isLoading
+          ? const SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+            )
+          : const Icon(Icons.play_arrow_rounded, size: 18),
+      label: Text(
+        _isLoading ? "Buffering..." : "Play Instant",
+        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+      ),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
+        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+        elevation: 3,
+        shadowColor: AppColors.primary.withValues(alpha: 0.35),
+      ),
+    );
+
+    final saveButton = OutlinedButton.icon(
+      onPressed: _isSaving ? null : () => _saveUrlToLibrary(),
+      icon: _isSaving
+          ? SizedBox(
+              width: 13,
+              height: 13,
+              child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.secondary),
+            )
+          : const Icon(Icons.lock_outline_rounded, size: 15),
+      label: Text(
+        _isSaving ? "Saving..." : "Save Private",
+        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+      ),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppColors.secondary,
+        side: BorderSide(color: AppColors.secondary.withValues(alpha: 0.5)),
+        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+      ),
+    );
+
+    if (isNarrow) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          playButton,
+          const SizedBox(height: 8),
+          saveButton,
+        ],
+      );
+    }
+
+    return Row(
+      children: [
+        Expanded(flex: 6, child: playButton),
+        const SizedBox(width: 8),
+        Expanded(flex: 5, child: saveButton),
+      ],
+    );
+  }
+
+  /// Step 02: Supported Protocols (Compact Grid)
+  Widget _buildSupportedFormatsCard() {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.surface.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: AppColors.glassBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _buildSectionBadge("02"),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      "SUPPORTED PROTOCOLS",
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                    Text(
+                      "Tap to view specification",
+                      style: TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 9.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceLight,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  "5 ENGINES",
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 8.5,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+
+          // Compact Wrap of Interactive Chips
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _buildCompactFormatChip(
+                label: "YouTube",
+                icon: Icons.play_circle_filled_rounded,
+                color: Colors.redAccent,
+                description:
+                    "Supports standard YouTube videos, YouTube Shorts, and live streams. Paste standard URL (youtube.com/watch?v=...) or short URL (youtu.be/...).",
+              ),
+              _buildCompactFormatChip(
+                label: "Instagram",
+                icon: Icons.camera_alt_rounded,
+                color: const Color(0xFFE1306C),
+                description:
+                    "Supports Instagram Reels and public video posts. Paste direct share link (instagram.com/reel/...).",
+              ),
+              _buildCompactFormatChip(
+                label: "MP4 / M3U8",
+                icon: Icons.movie_filter_rounded,
+                color: AppColors.success,
+                description:
+                    "Direct .mp4, .mkv, .webm video files and .m3u8 HLS playlists over HTTP/HTTPS with hardware acceleration.",
+              ),
+              _buildCompactFormatChip(
+                label: "Eporner / 18+",
+                icon: Icons.explicit_rounded,
+                color: AppColors.warningYellow,
+                description:
+                    "Direct web streaming extraction from supported platforms with fast buffer and private playback.",
+              ),
+              _buildCompactFormatChip(
+                label: "Live IPTV",
+                icon: Icons.live_tv_rounded,
+                color: const Color(0xFFEC4899),
+                description:
+                    "Stream live TV feeds from valid IPTV streams, TS chunks, and HLS manifests.",
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCompactFormatChip({
+    required String label,
+    required IconData icon,
+    required Color color,
+    required String description,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => _showFormatSheet(label, description, icon, color),
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4.5),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: color.withValues(alpha: 0.28), width: 0.8),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: color, size: 12.5),
+              const SizedBox(width: 4.5),
+              Text(
+                label,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Step 03: Play Instant & Stream History (Compact)
+  Widget _buildHistorySection(double screenWidth) {
+    final filtered = _filteredHistoryItems;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Header Row: Badge 03 + Title + Clear All
+        Row(
+          children: [
+            _buildSectionBadge("03"),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        "STREAM HISTORY",
+                        style: TextStyle(
+                          color: AppColors.textPrimary,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.6,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                        decoration: BoxDecoration(
+                          color: AppColors.secondary.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: AppColors.secondary.withValues(alpha: 0.3),
+                            width: 0.7,
+                          ),
+                        ),
+                        child: Text(
+                          "${_recentItems.length}",
+                          style: TextStyle(
+                            color: AppColors.secondary,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    "Local phone storage • 0% database sync",
+                    style: TextStyle(
+                      color: AppColors.textMuted,
+                      fontSize: 10,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (_recentItems.isNotEmpty) ...[
+              IconButton(
+                icon: Icon(
+                  _isHistorySearchVisible ? Icons.search_off_rounded : Icons.search_rounded,
+                  color: AppColors.textMuted,
+                  size: 18,
+                ),
+                tooltip: "Search",
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                onPressed: () {
+                  setState(() {
+                    _isHistorySearchVisible = !_isHistorySearchVisible;
+                    if (!_isHistorySearchVisible) {
+                      _historySearchController.clear();
+                      _historySearchQuery = '';
+                    }
+                  });
+                },
+              ),
+              TextButton(
+                onPressed: _confirmClearAllHistory,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                ),
+                child: Text(
+                  "Clear",
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.danger.withValues(alpha: 0.85),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+
+        const SizedBox(height: 8),
+
+        // Optional History Search Bar
+        if (_isHistorySearchVisible) ...[
+          Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.glassBorder),
+            ),
+            child: TextField(
+              controller: _historySearchController,
+              style: TextStyle(color: AppColors.textPrimary, fontSize: 12),
+              decoration: InputDecoration(
+                hintText: "Search history...",
+                hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 11),
+                prefixIcon: Icon(Icons.search_rounded, color: AppColors.textMuted, size: 15),
+                border: InputBorder.none,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                suffixIcon: _historySearchController.text.isNotEmpty
+                    ? IconButton(
+                        icon: Icon(Icons.clear_rounded, color: AppColors.textMuted, size: 14),
+                        onPressed: () => _historySearchController.clear(),
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                      )
+                    : null,
+              ),
+            ),
+          ),
+        ],
+
+        // Category Filter Pills if more than 3 items
+        if (_recentItems.length >= 3) ...[
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            child: Row(
+              children: [
+                _buildCompactFilterChip("All"),
+                _buildCompactFilterChip("YouTube"),
+                _buildCompactFilterChip("Direct"),
+                _buildCompactFilterChip("Other"),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+
+        // Content: Empty State vs Compact Cards
+        if (_recentItems.isEmpty)
+          _buildEmptyHistoryState()
+        else if (filtered.isEmpty)
+          _buildNoMatchingFilterState()
+        else
+          ListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: filtered.length,
+            itemBuilder: (context, index) => _buildCompactRecentStreamCard(filtered[index], screenWidth),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildCompactFilterChip(String label) {
+    final isSelected = _historyFilter == label;
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: ChoiceChip(
+        label: Text(
+          label,
+          style: TextStyle(
+            fontSize: 10.5,
+            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+            color: isSelected ? Colors.white : AppColors.textMuted,
+          ),
+        ),
+        selected: isSelected,
+        selectedColor: AppColors.primary,
+        backgroundColor: AppColors.surface,
+        side: BorderSide(
+          color: isSelected ? AppColors.primary : AppColors.glassBorder,
+          width: 0.7,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
+        visualDensity: VisualDensity.compact,
+        onSelected: (val) {
+          if (val) setState(() => _historyFilter = label);
+        },
+      ),
+    );
+  }
+
+  /// Compact Empty History State
+  Widget _buildEmptyHistoryState() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+      decoration: BoxDecoration(
+        color: AppColors.surface.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: AppColors.glassBorder),
+      ),
+      child: Column(
+        children: [
+          Icon(
+            Icons.history_toggle_off_rounded,
+            size: 26,
+            color: AppColors.primaryLight.withValues(alpha: 0.6),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            "No Stream History Yet",
+            style: TextStyle(
+              color: AppColors.textPrimary,
+              fontSize: 12.5,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            "Videos played via 'Play Instant' stay strictly inside phone memory.",
+            style: TextStyle(color: AppColors.textMuted, fontSize: 10.5),
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// No results matching search/filter
+  Widget _buildNoMatchingFilterState() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 14),
+      decoration: BoxDecoration(
+        color: AppColors.surface.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.glassBorder),
+      ),
+      child: Center(
+        child: Text(
+          "No history matching '$_historySearchQuery'",
+          style: TextStyle(color: AppColors.textMuted, fontSize: 11),
+        ),
+      ),
+    );
+  }
+
+  /// Compact Recent Stream Card
+  Widget _buildCompactRecentStreamCard(RecentStreamItem item, double screenWidth) {
     final hostName = _cleanUrlForTitle(item.url);
     final hasProgress = item.watchProgressPercentage > 0;
 
+    // Compact thumbnail sizing (80px x 45px)
+    const thumbWidth = 82.0;
+    const thumbHeight = 48.0;
+
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 7),
       decoration: BoxDecoration(
         color: AppColors.surface.withValues(alpha: 0.85),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.glassBorder),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.2),
-            blurRadius: 8,
-            offset: const Offset(0, 3),
-          ),
-        ],
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(12),
           onTap: () => _playUrl(item.url),
           child: Padding(
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.all(7),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                // 16:9 Thumbnail Image Preview with Watch Progress Bar
+                // Compact 16:9 Thumbnail
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(8),
                   child: SizedBox(
-                    width: 130,
-                    height: 74,
+                    width: thumbWidth,
+                    height: thumbHeight,
                     child: Stack(
                       children: [
                         Positioned.fill(
-                          child: Container(
-                            color: const Color(0xFF222222),
-                            child: item.thumbnailUrl.isNotEmpty
-                                ? Image.network(
-                                    item.thumbnailUrl,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (context, error, stackTrace) =>
-                                        _buildFallbackThumbIcon(item.category),
-                                  )
-                                : _buildFallbackThumbIcon(item.category),
+                          child: FastNetworkImage(
+                            imageUrl: item.thumbnailUrl,
+                            videoUrl: item.url,
+                            fit: BoxFit.cover,
+                            borderRadius: BorderRadius.circular(8),
+                            customPlaceholder: Container(
+                              color: const Color(0xFF222222),
+                              child: _buildFallbackThumbIcon(item.category),
+                            ),
                           ),
                         ),
+                        // Dark scrim overlay
+                        Positioned.fill(
+                          child: Container(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  Colors.transparent,
+                                  Colors.black.withValues(alpha: 0.5),
+                                ],
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                              ),
+                            ),
+                          ),
+                        ),
+                        // Tiny Play icon
+                        Center(
+                          child: Container(
+                            padding: const EdgeInsets.all(3.5),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.55),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 12),
+                          ),
+                        ),
+                        // Watch progress bar
                         if (hasProgress)
                           Positioned(
                             left: 0,
@@ -935,7 +1813,7 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
                             bottom: 0,
                             child: LinearProgressIndicator(
                               value: item.watchProgressPercentage / 100.0,
-                              minHeight: 3.5,
+                              minHeight: 2.5,
                               backgroundColor: Colors.black54,
                               valueColor: const AlwaysStoppedAnimation<Color>(Colors.redAccent),
                             ),
@@ -944,60 +1822,52 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 9),
 
-                // 📝 Title, Category Tag, Host & Relative Time
+                // Title, Host & Time
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
                         item.title,
-                        maxLines: 2,
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 13,
+                          fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          height: 1.25,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        hostName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.6),
-                          fontSize: 11,
                         ),
                       ),
                       const SizedBox(height: 2),
                       Row(
                         children: [
-                          Text(
-                            item.relativeTimeString,
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.45),
-                              fontSize: 10.5,
+                          Icon(Icons.language_rounded, size: 9, color: AppColors.textMuted),
+                          const SizedBox(width: 3),
+                          Flexible(
+                            child: Text(
+                              hostName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: AppColors.textSecondary,
+                                fontSize: 9.5,
+                              ),
                             ),
                           ),
                           Text(
                             " • ",
                             style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.45),
-                              fontSize: 10.5,
+                              color: Colors.white.withValues(alpha: 0.4),
+                              fontSize: 9.5,
                             ),
                           ),
-                          Flexible(
-                            child: Text(
-                              item.category,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.45),
-                                fontSize: 10.5,
-                              ),
+                          Text(
+                            item.relativeTimeString,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.45),
+                              fontSize: 9.5,
                             ),
                           ),
                         ],
@@ -1006,27 +1876,62 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
                   ),
                 ),
 
-                // 🔘 Action Buttons: 3 dot menu
+                // 3 Dot Menu
                 PopupMenuButton<String>(
-                  icon: const Icon(Icons.more_vert_rounded, color: Colors.white54, size: 20),
+                  icon: const Icon(Icons.more_vert_rounded, color: Colors.white54, size: 17),
                   color: AppColors.surfaceLight,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                   onSelected: (value) async {
-                    if (value == 'delete') {
-                      await RecentStreamService.deleteStreamItem(item.url);
-                      if (mounted) _loadRecentStreamItems();
+                    if (value == 'play') {
+                      _playUrl(item.url);
+                    } else if (value == 'copy') {
+                      await Clipboard.setData(ClipboardData(text: item.url));
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text("Stream URL copied", style: TextStyle(fontSize: 12)),
+                            behavior: SnackBarBehavior.floating,
+                            duration: Duration(milliseconds: 1000),
+                          ),
+                        );
+                      }
                     } else if (value == 'save') {
                       _saveUrlToLibrary(item.url);
+                    } else if (value == 'delete') {
+                      await RecentStreamService.deleteStreamItem(item.url);
+                      if (mounted) _loadRecentStreamItems();
                     }
                   },
                   itemBuilder: (context) => [
                     PopupMenuItem(
+                      value: 'play',
+                      child: Row(
+                        children: [
+                          Icon(Icons.play_circle_outline_rounded, color: AppColors.primaryLight, size: 16),
+                          const SizedBox(width: 8),
+                          Text("Play Now", style: TextStyle(color: AppColors.textPrimary, fontSize: 12)),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'copy',
+                      child: Row(
+                        children: [
+                          Icon(Icons.copy_rounded, color: AppColors.textPrimary, size: 16),
+                          const SizedBox(width: 8),
+                          Text("Copy Link", style: TextStyle(color: AppColors.textPrimary, fontSize: 12)),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
                       value: 'save',
                       child: Row(
                         children: [
-                          Icon(Icons.bookmark_add_outlined, color: AppColors.textPrimary, size: 18),
+                          Icon(Icons.bookmark_add_outlined, color: AppColors.secondary, size: 16),
                           const SizedBox(width: 8),
-                          Text("Save to Private", style: TextStyle(color: AppColors.textPrimary, fontSize: 13)),
+                          Text("Save Private", style: TextStyle(color: AppColors.textPrimary, fontSize: 12)),
                         ],
                       ),
                     ),
@@ -1034,9 +1939,9 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
                       value: 'delete',
                       child: Row(
                         children: [
-                          Icon(Icons.delete_outline_rounded, color: AppColors.danger, size: 18),
+                          Icon(Icons.delete_outline_rounded, color: AppColors.danger, size: 16),
                           const SizedBox(width: 8),
-                          Text("Remove from history", style: TextStyle(color: AppColors.danger, fontSize: 13)),
+                          Text("Remove", style: TextStyle(color: AppColors.danger, fontSize: 12)),
                         ],
                       ),
                     ),
@@ -1056,32 +1961,32 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
     if (category.contains("18+")) icon = Icons.explicit_rounded;
 
     return Center(
-      child: Icon(icon, color: AppColors.primaryLight.withValues(alpha: 0.7), size: 26),
+      child: Icon(icon, color: AppColors.primaryLight.withValues(alpha: 0.7), size: 18),
     );
   }
 
-  Widget _buildFormatChip(String label, IconData icon, Color color) {
+  /// Compact Systematic Number Badge
+  Widget _buildSectionBadge(String number) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      width: 22,
+      height: 22,
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
+        color: AppColors.primary.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: AppColors.primaryLight.withValues(alpha: 0.35),
+          width: 0.7,
+        ),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: color, size: 13),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: TextStyle(
-              color: color,
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-            ),
+      child: Center(
+        child: Text(
+          number,
+          style: TextStyle(
+            color: AppColors.primaryLight,
+            fontSize: 9.5,
+            fontWeight: FontWeight.w800,
           ),
-        ],
+        ),
       ),
     );
   }

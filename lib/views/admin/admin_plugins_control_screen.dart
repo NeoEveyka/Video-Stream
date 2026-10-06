@@ -818,7 +818,7 @@ class _AdminPluginsControlScreenState extends State<AdminPluginsControlScreen>
               ),
               const SizedBox(height: 8),
               SelectableText(
-                "https://github.com/Rohanbania009/HeyEV-Plugins.git",
+                "https://github.com/NeoEveyka/HeyEV-Plugins.git",
                 style: const TextStyle(
                   color: Colors.cyanAccent,
                   fontSize: 12,
@@ -827,7 +827,7 @@ class _AdminPluginsControlScreenState extends State<AdminPluginsControlScreen>
               ),
               const SizedBox(height: 4),
               SelectableText(
-                "Raw Catalog: https://raw.githubusercontent.com/Rohanbania009/HeyEV-Plugins/main/repo.json",
+                "Raw Catalog: https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/repo.json",
                 style: TextStyle(color: AppColors.textMuted, fontSize: 11),
               ),
             ],
@@ -844,7 +844,7 @@ class _AdminPluginsControlScreenState extends State<AdminPluginsControlScreen>
         ),
         const SizedBox(height: 10),
         ...prov.repositoryUrls.map((url) {
-          final isOfficial = url.contains('Rohanbania009/HeyEV-Plugins');
+          final isOfficial = url.contains('NeoEveyka/HeyEV-Plugins');
           return Container(
             margin: const EdgeInsets.only(bottom: 8),
             padding: const EdgeInsets.all(12),

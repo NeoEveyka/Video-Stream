@@ -10,10 +10,11 @@ import 'watch_party_participants_sheet.dart';
 import 'safe_rtc_video_view.dart';
 
 enum CallPipMode {
-  bubble,   // 1. Mini Floating round avatar bubble (60x60)
-  compact,  // 2. Compact single-row voice capsule (320x48)
-  medium,   // 3. Medium standard multi-box (310x205)
-  large,    // 4. Large multi-box (360x265)
+  bubble,   // 1. Mini Floating round avatar bubble (64x64)
+  capsule,  // 2. Compact single-row voice capsule (310x46)
+  small,    // 3. Small compact dual-card (280x165)
+  medium,   // 4. Medium standard multi-box (330x215)
+  large,    // 5. Large theater multi-box (365x285)
 }
 
 class DraggableCallPipWidget extends StatefulWidget {
@@ -35,7 +36,7 @@ class DraggableCallPipWidget extends StatefulWidget {
 }
 
 class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
-  Offset _offset = const Offset(16, 240);
+  Offset _offset = const Offset(16, 220);
   CallPipMode _mode = CallPipMode.medium;
   bool _isGrid = true;
 
@@ -43,41 +44,52 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
   void initState() {
     super.initState();
     if (widget.provider.isVideoOff) {
-      _mode = CallPipMode.compact;
+      _mode = CallPipMode.capsule;
     } else {
       _mode = CallPipMode.medium;
     }
   }
 
+  void _setMode(CallPipMode newMode) {
+    HapticFeedback.selectionClick();
+    setState(() => _mode = newMode);
+  }
+
   void _cycleNextSize() {
+    HapticFeedback.lightImpact();
     setState(() {
       switch (_mode) {
         case CallPipMode.bubble:
-          _mode = CallPipMode.compact;
+          _mode = CallPipMode.capsule;
           break;
-        case CallPipMode.compact:
+        case CallPipMode.capsule:
+          _mode = CallPipMode.small;
+          break;
+        case CallPipMode.small:
           _mode = CallPipMode.medium;
           break;
         case CallPipMode.medium:
           _mode = CallPipMode.large;
           break;
         case CallPipMode.large:
-          _mode = CallPipMode.medium;
+          _mode = CallPipMode.small;
           break;
       }
     });
   }
 
-  double _getWidthForMode(CallPipMode mode) {
+  double _getWidthForMode(CallPipMode mode, double screenWidth) {
     switch (mode) {
       case CallPipMode.bubble:
         return 64.0;
-      case CallPipMode.compact:
-        return 320.0;
+      case CallPipMode.capsule:
+        return (screenWidth - 28.0).clamp(280.0, 330.0);
+      case CallPipMode.small:
+        return (screenWidth - 28.0).clamp(260.0, 290.0);
       case CallPipMode.medium:
-        return 310.0;
+        return (screenWidth - 24.0).clamp(290.0, 335.0);
       case CallPipMode.large:
-        return 360.0;
+        return (screenWidth - 20.0).clamp(320.0, 370.0);
     }
   }
 
@@ -90,9 +102,9 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
     final isFriendJoined = widget.room.guestId != null || widget.provider.participants.length > 1;
     final isVideoActive = !widget.provider.isVideoOff;
 
-    final targetWidth = _getWidthForMode(_mode);
-    final clampedX = _offset.dx.clamp(8.0, (screenSize.width - targetWidth - 8.0).clamp(8.0, screenSize.width));
-    final clampedY = _offset.dy.clamp(50.0, (screenSize.height - 200.0).clamp(50.0, screenSize.height));
+    final targetWidth = _getWidthForMode(_mode, screenSize.width);
+    final clampedX = _offset.dx.clamp(6.0, (screenSize.width - targetWidth - 6.0).clamp(6.0, screenSize.width));
+    final clampedY = _offset.dy.clamp(48.0, (screenSize.height - 180.0).clamp(48.0, screenSize.height));
 
     return Positioned(
       left: clampedX,
@@ -106,7 +118,7 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
         child: Material(
           color: Colors.transparent,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
+            duration: const Duration(milliseconds: 220),
             curve: Curves.easeOutCubic,
             child: _buildContent(
               youName: youName,
@@ -114,6 +126,7 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
               isHost: isHost,
               isFriendJoined: isFriendJoined,
               isVideoActive: isVideoActive,
+              screenWidth: screenSize.width,
             ),
           ),
         ),
@@ -127,12 +140,25 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
     required bool isHost,
     required bool isFriendJoined,
     required bool isVideoActive,
+    required double screenWidth,
   }) {
     switch (_mode) {
       case CallPipMode.bubble:
         return _buildBubbleMode(friendName, isFriendJoined);
-      case CallPipMode.compact:
-        return _buildCompactMode(youName, friendName, isHost, isFriendJoined);
+      case CallPipMode.capsule:
+        return _buildCapsuleMode(youName, friendName, isHost, isFriendJoined, screenWidth);
+      case CallPipMode.small:
+        return _buildGroupVideoMode(
+          youName: youName,
+          friendName: friendName,
+          isHost: isHost,
+          isFriendJoined: isFriendJoined,
+          isVideoActive: isVideoActive,
+          width: _getWidthForMode(CallPipMode.small, screenWidth),
+          videoHeight: 78,
+          modeLabel: "Small",
+          mode: CallPipMode.small,
+        );
       case CallPipMode.medium:
         return _buildGroupVideoMode(
           youName: youName,
@@ -140,9 +166,10 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
           isHost: isHost,
           isFriendJoined: isFriendJoined,
           isVideoActive: isVideoActive,
-          width: 310,
-          videoHeight: 95,
+          width: _getWidthForMode(CallPipMode.medium, screenWidth),
+          videoHeight: 104,
           modeLabel: "Medium",
+          mode: CallPipMode.medium,
         );
       case CallPipMode.large:
         return _buildGroupVideoMode(
@@ -151,19 +178,22 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
           isHost: isHost,
           isFriendJoined: isFriendJoined,
           isVideoActive: isVideoActive,
-          width: 360,
-          videoHeight: 145,
+          width: _getWidthForMode(CallPipMode.large, screenWidth),
+          videoHeight: 148,
           modeLabel: "Large",
+          mode: CallPipMode.large,
         );
     }
   }
 
-  // ── Mode 1: Mini Floating Bubble ───────────────────────────────────────────
+  // ── Mode 1: Mini Floating Round Bubble (64x64) ─────────────────────────────
   Widget _buildBubbleMode(String friendName, bool isFriendJoined) {
     return InkWell(
-      onTap: () => setState(() => _mode = CallPipMode.medium),
+      onTap: () => _setMode(CallPipMode.medium),
       borderRadius: BorderRadius.circular(32),
       child: Container(
+        width: 62,
+        height: 62,
         padding: const EdgeInsets.all(3),
         decoration: BoxDecoration(
           shape: BoxShape.circle,
@@ -173,6 +203,11 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
               color: AppColors.primary.withValues(alpha: 0.5),
               blurRadius: 14,
               spreadRadius: 2,
+            ),
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.6),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
             ),
           ],
         ),
@@ -185,14 +220,14 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
               Icon(
                 widget.provider.isVideoOff ? Icons.mic_rounded : Icons.videocam_rounded,
                 color: Colors.white,
-                size: 20,
+                size: 22,
               ),
               Positioned(
                 bottom: 2,
                 right: 2,
                 child: Container(
-                  width: 10,
-                  height: 10,
+                  width: 11,
+                  height: 11,
                   decoration: BoxDecoration(
                     color: isFriendJoined ? AppColors.success : Colors.amber,
                     shape: BoxShape.circle,
@@ -207,20 +242,21 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
     );
   }
 
-  // ── Mode 2: Compact Capsule ────────────────────────────────────────────────
-  Widget _buildCompactMode(String youName, String friendName, bool isHost, bool isFriendJoined) {
+  // ── Mode 2: Ultra-Slim Single-Row Capsule (310x46) ──────────────────────────
+  Widget _buildCapsuleMode(String youName, String friendName, bool isHost, bool isFriendJoined, double screenWidth) {
     final memberCount = widget.provider.totalParticipantsCount;
+    final width = _getWidthForMode(CallPipMode.capsule, screenWidth);
 
     return Container(
-      width: 320,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      width: width,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-        color: AppColors.surface.withValues(alpha: 0.95),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.4), width: 1.2),
+        color: AppColors.surface.withValues(alpha: 0.96),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.45), width: 1.1),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.5),
+            color: Colors.black.withValues(alpha: 0.55),
             blurRadius: 16,
             offset: const Offset(0, 4),
           ),
@@ -229,19 +265,19 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Drag handle icon
-          const Icon(Icons.drag_indicator_rounded, color: Colors.white38, size: 16),
-          const SizedBox(width: 4),
+          // Drag handle
+          const Icon(Icons.drag_indicator_rounded, color: Colors.white38, size: 15),
+          const SizedBox(width: 3),
 
-          // Live Participants Status Pill
+          // Participants Count Pill
           InkWell(
             onTap: () => showWatchPartyParticipantsSheet(context, widget.provider),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(8),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
               decoration: BoxDecoration(
                 color: isFriendJoined ? AppColors.success.withValues(alpha: 0.2) : Colors.amber.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(8),
                 border: Border.all(
                   color: isFriendJoined ? AppColors.success.withValues(alpha: 0.4) : Colors.amber.withValues(alpha: 0.4),
                   width: 0.8,
@@ -251,36 +287,36 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    width: 6,
-                    height: 6,
+                    width: 5,
+                    height: 5,
                     decoration: BoxDecoration(
                       color: isFriendJoined ? AppColors.success : Colors.amber,
                       shape: BoxShape.circle,
                     ),
                   ),
-                  const SizedBox(width: 4),
+                  const SizedBox(width: 3),
                   Text(
                     "👥 $memberCount",
-                    style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                    style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.bold),
                   ),
                 ],
               ),
             ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 5),
 
           // Names
           Expanded(
             child: Text(
               isFriendJoined ? "$youName & $friendName" : "$youName (Waiting...)",
-              style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
+              style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w600),
               overflow: TextOverflow.ellipsis,
               maxLines: 1,
             ),
           ),
           const SizedBox(width: 4),
 
-          // Mic Button (Hold to Talk - Auto Mute on release)
+          // Mic (Push to Talk)
           GestureDetector(
             onTapDown: (_) {
               HapticFeedback.heavyImpact();
@@ -306,22 +342,21 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
                   : Icons.mic_off_rounded,
               color: widget.provider.isPushToTalkTalking
                   ? Colors.greenAccent
-                  : Colors.white60,
-              tooltip: "Hold to Speak (Release to Mute)",
+                  : Colors.white70,
+              tooltip: "Hold Mic",
               onTap: () {},
             ),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 3),
 
-          // Speaker Button
+          // Speaker
           _buildIconButton(
             icon: widget.provider.isSpeakerOn ? Icons.volume_up_rounded : Icons.phone_in_talk_rounded,
             color: Colors.blueAccent,
             tooltip: "Speaker",
             onTap: () => AudioDeviceSelectorSheet.showAudioOutputSelector(context, widget.provider),
-            onLongPress: () => AudioDeviceSelectorSheet.showAudioOutputSelector(context, widget.provider),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 3),
 
           // Camera Toggle
           _buildIconButton(
@@ -331,44 +366,29 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
             onTap: () {
               widget.provider.toggleCamera();
               if (widget.provider.isVideoOff) {
-                setState(() => _mode = CallPipMode.medium);
+                _setMode(CallPipMode.medium);
               }
             },
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 3),
 
-          // Expand
-          _buildIconButton(
-            icon: Icons.open_in_full_rounded,
-            color: Colors.amberAccent,
-            tooltip: "Expand",
-            onTap: () => setState(() => _mode = CallPipMode.medium),
-          ),
-          const SizedBox(width: 4),
+          // Size Menu Button
+          _buildSizeMenuButton(isCapsule: true),
+          const SizedBox(width: 3),
 
-          // Fullscreen Call Button
-          if (widget.onToggleCallFullscreen != null)
-            _buildIconButton(
-              icon: Icons.fullscreen_rounded,
-              color: Colors.cyanAccent,
-              tooltip: "Fullscreen Call",
-              onTap: widget.onToggleCallFullscreen!,
-            ),
-          const SizedBox(width: 4),
-
-          // Minimize
+          // Minimize to Bubble
           _buildIconButton(
             icon: Icons.minimize_rounded,
             color: Colors.white70,
             tooltip: "Bubble",
-            onTap: () => setState(() => _mode = CallPipMode.bubble),
+            onTap: () => _setMode(CallPipMode.bubble),
           ),
         ],
       ),
     );
   }
 
-  // ── Mode 3 & 4: Multi-Member Group Video Window (Medium & Large) ───────────
+  // ── Mode 3, 4 & 5: Video & Voice Window (Small, Medium, Large) ─────────────
   Widget _buildGroupVideoMode({
     required String youName,
     required String friendName,
@@ -378,180 +398,144 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
     required double width,
     required double videoHeight,
     required String modeLabel,
+    required CallPipMode mode,
   }) {
     final participants = widget.provider.participants;
     final otherMembers = participants.where((p) => p.uid != widget.provider.currentUser?.uid).toList();
 
     return Container(
       width: width,
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.fromLTRB(9, 8, 9, 8),
       decoration: BoxDecoration(
         color: AppColors.surface.withValues(alpha: 0.96),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.4), width: 1.2),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.4), width: 1.1),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.25),
-            blurRadius: 20,
+            color: AppColors.primary.withValues(alpha: 0.22),
+            blurRadius: 18,
             offset: const Offset(0, 4),
           ),
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.6),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
+            color: Colors.black.withValues(alpha: 0.65),
+            blurRadius: 16,
+            offset: const Offset(0, 5),
           ),
         ],
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Top Header Row
-          Row(
-            children: [
-              const Icon(Icons.drag_handle_rounded, color: Colors.white54, size: 16),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        isVideoActive ? "Live Group Call" : "Voice Party",
-                        style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    // Participants count badge
-                    InkWell(
-                      onTap: () => showWatchPartyParticipantsSheet(context, widget.provider),
-                      borderRadius: BorderRadius.circular(6),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          "👥 ${widget.provider.totalParticipantsCount}",
-                          style: TextStyle(color: AppColors.primaryLight, fontSize: 9.5, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 4),
-
-              // Size Switcher
-              InkWell(
-                onTap: _cycleNextSize,
-                borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2.5),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.white24, width: 0.7),
-                  ),
+          // ── Header Row with Drag & Sizing System ────────────────────────
+          GestureDetector(
+            onDoubleTap: _cycleNextSize,
+            child: Row(
+              children: [
+                const Icon(Icons.drag_handle_rounded, color: Colors.white54, size: 15),
+                const SizedBox(width: 3),
+                Expanded(
                   child: Row(
-                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
-                        _mode == CallPipMode.large ? Icons.photo_size_select_large_rounded : Icons.photo_size_select_small_rounded,
-                        color: Colors.amberAccent,
-                        size: 12,
+                      Flexible(
+                        child: Text(
+                          isVideoActive ? "Group Call" : "Voice Party",
+                          style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.bold),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                      const SizedBox(width: 2),
-                      Text(
-                        modeLabel,
-                        style: const TextStyle(color: Colors.amberAccent, fontSize: 9, fontWeight: FontWeight.bold),
+                      const SizedBox(width: 4),
+                      // Participants count badge
+                      InkWell(
+                        onTap: () => showWatchPartyParticipantsSheet(context, widget.provider),
+                        borderRadius: BorderRadius.circular(6),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1.5),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            "👥 ${widget.provider.totalParticipantsCount}",
+                            style: TextStyle(color: AppColors.primaryLight, fontSize: 9, fontWeight: FontWeight.bold),
+                          ),
+                        ),
                       ),
                     ],
                   ),
                 ),
-              ),
-              const SizedBox(width: 4),
+                const SizedBox(width: 3),
 
-              // Grid vs Strip Layout Switcher (when 3+ members)
-              if (otherMembers.length > 1) ...[
-                InkWell(
-                  onTap: () => setState(() => _isGrid = !_isGrid),
-                  borderRadius: BorderRadius.circular(8),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2.5),
-                    decoration: BoxDecoration(
-                      color: _isGrid ? AppColors.primary.withValues(alpha: 0.25) : Colors.white.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: _isGrid ? AppColors.primaryLight : Colors.white24, width: 0.7),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          _isGrid ? Icons.grid_view_rounded : Icons.view_carousel_rounded,
-                          color: _isGrid ? AppColors.primaryLight : Colors.white70,
-                          size: 12,
-                        ),
-                        const SizedBox(width: 2),
-                        Text(
-                          _isGrid ? "Grid" : "Strip",
-                          style: TextStyle(
-                            color: _isGrid ? AppColors.primaryLight : Colors.white70,
-                            fontSize: 9,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
+                // Systematic Size Selector (Chota Bada Selector)
+                _buildSizeSelectorPills(modeLabel),
+                const SizedBox(width: 3),
+
+                // Grid vs Strip Switcher (for 3+ members)
+                if (otherMembers.length > 1) ...[
+                  InkWell(
+                    onTap: () => setState(() => _isGrid = !_isGrid),
+                    borderRadius: BorderRadius.circular(6),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: _isGrid ? AppColors.primary.withValues(alpha: 0.25) : Colors.white10,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: _isGrid ? AppColors.primaryLight : Colors.white24, width: 0.7),
+                      ),
+                      child: Icon(
+                        _isGrid ? Icons.grid_view_rounded : Icons.view_carousel_rounded,
+                        color: _isGrid ? AppColors.primaryLight : Colors.white70,
+                        size: 11,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 4),
-              ],
+                  const SizedBox(width: 3),
+                ],
 
-              // Fullscreen Call Button
-              if (widget.onToggleCallFullscreen != null)
+                // Fullscreen Call Button
+                if (widget.onToggleCallFullscreen != null) ...[
+                  InkWell(
+                    onTap: widget.onToggleCallFullscreen,
+                    borderRadius: BorderRadius.circular(6),
+                    child: Container(
+                      padding: const EdgeInsets.all(2.5),
+                      decoration: BoxDecoration(
+                        color: Colors.tealAccent.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Icon(Icons.fullscreen_rounded, color: Colors.tealAccent, size: 14),
+                    ),
+                  ),
+                  const SizedBox(width: 3),
+                ],
+
+                // Minimize to Capsule
                 InkWell(
-                  onTap: widget.onToggleCallFullscreen,
+                  onTap: () => _setMode(CallPipMode.capsule),
                   borderRadius: BorderRadius.circular(6),
-                  child: Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      color: Colors.tealAccent.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: const Icon(Icons.fullscreen_rounded, color: Colors.tealAccent, size: 15),
+                  child: const Padding(
+                    padding: EdgeInsets.all(2.5),
+                    child: Icon(Icons.remove_rounded, color: Colors.white70, size: 14),
                   ),
                 ),
-              if (widget.onToggleCallFullscreen != null) const SizedBox(width: 4),
+                const SizedBox(width: 2),
 
-              // Compact button
-              InkWell(
-                onTap: () => setState(() => _mode = CallPipMode.compact),
-                borderRadius: BorderRadius.circular(6),
-                child: const Padding(
-                  padding: EdgeInsets.all(3),
-                  child: Icon(Icons.close_fullscreen_rounded, color: Colors.white70, size: 14),
+                // Close / Hide
+                InkWell(
+                  onTap: widget.onClose,
+                  borderRadius: BorderRadius.circular(6),
+                  child: const Padding(
+                    padding: EdgeInsets.all(2.5),
+                    child: Icon(Icons.close_rounded, color: Colors.white70, size: 14),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 3),
-
-              // Close / Hide button
-              InkWell(
-                onTap: widget.onClose,
-                borderRadius: BorderRadius.circular(6),
-                child: const Padding(
-                  padding: EdgeInsets.all(3),
-                  child: Icon(Icons.close_rounded, color: Colors.white70, size: 15),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
 
-          // Group Video or Voice Cards Display
+          // ── Video/Voice Cards Display ────────────────────────────────────
           if (otherMembers.length > 1)
-            // Multi-user view for 3+ members (Grid or Strip mode)
             _isGrid
                 ? _buildMultiMemberGrid(
                     youName: youName,
@@ -579,16 +563,15 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
                             height: videoHeight,
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        // All other members cards
+                        const SizedBox(width: 6),
+                        // Remote Members Cards
                         ...otherMembers.map((member) {
                           final renderer = widget.provider.callService.remoteRenderers[member.uid] ??
                               widget.provider.callService.remoteRenderer;
                           final hasVideo = !member.isVideoOff && renderer.srcObject != null && renderer.srcObject!.getVideoTracks().isNotEmpty;
-
                           final isSpeaking = member.isSpeaking || widget.provider.callService.speakingPeerUids.contains(member.uid);
                           return Padding(
-                            padding: const EdgeInsets.only(right: 8.0),
+                            padding: const EdgeInsets.only(right: 6.0),
                             child: SizedBox(
                               width: width * 0.46,
                               child: _buildVideoOrVoiceCard(
@@ -624,7 +607,7 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
                     height: videoHeight,
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 Expanded(
                   child: Builder(
                     builder: (context) {
@@ -635,7 +618,6 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
                           widget.provider.callService.remoteRenderer;
                       final hasVideo = renderer.srcObject != null &&
                           renderer.srcObject!.getVideoTracks().isNotEmpty;
-
                       final isSpeaking = firstMember != null && (firstMember.isSpeaking || widget.provider.callService.speakingPeerUids.contains(firstMember.uid));
                       return _buildVideoOrVoiceCard(
                         name: firstMember?.displayName ?? friendName,
@@ -654,73 +636,186 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
                 ),
               ],
             ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
 
-          // Control Bar
+          // ── Bottom Control Bar & Corner Resize Grip ───────────────────────
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              // Mic Control (Hold to Talk)
-              GestureDetector(
-                onTapDown: (_) {
-                  HapticFeedback.heavyImpact();
-                  widget.provider.setPushToTalkActive(true);
-                },
-                onTapUp: (_) {
-                  HapticFeedback.lightImpact();
-                  widget.provider.setPushToTalkActive(false);
-                },
-                onTapCancel: () => widget.provider.setPushToTalkActive(false),
-                onLongPressStart: (_) {
-                  HapticFeedback.heavyImpact();
-                  widget.provider.setPushToTalkActive(true);
-                },
-                onLongPressEnd: (_) {
-                  HapticFeedback.lightImpact();
-                  widget.provider.setPushToTalkActive(false);
-                },
-                onLongPressCancel: () => widget.provider.setPushToTalkActive(false),
-                child: _buildLargeControl(
-                  icon: widget.provider.isPushToTalkTalking
-                      ? Icons.mic_rounded
-                      : Icons.mic_off_rounded,
-                  label: widget.provider.isPushToTalkTalking
-                      ? "Speaking..."
-                      : "Hold Mic",
-                  isActive: widget.provider.isPushToTalkTalking,
-                  color: widget.provider.isPushToTalkTalking
-                      ? Colors.greenAccent
-                      : Colors.white70,
-                  onTap: () {},
-                  onLongPress: null,
+              // Controls
+              Expanded(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    // Mic Control (Hold to Talk)
+                    GestureDetector(
+                      onTapDown: (_) {
+                        HapticFeedback.heavyImpact();
+                        widget.provider.setPushToTalkActive(true);
+                      },
+                      onTapUp: (_) {
+                        HapticFeedback.lightImpact();
+                        widget.provider.setPushToTalkActive(false);
+                      },
+                      onTapCancel: () => widget.provider.setPushToTalkActive(false),
+                      onLongPressStart: (_) {
+                        HapticFeedback.heavyImpact();
+                        widget.provider.setPushToTalkActive(true);
+                      },
+                      onLongPressEnd: (_) {
+                        HapticFeedback.lightImpact();
+                        widget.provider.setPushToTalkActive(false);
+                      },
+                      onLongPressCancel: () => widget.provider.setPushToTalkActive(false),
+                      child: _buildLargeControl(
+                        icon: widget.provider.isPushToTalkTalking
+                            ? Icons.mic_rounded
+                            : Icons.mic_off_rounded,
+                        label: widget.provider.isPushToTalkTalking
+                            ? "Speaking"
+                            : "Hold Mic",
+                        isActive: widget.provider.isPushToTalkTalking,
+                        color: widget.provider.isPushToTalkTalking
+                            ? Colors.greenAccent
+                            : Colors.white70,
+                        onTap: () {},
+                      ),
+                    ),
+                    // Camera Toggle
+                    _buildLargeControl(
+                      icon: widget.provider.isVideoOff ? Icons.videocam_off_rounded : Icons.videocam_rounded,
+                      label: widget.provider.isVideoOff ? "Cam On" : "Cam Off",
+                      isActive: !widget.provider.isVideoOff,
+                      color: Colors.tealAccent,
+                      onTap: () => widget.provider.toggleCamera(),
+                    ),
+                    // Flip Camera (if active)
+                    if (!widget.provider.isVideoOff)
+                      _buildLargeControl(
+                        icon: Icons.flip_camera_ios_rounded,
+                        label: "Flip",
+                        isActive: true,
+                        color: Colors.amberAccent,
+                        onTap: () => widget.provider.switchCamera(),
+                      ),
+                    // Speaker
+                    _buildLargeControl(
+                      icon: widget.provider.isSpeakerOn ? Icons.volume_up_rounded : Icons.phone_in_talk_rounded,
+                      label: "Speaker",
+                      isActive: widget.provider.isSpeakerOn,
+                      color: Colors.blueAccent,
+                      onTap: () => AudioDeviceSelectorSheet.showAudioOutputSelector(context, widget.provider),
+                    ),
+                  ],
                 ),
               ),
-              _buildLargeControl(
-                icon: widget.provider.isVideoOff ? Icons.videocam_off_rounded : Icons.videocam_rounded,
-                label: widget.provider.isVideoOff ? "Cam On" : "Cam Off",
-                isActive: !widget.provider.isVideoOff,
-                color: Colors.tealAccent,
-                onTap: () => widget.provider.toggleCamera(),
-              ),
-              if (!widget.provider.isVideoOff)
-                _buildLargeControl(
-                  icon: Icons.flip_camera_ios_rounded,
-                  label: "Flip",
-                  isActive: true,
-                  color: Colors.amberAccent,
-                  onTap: () => widget.provider.switchCamera(),
+
+              // Bottom-Right Corner Quick Resize Indicator (Tap to cycle size)
+              InkWell(
+                onTap: _cycleNextSize,
+                borderRadius: BorderRadius.circular(6),
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Icon(
+                    Icons.aspect_ratio_rounded,
+                    color: Colors.white54,
+                    size: 14,
+                  ),
                 ),
-              _buildLargeControl(
-                icon: widget.provider.isSpeakerOn ? Icons.volume_up_rounded : Icons.phone_in_talk_rounded,
-                label: "Speaker",
-                isActive: widget.provider.isSpeakerOn,
-                color: Colors.blueAccent,
-                onTap: () => AudioDeviceSelectorSheet.showAudioOutputSelector(context, widget.provider),
-                onLongPress: () => AudioDeviceSelectorSheet.showAudioOutputSelector(context, widget.provider),
               ),
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  /// Systematic Sizing Pill Selector in Header: [ S | M | L ]
+  Widget _buildSizeSelectorPills(String currentLabel) {
+    return PopupMenuButton<CallPipMode>(
+      tooltip: "Resize Mini Player",
+      padding: EdgeInsets.zero,
+      color: AppColors.surfaceLight,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      onSelected: _setMode,
+      itemBuilder: (context) => [
+        _buildSizeMenuItem(CallPipMode.capsule, "Capsule (Slim Bar)", Icons.horizontal_rule_rounded, _mode == CallPipMode.capsule),
+        _buildSizeMenuItem(CallPipMode.small, "Small (280px)", Icons.photo_size_select_small_rounded, _mode == CallPipMode.small),
+        _buildSizeMenuItem(CallPipMode.medium, "Medium (330px)", Icons.crop_din_rounded, _mode == CallPipMode.medium),
+        _buildSizeMenuItem(CallPipMode.large, "Large (365px)", Icons.photo_size_select_large_rounded, _mode == CallPipMode.large),
+        _buildSizeMenuItem(CallPipMode.bubble, "Mini Bubble (64px)", Icons.circle_outlined, _mode == CallPipMode.bubble),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+        decoration: BoxDecoration(
+          color: Colors.amberAccent.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.4), width: 0.7),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.aspect_ratio_rounded, color: Colors.amberAccent, size: 11),
+            const SizedBox(width: 2.5),
+            Text(
+              currentLabel,
+              style: const TextStyle(color: Colors.amberAccent, fontSize: 8.5, fontWeight: FontWeight.bold),
+            ),
+            const Icon(Icons.arrow_drop_down_rounded, color: Colors.amberAccent, size: 13),
+          ],
+        ),
+      ),
+    );
+  }
+
+  PopupMenuItem<CallPipMode> _buildSizeMenuItem(CallPipMode mode, String title, IconData icon, bool isSelected) {
+    return PopupMenuItem(
+      value: mode,
+      height: 38,
+      child: Row(
+        children: [
+          Icon(icon, color: isSelected ? Colors.amberAccent : Colors.white70, size: 16),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              title,
+              style: TextStyle(
+                color: isSelected ? Colors.amberAccent : Colors.white,
+                fontSize: 12,
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+              ),
+            ),
+          ),
+          if (isSelected)
+            const Icon(Icons.check_rounded, color: Colors.amberAccent, size: 16),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSizeMenuButton({required bool isCapsule}) {
+    return PopupMenuButton<CallPipMode>(
+      tooltip: "Resize",
+      padding: EdgeInsets.zero,
+      color: AppColors.surfaceLight,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      onSelected: _setMode,
+      itemBuilder: (context) => [
+        _buildSizeMenuItem(CallPipMode.small, "Small", Icons.photo_size_select_small_rounded, _mode == CallPipMode.small),
+        _buildSizeMenuItem(CallPipMode.medium, "Medium", Icons.crop_din_rounded, _mode == CallPipMode.medium),
+        _buildSizeMenuItem(CallPipMode.large, "Large", Icons.photo_size_select_large_rounded, _mode == CallPipMode.large),
+        _buildSizeMenuItem(CallPipMode.bubble, "Bubble", Icons.circle_outlined, _mode == CallPipMode.bubble),
+      ],
+      child: Container(
+        padding: const EdgeInsets.all(5),
+        decoration: BoxDecoration(
+          color: Colors.amberAccent.withValues(alpha: 0.15),
+          shape: BoxShape.circle,
+        ),
+        child: const Icon(Icons.open_in_full_rounded, color: Colors.amberAccent, size: 13),
       ),
     );
   }
@@ -764,7 +859,6 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
 
     final allCards = [localCard, ...remoteCards];
 
-    // 3 Participants (You + 2 friends): 2 cards top, 1 card bottom
     if (allCards.length == 3) {
       return Column(
         mainAxisSize: MainAxisSize.min,
@@ -772,11 +866,11 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
           Row(
             children: [
               Expanded(child: allCards[0]),
-              const SizedBox(width: 6),
+              const SizedBox(width: 5),
               Expanded(child: allCards[1]),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 5),
           Row(
             children: [
               const Spacer(flex: 1),
@@ -788,7 +882,6 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
       );
     }
 
-    // 4 Participants (You + 3 friends): 2x2 Balanced Quad Grid
     if (allCards.length == 4) {
       return Column(
         mainAxisSize: MainAxisSize.min,
@@ -796,15 +889,15 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
           Row(
             children: [
               Expanded(child: allCards[0]),
-              const SizedBox(width: 6),
+              const SizedBox(width: 5),
               Expanded(child: allCards[1]),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 5),
           Row(
             children: [
               Expanded(child: allCards[2]),
-              const SizedBox(width: 6),
+              const SizedBox(width: 5),
               Expanded(child: allCards[3]),
             ],
           ),
@@ -812,16 +905,15 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
       );
     }
 
-    // 5+ Participants: Structured 2-column GridView with smooth scrolling
     return SizedBox(
-      height: videoHeight * 1.6,
+      height: videoHeight * 1.5,
       child: GridView.builder(
         shrinkWrap: true,
         physics: const BouncingScrollPhysics(),
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 2,
-          mainAxisSpacing: 6,
-          crossAxisSpacing: 6,
+          mainAxisSpacing: 5,
+          crossAxisSpacing: 5,
           childAspectRatio: 1.45,
         ),
         itemCount: allCards.length,
@@ -843,11 +935,11 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
     bool isHost = false,
   }) {
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
+      duration: const Duration(milliseconds: 180),
       height: height,
       decoration: BoxDecoration(
-        color: Colors.black54,
-        borderRadius: BorderRadius.circular(14),
+        color: Colors.black87,
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: isSpeaking ? const Color(0xFF10B981) : Colors.white12,
           width: isSpeaking ? 2.0 : 1.0,
@@ -873,7 +965,7 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
                     objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
                     fallback: Center(
                       child: CircleAvatar(
-                        radius: height > 100 ? 24 : 18,
+                        radius: height > 100 ? 20 : 16,
                         backgroundColor: AppColors.primary,
                         backgroundImage: photoUrl.isNotEmpty ? NetworkImage(photoUrl) : null,
                         child: photoUrl.isEmpty
@@ -881,7 +973,7 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
                                 name.isNotEmpty ? name[0].toUpperCase() : 'U',
                                 style: TextStyle(
                                   color: Colors.white,
-                                  fontSize: height > 100 ? 16 : 13,
+                                  fontSize: height > 100 ? 14 : 11,
                                   fontWeight: FontWeight.bold,
                                 ),
                               )
@@ -894,13 +986,13 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
                         ? const Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 1.5, color: Colors.white70)),
-                              SizedBox(height: 5),
-                              Text("Waiting...", style: TextStyle(color: Colors.white60, fontSize: 10)),
+                              SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.5, color: Colors.white70)),
+                              SizedBox(height: 4),
+                              Text("Waiting...", style: TextStyle(color: Colors.white60, fontSize: 9.5)),
                             ],
                           )
                         : CircleAvatar(
-                            radius: height > 100 ? 24 : 18,
+                            radius: height > 100 ? 20 : 16,
                             backgroundColor: AppColors.primary,
                             backgroundImage: photoUrl.isNotEmpty ? NetworkImage(photoUrl) : null,
                             child: photoUrl.isEmpty
@@ -908,7 +1000,7 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
                                     name.isNotEmpty ? name[0].toUpperCase() : 'U',
                                     style: TextStyle(
                                       color: Colors.white,
-                                      fontSize: height > 100 ? 16 : 13,
+                                      fontSize: height > 100 ? 14 : 11,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   )
@@ -919,27 +1011,27 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
           // Host Crown Tag
           if (isHost)
             Positioned(
-              top: 5,
-              left: 5,
+              top: 4,
+              left: 4,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
+                padding: const EdgeInsets.symmetric(horizontal: 3.5, vertical: 1),
                 decoration: BoxDecoration(
                   color: Colors.black54,
                   borderRadius: BorderRadius.circular(4),
                 ),
-                child: const Text("👑 Host", style: TextStyle(color: Colors.amberAccent, fontSize: 8, fontWeight: FontWeight.bold)),
+                child: const Text("👑 Host", style: TextStyle(color: Colors.amberAccent, fontSize: 7.5, fontWeight: FontWeight.bold)),
               ),
             ),
           // Name Tag at bottom
           Positioned(
-            bottom: 5,
-            left: 6,
-            right: 22,
+            bottom: 3,
+            left: 5,
+            right: 20,
             child: Text(
               name,
               style: const TextStyle(
                 color: Colors.white,
-                fontSize: 10,
+                fontSize: 9.5,
                 fontWeight: FontWeight.w600,
                 shadows: [Shadow(color: Colors.black, blurRadius: 4)],
               ),
@@ -949,10 +1041,10 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
           ),
           // Mic Mute Status Badge
           Positioned(
-            bottom: 4,
-            right: 4,
+            bottom: 3,
+            right: 3,
             child: Container(
-              padding: const EdgeInsets.all(2.5),
+              padding: const EdgeInsets.all(2),
               decoration: BoxDecoration(
                 color: isMuted ? AppColors.danger : Colors.black45,
                 shape: BoxShape.circle,
@@ -960,7 +1052,7 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
               child: Icon(
                 Icons.mic_rounded,
                 color: isMuted ? Colors.redAccent : AppColors.success,
-                size: 10,
+                size: 9,
               ),
             ),
           ),
@@ -974,19 +1066,17 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
     required Color color,
     required String tooltip,
     required VoidCallback onTap,
-    VoidCallback? onLongPress,
   }) {
     return InkWell(
       onTap: onTap,
-      onLongPress: onLongPress,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(14),
       child: Container(
-        padding: const EdgeInsets.all(6),
+        padding: const EdgeInsets.all(5),
         decoration: BoxDecoration(
           color: color.withValues(alpha: 0.15),
           shape: BoxShape.circle,
         ),
-        child: Icon(icon, color: color, size: 14),
+        child: Icon(icon, color: color, size: 13),
       ),
     );
   }
@@ -997,35 +1087,33 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
     required bool isActive,
     required Color color,
     required VoidCallback onTap,
-    VoidCallback? onLongPress,
   }) {
     return InkWell(
       onTap: onTap,
-      onLongPress: onLongPress,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(8),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              padding: const EdgeInsets.all(8),
+              padding: const EdgeInsets.all(6.5),
               decoration: BoxDecoration(
                 color: isActive ? color.withValues(alpha: 0.2) : Colors.white10,
                 shape: BoxShape.circle,
                 border: Border.all(
                   color: isActive ? color.withValues(alpha: 0.5) : Colors.white24,
-                  width: 1,
+                  width: 0.8,
                 ),
               ),
-              child: Icon(icon, color: isActive ? color : Colors.white60, size: 16),
+              child: Icon(icon, color: isActive ? color : Colors.white60, size: 14),
             ),
-            const SizedBox(height: 3),
+            const SizedBox(height: 2),
             Text(
               label,
               style: TextStyle(
                 color: isActive ? Colors.white : Colors.white60,
-                fontSize: 9.5,
+                fontSize: 8.5,
                 fontWeight: FontWeight.w500,
               ),
             ),

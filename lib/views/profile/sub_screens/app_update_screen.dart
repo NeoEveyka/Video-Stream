@@ -29,7 +29,7 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
     super.initState();
     _animController = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 2),
+      duration: const Duration(milliseconds: 1800),
     )..repeat(reverse: true);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -52,155 +52,188 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
     return DateFormat('dd MMM yyyy, hh:mm a').format(dt);
   }
 
+  String _formatShortTime(DateTime? dt) {
+    if (dt == null) return 'Never';
+    final now = DateTime.now();
+    final diff = now.difference(dt);
+    if (diff.inMinutes < 1) return 'Just now';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+    if (diff.inHours < 24) return '${diff.inHours}h ago';
+    return DateFormat('dd MMM').format(dt);
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgGradient = isDark
-        ? const LinearGradient(
-            colors: [Color(0xFF0F172A), Color(0xFF1E293B), Color(0xFF0F172A)],
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-          )
-        : const LinearGradient(
-            colors: [Color(0xFFF1F5F9), Color(0xFFE2E8F0), Color(0xFFF8FAFC)],
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-          );
 
     return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        systemOverlayStyle: isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
-        leading: IconButton(
-          icon: Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: isDark ? Colors.white.withValues(alpha: 0.1) : Colors.black.withValues(alpha: 0.05),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.arrow_back_ios_new_rounded,
-              size: 18,
-              color: isDark ? Colors.white : const Color(0xFF1E293B),
-            ),
-          ),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: Text(
-          "Software Update",
-          style: TextStyle(
-            fontSize: 19,
-            fontWeight: FontWeight.bold,
-            color: isDark ? Colors.white : const Color(0xFF1E293B),
-            letterSpacing: 0.3,
-          ),
-        ),
-        centerTitle: true,
-        actions: [
-          Consumer<UpdateProvider>(
-            builder: (context, provider, _) {
-              return IconButton(
-                icon: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: isDark ? Colors.white.withValues(alpha: 0.1) : Colors.black.withValues(alpha: 0.05),
-                    shape: BoxShape.circle,
-                  ),
-                  child: provider.isChecking
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF2AABEE)),
-                        )
-                      : Icon(
-                          Icons.refresh_rounded,
-                          size: 20,
-                          color: isDark ? Colors.white : const Color(0xFF1E293B),
-                        ),
+      backgroundColor: isDark ? const Color(0xFF0B111E) : const Color(0xFFF8FAFC),
+      appBar: _buildAppBar(context, isDark),
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 580),
+                child: Consumer<UpdateProvider>(
+                  builder: (context, provider, _) {
+                    return ListView(
+                      physics: const BouncingScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(14, 6, 14, 28),
+                      children: [
+                        // 1. Systematic App Identity & Version Summary Card
+                        _buildAppIdentityCard(context, provider, isDark),
+                        const SizedBox(height: 10),
+
+                        // 2. Active Status & Action Card (Main State Banner)
+                        _buildActiveStatusCard(context, provider, isDark),
+                        const SizedBox(height: 10),
+
+                        // 3. Direct APK Link Downloader (Collapsible Tool)
+                        _buildDirectLinkAccordion(context, provider, isDark),
+                        const SizedBox(height: 10),
+
+                        // 4. Update Preferences & System Diagnostics
+                        _buildPreferencesCard(context, provider, isDark),
+                        const SizedBox(height: 16),
+
+                        // 5. Minimal Footer Brand Tag
+                        _buildMinimalFooter(isDark),
+                      ],
+                    );
+                  },
                 ),
-                tooltip: "Check for Updates",
-                onPressed: provider.isDownloading || provider.isChecking
-                    ? null
-                    : () => provider.checkForUpdates(force: true),
-              );
-            },
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: Container(
-        decoration: BoxDecoration(gradient: bgGradient),
-        child: SafeArea(
-          child: Consumer<UpdateProvider>(
-            builder: (context, provider, _) {
-              return ListView(
-                physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-                children: [
-                  _buildAppHeroHeader(context, isDark),
-                  const SizedBox(height: 18),
-                  _buildMainStatusSection(context, provider, isDark),
-                  const SizedBox(height: 20),
-                  _buildCustomDirectLinkSection(context, provider, isDark),
-                  const SizedBox(height: 20),
-                  _buildUpdateSettingsSection(context, provider, isDark),
-                ],
-              );
-            },
-          ),
+              ),
+            );
+          },
         ),
       ),
     );
   }
 
-  // ── Hero Header: App Identity & Current Version ───────────────────────────
-  Widget _buildAppHeroHeader(BuildContext context, bool isDark) {
+  // ── Sleek Compact AppBar ──────────────────────────────────────────────────
+  PreferredSizeWidget _buildAppBar(BuildContext context, bool isDark) {
+    return AppBar(
+      backgroundColor: isDark ? const Color(0xFF0B111E) : const Color(0xFFF8FAFC),
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      systemOverlayStyle: isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      leadingWidth: 50,
+      leading: Padding(
+        padding: const EdgeInsets.only(left: 10),
+        child: Center(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => Navigator.of(context).pop(),
+            child: Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: isDark ? Colors.white.withValues(alpha: 0.06) : Colors.black.withValues(alpha: 0.04),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
+                ),
+              ),
+              child: Icon(
+                Icons.arrow_back_ios_new_rounded,
+                size: 15,
+                color: isDark ? Colors.white : const Color(0xFF0F172A),
+              ),
+            ),
+          ),
+        ),
+      ),
+      title: Text(
+        "Software Update",
+        style: TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w700,
+          color: isDark ? Colors.white : const Color(0xFF0F172A),
+          letterSpacing: 0.2,
+        ),
+      ),
+      centerTitle: true,
+      actions: [
+        Consumer<UpdateProvider>(
+          builder: (context, provider, _) {
+            final isBusy = provider.isChecking || provider.isDownloading;
+            return Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: Center(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: isBusy
+                      ? null
+                      : () {
+                          HapticFeedback.lightImpact();
+                          provider.checkForUpdates(force: true);
+                        },
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: isDark ? Colors.white.withValues(alpha: 0.06) : Colors.black.withValues(alpha: 0.04),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
+                      ),
+                    ),
+                    child: Center(
+                      child: provider.isChecking
+                          ? const SizedBox(
+                              width: 15,
+                              height: 15,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF2AABEE)),
+                            )
+                          : Icon(
+                              Icons.refresh_rounded,
+                              size: 17,
+                              color: isDark ? Colors.white70 : const Color(0xFF334155),
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  // ── 1. Compact App Identity & Version Summary Card ────────────────────────
+  Widget _buildAppIdentityCard(BuildContext context, UpdateProvider provider, bool isDark) {
+    final (statusLabel, statusColor, statusBg) = _getStatusBadgeMeta(provider);
+
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B).withValues(alpha: 0.7) : Colors.white.withValues(alpha: 0.8),
-        borderRadius: BorderRadius.circular(24),
+        color: isDark ? const Color(0xFF141F32) : Colors.white,
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
+          color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0),
+          width: 0.8,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.05),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
+            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
           ),
         ],
       ),
-      child: Column(
+      child: Row(
         children: [
-          Stack(
-            alignment: Alignment.center,
-            children: [
-              AnimatedBuilder(
-                animation: _animController,
-                builder: (context, child) {
-                  return Container(
-                    width: 86 + (_animController.value * 6),
-                    height: 86 + (_animController.value * 6),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        colors: [
-                          const Color(0xFF2AABEE).withValues(alpha: 0.35 * (1 - _animController.value * 0.4)),
-                          const Color(0xFF6366F1).withValues(alpha: 0.0),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-              Container(
-                width: 76,
-                height: 76,
+          // Compact App Logo with subtle pulsating glow
+          AnimatedBuilder(
+            animation: _animController,
+            builder: (context, child) {
+              return Container(
+                width: 42,
+                height: 42,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(22),
+                  borderRadius: BorderRadius.circular(11),
                   gradient: const LinearGradient(
                     colors: [Color(0xFF2AABEE), Color(0xFF6366F1)],
                     begin: Alignment.topLeft,
@@ -208,91 +241,150 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFF2AABEE).withValues(alpha: 0.4),
-                      blurRadius: 16,
-                      offset: const Offset(0, 6),
+                      color: const Color(0xFF2AABEE).withValues(alpha: 0.2 + (_animController.value * 0.2)),
+                      blurRadius: 6 + (_animController.value * 4),
+                      offset: const Offset(0, 2),
                     ),
                   ],
                 ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(22),
-                  child: Image.asset(
-                    'assets/images/app_logo.png',
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) => const Icon(
-                      Icons.system_update_alt_rounded,
-                      color: Colors.white,
-                      size: 40,
-                    ),
-                  ),
+                child: child,
+              );
+            },
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(11),
+              child: Image.asset(
+                'assets/images/app_logo.png',
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) => const Icon(
+                  Icons.system_update_alt_rounded,
+                  color: Colors.white,
+                  size: 22,
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Text(
-            AppConstants.appName,
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : const Color(0xFF0F172A),
-              letterSpacing: 0.5,
             ),
           ),
-          const SizedBox(height: 6),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF2AABEE).withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: const Color(0xFF2AABEE).withValues(alpha: 0.3),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+          const SizedBox(width: 10),
+
+          // App Details (Name + Platform + Version)
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
                   children: [
-                    const Icon(Icons.verified_rounded, size: 13, color: Color(0xFF2AABEE)),
-                    const SizedBox(width: 5),
-                    Text(
-                      "Installed: v${AppConstants.appVersion}",
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF2AABEE),
+                    Flexible(
+                      child: Text(
+                        AppConstants.appName,
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? Colors.white : const Color(0xFF0F172A),
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                      decoration: BoxDecoration(
+                        color: isDark ? Colors.white.withValues(alpha: 0.07) : Colors.black.withValues(alpha: 0.05),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        Platform.isAndroid ? "Android APK" : (Platform.isWindows ? "Windows 64" : "Desktop"),
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? Colors.white70 : Colors.black54,
+                        ),
                       ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.05),
-                  borderRadius: BorderRadius.circular(20),
+                const SizedBox(height: 3),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.check_circle_rounded,
+                      size: 11.5,
+                      color: const Color(0xFF10B981).withValues(alpha: 0.9),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      "Installed: v${AppConstants.appVersion}",
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? Colors.white70 : const Color(0xFF475569),
+                      ),
+                    ),
+                  ],
                 ),
-                child: Text(
-                  Platform.isAndroid ? "Android APK" : (Platform.isWindows ? "Windows 64-bit" : "Desktop"),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: isDark ? Colors.white70 : Colors.black54,
+              ],
+            ),
+          ),
+
+          // Status Badge Pill
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+            decoration: BoxDecoration(
+              color: statusBg,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: statusColor.withValues(alpha: 0.3), width: 0.8),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: statusColor,
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 5),
+                Text(
+                  statusLabel,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    color: statusColor,
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
     );
   }
 
-  // ── Main Status Section ───────────────────────────────────────────────────
-  Widget _buildMainStatusSection(BuildContext context, UpdateProvider provider, bool isDark) {
+  (String, Color, Color) _getStatusBadgeMeta(UpdateProvider provider) {
+    switch (provider.state) {
+      case UpdateProcessState.checking:
+        return ("Checking...", const Color(0xFF2AABEE), const Color(0xFF2AABEE).withValues(alpha: 0.12));
+      case UpdateProcessState.downloading:
+        final pct = (provider.downloadProgress * 100).toInt();
+        return ("$pct%", const Color(0xFF2AABEE), const Color(0xFF2AABEE).withValues(alpha: 0.12));
+      case UpdateProcessState.downloadCompleted:
+      case UpdateProcessState.installing:
+        return ("Ready", const Color(0xFF10B981), const Color(0xFF10B981).withValues(alpha: 0.12));
+      case UpdateProcessState.updateAvailable:
+        return ("New v${provider.latestUpdate?.version ?? ''}", const Color(0xFFF59E0B), const Color(0xFFF59E0B).withValues(alpha: 0.12));
+      case UpdateProcessState.upToDate:
+        return ("Up to Date", const Color(0xFF10B981), const Color(0xFF10B981).withValues(alpha: 0.12));
+      case UpdateProcessState.error:
+        return ("Error", const Color(0xFFEF4444), const Color(0xFFEF4444).withValues(alpha: 0.12));
+      case UpdateProcessState.idle:
+        return ("Idle", Colors.grey, Colors.grey.withValues(alpha: 0.12));
+    }
+  }
+
+  // ── 2. Active Status & Action Card (Main State Banner) ────────────────────
+  Widget _buildActiveStatusCard(BuildContext context, UpdateProvider provider, bool isDark) {
     switch (provider.state) {
       case UpdateProcessState.checking:
         return _buildCheckingCard(context, isDark);
@@ -300,7 +392,7 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
         return _buildDownloadingCard(context, provider, isDark);
       case UpdateProcessState.downloadCompleted:
       case UpdateProcessState.installing:
-        return _buildDownloadCompletedCard(context, provider, isDark);
+        return _buildReadyToInstallCard(context, provider, isDark);
       case UpdateProcessState.updateAvailable:
         return _buildUpdateAvailableCard(context, provider, isDark);
       case UpdateProcessState.upToDate:
@@ -312,233 +404,158 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
     }
   }
 
-  // 1. Idle Card
-  Widget _buildIdleCard(BuildContext context, UpdateProvider provider, bool isDark) {
-    return _buildGlassCard(
-      isDark: isDark,
-      child: Column(
-        children: [
-          const Icon(Icons.cloud_sync_rounded, size: 48, color: Color(0xFF2AABEE)),
-          const SizedBox(height: 12),
-          Text(
-            "Check for New Versions",
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : const Color(0xFF0F172A),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            "Get the latest features, improvements, and direct APK updates.",
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 13,
-              color: isDark ? Colors.white60 : Colors.black54,
-            ),
-          ),
-          const SizedBox(height: 18),
-          _buildActionButton(
-            label: "Check for Updates",
-            icon: Icons.search_rounded,
-            onTap: () => provider.checkForUpdates(force: true),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // 2. Checking Card
-  Widget _buildCheckingCard(BuildContext context, bool isDark) {
-    return _buildGlassCard(
-      isDark: isDark,
-      child: Column(
-        children: [
-          const SizedBox(height: 8),
-          SizedBox(
-            width: 52,
-            height: 52,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                const CircularProgressIndicator(
-                  strokeWidth: 3.5,
-                  valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF2AABEE)),
-                ),
-                Icon(
-                  Icons.sync_rounded,
-                  color: const Color(0xFF2AABEE).withValues(alpha: 0.9),
-                  size: 26,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 18),
-          Text(
-            "Checking for Updates...",
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : const Color(0xFF0F172A),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            "Connecting to GitHub releases & direct servers...",
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 13,
-              color: isDark ? Colors.white60 : Colors.black54,
-            ),
-          ),
-          const SizedBox(height: 8),
-        ],
-      ),
-    );
-  }
-
-  // 3. Up to Date Card
+  // ── State A: Up to Date Card ──────────────────────────────────────────────
   Widget _buildUpToDateCard(BuildContext context, UpdateProvider provider, bool isDark) {
-    return _buildGlassCard(
+    return _buildCompactGlassCard(
       isDark: isDark,
-      borderColor: const Color(0xFF10B981).withValues(alpha: 0.4),
-      child: Column(
-        children: [
-          Container(
-            width: 58,
-            height: 58,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: const Color(0xFF10B981).withValues(alpha: 0.15),
-              border: Border.all(color: const Color(0xFF10B981), width: 1.5),
-            ),
-            child: const Icon(
-              Icons.check_rounded,
-              color: Color(0xFF10B981),
-              size: 36,
-            ),
-          ),
-          const SizedBox(height: 14),
-          Text(
-            "Your App is Up to Date! 🎉",
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : const Color(0xFF0F172A),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            "You are currently using the latest stable release (v${AppConstants.appVersion}).",
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 13,
-              color: isDark ? Colors.white70 : Colors.black54,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.04),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.access_time_rounded,
-                  size: 14,
-                  color: isDark ? Colors.white54 : Colors.black45,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  "Last checked: ${_formatDateTime(provider.lastCheckedTime)}",
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark ? Colors.white60 : Colors.black54,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 18),
-          _buildActionButton(
-            label: "Check Again",
-            icon: Icons.refresh_rounded,
-            isSecondary: true,
-            onTap: () => provider.checkForUpdates(force: true),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // 4. Update Available Card
-  Widget _buildUpdateAvailableCard(BuildContext context, UpdateProvider provider, bool isDark) {
-    final update = provider.latestUpdate!;
-    final notesLines = update.cleanNotesLines;
-
-    return _buildGlassCard(
-      isDark: isDark,
-      borderColor: const Color(0xFF2AABEE).withValues(alpha: 0.6),
+      borderColor: const Color(0xFF10B981).withValues(alpha: 0.35),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(10),
+                width: 32,
+                height: 32,
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF2AABEE), Color(0xFF6366F1)],
-                  ),
-                  borderRadius: BorderRadius.circular(14),
+                  shape: BoxShape.circle,
+                  color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                  border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.4), width: 1),
                 ),
-                child: const Icon(Icons.rocket_launch_rounded, color: Colors.white, size: 22),
+                child: const Icon(Icons.check_rounded, color: Color(0xFF10B981), size: 18),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            "New Version: v${update.version}",
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white : const Color(0xFF0F172A),
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF10B981).withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.5)),
-                          ),
-                          child: const Text(
-                            "NEW",
-                            style: TextStyle(
-                              color: Color(0xFF10B981),
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 3),
                     Text(
-                      update.title,
+                      "App is Up to Date",
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : const Color(0xFF0F172A),
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      "Current release (v${AppConstants.appVersion}) is the latest version.",
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: isDark ? Colors.white60 : Colors.black54,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  provider.checkForUpdates(force: true);
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF2AABEE).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFF2AABEE).withValues(alpha: 0.25)),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.refresh_rounded, size: 12, color: Color(0xFF2AABEE)),
+                      SizedBox(width: 4),
+                      Text(
+                        "Check Again",
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF2AABEE),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.025),
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                _buildCompactMetaItem(
+                  icon: Icons.history_rounded,
+                  label: "Checked",
+                  value: _formatShortTime(provider.lastCheckedTime),
+                  tooltip: _formatDateTime(provider.lastCheckedTime),
+                  isDark: isDark,
+                ),
+                Container(width: 1, height: 16, color: isDark ? Colors.white10 : Colors.black12),
+                _buildCompactMetaItem(
+                  icon: Icons.hub_outlined,
+                  label: "Channel",
+                  value: "GitHub Release",
+                  isDark: isDark,
+                ),
+                Container(width: 1, height: 16, color: isDark ? Colors.white10 : Colors.black12),
+                _buildCompactMetaItem(
+                  icon: Icons.verified_user_outlined,
+                  label: "Integrity",
+                  value: "Verified Safe",
+                  isDark: isDark,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── State B: Checking Card ────────────────────────────────────────────────
+  Widget _buildCheckingCard(BuildContext context, bool isDark) {
+    return _buildCompactGlassCard(
+      isDark: isDark,
+      borderColor: const Color(0xFF2AABEE).withValues(alpha: 0.4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.2,
+                  valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF2AABEE)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      "Checking for Updates...",
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : const Color(0xFF0F172A),
+                      ),
+                    ),
+                    Text(
+                      "Querying GitHub releases and direct package servers",
+                      style: TextStyle(
+                        fontSize: 11,
                         color: isDark ? Colors.white60 : Colors.black54,
                       ),
                       maxLines: 1,
@@ -549,66 +566,178 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: const LinearProgressIndicator(
+              minHeight: 2.5,
+              backgroundColor: Colors.transparent,
+              valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF2AABEE)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
-          // Meta specs row (Size, Date, Format)
+  // ── State C: Update Available Card ────────────────────────────────────────
+  Widget _buildUpdateAvailableCard(BuildContext context, UpdateProvider provider, bool isDark) {
+    final update = provider.latestUpdate!;
+    final notes = update.cleanNotesLines;
+
+    return _buildCompactGlassCard(
+      isDark: isDark,
+      borderColor: const Color(0xFF2AABEE).withValues(alpha: 0.55),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Header Row (Version + Tag)
+          Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(9),
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF2AABEE), Color(0xFF6366F1)],
+                  ),
+                ),
+                child: const Icon(Icons.rocket_launch_rounded, color: Colors.white, size: 17),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            "New Version: v${update.version}",
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                              color: isDark ? Colors.white : const Color(0xFF0F172A),
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF10B981).withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(5),
+                            border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.4)),
+                          ),
+                          child: const Text(
+                            "NEW",
+                            style: TextStyle(
+                              color: Color(0xFF10B981),
+                              fontSize: 9,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      update.title,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: isDark ? Colors.white60 : Colors.black54,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+
+          // Systematic Specs Metrics Row (Size, Date, Format)
           Container(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
-              color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.03),
-              borderRadius: BorderRadius.circular(14),
+              color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.025),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.04),
+              ),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _buildInfoColumn("File Size", update.formattedSize, Icons.folder_zip_outlined, isDark),
-                Container(width: 1, height: 24, color: isDark ? Colors.white12 : Colors.black12),
-                _buildInfoColumn("Released", update.formattedDate, Icons.calendar_today_outlined, isDark),
-                Container(width: 1, height: 24, color: isDark ? Colors.white12 : Colors.black12),
-                _buildInfoColumn("Package", Platform.isAndroid ? "APK" : "EXE", Icons.android_rounded, isDark),
+                _buildCompactMetaItem(
+                  icon: Icons.folder_zip_outlined,
+                  label: "File Size",
+                  value: update.formattedSize,
+                  isDark: isDark,
+                ),
+                Container(width: 1, height: 16, color: isDark ? Colors.white10 : Colors.black12),
+                _buildCompactMetaItem(
+                  icon: Icons.calendar_today_outlined,
+                  label: "Released",
+                  value: update.formattedDate,
+                  isDark: isDark,
+                ),
+                Container(width: 1, height: 16, color: isDark ? Colors.white10 : Colors.black12),
+                _buildCompactMetaItem(
+                  icon: Icons.android_rounded,
+                  label: "Format",
+                  value: Platform.isAndroid ? "Direct APK" : "Desktop Binary",
+                  isDark: isDark,
+                ),
               ],
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
 
-          // Release Notes / Changelog
+          // Compact Release Notes
           Text(
-            "What's New in this Version:",
+            "WHAT'S NEW IN THIS VERSION",
             style: TextStyle(
-              fontSize: 14,
+              fontSize: 10.5,
               fontWeight: FontWeight.w700,
-              color: isDark ? Colors.white : const Color(0xFF0F172A),
+              color: isDark ? Colors.white54 : const Color(0xFF64748B),
+              letterSpacing: 0.4,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 5),
           Container(
-            padding: const EdgeInsets.all(12),
+            constraints: const BoxConstraints(maxHeight: 130),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF0F172A).withValues(alpha: 0.6) : Colors.white,
-              borderRadius: BorderRadius.circular(14),
+              color: isDark ? const Color(0xFF0C1422) : const Color(0xFFF1F5F9),
+              borderRadius: BorderRadius.circular(10),
               border: Border.all(
-                color: isDark ? Colors.white.withValues(alpha: 0.06) : Colors.black.withValues(alpha: 0.06),
+                color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.05),
               ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: notesLines.map((note) {
+            child: ListView(
+              shrinkWrap: true,
+              physics: const BouncingScrollPhysics(),
+              children: notes.map((note) {
                 return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 3.5),
+                  padding: const EdgeInsets.symmetric(vertical: 2.5),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Padding(
-                        padding: EdgeInsets.only(top: 4, right: 8),
-                        child: Icon(Icons.check_circle_outline_rounded, size: 14, color: Color(0xFF2AABEE)),
+                        padding: EdgeInsets.only(top: 3.5, right: 6),
+                        child: Icon(Icons.check_circle_outline_rounded, size: 12, color: Color(0xFF2AABEE)),
                       ),
                       Expanded(
                         child: Text(
                           note,
                           style: TextStyle(
-                            fontSize: 12.5,
+                            fontSize: 11.5,
                             color: isDark ? Colors.white70 : const Color(0xFF334155),
-                            height: 1.35,
+                            height: 1.3,
                           ),
                         ),
                       ),
@@ -618,26 +747,31 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
               }).toList(),
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 12),
 
-          // Primary Direct Download & Install Button
-          _buildActionButton(
-            label: "Download & Install Update",
+          // Primary Download & Install CTA
+          _buildCompactActionButton(
+            label: "Download & Install Update (${update.formattedSize})",
             icon: Icons.download_rounded,
-            onTap: () => provider.startDownload(),
+            onTap: () {
+              HapticFeedback.mediumImpact();
+              provider.startDownload();
+            },
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
 
-          // Secondary Browser Download Fallback
+          // Secondary Fallback Actions
           Row(
             children: [
               Expanded(
                 child: TextButton.icon(
-                  icon: const Icon(Icons.open_in_browser_rounded, size: 16),
-                  label: const Text("Open in Browser", style: TextStyle(fontSize: 12.5)),
+                  icon: const Icon(Icons.open_in_browser_rounded, size: 14),
+                  label: const Text("Open in Browser", style: TextStyle(fontSize: 11.5)),
                   style: TextButton.styleFrom(
                     foregroundColor: isDark ? Colors.white60 : Colors.black54,
-                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                   onPressed: () {
                     launchUrl(
@@ -649,11 +783,13 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
               ),
               Expanded(
                 child: TextButton.icon(
-                  icon: const Icon(Icons.visibility_off_outlined, size: 16),
-                  label: const Text("Skip Version", style: TextStyle(fontSize: 12.5)),
+                  icon: const Icon(Icons.visibility_off_outlined, size: 14),
+                  label: const Text("Skip Version", style: TextStyle(fontSize: 11.5)),
                   style: TextButton.styleFrom(
                     foregroundColor: isDark ? Colors.white60 : Colors.black54,
-                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                   onPressed: () => provider.ignoreCurrentUpdate(),
                 ),
@@ -665,7 +801,7 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
     );
   }
 
-  // 5. Downloading Card (Live Stream with Progress, Speed & Time Left)
+  // ── State D: Downloading Card (Live Telemetry) ────────────────────────────
   Widget _buildDownloadingCard(BuildContext context, UpdateProvider provider, bool isDark) {
     final progressPct = (provider.downloadProgress * 100).clamp(0.0, 100.0);
     final recMb = (provider.receivedBytes / (1024 * 1024)).toStringAsFixed(1);
@@ -673,7 +809,7 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
         ? (provider.totalBytes / (1024 * 1024)).toStringAsFixed(1)
         : (provider.latestUpdate?.formattedSize ?? '?? MB');
 
-    return _buildGlassCard(
+    return _buildCompactGlassCard(
       isDark: isDark,
       borderColor: const Color(0xFF2AABEE),
       child: Column(
@@ -682,17 +818,17 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
           Row(
             children: [
               Container(
-                width: 44,
-                height: 44,
+                width: 32,
+                height: 32,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: const Color(0xFF2AABEE).withValues(alpha: 0.15),
                 ),
                 child: const Center(
-                  child: Icon(Icons.downloading_rounded, color: Color(0xFF2AABEE), size: 24),
+                  child: Icon(Icons.downloading_rounded, color: Color(0xFF2AABEE), size: 18),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -700,7 +836,7 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
                     Text(
                       "Downloading Update...",
                       style: TextStyle(
-                        fontSize: 16,
+                        fontSize: 13.5,
                         fontWeight: FontWeight.bold,
                         color: isDark ? Colors.white : const Color(0xFF0F172A),
                       ),
@@ -708,7 +844,7 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
                     Text(
                       provider.latestUpdate?.downloadFileName ?? "Direct APK Package",
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 11,
                         color: isDark ? Colors.white60 : Colors.black54,
                       ),
                       maxLines: 1,
@@ -720,39 +856,39 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
               Text(
                 "${progressPct.toStringAsFixed(0)}%",
                 style: const TextStyle(
-                  fontSize: 22,
+                  fontSize: 17,
                   fontWeight: FontWeight.w900,
                   color: Color(0xFF2AABEE),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 10),
 
-          // Animated Linear Progress Bar
+          // Modern Progress Bar
           ClipRRect(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(6),
             child: LinearProgressIndicator(
               value: provider.downloadProgress > 0 ? provider.downloadProgress : null,
-              minHeight: 12,
+              minHeight: 6,
               backgroundColor: isDark ? Colors.white10 : Colors.black12,
               valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF2AABEE)),
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 8),
 
-          // Speed, Transferred Bytes, and Estimated Time Remaining
+          // Telemetry Row
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Row(
                 children: [
-                  const Icon(Icons.speed_rounded, size: 14, color: Color(0xFF2AABEE)),
-                  const SizedBox(width: 4),
+                  const Icon(Icons.speed_rounded, size: 12, color: Color(0xFF2AABEE)),
+                  const SizedBox(width: 3),
                   Text(
                     provider.speedText,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 11,
                       fontWeight: FontWeight.w600,
                       color: isDark ? Colors.white70 : Colors.black87,
                     ),
@@ -762,19 +898,19 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
               Text(
                 "$recMb MB / $totMb",
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: 11,
                   fontWeight: FontWeight.w600,
                   color: isDark ? Colors.white70 : Colors.black87,
                 ),
               ),
               Row(
                 children: [
-                  const Icon(Icons.timer_outlined, size: 14, color: Color(0xFF2AABEE)),
-                  const SizedBox(width: 4),
+                  const Icon(Icons.timer_outlined, size: 12, color: Color(0xFF2AABEE)),
+                  const SizedBox(width: 3),
                   Text(
                     provider.timeRemaining,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 11,
                       fontWeight: FontWeight.w600,
                       color: isDark ? Colors.white70 : Colors.black87,
                     ),
@@ -783,68 +919,80 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
               ),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 12),
 
           // Cancel Download Button
-          OutlinedButton.icon(
-            icon: const Icon(Icons.close_rounded, size: 18, color: Color(0xFFEF4444)),
-            label: const Text(
-              "Cancel Download",
-              style: TextStyle(color: Color(0xFFEF4444), fontWeight: FontWeight.bold),
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => provider.cancelDownload(),
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFEF4444).withValues(alpha: 0.6), width: 1),
+              ),
+              child: const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.close_rounded, size: 14, color: Color(0xFFEF4444)),
+                  SizedBox(width: 6),
+                  Text(
+                    "Cancel Download",
+                    style: TextStyle(
+                      color: Color(0xFFEF4444),
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
             ),
-            style: OutlinedButton.styleFrom(
-              side: const BorderSide(color: Color(0xFFEF4444), width: 1.2),
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            ),
-            onPressed: () => provider.cancelDownload(),
           ),
         ],
       ),
     );
   }
 
-  // 6. Download Completed / Ready to Install Card
-  Widget _buildDownloadCompletedCard(BuildContext context, UpdateProvider provider, bool isDark) {
+  // ── State E: Download Completed / Ready to Install Card ───────────────────
+  Widget _buildReadyToInstallCard(BuildContext context, UpdateProvider provider, bool isDark) {
     final isInstalling = provider.state == UpdateProcessState.installing;
 
-    return _buildGlassCard(
+    return _buildCompactGlassCard(
       isDark: isDark,
-      borderColor: const Color(0xFF10B981).withValues(alpha: 0.7),
+      borderColor: const Color(0xFF10B981).withValues(alpha: 0.6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
               Container(
-                width: 48,
-                height: 48,
+                width: 32,
+                height: 32,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: const Color(0xFF10B981).withValues(alpha: 0.2),
                 ),
                 child: const Center(
-                  child: Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 30),
+                  child: Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 19),
                 ),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      "Update Ready to Install! 🚀",
+                      "Package Ready to Install! 🚀",
                       style: TextStyle(
-                        fontSize: 16.5,
+                        fontSize: 13.5,
                         fontWeight: FontWeight.bold,
                         color: Color(0xFF10B981),
                       ),
                     ),
-                    const SizedBox(height: 2),
                     Text(
-                      "APK downloaded and verified successfully.",
+                      "APK downloaded & verified locally.",
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 11,
                         color: isDark ? Colors.white60 : Colors.black54,
                       ),
                     ),
@@ -853,28 +1001,23 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
               ),
             ],
           ),
-          const SizedBox(height: 16),
-
-          // File path info box
-          if (provider.downloadedFilePath != null)
+          if (provider.downloadedFilePath != null) ...[
+            const SizedBox(height: 8),
             Container(
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
               decoration: BoxDecoration(
-                color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.03),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
-                ),
+                color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.03),
+                borderRadius: BorderRadius.circular(8),
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.insert_drive_file_outlined, size: 16, color: Color(0xFF2AABEE)),
-                  const SizedBox(width: 8),
+                  const Icon(Icons.insert_drive_file_outlined, size: 13, color: Color(0xFF2AABEE)),
+                  const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       provider.downloadedFilePath!,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 10.5,
                         fontFamily: 'monospace',
                         color: isDark ? Colors.white60 : Colors.black87,
                       ),
@@ -885,34 +1028,42 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
                 ],
               ),
             ),
-          const SizedBox(height: 16),
+          ],
+          const SizedBox(height: 12),
 
-          // Big Install Button
-          _buildActionButton(
+          // Primary Big Install Button
+          _buildCompactActionButton(
             label: isInstalling ? "Opening Installer..." : "Install Update Now",
             icon: isInstalling ? Icons.hourglass_top_rounded : Icons.system_update_rounded,
             gradientColors: const [Color(0xFF10B981), Color(0xFF059669)],
-            onTap: isInstalling ? null : () => provider.installDownloadedUpdate(),
+            onTap: isInstalling
+                ? null
+                : () {
+                    HapticFeedback.heavyImpact();
+                    provider.installDownloadedUpdate();
+                  },
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
 
           Text(
-            "Note: Android will launch the package installer. Your settings and data will remain safe.",
+            "Note: Android will launch the package installer. Your data will be kept intact.",
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 10.5,
               color: isDark ? Colors.white54 : Colors.black45,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
 
-          // Re-download button
           Center(
             child: TextButton.icon(
-              icon: const Icon(Icons.replay_rounded, size: 16),
-              label: const Text("Re-download Package", style: TextStyle(fontSize: 12)),
+              icon: const Icon(Icons.replay_rounded, size: 13),
+              label: const Text("Re-download Package", style: TextStyle(fontSize: 11)),
               style: TextButton.styleFrom(
                 foregroundColor: isDark ? Colors.white54 : Colors.black54,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               onPressed: () => provider.startDownload(),
             ),
@@ -922,53 +1073,65 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
     );
   }
 
-  // 7. Error Card
+  // ── State F: Error Card ───────────────────────────────────────────────────
   Widget _buildErrorCard(BuildContext context, UpdateProvider provider, bool isDark) {
-    return _buildGlassCard(
+    return _buildCompactGlassCard(
       isDark: isDark,
-      borderColor: const Color(0xFFEF4444).withValues(alpha: 0.5),
+      borderColor: const Color(0xFFEF4444).withValues(alpha: 0.45),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: const Color(0xFFEF4444).withValues(alpha: 0.15),
-            ),
-            child: const Icon(Icons.error_outline_rounded, color: Color(0xFFEF4444), size: 30),
+          Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFFEF4444).withValues(alpha: 0.15),
+                ),
+                child: const Icon(Icons.error_outline_rounded, color: Color(0xFFEF4444), size: 18),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      "Update Check Failed",
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : const Color(0xFF0F172A),
+                      ),
+                    ),
+                    Text(
+                      provider.errorMessage ?? "An unexpected error occurred while checking updates.",
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: isDark ? Colors.white60 : Colors.black54,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 12),
-          Text(
-            "Update Check Failed",
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : const Color(0xFF0F172A),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            provider.errorMessage ?? "An unexpected error occurred while checking updates.",
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12.5,
-              color: isDark ? Colors.white60 : Colors.black54,
-            ),
-          ),
-          const SizedBox(height: 18),
           Row(
             children: [
               Expanded(
-                child: _buildActionButton(
+                child: _buildCompactActionButton(
                   label: "Try Again",
                   icon: Icons.refresh_rounded,
                   onTap: () => provider.checkForUpdates(force: true),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Expanded(
-                child: _buildActionButton(
+                child: _buildCompactActionButton(
                   label: "Open GitHub",
                   icon: Icons.open_in_browser_rounded,
                   isSecondary: true,
@@ -987,93 +1150,173 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
     );
   }
 
-  // ── Custom Direct APK Link Card ───────────────────────────────────────────
-  Widget _buildCustomDirectLinkSection(BuildContext context, UpdateProvider provider, bool isDark) {
-    return _buildGlassCard(
+  // ── State G: Idle Card ────────────────────────────────────────────────────
+  Widget _buildIdleCard(BuildContext context, UpdateProvider provider, bool isDark) {
+    return _buildCompactGlassCard(
+      isDark: isDark,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFF2AABEE).withValues(alpha: 0.15),
+                ),
+                child: const Icon(Icons.cloud_sync_rounded, color: Color(0xFF2AABEE), size: 18),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      "Check for New Versions",
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : const Color(0xFF0F172A),
+                      ),
+                    ),
+                    Text(
+                      "Get the latest features, improvements & direct APK updates.",
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: isDark ? Colors.white60 : Colors.black54,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          _buildCompactActionButton(
+            label: "Check for Updates Now",
+            icon: Icons.search_rounded,
+            onTap: () => provider.checkForUpdates(force: true),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── 3. Direct APK Link Downloader (Collapsible Tool) ──────────────────────
+  Widget _buildDirectLinkAccordion(BuildContext context, UpdateProvider provider, bool isDark) {
+    return _buildCompactGlassCard(
       isDark: isDark,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           InkWell(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(10),
             onTap: () {
               setState(() {
                 _showCustomLinkField = !_showCustomLinkField;
               });
             },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF6366F1).withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(Icons.link_rounded, color: Color(0xFF6366F1), size: 20),
+            child: Row(
+              children: [
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF6366F1).withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(8),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          "Direct APK Link Downloader",
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.white : const Color(0xFF0F172A),
-                          ),
+                  child: const Icon(Icons.link_rounded, color: Color(0xFF6366F1), size: 16),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        "Direct APK Mirror Downloader",
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? Colors.white : const Color(0xFF0F172A),
                         ),
-                        Text(
-                          "Download & install from custom URL or direct mirror",
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: isDark ? Colors.white60 : Colors.black54,
-                          ),
+                      ),
+                      Text(
+                        "Download & install from custom URL or direct mirror",
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: isDark ? Colors.white60 : Colors.black54,
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  Icon(
-                    _showCustomLinkField ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
-                    color: isDark ? Colors.white60 : Colors.black54,
-                  ),
-                ],
-              ),
+                ),
+                Icon(
+                  _showCustomLinkField ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                  color: isDark ? Colors.white60 : Colors.black54,
+                  size: 20,
+                ),
+              ],
             ),
           ),
           if (_showCustomLinkField) ...[
-            const SizedBox(height: 14),
-            TextField(
-              controller: _customUrlController,
-              style: TextStyle(fontSize: 13, color: isDark ? Colors.white : Colors.black),
-              decoration: InputDecoration(
-                hintText: "https://domain.com/path/to/update.apk",
-                hintStyle: TextStyle(fontSize: 12, color: isDark ? Colors.white38 : Colors.black38),
-                prefixIcon: const Icon(Icons.download_for_offline_rounded, size: 20, color: Color(0xFF6366F1)),
-                suffixIcon: IconButton(
-                  icon: const Icon(Icons.clear_rounded, size: 18),
-                  onPressed: () => _customUrlController.clear(),
+            const SizedBox(height: 10),
+            Container(
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF0C1422) : const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.08),
                 ),
-                filled: true,
-                fillColor: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.04),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(
-                    color: isDark ? Colors.white12 : Colors.black12,
+              ),
+              child: Row(
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.only(left: 10),
+                    child: Icon(Icons.download_for_offline_rounded, size: 17, color: Color(0xFF6366F1)),
                   ),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: Color(0xFF6366F1), width: 1.5),
-                ),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: _customUrlController,
+                      style: TextStyle(fontSize: 12, color: isDark ? Colors.white : Colors.black),
+                      decoration: InputDecoration(
+                        hintText: "https://domain.com/update.apk",
+                        hintStyle: TextStyle(fontSize: 11.5, color: isDark ? Colors.white38 : Colors.black38),
+                        border: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.paste_rounded, size: 16),
+                    tooltip: "Paste from clipboard",
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                    color: const Color(0xFF6366F1),
+                    onPressed: () async {
+                      final data = await Clipboard.getData(Clipboard.kTextPlain);
+                      if (data?.text != null) {
+                        _customUrlController.text = data!.text!.trim();
+                      }
+                    },
+                  ),
+                  if (_customUrlController.text.isNotEmpty)
+                    IconButton(
+                      icon: const Icon(Icons.clear_rounded, size: 15),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                      color: isDark ? Colors.white54 : Colors.black45,
+                      onPressed: () => _customUrlController.clear(),
+                    ),
+                ],
               ),
             ),
-            const SizedBox(height: 12),
-            _buildActionButton(
+            const SizedBox(height: 8),
+            _buildCompactActionButton(
               label: "Download & Install from Direct Link",
               icon: Icons.install_mobile_rounded,
               gradientColors: const [Color(0xFF6366F1), Color(0xFF8B5CF6)],
@@ -1094,96 +1337,178 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
     );
   }
 
-  // ── Update Settings Card ──────────────────────────────────────────────────
-  Widget _buildUpdateSettingsSection(BuildContext context, UpdateProvider provider, bool isDark) {
-    return _buildGlassCard(
+  // ── 4. Update Preferences & System Diagnostics ────────────────────────────
+  Widget _buildPreferencesCard(BuildContext context, UpdateProvider provider, bool isDark) {
+    return _buildCompactGlassCard(
       isDark: isDark,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.tune_rounded, size: 20, color: Color(0xFF2AABEE)),
-              const SizedBox(width: 8),
+              const Icon(Icons.tune_rounded, size: 16, color: Color(0xFF2AABEE)),
+              const SizedBox(width: 7),
               Text(
-                "Update Preferences",
+                "PREFERENCES & SYSTEM",
                 style: TextStyle(
-                  fontSize: 15,
+                  fontSize: 11,
                   fontWeight: FontWeight.bold,
-                  color: isDark ? Colors.white : const Color(0xFF0F172A),
+                  letterSpacing: 0.5,
+                  color: isDark ? Colors.white70 : const Color(0xFF475569),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(
-              "Check for Updates on Launch",
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: isDark ? Colors.white : const Color(0xFF0F172A),
-              ),
-            ),
-            subtitle: Text(
-              "Automatically notify when a new release is published",
-              style: TextStyle(
-                fontSize: 12,
-                color: isDark ? Colors.white60 : Colors.black54,
-              ),
-            ),
-            activeTrackColor: const Color(0xFF2AABEE).withValues(alpha: 0.5),
-            activeThumbColor: const Color(0xFF2AABEE),
-            value: provider.autoCheckEnabled,
-            onChanged: (val) => provider.toggleAutoCheck(val),
-          ),
-          Divider(color: isDark ? Colors.white10 : Colors.black12, height: 20),
+          const SizedBox(height: 8),
+
+          // Auto-check on launch switch
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                "Update Source",
-                style: TextStyle(
-                  fontSize: 13,
-                  color: isDark ? Colors.white60 : Colors.black54,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      "Check for Updates on Launch",
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? Colors.white : const Color(0xFF0F172A),
+                      ),
+                    ),
+                    Text(
+                      "Automatically notify when a new release is available",
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: isDark ? Colors.white60 : Colors.black54,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              Text(
-                "${AppConstants.githubOwner}/${AppConstants.githubRepo}",
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: isDark ? Colors.white : const Color(0xFF0F172A),
+              Transform.scale(
+                scale: 0.8,
+                child: Switch(
+                  activeTrackColor: const Color(0xFF2AABEE).withValues(alpha: 0.5),
+                  activeThumbColor: const Color(0xFF2AABEE),
+                  value: provider.autoCheckEnabled,
+                  onChanged: (val) => provider.toggleAutoCheck(val),
                 ),
               ),
             ],
+          ),
+          Divider(color: isDark ? Colors.white10 : Colors.black12, height: 14),
+
+          // Repository & Channel Rows
+          _buildInfoKeyValueRow(
+            key: "Release Repository",
+            value: "${AppConstants.githubOwner}/${AppConstants.githubRepo}",
+            isDark: isDark,
+          ),
+          const SizedBox(height: 6),
+          _buildInfoKeyValueRow(
+            key: "Update Channel",
+            value: "Public Stable",
+            badge: "PROD",
+            isDark: isDark,
+          ),
+          const SizedBox(height: 6),
+          _buildInfoKeyValueRow(
+            key: "Target Binary",
+            value: Platform.isAndroid ? "ARM64 / Universal APK" : "Windows x64",
+            isDark: isDark,
           ),
         ],
       ),
     );
   }
 
-  // ── Helper Widgets ────────────────────────────────────────────────────────
-  Widget _buildGlassCard({
+  Widget _buildInfoKeyValueRow({
+    required String key,
+    required String value,
+    String? badge,
+    required bool isDark,
+  }) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(
+          key,
+          style: TextStyle(
+            fontSize: 11.5,
+            color: isDark ? Colors.white60 : Colors.black54,
+          ),
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (badge != null) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF2AABEE).withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  badge,
+                  style: const TextStyle(
+                    fontSize: 8.5,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF2AABEE),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 5),
+            ],
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: isDark ? Colors.white : const Color(0xFF0F172A),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  // ── 5. Minimal Footer Brand Tag ───────────────────────────────────────────
+  Widget _buildMinimalFooter(bool isDark) {
+    return Center(
+      child: Text(
+        "${AppConstants.appName} In-App Updater Engine • Direct Releases",
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w500,
+          color: isDark ? Colors.white30 : Colors.black26,
+          letterSpacing: 0.3,
+        ),
+      ),
+    );
+  }
+
+  // ── Systematic Helper Components ──────────────────────────────────────────
+  Widget _buildCompactGlassCard({
     required Widget child,
     required bool isDark,
     Color? borderColor,
   }) {
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B).withValues(alpha: 0.8) : Colors.white,
-        borderRadius: BorderRadius.circular(22),
+        color: isDark ? const Color(0xFF141F32) : Colors.white,
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: borderColor ?? (isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06)),
-          width: borderColor != null ? 1.2 : 0.8,
+          color: borderColor ?? (isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0)),
+          width: borderColor != null ? 1.0 : 0.8,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.05),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
+            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
           ),
         ],
       ),
@@ -1191,32 +1516,49 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
     );
   }
 
-  Widget _buildInfoColumn(String title, String value, IconData icon, bool isDark) {
-    return Column(
+  Widget _buildCompactMetaItem({
+    required IconData icon,
+    required String label,
+    required String value,
+    required bool isDark,
+    String? tooltip,
+  }) {
+    final item = Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 16, color: const Color(0xFF2AABEE)),
-        const SizedBox(height: 4),
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 10.5,
-            color: isDark ? Colors.white54 : Colors.black45,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.bold,
-            color: isDark ? Colors.white : const Color(0xFF0F172A),
-          ),
+        Icon(icon, size: 13, color: const Color(0xFF2AABEE)),
+        const SizedBox(width: 5),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 9.5,
+                color: isDark ? Colors.white38 : Colors.black38,
+              ),
+            ),
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                color: isDark ? Colors.white : const Color(0xFF0F172A),
+              ),
+            ),
+          ],
         ),
       ],
     );
+
+    if (tooltip != null) {
+      return Tooltip(message: tooltip, child: item);
+    }
+    return item;
   }
 
-  Widget _buildActionButton({
+  Widget _buildCompactActionButton({
     required String label,
     required IconData icon,
     VoidCallback? onTap,
@@ -1225,19 +1567,21 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
   }) {
     if (isSecondary) {
       return OutlinedButton.icon(
-        icon: Icon(icon, size: 18, color: const Color(0xFF2AABEE)),
+        icon: Icon(icon, size: 14, color: const Color(0xFF2AABEE)),
         label: Text(
           label,
           style: const TextStyle(
             color: Color(0xFF2AABEE),
             fontWeight: FontWeight.bold,
-            fontSize: 14,
+            fontSize: 12,
           ),
         ),
         style: OutlinedButton.styleFrom(
-          side: const BorderSide(color: Color(0xFF2AABEE), width: 1.2),
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          side: const BorderSide(color: Color(0xFF2AABEE), width: 1),
+          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 12),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          minimumSize: Size.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
         onPressed: onTap,
       );
@@ -1246,8 +1590,9 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
     final colors = gradientColors ?? const [Color(0xFF2AABEE), Color(0xFF0088CC)];
 
     return Container(
+      height: 38,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(10),
         gradient: LinearGradient(
           colors: onTap == null ? [Colors.grey, Colors.grey] : colors,
           begin: Alignment.topLeft,
@@ -1257,31 +1602,35 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
             ? null
             : [
                 BoxShadow(
-                  color: colors.first.withValues(alpha: 0.35),
-                  blurRadius: 14,
-                  offset: const Offset(0, 5),
+                  color: colors.first.withValues(alpha: 0.3),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
                 ),
               ],
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(10),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon, color: Colors.white, size: 20),
-                const SizedBox(width: 8),
-                Text(
-                  label,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 0.3,
+                Icon(icon, color: Colors.white, size: 16),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    label,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.2,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ],

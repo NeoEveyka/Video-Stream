@@ -16,6 +16,7 @@ import '../services/url_extractor_service.dart';
 import '../services/watch_party_service.dart';
 import '../services/watch_party_sync_engine.dart';
 import '../services/webrtc_call_service.dart';
+import '../services/global_playback_manager.dart';
 
 class WatchPartyProvider extends ChangeNotifier {
   bool _disposed = false;
@@ -587,6 +588,18 @@ class WatchPartyProvider extends ChangeNotifier {
             await _videoController!.seekTo(Duration.zero);
           }
           if (_currentRoom!.isPlaying) {
+            if (_currentRoom != null) {
+              GlobalPlaybackManager.instance.requestPlaybackAuthority(
+                sessionId: 'watch_party_${_currentRoom!.roomId}',
+                onStopRequested: () {
+                  try {
+                    _videoController?.pause();
+                    _ytController?.pause();
+                    _safeNotifyListeners();
+                  } catch (_) {}
+                },
+              );
+            }
             await _videoController!.play();
           }
         } else {
@@ -601,6 +614,9 @@ class WatchPartyProvider extends ChangeNotifier {
   }
 
   void _disposeVideoControllers() {
+    if (_currentRoom != null) {
+      GlobalPlaybackManager.instance.releasePlaybackAuthority('watch_party_${_currentRoom!.roomId}');
+    }
     try {
       _videoController?.pause();
       _videoController?.dispose();

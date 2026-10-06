@@ -26,21 +26,24 @@ class DomainResolverService {
   static StreamSubscription? _configSubscription;
 
   // Global In-Memory Cached State (Instantly available across the entire app)
-  static String activeCdnDomain = 'https://cdn1.kiwi100.space';
-  static String activeWebDomain = 'https://hotpic1.cc';
+  static String activeCdnDomain = 'https://cdn3.kiwi99.space';
+  static String activeWebDomain = 'https://hotpic2.cc';
   static bool isAutoDiscoveryEnabled = true;
   static DateTime? lastSyncTime;
   static String lastUpdatedBy = 'default';
 
   static const List<String> knownKiwiCdnHosts = [
+    'cdn3.kiwi99.space',
+    'videos.kiwi99.space',
+    'hotpic2.cc',
+    'cdn1.kiwi99.space',
+    'cdn2.kiwi99.space',
     'cdn1.kiwi100.space',
     'cdn2.kiwi100.space',
     'cdn1.kiwi101.space',
     'cdn2.kiwi101.space',
     'cdn1.kiwi102.space',
     'cdn2.kiwi102.space',
-    'cdn1.kiwi99.space',
-    'cdn2.kiwi99.space',
     'cdn1.kiwi98.space',
     'cdn2.kiwi98.space',
     'cdn1.kiwi103.space',
@@ -56,8 +59,8 @@ class DomainResolverService {
   ];
 
   static const List<String> knownHotPicWebHosts = [
-    'hotpic1.cc',
     'hotpic2.cc',
+    'hotpic1.cc',
     'hotpic3.cc',
     'hotpic4.cc',
     'hotpic.cc',
@@ -129,28 +132,29 @@ class DomainResolverService {
     return trimmed;
   }
 
-  /// Strictly checks if a URL belongs to HotPic / Kiwi CDN (/uploads/...) or web album
+  /// Strictly checks if a URL belongs to HotPic / Kiwi CDN (/uploads/..., /videos/...) or web album
   static bool isHotPicUrl(String url) {
     if (url.isEmpty) return false;
     final lower = url.toLowerCase();
 
-    // 1. Relative path starting with /uploads/ (already extracted HotPic video)
-    if (url.startsWith('/uploads/')) {
+    // 1. Relative path starting with /uploads/ or /videos/
+    if (url.startsWith('/uploads/') || url.startsWith('/videos/')) {
       return true;
     }
 
-    // 2. Full CDN URL with /uploads/ and HotPic/Kiwi CDN signature
-    if (lower.contains('/uploads/') &&
-        (lower.contains('kiwi') ||
-            lower.contains('hotpic') ||
-            lower.contains('.space') ||
+    // 2. Kiwi CDN domain or HotPic domain
+    if (lower.contains('kiwi') ||
+        lower.contains('hotpic') ||
+        lower.contains('kiwi99') ||
+        lower.contains('kiwi100')) {
+      return true;
+    }
+
+    // 3. Full CDN URL with uploads/videos and CDN signature
+    if ((lower.contains('/uploads/') || lower.contains('/videos/')) &&
+        (lower.contains('.space') ||
             lower.contains('.cc') ||
             lower.contains('.me'))) {
-      return true;
-    }
-
-    // 3. HotPic website album/photo/video page
-    if (lower.contains('hotpic')) {
       return true;
     }
 
@@ -174,17 +178,40 @@ class DomainResolverService {
   static String buildHotPicFullUrl(String urlOrPath, {String? overrideDomain}) {
     if (urlOrPath.isEmpty) return '';
 
-    final baseDomain = _normalizeDomain(overrideDomain ?? activeCdnDomain);
-    final relativePath = extractHotPicRelativePath(urlOrPath);
-
-    if (relativePath.isNotEmpty) {
-      final cleanRel = relativePath.startsWith('/') ? relativePath : '/$relativePath';
+    // If an explicit override domain was requested, apply it
+    if (overrideDomain != null && overrideDomain.isNotEmpty) {
+      final baseDomain = _normalizeDomain(overrideDomain);
+      final rel = extractHotPicRelativePath(urlOrPath);
+      final cleanRel = rel.startsWith('/') ? rel : '/$rel';
       return '$baseDomain$cleanRel';
     }
 
-    // If it's already a full URL that doesn't have /uploads/
+    // If already a full HTTP(S) URL
     if (urlOrPath.startsWith('http://') || urlOrPath.startsWith('https://')) {
+      final lower = urlOrPath.toLowerCase();
+      // If it contains known dead/unresolvable hosts, heal to active CDN domain
+      if (lower.contains('kiwi100.') ||
+          lower.contains('kiwi101.') ||
+          lower.contains('kiwi102.') ||
+          lower.contains('cdn1.kiwi99.') ||
+          lower.contains('cdn2.kiwi99.')) {
+        final rel = extractHotPicRelativePath(urlOrPath);
+        if (rel.isNotEmpty) {
+          final baseDomain = _normalizeDomain(activeCdnDomain);
+          final cleanRel = rel.startsWith('/') ? rel : '/$rel';
+          return '$baseDomain$cleanRel';
+        }
+      }
+      // Otherwise keep working live URL intact (e.g. cdn3.kiwi99.space, videos.kiwi99.space, hotpic2.cc)
       return urlOrPath;
+    }
+
+    // Relative path (e.g. /uploads/... or uploads/...)
+    final baseDomain = _normalizeDomain(activeCdnDomain);
+    final relativePath = extractHotPicRelativePath(urlOrPath);
+    if (relativePath.isNotEmpty) {
+      final cleanRel = relativePath.startsWith('/') ? relativePath : '/$relativePath';
+      return '$baseDomain$cleanRel';
     }
 
     return '$baseDomain/$urlOrPath';

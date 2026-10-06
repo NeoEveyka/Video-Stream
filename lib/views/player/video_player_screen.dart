@@ -44,6 +44,8 @@ import 'fullscreen_video_player.dart';
 import '../chat/widgets/direct_media_share_sheet.dart';
 import 'package:media_kit/media_kit.dart' as mk;
 import '../../services/app_media_kit_video_player.dart';
+import '../../services/global_playback_manager.dart';
+import '../../main.dart' show appRouteObserver;
 
 class VideoPlayerScreen extends StatefulWidget {
   final LinkModel link;
@@ -194,8 +196,55 @@ class VideoPlayerScreen extends StatefulWidget {
   State<VideoPlayerScreen> createState() => _VideoPlayerScreenState();
 }
 
-class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindingObserver {
+class _VideoPlayerScreenState extends State<VideoPlayerScreen>
+    with WidgetsBindingObserver, RouteAware {
   late LinkModel _currentLink;
+  String? _playbackSessionId;
+
+  void _pausePlayerImmediately() {
+    try {
+      _videoPlayerController?.pause();
+    } catch (_) {}
+    try {
+      _chewieController?.pause();
+    } catch (_) {}
+    try {
+      _youtubeController?.pause();
+    } catch (_) {}
+    try {
+      _webViewController?.runJavaScript("document.querySelectorAll('video, audio').forEach(el => el.pause());");
+    } catch (_) {}
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final modalRoute = ModalRoute.of(context);
+    if (modalRoute != null) {
+      appRouteObserver.subscribe(this, modalRoute);
+    }
+  }
+
+  @override
+  void didPushNext() {
+    // When another route is pushed on top of this player, immediately pause playback!
+    _pausePlayerImmediately();
+    super.didPushNext();
+  }
+
+  @override
+  void didPopNext() {
+    // Returned back to this player
+    if (_playbackSessionId != null) {
+      GlobalPlaybackManager.instance.requestPlaybackAuthority(
+        sessionId: _playbackSessionId!,
+        onStopRequested: () {
+          if (mounted) _pausePlayerImmediately();
+        },
+      );
+    }
+    super.didPopNext();
+  }
 
   // Playlist support
   late List<LinkModel> _playlist;
@@ -937,6 +986,24 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
     PlaybackSettingsService.loadSettings();
     _setupPipListener();
     _currentLink = widget.link;
+    _playbackSessionId = 'vps_${widget.link.id}_${identityHashCode(this)}';
+    GlobalPlaybackManager.instance.requestPlaybackAuthority(
+      sessionId: _playbackSessionId!,
+      onStopRequested: () {
+        if (mounted) _pausePlayerImmediately();
+      },
+    );
+
+    // If opening full-screen player and NOT transferring controllers from mini-player, dismiss mini-player
+    if (widget.existingVideoPlayerController == null && widget.existingYoutubeController == null) {
+      try {
+        final miniPlayer = context.read<InAppMiniPlayerProvider>();
+        if (miniPlayer.isVisible) {
+          miniPlayer.dismissMiniPlayer();
+        }
+      } catch (_) {}
+    }
+
     _currentHdMediaItem = widget.hdMediaItem;
     _currentHdEpisode = widget.currentHdEpisode;
     _playlist = widget.playlist ?? [widget.link];
@@ -1109,6 +1176,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
       }
     } catch (_) {}
 
+    appRouteObserver.unsubscribe(this);
+    GlobalPlaybackManager.instance.releasePlaybackAuthority(_playbackSessionId);
+    _pausePlayerImmediately();
+
     // Only disable PipService and stop controllers if they weren't transferred to mini player
     if (_videoPlayerController != null || _youtubeController != null) {
       _videoPlayerController?.removeListener(_onVideoUpdate);
@@ -1122,6 +1193,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
 
   void _disposeControllers() {
     _cancelCountdown();
+    _pausePlayerImmediately();
     _mpvTracksSubscription?.cancel();
     _mpvTracksSubscription = null;
     if (_chewieController != null && _chewieController!.isFullScreen) {
@@ -1308,6 +1380,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
       referer = 'https://vidsrc.pm/';
     } else if (lower.contains('hdmovieschannel') || lower.contains('allmovieland')) {
       referer = 'https://hdmovieschannel.com/';
+    } else if (lower.contains('kiwi') || lower.contains('hotpic')) {
+      referer = 'https://hotpic2.cc/';
     }
 
     final Map<String, String> requestHeaders = {
@@ -1503,6 +1577,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
     final nextIndex = _playlistIndex + 1;
     if (nextIndex >= _playlist.length) return; // no more videos
 
+    _pausePlayerImmediately();
     setState(() => _isAutoNextPending = true);
     _prepareForControllerSwitch();
 
@@ -1510,6 +1585,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
     // Small delay so the user sees the "ended" state briefly
     Future.delayed(const Duration(milliseconds: 600), () {
       if (!mounted) return;
+      _pausePlayerImmediately();
+      _playbackSessionId = 'vps_${nextLink.id}_${identityHashCode(this)}';
+      GlobalPlaybackManager.instance.requestPlaybackAuthority(
+        sessionId: _playbackSessionId!,
+        onStopRequested: () {
+          if (mounted) _pausePlayerImmediately();
+        },
+      );
       _disposeControllers();
       setState(() {
         _playlistIndex = nextIndex;
@@ -1532,6 +1615,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
   void _playAtIndex(int index) {
     _cancelCountdown();
     if (index < 0 || index >= _playlist.length || index == _playlistIndex) return;
+    _pausePlayerImmediately();
+    _playbackSessionId = 'vps_${_playlist[index].id}_${identityHashCode(this)}';
+    GlobalPlaybackManager.instance.requestPlaybackAuthority(
+      sessionId: _playbackSessionId!,
+      onStopRequested: () {
+        if (mounted) _pausePlayerImmediately();
+      },
+    );
     _prepareForControllerSwitch();
     _disposeControllers();
     setState(() {
@@ -1554,6 +1645,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
   void _playRecommendedLink(LinkModel link) {
     _cancelCountdown();
     if (link.id == _currentLink.id) return;
+    _pausePlayerImmediately();
+    _playbackSessionId = 'vps_${link.id}_${identityHashCode(this)}';
+    GlobalPlaybackManager.instance.requestPlaybackAuthority(
+      sessionId: _playbackSessionId!,
+      onStopRequested: () {
+        if (mounted) _pausePlayerImmediately();
+      },
+    );
     _prepareForControllerSwitch();
     _disposeControllers();
     setState(() {
@@ -1949,6 +2048,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
         if (_isPhnCdn(cleanUrl)) {
           referer = 'https://www.pornhub.com/';
           origin = 'https://www.pornhub.com';
+        } else if (cleanUrl.contains('kiwi') || cleanUrl.contains('hotpic') || origUrl.contains('hotpic')) {
+          referer = 'https://hotpic2.cc/';
+          origin = 'https://hotpic2.cc';
         } else if (cleanUrl.contains('indiansexstories')) {
           referer = 'https://www.indiansexstories3.com/';
           origin = 'https://www.indiansexstories3.com';
@@ -2057,6 +2159,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
     }
 
     final Map<String, String> finalHeaders = Map.from(headers);
+
+    // ⚡ HotPic & Kiwi CDN anti-hotlinking headers
+    if (DomainResolverService.isHotPicUrl(cleanUrl) ||
+        cleanUrl.contains('kiwi') ||
+        cleanUrl.contains('hotpic') ||
+        DomainResolverService.isHotPicUrl(_currentLink.originalUrl)) {
+      finalHeaders['Referer'] = 'https://hotpic2.cc/';
+      finalHeaders['Origin'] = 'https://hotpic2.cc';
+    }
 
     // ⚡ Critical: Strip Referer/Origin/Cookie on Cloudflare R2 / S3 Presigned URLs
     // AWS SigV4 signed URLs reject or break HTTP Range seek requests if extra Referer headers are sent.
@@ -2414,8 +2525,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
         return false;
       }
 
-      // 2. Retry with explicit HLS format hint if initial initialization failed
-      if (initFailed || isControllerBroken(controller)) {
+      // 2. Retry with explicit HLS format hint only if URL might be HLS (avoid 15s delay on direct MP4s)
+      if ((initFailed || isControllerBroken(controller)) &&
+          (effectiveUrl.contains('.m3u8') || !effectiveUrl.toLowerCase().contains('.mp4'))) {
         try { controller.dispose(); } catch (_) {}
         controller = _createVideoController(effectiveUrl, forceHls: true);
         initFailed = false;
@@ -2437,12 +2549,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
           !cleanUrl.contains('/proxy?url=')) {
         try { controller.dispose(); } catch (_) {}
 
-        final String? ref = _activeStreamHeaders?['Referer'] ??
-            (_currentLink.originalUrl.startsWith('http') ? _currentLink.originalUrl : null);
+        final String? ref = (cleanUrl.contains('kiwi') || cleanUrl.contains('hotpic'))
+            ? 'https://hotpic2.cc/'
+            : (_activeStreamHeaders?['Referer'] ??
+                (_currentLink.originalUrl.startsWith('http') ? _currentLink.originalUrl : null));
 
         final String cfProxyUrl;
         if (_isPhnCdn(cleanUrl)) {
           cfProxyUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(cleanUrl)}&referer=${Uri.encodeComponent('https://www.pornhub.com/')}';
+        } else if (cleanUrl.contains('kiwi') || cleanUrl.contains('hotpic')) {
+          cfProxyUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(cleanUrl)}&referer=${Uri.encodeComponent('https://hotpic2.cc/')}';
         } else if (ref != null && ref.isNotEmpty) {
           cfProxyUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(cleanUrl)}&referer=${Uri.encodeComponent(ref)}';
         } else {
@@ -2468,8 +2584,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
           !cleanUrl.contains('/api/proxy?url=')) {
         try { controller.dispose(); } catch (_) {}
 
-        final String? ref = _activeStreamHeaders?['Referer'] ??
-            (_currentLink.originalUrl.startsWith('http') ? _currentLink.originalUrl : null);
+        final String? ref = (cleanUrl.contains('kiwi') || cleanUrl.contains('hotpic'))
+            ? 'https://hotpic2.cc/'
+            : (_activeStreamHeaders?['Referer'] ??
+                (_currentLink.originalUrl.startsWith('http') ? _currentLink.originalUrl : null));
         final fallbackProxyUrl = BackendExtractorService.getProxiedStreamUrl(cleanUrl, referer: ref);
 
         debugPrint("⚡ Retrying via Go Streaming Proxy: $fallbackProxyUrl");
@@ -2660,7 +2778,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
       }
     }
 
-    // 1b. HotPic / Kiwi CDN Fast-Path with Dynamic Active Domain
+    // 1b. HotPic / Kiwi CDN Fast-Path with Dynamic Active Domain & Instant Stream Extraction
     if (DomainResolverService.isHotPicUrl(originalUrl) ||
         (_currentLink.extractedMp4Url != null &&
             DomainResolverService.isHotPicUrl(_currentLink.extractedMp4Url!))) {
@@ -2670,29 +2788,81 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
           ? _currentLink.extractedMp4Url!
           : originalUrl;
 
-      final hotPicFullUrl = DomainResolverService.buildHotPicFullUrl(candidatePathOrUrl);
+      // Check whether candidatePathOrUrl is already a direct playable media stream (.mp4 / /videos/ / /uploads/)
+      final isDirectMedia = isDirectMediaUrl(candidatePathOrUrl) ||
+          candidatePathOrUrl.toLowerCase().endsWith('.mp4') ||
+          candidatePathOrUrl.toLowerCase().contains('.mp4?') ||
+          candidatePathOrUrl.startsWith('/uploads/') ||
+          candidatePathOrUrl.startsWith('/videos/');
 
-      if (!mounted) return;
-      setState(() => _statusMessage = "Buffering HotPic stream via active CDN...");
-      final ok = await _tryPlay(hotPicFullUrl, startAtPosition: startPosition);
-      if (ok) {
-        if (candidatePathOrUrl.startsWith('http')) {
-          DomainResolverService.saveDiscoveredDomain(candidatePathOrUrl, updatedBy: 'user_playback');
-        }
-        return;
-      }
+      if (isDirectMedia) {
+        final hotPicFullUrl = DomainResolverService.buildHotPicFullUrl(candidatePathOrUrl);
 
-      // If active domain failed, probe all fallback mirrors
-      if (mounted) {
-        setState(() => _statusMessage = "Resolving active mirror domain...");
-      }
-      final workingUrl = await DomainResolverService.findWorkingMediaUrl(candidatePathOrUrl);
-      if (workingUrl != null && workingUrl.isNotEmpty && mounted) {
-        final mirrorOk = await _tryPlay(workingUrl, startAtPosition: startPosition);
-        if (mirrorOk) {
-          _healLinkWithWorkingUrl(DomainResolverService.extractHotPicRelativePath(workingUrl));
-          _showInPlayerToast("⚡ Auto-switched to active CDN mirror!");
+        if (!mounted) return;
+        setState(() => _statusMessage = "Buffering HotPic stream via active CDN...");
+        final ok = await _tryPlay(hotPicFullUrl, startAtPosition: startPosition);
+        if (ok) {
+          if (candidatePathOrUrl.startsWith('http')) {
+            DomainResolverService.saveDiscoveredDomain(candidatePathOrUrl, updatedBy: 'user_playback');
+          }
           return;
+        }
+
+        // Fast fallback: if direct CDN blocked by ISP in India, route immediately through Go server proxy
+        if (mounted) {
+          setState(() => _statusMessage = "Routing HotPic stream via Go High-Speed Proxy...");
+          final proxiedUrl = BackendExtractorService.getProxiedStreamUrl(hotPicFullUrl, referer: 'https://hotpic2.cc/');
+          final proxyOk = await _tryPlay(proxiedUrl, startAtPosition: startPosition);
+          if (proxyOk) {
+            _showInPlayerToast("⚡ Playing via High-Speed Stream Proxy!");
+            return;
+          }
+        }
+
+        // If direct and proxy both failed, probe fallback mirrors
+        if (mounted) {
+          setState(() => _statusMessage = "Resolving active mirror domain...");
+        }
+        final workingUrl = await DomainResolverService.findWorkingMediaUrl(candidatePathOrUrl);
+        if (workingUrl != null && workingUrl.isNotEmpty && mounted) {
+          final mirrorOk = await _tryPlay(workingUrl, startAtPosition: startPosition);
+          if (mirrorOk) {
+            _healLinkWithWorkingUrl(DomainResolverService.extractHotPicRelativePath(workingUrl));
+            _showInPlayerToast("⚡ Auto-switched to active CDN mirror!");
+            return;
+          }
+        }
+      } else {
+        // Candidate is a web page URL (e.g. https://hotpic2.cc/video/xxx)
+        // Extract real video stream at light speed using Go server / Local fast extractor
+        if (!mounted) return;
+        setState(() {
+          _isExtractingInBackground = true;
+          _statusMessage = "⚡ Extracting HotPic original video at light speed...";
+        });
+
+        final result = await UrlExtractorService.extractMediaUrl(candidatePathOrUrl);
+        if (!mounted) return;
+        setState(() => _isExtractingInBackground = false);
+
+        if (result.success && result.extractedMp4Url != null && result.extractedMp4Url!.isNotEmpty) {
+          if (result.headers != null && result.headers!.isNotEmpty) {
+            _activeStreamHeaders = result.headers;
+          }
+          final resolvedStreamUrl = result.extractedMp4Url!;
+          _healLinkWithWorkingUrl(resolvedStreamUrl);
+
+          setState(() => _statusMessage = "Buffering HotPic video stream...");
+          final ok = await _tryPlay(resolvedStreamUrl, startAtPosition: startPosition);
+          if (ok) return;
+
+          // If direct failed (e.g. ISP DNS blocked), try via Go Streaming Proxy
+          final proxiedUrl = BackendExtractorService.getProxiedStreamUrl(resolvedStreamUrl, referer: 'https://hotpic2.cc/');
+          final proxyOk = await _tryPlay(proxiedUrl, startAtPosition: startPosition);
+          if (proxyOk) {
+            _showInPlayerToast("⚡ Playing via High-Speed Stream Proxy!");
+            return;
+          }
         }
       }
     }
@@ -7861,11 +8031,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
         // 2. Up Next Banner (if next episode exists)
         if (nextEp != null) ...[
           InkWell(
-            onTap: () => HdEpisodeQualitySheet.show(
-              context,
-              _currentHdMediaItem!,
-              initialEpisode: nextEp,
-            ),
+            onTap: () {
+              _pausePlayerImmediately();
+              HdEpisodeQualitySheet.show(
+                context,
+                _currentHdMediaItem!,
+                initialEpisode: nextEp,
+              );
+            },
             borderRadius: BorderRadius.circular(12),
             child: Container(
               padding: const EdgeInsets.all(12),
@@ -7984,6 +8157,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
 
               return InkWell(
                 onTap: () {
+                  _pausePlayerImmediately();
                   HdEpisodeQualitySheet.show(
                     context,
                     _currentHdMediaItem!,
@@ -8249,6 +8423,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
   Widget _buildHdMediaCard(BuildContext context, HdMediaItem item) {
     return InkWell(
       onTap: () {
+        _pausePlayerImmediately();
         HdEpisodeQualitySheet.show(context, item);
       },
       borderRadius: BorderRadius.circular(10),
@@ -8439,9 +8614,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindi
               child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
             ),
             SizedBox(width: 10),
-            Text(
-              "Creating Watch Party with Fresh Stream (0:00) 🎬...",
-              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+            Expanded(
+              child: Text(
+                "Creating Watch Party with Fresh Stream (0:00) 🎬...",
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ],
         ),

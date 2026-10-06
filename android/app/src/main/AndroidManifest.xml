@@ -60,6 +60,26 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="io.supabase.flutter" android:host="login-callback" />
             </intent-filter>
+            <!-- HeyEV Custom Scheme Deep Links (heyev://play, heyev://watch, heyev://room) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="heyev" />
+            </intent-filter>
+            <!-- HeyEV Universal Web App Links (https://go-video-stream-server.onrender.com/watch...) -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="go-video-stream-server.onrender.com" android:pathPrefix="/watch" />
+                <data android:scheme="https" android:host="go-video-stream-server.onrender.com" android:pathPrefix="/play" />
+                <data android:scheme="https" android:host="go-video-stream-server.onrender.com" android:pathPrefix="/share" />
+                <data android:scheme="https" android:host="go-video-stream-server.onrender.com" android:pathPrefix="/room" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/watch" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/play" />
+                <data android:scheme="https" android:host="iptv-verifier-server.vercel.app" android:pathPrefix="/watch" />
+            </intent-filter>
         </activity>
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"

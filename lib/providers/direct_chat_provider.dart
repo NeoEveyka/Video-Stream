@@ -314,8 +314,7 @@ class DirectChatProvider extends ChangeNotifier {
       );
 
       // Probe peer presence directly from Go Server
-      final parts = connectionId.split('_');
-      final peerId = parts.firstWhere((p) => p != _currentUser!.uid, orElse: () => '');
+      final peerId = DirectConnectionModel.extractPeerId(connectionId, _currentUser!.uid);
       if (peerId.isNotEmpty) {
         _chatService.probePeerPresence(peerId);
       }
@@ -944,7 +943,12 @@ class DirectChatProvider extends ChangeNotifier {
               );
 
               Uint8List? thumbBytes = compResult.thumbnailBytes;
-              thumbBytes ??= await VideoThumbnailService.getThumbnail(file.path);
+              if (thumbBytes == null) {
+                final tPath = await VideoThumbnailService.instance.getThumbnail(file.path);
+                if (tPath != null && File(tPath).existsSync()) {
+                  thumbBytes = await File(tPath).readAsBytes();
+                }
+              }
 
               await _chatService.finalizeMediaMessage(
                 connectionId: connectionId,
@@ -1074,7 +1078,12 @@ class DirectChatProvider extends ChangeNotifier {
           );
 
           Uint8List? thumbBytes = compResult.thumbnailBytes;
-          thumbBytes ??= await VideoThumbnailService.getThumbnail(rawFile.path);
+          if (thumbBytes == null) {
+            final tPath = await VideoThumbnailService.instance.getThumbnail(rawFile.path);
+            if (tPath != null && File(tPath).existsSync()) {
+              thumbBytes = await File(tPath).readAsBytes();
+            }
+          }
 
           await _chatService.finalizeMediaMessage(
             connectionId: connectionId,

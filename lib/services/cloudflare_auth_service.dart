@@ -32,6 +32,7 @@ class CloudflareAuthService {
   Future<UserModel?> restoreSession() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
       _jwtToken = prefs.getString(_keyToken);
       final rawUser = prefs.getString(_keyUserData);
 

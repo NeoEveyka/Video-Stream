@@ -437,7 +437,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       _TelegramTile(
                         iconWidget: _buildTgIcon(Icons.extension_rounded, const Color(0xFF6366F1)),
                         title: "Plugins & Extensions",
-                        subtitle: "${context.watch<PluginProvider>().installedPlugins.length} installed • Community scrapers & repos",
+                        subtitle: "${context.watch<PluginProvider>().activeCount} Active • ${context.watch<PluginProvider>().installedPlugins.length} Installed",
                         trailingBadge: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                           decoration: BoxDecoration(
@@ -445,7 +445,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Text(
-                            "${context.watch<PluginProvider>().installedPlugins.length}",
+                            "${context.watch<PluginProvider>().activeCount} Active",
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 11,
@@ -572,10 +572,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                           ),
                         ),
-                        isLast: authUser.email.toLowerCase() != 'jupiterbania009@gmail.com',
+                        isLast: !context.watch<AuthProvider>().isAdmin,
                         onTap: () => _navigateTo(context, const WalletScreen()),
                       ),
-                      if (authUser.email.toLowerCase() == 'jupiterbania009@gmail.com')
+                      if (context.watch<AuthProvider>().isAdmin)
                         _TelegramTile(
                           iconWidget: _buildTgIcon(Icons.admin_panel_settings_rounded, const Color(0xFFEF4444)),
                           title: "Admin Control Panel",

@@ -2,7 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import '../../../services/video_thumbnail_service.dart';
+import '../../../widgets/video_thumbnail_widget.dart';
 
 class ChatAttachmentPickerSheet extends StatefulWidget {
   final VoidCallback onPickGallery;
@@ -658,7 +658,7 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
               fit: StackFit.expand,
               children: [
                 VideoThumbnailWidget(
-                  videoPath: item.path,
+                  videoUrl: item.path,
                   fit: BoxFit.cover,
                 ),
                 Container(

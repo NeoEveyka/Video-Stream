@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../models/plugin_model.dart';
+import '../../providers/plugin_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/plugin_service.dart';
 import '../../utils/constants.dart';
 import '../../utils/responsive_util.dart';
+import 'hotpic/hotpic_explorer_screen.dart';
+import 'hotpic/hotpic_album_detail_screen.dart';
 
 class PluginCatalogScreen extends StatefulWidget {
   final PluginModel plugin;
@@ -243,7 +246,14 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = context.watch<ThemeProvider>();
+    final prov = context.watch<PluginProvider>();
     final isDesktop = ResponsiveUtil.isDesktop(context);
+
+    // Watch live enabled status
+    final currentPlugin = prov.installedPlugins.firstWhere(
+      (p) => p.id == widget.plugin.id,
+      orElse: () => widget.plugin,
+    );
 
     // Read categories from plugin config if available
     final rawCats = widget.plugin.config['categories'] as List? ?? ['All'];
@@ -266,9 +276,9 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
               ),
             ),
             Text(
-              "Powered by Community Plugin",
+              currentPlugin.isEnabled ? "🟢 Active Community Extension" : "⚪ Disabled Extension",
               style: TextStyle(
-                color: AppColors.primaryLight,
+                color: currentPlugin.isEnabled ? AppColors.success : AppColors.textMuted,
                 fontSize: 10.5,
                 fontWeight: FontWeight.w600,
               ),
@@ -276,15 +286,107 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
           ],
         ),
         actions: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                currentPlugin.isEnabled ? "ON" : "OFF",
+                style: TextStyle(
+                  color: currentPlugin.isEnabled ? AppColors.success : AppColors.textMuted,
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              Switch(
+                value: currentPlugin.isEnabled,
+                activeThumbColor: AppColors.primaryLight,
+                activeTrackColor: AppColors.primary.withValues(alpha: 0.5),
+                inactiveThumbColor: Colors.grey.shade400,
+                inactiveTrackColor: Colors.grey.shade800,
+                onChanged: (val) {
+                  HapticFeedback.mediumImpact();
+                  prov.togglePlugin(currentPlugin.id, val);
+                  if (val) {
+                    _fetchCatalog(refresh: true);
+                  }
+                },
+              ),
+            ],
+          ),
+          if (widget.plugin.isHotPic)
+            IconButton(
+              icon: const Icon(Icons.local_fire_department_rounded, color: Color(0xFFFF1744)),
+              tooltip: "Open HotPic Explorer",
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const HotPicExplorerScreen()),
+                );
+              },
+            ),
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
             color: AppColors.textSecondary,
-            onPressed: () => _fetchCatalog(refresh: true),
+            onPressed: currentPlugin.isEnabled ? () => _fetchCatalog(refresh: true) : null,
           ),
         ],
       ),
-      body: Column(
-        children: [
+      body: !currentPlugin.isEnabled
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(28),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: Colors.red.withValues(alpha: 0.12),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.power_settings_new_rounded,
+                        size: 56,
+                        color: Color(0xFFEF4444),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Text(
+                      "Extension is Turned OFF",
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 19,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      "Turn ON this plugin to enable live streaming catalog, fast searching, and video playback.",
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: AppColors.textMuted, fontSize: 13),
+                    ),
+                    const SizedBox(height: 22),
+                    ElevatedButton.icon(
+                      onPressed: () {
+                        HapticFeedback.mediumImpact();
+                        prov.togglePlugin(currentPlugin.id, true);
+                        _fetchCatalog(refresh: true);
+                      },
+                      icon: const Icon(Icons.bolt_rounded, size: 20),
+                      label: const Text("Turn ON Extension Now"),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                        textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : Column(
+              children: [
           // ── Search Bar ──────────────────────────────────────────────────────
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
@@ -414,7 +516,23 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
     ThemeProvider theme,
   ) {
     return GestureDetector(
-      onTap: () => _showItemActionSheet(item),
+      onTap: () {
+        if (widget.plugin.isHotPic) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => HotPicAlbumDetailScreen(
+                albumUrlOrId: item.originalUrl,
+                initialTitle: item.title,
+                initialCoverUrl: item.thumbnailUrl,
+              ),
+            ),
+          );
+        } else {
+          _showItemActionSheet(item);
+        }
+      },
+      onLongPress: () => _showItemActionSheet(item),
       child: Container(
         decoration: BoxDecoration(
           color: theme.cardBgColor,
@@ -515,7 +633,9 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    item.category.isNotEmpty ? item.category : widget.plugin.name,
+                    item.description.isNotEmpty
+                        ? item.description
+                        : (item.category.isNotEmpty ? item.category : widget.plugin.name),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

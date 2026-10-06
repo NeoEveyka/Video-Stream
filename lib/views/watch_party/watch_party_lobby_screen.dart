@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import '../../models/link_model.dart';
 import '../../providers/auth_provider.dart';
-import '../../providers/link_provider.dart';
 import '../../providers/watch_party_provider.dart';
 import '../../utils/constants.dart';
 import 'watch_party_room_screen.dart';
+import 'widgets/watch_party_lobby_media_picker_sheet.dart';
 
 class WatchPartyLobbyScreen extends StatefulWidget {
   final String? prefillUrl;
@@ -96,7 +95,7 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
         _detectedUrlColor = const Color(0xFF8B5CF6);
         _detectedUrlIcon = Icons.language_rounded;
       } else {
-        _detectedUrlType = 'Custom Link';
+        _detectedUrlType = 'Custom Stream Link';
         _detectedUrlColor = const Color(0xFFF59E0B);
         _detectedUrlIcon = Icons.link_rounded;
       }
@@ -148,7 +147,7 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
         MaterialPageRoute(builder: (_) => const WatchPartyRoomScreen()),
       );
     } else if (mounted) {
-      _showToast('Room not found or expired. Check the PIN with host!', isError: true);
+      _showToast('Room not found or expired. Check PIN with host!', isError: true);
     }
   }
 
@@ -192,285 +191,22 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
     );
   }
 
-  void _showSavedLinksPicker(BuildContext context) {
-    final linkProvider = context.read<LinkProvider>();
-    final List<LinkModel> items = [
-      ...linkProvider.savedLinks,
-      ...linkProvider.watchHistoryLinks,
-    ];
-
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: const Color(0xFF0F172A),
-      isScrollControlled: true,
-      barrierColor: Colors.black87,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      builder: (ctx) {
-        String searchQuery = '';
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            final filteredItems = items.where((link) {
-              if (searchQuery.isEmpty) return true;
-              final q = searchQuery.toLowerCase();
-              return link.title.toLowerCase().contains(q) ||
-                  link.originalUrl.toLowerCase().contains(q);
-            }).toList();
-
-            return DraggableScrollableSheet(
-              initialChildSize: 0.7,
-              maxChildSize: 0.9,
-              minChildSize: 0.45,
-              expand: false,
-              builder: (_, scrollCtrl) {
-                return Column(
-                  children: [
-                    const SizedBox(height: 12),
-                    // Drag Pill
-                    Container(
-                      width: 44,
-                      height: 5,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Sheet Header
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF8B5CF6).withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: const Color(0xFF8B5CF6).withValues(alpha: 0.35),
-                              ),
-                            ),
-                            child: const Icon(
-                              Icons.video_collection_rounded,
-                              color: Color(0xFFA78BFA),
-                              size: 20,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Select from Library',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              Text(
-                                '${filteredItems.length} streams available',
-                                style: TextStyle(
-                                  color: AppColors.textMuted,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const Spacer(),
-                          IconButton(
-                            onPressed: () => Navigator.pop(ctx),
-                            icon: Container(
-                              padding: const EdgeInsets.all(4),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.08),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(Icons.close_rounded, color: Colors.white70, size: 18),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Search Input in Bottom Sheet
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF1E293B),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-                        ),
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.search_rounded, color: Colors.white38, size: 18),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: TextField(
-                                style: const TextStyle(color: Colors.white, fontSize: 13),
-                                decoration: const InputDecoration(
-                                  hintText: 'Search saved links or history...',
-                                  hintStyle: TextStyle(color: Colors.white38, fontSize: 13),
-                                  border: InputBorder.none,
-                                  isDense: true,
-                                  contentPadding: EdgeInsets.symmetric(vertical: 12),
-                                ),
-                                onChanged: (val) {
-                                  setModalState(() {
-                                    searchQuery = val;
-                                  });
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Divider(height: 1, color: Colors.white.withValues(alpha: 0.08)),
-
-                    // Videos List
-                    Expanded(
-                      child: filteredItems.isEmpty
-                          ? Center(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.video_library_outlined,
-                                    size: 48,
-                                    color: Colors.white.withValues(alpha: 0.2),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    'No matching videos found',
-                                    style: TextStyle(
-                                      color: AppColors.textMuted,
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            )
-                          : ListView.separated(
-                              controller: scrollCtrl,
-                              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                              itemCount: filteredItems.length,
-                              separatorBuilder: (context, index) => const SizedBox(height: 10),
-                              itemBuilder: (context, idx) {
-                                final link = filteredItems[idx];
-                                return InkWell(
-                                  onTap: () {
-                                    setState(() {
-                                      _urlController.text =
-                                          link.extractedMp4Url ?? link.originalUrl;
-                                      _titleController.text = link.title;
-                                      _detectUrlType(_urlController.text);
-                                    });
-                                    Navigator.pop(ctx);
-                                  },
-                                  borderRadius: BorderRadius.circular(16),
-                                  child: Container(
-                                    padding: const EdgeInsets.all(12),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF1E293B).withValues(alpha: 0.7),
-                                      borderRadius: BorderRadius.circular(16),
-                                      border: Border.all(
-                                        color: Colors.white.withValues(alpha: 0.08),
-                                      ),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Container(
-                                          width: 48,
-                                          height: 48,
-                                          decoration: BoxDecoration(
-                                            borderRadius: BorderRadius.circular(12),
-                                            gradient: const LinearGradient(
-                                              colors: [Color(0xFF8B5CF6), Color(0xFF3B82F6)],
-                                              begin: Alignment.topLeft,
-                                              end: Alignment.bottomRight,
-                                            ),
-                                          ),
-                                          child: const Icon(
-                                            Icons.play_arrow_rounded,
-                                            color: Colors.white,
-                                            size: 26,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                link.title.isNotEmpty
-                                                    ? link.title
-                                                    : 'Untitled Stream',
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 13.5,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                              const SizedBox(height: 4),
-                                              Text(
-                                                link.originalUrl,
-                                                style: TextStyle(
-                                                  color: AppColors.textMuted,
-                                                  fontSize: 11.5,
-                                                ),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 6,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFF8B5CF6).withValues(alpha: 0.2),
-                                            borderRadius: BorderRadius.circular(10),
-                                            border: Border.all(
-                                              color: const Color(0xFF8B5CF6).withValues(alpha: 0.4),
-                                            ),
-                                          ),
-                                          child: const Text(
-                                            'Use',
-                                            style: TextStyle(
-                                              color: Color(0xFFA78BFA),
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                    ),
-                  ],
-                );
-              },
-            );
-          },
-        );
-      },
-    );
+  Future<void> _openMediaLibraryPicker() async {
+    final selected = await showWatchPartyLobbyMediaPicker(context);
+    if (selected != null && mounted) {
+      setState(() {
+        _urlController.text = selected.url;
+        if (selected.title.isNotEmpty) {
+          _titleController.text = selected.title;
+        }
+        _detectUrlType(selected.url);
+      });
+      _showToast(
+        selected.title.isNotEmpty
+            ? 'Loaded: ${selected.title}'
+            : 'Stream URL loaded from library!',
+      );
+    }
   }
 
   @override
@@ -487,21 +223,21 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                 constraints: const BoxConstraints(maxWidth: 860),
                 child: SingleChildScrollView(
                   physics: const BouncingScrollPhysics(),
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // 1. Structured Hero Banner
                       _buildHeroBanner(),
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 14),
 
                       // 2. High-Tech Segmented Tab Switcher
                       _buildSegmentedSwitcher(),
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 14),
 
                       // 3. Dynamic Host or Join Form
                       AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 280),
+                        duration: const Duration(milliseconds: 260),
                         switchInCurve: Curves.easeOutCubic,
                         switchOutCurve: Curves.easeInCubic,
                         child: _selectedTabIndex == 0
@@ -515,11 +251,11 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                               ),
                       ),
 
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 18),
 
                       // 4. How It Works Timeline Guide
                       _buildHowItWorksCard(),
-                      const SizedBox(height: 28),
+                      const SizedBox(height: 20),
                     ],
                   ),
                 ),
@@ -535,26 +271,26 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
       elevation: 0,
       centerTitle: true,
       leading: Padding(
-        padding: const EdgeInsets.only(left: 16, top: 8, bottom: 8),
+        padding: const EdgeInsets.only(left: 14, top: 8, bottom: 8),
         child: InkWell(
           onTap: () => Navigator.of(context).pop(),
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(12),
           child: Container(
             decoration: BoxDecoration(
               color: const Color(0xFF1E293B).withValues(alpha: 0.8),
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(12),
               border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
             ),
             child: const Icon(
               Icons.arrow_back_ios_new_rounded,
               color: Colors.white,
-              size: 16,
+              size: 15,
             ),
           ),
         ),
       ),
       title: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: [
@@ -562,31 +298,30 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
               const Color(0xFFEC4899).withValues(alpha: 0.2),
             ],
           ),
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: const Color(0xFF8B5CF6).withValues(alpha: 0.45),
-            width: 1.2,
+            width: 1.1,
           ),
           boxShadow: [
             BoxShadow(
               color: const Color(0xFF8B5CF6).withValues(alpha: 0.2),
-              blurRadius: 12,
-              spreadRadius: 0,
+              blurRadius: 10,
             ),
           ],
         ),
         child: const Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('🎬', style: TextStyle(fontSize: 15)),
-            SizedBox(width: 8),
+            Text('🎬', style: TextStyle(fontSize: 14)),
+            SizedBox(width: 6),
             Text(
               'Watch Party',
               style: TextStyle(
                 color: Colors.white,
-                fontSize: 15,
+                fontSize: 14,
                 fontWeight: FontWeight.bold,
-                letterSpacing: 0.4,
+                letterSpacing: 0.3,
               ),
             ),
           ],
@@ -594,23 +329,23 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
       ),
       actions: [
         Padding(
-          padding: const EdgeInsets.only(right: 16, top: 8, bottom: 8),
+          padding: const EdgeInsets.only(right: 14, top: 8, bottom: 8),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
             decoration: BoxDecoration(
               color: const Color(0xFF10B981).withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(10),
               border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.3)),
             ),
             child: const Row(
               children: [
-                Icon(Icons.wifi_tethering_rounded, color: Color(0xFF10B981), size: 14),
-                SizedBox(width: 5),
+                Icon(Icons.wifi_tethering_rounded, color: Color(0xFF10B981), size: 13),
+                SizedBox(width: 4),
                 Text(
                   'P2P Ready',
                   style: TextStyle(
                     color: Color(0xFF10B981),
-                    fontSize: 11,
+                    fontSize: 10.5,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -628,7 +363,7 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            padding: const EdgeInsets.all(22),
+            padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: const Color(0xFF131B2E),
@@ -639,7 +374,7 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
               boxShadow: [
                 BoxShadow(
                   color: const Color(0xFF8B5CF6).withValues(alpha: 0.3),
-                  blurRadius: 24,
+                  blurRadius: 20,
                   spreadRadius: 2,
                 ),
               ],
@@ -649,19 +384,19 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
               strokeWidth: 3,
             ),
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 20),
           const Text(
             'Creating Synchronized Room...',
             style: TextStyle(
               color: Colors.white,
               fontWeight: FontWeight.bold,
-              fontSize: 16,
+              fontSize: 15,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
             'Initializing WebRTC audio & live video signaling',
-            style: TextStyle(color: AppColors.textMuted, fontSize: 13),
+            style: TextStyle(color: AppColors.textMuted, fontSize: 12),
           ),
         ],
       ),
@@ -681,44 +416,44 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: const Color(0xFF8B5CF6).withValues(alpha: 0.35),
-          width: 1.2,
+          color: const Color(0xFF8B5CF6).withValues(alpha: 0.3),
+          width: 1.1,
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF8B5CF6).withValues(alpha: 0.15),
-            blurRadius: 20,
-            offset: const Offset(0, 6),
+            color: const Color(0xFF8B5CF6).withValues(alpha: 0.12),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.all(7),
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
                     colors: [Color(0xFF8B5CF6), Color(0xFFEC4899)],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(10),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFF8B5CF6).withValues(alpha: 0.4),
-                      blurRadius: 8,
+                      color: const Color(0xFF8B5CF6).withValues(alpha: 0.35),
+                      blurRadius: 6,
                     ),
                   ],
                 ),
-                child: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 18),
+                child: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 16),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               const Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -727,17 +462,17 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                       'Stream Together In Perfect Sync',
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: 15.5,
+                        fontSize: 14.5,
                         fontWeight: FontWeight.bold,
                         letterSpacing: 0.2,
                       ),
                     ),
                     SizedBox(height: 2),
                     Text(
-                      'Zero-lag multi-user playback & low-latency audio',
+                      'Zero-lag multi-user playback & low-latency voice audio',
                       style: TextStyle(
                         color: Color(0xFF94A3B8),
-                        fontSize: 11.5,
+                        fontSize: 11,
                       ),
                     ),
                   ],
@@ -745,7 +480,7 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
 
           // 3 Feature Badges Row
           Row(
@@ -755,13 +490,13 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                 label: '100% Synced',
                 color: const Color(0xFF10B981),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               _buildHeroFeatureChip(
                 icon: Icons.phone_in_talk_rounded,
-                label: 'Free Voice Call',
+                label: 'Voice Chat',
                 color: const Color(0xFF38BDF8),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               _buildHeroFeatureChip(
                 icon: Icons.chat_bubble_rounded,
                 label: 'Live Chat',
@@ -781,27 +516,30 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
   }) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
+        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
         decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: color.withValues(alpha: 0.28)),
+          color: color.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: color.withValues(alpha: 0.25)),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: color, size: 13),
-            const SizedBox(width: 5),
+            Icon(icon, color: color, size: 12),
+            const SizedBox(width: 4),
             Flexible(
-              child: Text(
-                label,
-                style: TextStyle(
-                  color: color,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.bold,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.center,
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  maxLines: 1,
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
               ),
             ),
           ],
@@ -813,13 +551,13 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
   // 2. High-Tech Segmented Tab Switcher
   Widget _buildSegmentedSwitcher() {
     return Container(
-      height: 54,
+      height: 48,
       decoration: BoxDecoration(
         color: const Color(0xFF131B2E),
-        borderRadius: BorderRadius.circular(27),
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
       ),
-      padding: const EdgeInsets.all(4),
+      padding: const EdgeInsets.all(3),
       child: Row(
         children: [
           Expanded(
@@ -853,7 +591,7 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
       onTap: onTap,
       behavior: HitTestBehavior.translucent,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
+        duration: const Duration(milliseconds: 200),
         curve: Curves.easeOutCubic,
         decoration: BoxDecoration(
           gradient: isSelected
@@ -863,13 +601,13 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                   end: Alignment.bottomRight,
                 )
               : null,
-          borderRadius: BorderRadius.circular(23),
+          borderRadius: BorderRadius.circular(21),
           boxShadow: isSelected
               ? [
                   BoxShadow(
-                    color: const Color(0xFF8B5CF6).withValues(alpha: 0.45),
-                    blurRadius: 14,
-                    offset: const Offset(0, 3),
+                    color: const Color(0xFF8B5CF6).withValues(alpha: 0.4),
+                    blurRadius: 10,
+                    offset: const Offset(0, 2),
                   ),
                 ]
               : null,
@@ -880,15 +618,15 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
           children: [
             Icon(
               icon,
-              size: 15,
+              size: 14,
               color: isSelected ? Colors.white : const Color(0xFF94A3B8),
             ),
-            const SizedBox(width: 7),
+            const SizedBox(width: 6),
             Text(
               title,
               style: TextStyle(
                 color: isSelected ? Colors.white : const Color(0xFF94A3B8),
-                fontSize: 13,
+                fontSize: 12.5,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
                 letterSpacing: 0.2,
               ),
@@ -902,10 +640,10 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
   // 3A. Host Party Section
   Widget _buildHostSection() {
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: const Color(0xFF131B2E).withValues(alpha: 0.8),
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(
           color: Colors.white.withValues(alpha: 0.08),
         ),
@@ -913,69 +651,87 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Section Title + Pick From Saved Chip
+          // Section Title + Pick From Library (Responsive layout to avoid overflow)
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  Container(
-                    width: 3,
-                    height: 14,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF8B5CF6),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  const Text(
-                    'STREAM SOURCE URL',
-                    style: TextStyle(
-                      color: Color(0xFF94A3B8),
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.8,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEF4444).withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: const Text(
-                      'Required',
-                      style: TextStyle(
-                        color: Color(0xFFF87171),
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.bold,
+              // Left: Title indicator & label
+              Flexible(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 3,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF8B5CF6),
+                        borderRadius: BorderRadius.circular(2),
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 6),
+                    const Flexible(
+                      child: Text(
+                        'STREAM SOURCE',
+                        style: TextStyle(
+                          color: Color(0xFF94A3B8),
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.6,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEF4444).withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                      child: const Text(
+                        'Req',
+                        style: TextStyle(
+                          color: Color(0xFFF87171),
+                          fontSize: 9,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
+
+              const SizedBox(width: 6),
+
+              // Right: Pick from Library Button
               InkWell(
-                onTap: () => _showSavedLinksPicker(context),
+                onTap: _openMediaLibraryPicker,
                 borderRadius: BorderRadius.circular(10),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4.5),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF8B5CF6).withValues(alpha: 0.15),
+                    gradient: LinearGradient(
+                      colors: [
+                        const Color(0xFF8B5CF6).withValues(alpha: 0.25),
+                        const Color(0xFF6366F1).withValues(alpha: 0.25),
+                      ],
+                    ),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
-                      color: const Color(0xFF8B5CF6).withValues(alpha: 0.35),
+                      color: const Color(0xFF8B5CF6).withValues(alpha: 0.4),
                     ),
                   ),
                   child: const Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.video_library_rounded, size: 13, color: Color(0xFFA78BFA)),
-                      SizedBox(width: 5),
+                      Icon(Icons.video_library_rounded, size: 12, color: Color(0xFFA78BFA)),
+                      SizedBox(width: 4),
                       Text(
-                        'Pick from Library',
+                        'Pick Library',
                         style: TextStyle(
                           color: Color(0xFFA78BFA),
-                          fontSize: 11,
+                          fontSize: 10.5,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -991,42 +747,42 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
           Container(
             decoration: BoxDecoration(
               color: const Color(0xFF0B0F19),
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(16),
               border: Border.all(
                 color: _detectedUrlType.isNotEmpty
-                    ? _detectedUrlColor.withValues(alpha: 0.6)
+                    ? _detectedUrlColor.withValues(alpha: 0.5)
                     : const Color(0xFF1E293B),
-                width: 1.2,
+                width: 1.1,
               ),
             ),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
             child: Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(8),
+                  padding: const EdgeInsets.all(7),
                   decoration: BoxDecoration(
                     color: const Color(0xFF1E293B),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(8),
                   ),
                   child: Icon(
                     Icons.link_rounded,
                     color: _detectedUrlType.isNotEmpty
                         ? _detectedUrlColor
                         : const Color(0xFFA78BFA),
-                    size: 18,
+                    size: 16,
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 Expanded(
                   child: TextField(
                     controller: _urlController,
-                    style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                    style: const TextStyle(color: Colors.white, fontSize: 13),
                     onChanged: _detectUrlType,
                     decoration: InputDecoration(
-                      hintText: 'Paste YouTube, MP4, HLS (.m3u8) link...',
+                      hintText: 'Paste YouTube, MP4, HLS (.m3u8)...',
                       hintStyle: TextStyle(
                         color: Colors.white.withValues(alpha: 0.35),
-                        fontSize: 12.5,
+                        fontSize: 12,
                       ),
                       border: InputBorder.none,
                       isDense: true,
@@ -1041,7 +797,7 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                         color: Colors.white.withValues(alpha: 0.1),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(Icons.clear_rounded, color: Colors.white70, size: 14),
+                      child: const Icon(Icons.clear_rounded, color: Colors.white70, size: 13),
                     ),
                     onPressed: () {
                       _urlController.clear();
@@ -1049,7 +805,7 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                     },
                   ),
                 IconButton(
-                  icon: const Icon(Icons.content_paste_rounded, color: Color(0xFFA78BFA), size: 18),
+                  icon: const Icon(Icons.content_paste_rounded, color: Color(0xFFA78BFA), size: 16),
                   tooltip: 'Paste from clipboard',
                   onPressed: () async {
                     final data = await Clipboard.getData('text/plain');
@@ -1065,25 +821,25 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
 
           // Detected URL Type Pill
           if (_detectedUrlType.isNotEmpty) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
                   decoration: BoxDecoration(
                     color: _detectedUrlColor.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: _detectedUrlColor.withValues(alpha: 0.35)),
                   ),
                   child: Row(
                     children: [
-                      Icon(_detectedUrlIcon, color: _detectedUrlColor, size: 13),
-                      const SizedBox(width: 6),
+                      Icon(_detectedUrlIcon, color: _detectedUrlColor, size: 12),
+                      const SizedBox(width: 5),
                       Text(
                         'Format: $_detectedUrlType',
                         style: TextStyle(
                           color: _detectedUrlColor,
-                          fontSize: 11.5,
+                          fontSize: 10.5,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -1095,14 +851,14 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
           ],
 
           // Quick Presets Chip List
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           Row(
             children: [
               Text(
                 'Quick Presets:',
                 style: TextStyle(
                   color: AppColors.textMuted,
-                  fontSize: 11,
+                  fontSize: 10.5,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -1115,7 +871,7 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
             child: Row(
               children: _quickPresets.map((preset) {
                 return Padding(
-                  padding: const EdgeInsets.only(right: 8),
+                  padding: const EdgeInsets.only(right: 6),
                   child: InkWell(
                     onTap: () {
                       setState(() {
@@ -1124,23 +880,23 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                         _detectUrlType(_urlController.text);
                       });
                     },
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(10),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                       decoration: BoxDecoration(
                         color: const Color(0xFF0B0F19),
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(10),
                         border: Border.all(color: const Color(0xFF1E293B)),
                       ),
                       child: Row(
                         children: [
-                          Text(preset['icon']!, style: const TextStyle(fontSize: 12)),
-                          const SizedBox(width: 6),
+                          Text(preset['icon']!, style: const TextStyle(fontSize: 11)),
+                          const SizedBox(width: 5),
                           Text(
                             preset['title']!,
                             style: const TextStyle(
                               color: Color(0xFFCBD5E1),
-                              fontSize: 11.5,
+                              fontSize: 11,
                               fontWeight: FontWeight.w500,
                             ),
                           ),
@@ -1153,7 +909,7 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
             ),
           ),
 
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
 
           // Custom Title Input Box
           Row(
@@ -1166,66 +922,66 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               const Text(
                 'ROOM TITLE',
                 style: TextStyle(
                   color: Color(0xFF94A3B8),
-                  fontSize: 11.5,
+                  fontSize: 11,
                   fontWeight: FontWeight.bold,
-                  letterSpacing: 0.8,
+                  letterSpacing: 0.6,
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 5),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(5),
                 ),
                 child: const Text(
-                  'Optional',
+                  'Opt',
                   style: TextStyle(
                     color: Colors.white60,
-                    fontSize: 9.5,
+                    fontSize: 9,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Container(
             decoration: BoxDecoration(
               color: const Color(0xFF0B0F19),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: const Color(0xFF1E293B), width: 1.2),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFF1E293B), width: 1.1),
             ),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
             child: Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(8),
+                  padding: const EdgeInsets.all(7),
                   decoration: BoxDecoration(
                     color: const Color(0xFF1E293B),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(8),
                   ),
                   child: const Icon(
                     Icons.title_rounded,
                     color: Color(0xFF38BDF8),
-                    size: 18,
+                    size: 16,
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 Expanded(
                   child: TextField(
                     controller: _titleController,
-                    style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                    style: const TextStyle(color: Colors.white, fontSize: 13),
                     decoration: InputDecoration(
                       hintText: 'e.g. Anime Night 🍿 or Marvel Marathon 🦸‍♂️',
                       hintStyle: TextStyle(
                         color: Colors.white.withValues(alpha: 0.35),
-                        fontSize: 12.5,
+                        fontSize: 12,
                       ),
                       border: InputBorder.none,
                       isDense: true,
@@ -1236,19 +992,19 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
             ),
           ),
 
-          const SizedBox(height: 24),
+          const SizedBox(height: 18),
 
           // Primary Host Button
           SizedBox(
             width: double.infinity,
-            height: 54,
+            height: 48,
             child: ElevatedButton(
               onPressed: _handleCreateRoom,
               style: ElevatedButton.styleFrom(
                 padding: EdgeInsets.zero,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                elevation: 8,
-                shadowColor: const Color(0xFF8B5CF6).withValues(alpha: 0.5),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                elevation: 6,
+                shadowColor: const Color(0xFF8B5CF6).withValues(alpha: 0.4),
               ),
               child: Ink(
                 decoration: BoxDecoration(
@@ -1257,21 +1013,21 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
                   ),
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(16),
                 ),
                 child: const Center(
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.play_circle_filled_rounded, color: Colors.white, size: 22),
-                      SizedBox(width: 10),
+                      Icon(Icons.play_circle_filled_rounded, color: Colors.white, size: 20),
+                      SizedBox(width: 8),
                       Text(
                         'Create Room & Invite Friend',
                         style: TextStyle(
                           color: Colors.white,
-                          fontSize: 15,
+                          fontSize: 14,
                           fontWeight: FontWeight.bold,
-                          letterSpacing: 0.3,
+                          letterSpacing: 0.2,
                         ),
                       ),
                     ],
@@ -1290,10 +1046,10 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
     final code = _codeController.text;
 
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: const Color(0xFF131B2E).withValues(alpha: 0.8),
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(
           color: Colors.white.withValues(alpha: 0.08),
         ),
@@ -1311,26 +1067,26 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               const Text(
                 'ENTER 6-DIGIT ROOM PIN',
                 style: TextStyle(
                   color: Color(0xFF94A3B8),
-                  fontSize: 11.5,
+                  fontSize: 11,
                   fontWeight: FontWeight.bold,
-                  letterSpacing: 0.8,
+                  letterSpacing: 0.6,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Text(
             'Ask the room host for their 6-digit access PIN.',
-            style: TextStyle(color: AppColors.textMuted, fontSize: 12.5),
+            style: TextStyle(color: AppColors.textMuted, fontSize: 11.5),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
 
-          // Segmented 6-Digit PIN Display
+          // Segmented 6-Digit PIN Display (Fully Responsive Width)
           GestureDetector(
             onTap: () {
               FocusScope.of(context).requestFocus(_codeFocusNode);
@@ -1359,60 +1115,66 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                   ),
                 ),
 
-                // Stylized 6 PIN Boxes
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: List.generate(6, (index) {
-                    final isFilled = index < code.length;
-                    final isFocused = index == code.length && _codeFocusNode.hasFocus;
-                    final char = isFilled ? code[index] : '';
+                // Responsive 6 PIN Boxes
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final boxWidth = ((constraints.maxWidth - 40) / 6).clamp(38.0, 52.0);
 
-                    return AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      width: 46,
-                      height: 56,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0B0F19),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: isFocused
-                              ? const Color(0xFF8B5CF6)
-                              : isFilled
-                                  ? const Color(0xFF38BDF8)
-                                  : const Color(0xFF1E293B),
-                          width: isFocused || isFilled ? 1.8 : 1.2,
-                        ),
-                        boxShadow: isFocused
-                            ? [
-                                BoxShadow(
-                                  color: const Color(0xFF8B5CF6).withValues(alpha: 0.35),
-                                  blurRadius: 10,
-                                ),
-                              ]
-                            : null,
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        char.isNotEmpty ? char : (isFocused ? '|' : '•'),
-                        style: TextStyle(
-                          color: char.isNotEmpty
-                              ? Colors.white
-                              : isFocused
+                    return Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: List.generate(6, (index) {
+                        final isFilled = index < code.length;
+                        final isFocused = index == code.length && _codeFocusNode.hasFocus;
+                        final char = isFilled ? code[index] : '';
+
+                        return AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          width: boxWidth,
+                          height: 50,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0B0F19),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: isFocused
                                   ? const Color(0xFF8B5CF6)
-                                  : Colors.white24,
-                          fontSize: char.isNotEmpty ? 22 : 18,
-                          fontWeight: FontWeight.bold,
-                          fontFamily: 'monospace',
-                        ),
-                      ),
+                                  : isFilled
+                                      ? const Color(0xFF38BDF8)
+                                      : const Color(0xFF1E293B),
+                              width: isFocused || isFilled ? 1.6 : 1.1,
+                            ),
+                            boxShadow: isFocused
+                                ? [
+                                    BoxShadow(
+                                      color: const Color(0xFF8B5CF6).withValues(alpha: 0.3),
+                                      blurRadius: 8,
+                                    ),
+                                  ]
+                                : null,
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            char.isNotEmpty ? char : (isFocused ? '|' : '•'),
+                            style: TextStyle(
+                              color: char.isNotEmpty
+                                  ? Colors.white
+                                  : isFocused
+                                      ? const Color(0xFF8B5CF6)
+                                      : Colors.white24,
+                              fontSize: char.isNotEmpty ? 20 : 16,
+                              fontWeight: FontWeight.bold,
+                              fontFamily: 'monospace',
+                            ),
+                          ),
+                        );
+                      }),
                     );
-                  }),
+                  },
                 ),
               ],
             ),
           ),
 
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
 
           // Quick Paste PIN Button
           Center(
@@ -1432,24 +1194,24 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                   }
                 }
               },
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(10),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
                   color: const Color(0xFF1E293B),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
                 ),
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.content_paste_rounded, color: Color(0xFFA78BFA), size: 14),
-                    SizedBox(width: 6),
+                    Icon(Icons.content_paste_rounded, color: Color(0xFFA78BFA), size: 13),
+                    SizedBox(width: 5),
                     Text(
                       'Paste PIN from Clipboard',
                       style: TextStyle(
                         color: Color(0xFFA78BFA),
-                        fontSize: 12,
+                        fontSize: 11.5,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -1459,19 +1221,19 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
             ),
           ),
 
-          const SizedBox(height: 24),
+          const SizedBox(height: 18),
 
           // Primary Join Button
           SizedBox(
             width: double.infinity,
-            height: 54,
+            height: 48,
             child: ElevatedButton(
               onPressed: _handleJoinRoom,
               style: ElevatedButton.styleFrom(
                 padding: EdgeInsets.zero,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                elevation: 8,
-                shadowColor: const Color(0xFF10B981).withValues(alpha: 0.4),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                elevation: 6,
+                shadowColor: const Color(0xFF10B981).withValues(alpha: 0.35),
               ),
               child: Ink(
                 decoration: BoxDecoration(
@@ -1480,21 +1242,21 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
                   ),
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(16),
                 ),
                 child: const Center(
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.login_rounded, color: Colors.white, size: 20),
-                      SizedBox(width: 8),
+                      Icon(Icons.login_rounded, color: Colors.white, size: 18),
+                      SizedBox(width: 7),
                       Text(
                         'Join Watch Party 🚀',
                         style: TextStyle(
                           color: Colors.white,
-                          fontSize: 15,
+                          fontSize: 14,
                           fontWeight: FontWeight.bold,
-                          letterSpacing: 0.3,
+                          letterSpacing: 0.2,
                         ),
                       ),
                     ],
@@ -1511,10 +1273,10 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
   // 4. Structured How It Works Timeline Guide
   Widget _buildHowItWorksCard() {
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: const Color(0xFF101726).withValues(alpha: 0.7),
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
       ),
       child: Column(
@@ -1522,34 +1284,34 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
         children: [
           const Row(
             children: [
-              Text('💡', style: TextStyle(fontSize: 16)),
-              SizedBox(width: 8),
+              Text('💡', style: TextStyle(fontSize: 15)),
+              SizedBox(width: 6),
               Text(
                 'HOW WATCH PARTY WORKS',
                 style: TextStyle(
                   color: Color(0xFF94A3B8),
-                  fontSize: 12,
+                  fontSize: 11,
                   fontWeight: FontWeight.bold,
-                  letterSpacing: 0.8,
+                  letterSpacing: 0.6,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           _buildStructuredStepRow(
             stepNum: '01',
             title: 'Create or Join Room',
-            subtitle: 'Host pastes any stream link, or guest enters a 6-digit room PIN.',
+            subtitle: 'Host pastes any stream link or selects from library, or guest enters PIN.',
             color: const Color(0xFF8B5CF6),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           _buildStructuredStepRow(
             stepNum: '02',
             title: 'Auto-Synchronized Stream',
             subtitle: 'Play, pause, seek, and buffer events stay 100% in sync for everyone.',
             color: const Color(0xFF38BDF8),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           _buildStructuredStepRow(
             stepNum: '03',
             title: 'HD Voice & Live Reactions',
@@ -1575,19 +1337,19 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
         Column(
           children: [
             Container(
-              width: 30,
-              height: 30,
+              width: 26,
+              height: 26,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: color.withValues(alpha: 0.15),
-                border: Border.all(color: color.withValues(alpha: 0.5), width: 1.5),
+                border: Border.all(color: color.withValues(alpha: 0.5), width: 1.2),
               ),
               child: Center(
                 child: Text(
                   stepNum,
                   style: TextStyle(
                     color: color,
-                    fontSize: 11,
+                    fontSize: 10.5,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -1595,15 +1357,15 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
             ),
             if (!isLast) ...[
               Container(
-                width: 1.5,
-                height: 18,
-                margin: const EdgeInsets.symmetric(vertical: 3),
+                width: 1.2,
+                height: 14,
+                margin: const EdgeInsets.symmetric(vertical: 2),
                 color: color.withValues(alpha: 0.25),
               ),
             ],
           ],
         ),
-        const SizedBox(width: 14),
+        const SizedBox(width: 10),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1612,17 +1374,17 @@ class _WatchPartyLobbyScreenState extends State<WatchPartyLobbyScreen> {
                 title,
                 style: const TextStyle(
                   color: Colors.white,
-                  fontSize: 13.5,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 1),
               Text(
                 subtitle,
                 style: const TextStyle(
                   color: Color(0xFF94A3B8),
-                  fontSize: 12,
-                  height: 1.35,
+                  fontSize: 11,
+                  height: 1.3,
                 ),
               ),
             ],

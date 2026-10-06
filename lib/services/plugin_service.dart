@@ -11,6 +11,8 @@ import '../services/watch_history_service.dart';
 import '../services/cloudflare_db_service.dart';
 import '../services/extractors/models/extraction_result.dart';
 import '../views/player/video_player_screen.dart';
+import 'domain_resolver_service.dart';
+import 'hotpic_service.dart';
 
 /// Central Core Service for Dynamic Community Plugins & Extensible Git Repositories
 class PluginService {
@@ -18,7 +20,7 @@ class PluginService {
   PluginService._internal();
 
   static const String officialRepoUrl =
-      'https://raw.githubusercontent.com/Rohanbania009/HeyEV-Plugins/main/repo.json';
+      'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/repo.json';
 
   static const String _installedPluginsKey = 'heyev_installed_plugins_v1';
   static const String _repositoriesKey = 'heyev_plugin_repositories_v1';
@@ -108,9 +110,9 @@ class PluginService {
         description: 'Streams latest Bollywood, Hollywood & South Hindi Dubbed movies & web series.',
         author: 'Stream Community',
         type: PluginType.moviesScraper,
-        iconUrl: 'https://raw.githubusercontent.com/Rohanbania009/HeyEV-Plugins/main/assets/hdhub.png',
-        downloadUrl: 'https://raw.githubusercontent.com/Rohanbania009/HeyEV-Plugins/main/plugins/hdhub4u_provider.json',
-        sourceUrl: 'https://github.com/Rohanbania009/HeyEV-Plugins',
+        iconUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/assets/hdhub.png',
+        downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/hdhub4u_provider.json',
+        sourceUrl: 'https://github.com/NeoEveyka/HeyEV-Plugins',
         supportedDomains: ['hdhub4u.tv', 'hdhub4u.bi', 'hdhub4u.ms', 'hdhub4u.mom', 'hubcloud.club'],
         isEnabled: true,
         isInstalled: true,
@@ -142,9 +144,9 @@ class PluginService {
         description: 'Watch 100+ Live Indian TV channels including News, Entertainment, Music & Sports.',
         author: 'IPTV Org / Community',
         type: PluginType.iptv,
-        iconUrl: 'https://raw.githubusercontent.com/Rohanbania009/HeyEV-Plugins/main/assets/iptv.png',
-        downloadUrl: 'https://raw.githubusercontent.com/Rohanbania009/HeyEV-Plugins/main/plugins/livetv_india_provider.json',
-        sourceUrl: 'https://github.com/Rohanbania009/HeyEV-Plugins',
+        iconUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/assets/iptv.png',
+        downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/livetv_india_provider.json',
+        sourceUrl: 'https://github.com/NeoEveyka/HeyEV-Plugins',
         supportedDomains: ['iptv-org.github.io'],
         isEnabled: true,
         isInstalled: true,
@@ -153,7 +155,7 @@ class PluginService {
             'https://iptv-org.github.io/iptv/countries/in.m3u',
             'https://raw.githubusercontent.com/iptv-org/iptv/master/streams/in.m3u',
             'https://iptv-org.github.io/iptv/languages/hin.m3u',
-            'https://raw.githubusercontent.com/Rohanbania009/HeyEV-Plugins/main/plugins/livetv_channels.m3u',
+            'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/livetv_channels.m3u',
           ],
         },
       ),
@@ -165,8 +167,8 @@ class PluginService {
         author: 'Open Community',
         type: PluginType.videoExtractor,
         iconUrl: 'https://static1.dmcdn.net/images/neon/favicons/favicon-32x32.png',
-        downloadUrl: 'https://raw.githubusercontent.com/Rohanbania009/HeyEV-Plugins/main/plugins/dailymotion_provider.json',
-        sourceUrl: 'https://github.com/Rohanbania009/HeyEV-Plugins',
+        downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/dailymotion_provider.json',
+        sourceUrl: 'https://github.com/NeoEveyka/HeyEV-Plugins',
         supportedDomains: ['dailymotion.com', 'dai.ly'],
         isEnabled: true,
         isInstalled: true,
@@ -184,8 +186,8 @@ class PluginService {
         author: 'Archive.org Community',
         type: PluginType.websiteScraper,
         iconUrl: 'https://archive.org/images/glogo.png',
-        downloadUrl: 'https://raw.githubusercontent.com/Rohanbania009/HeyEV-Plugins/main/plugins/archiveorg_provider.json',
-        sourceUrl: 'https://github.com/Rohanbania009/HeyEV-Plugins',
+        downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/archiveorg_provider.json',
+        sourceUrl: 'https://github.com/NeoEveyka/HeyEV-Plugins',
         supportedDomains: ['archive.org'],
         isEnabled: true,
         isInstalled: true,
@@ -199,6 +201,47 @@ class PluginService {
       ),
     ]);
   }
+
+  static const PluginModel hotpicOfficialPlugin = PluginModel(
+    id: 'com.community.hotpic',
+    name: 'HotPic Albums & Streams',
+    version: '1.0.0',
+    description: 'Browse, search, extract and stream full photo and video albums from HotPic with high-res media player.',
+    author: 'HotPic Community',
+    type: PluginType.websiteScraper,
+    iconUrl: 'https://hotpic2.cc/assets/img/logo/hotpic-logo-new.svg',
+    downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/hotpic_provider.json',
+    sourceUrl: 'https://hotpic2.cc',
+    supportedDomains: [
+      'hotpic2.cc',
+      'hotpic.cc',
+      'hotpic1.cc',
+      'hotpic.me',
+      'kiwi99.space',
+      'kiwi100.space',
+      'kiwi101.space',
+      'kiwi102.space'
+    ],
+    isEnabled: true,
+    isInstalled: false,
+    config: {
+      'baseUrl': 'https://hotpic2.cc',
+      'catalogEndpoint': 'https://hotpic2.cc/nsfw/{page}',
+      'searchEndpoint': 'https://hotpic2.cc/search/{query}/{page}',
+      'categories': [
+        'All Albums',
+        'Trending',
+        'Week Trending',
+        'Most Viewed',
+        'Desi',
+        'Indian',
+        'Bhabhi',
+        'Videos Only',
+        'Cartoons',
+        'Photos',
+      ],
+    },
+  );
 
   Future<void> _saveInstalledPlugins() async {
     try {
@@ -305,6 +348,17 @@ class PluginService {
       }
     }
 
+    // Ensure official HotPic plugin is always present in catalog/store
+    if (!map.containsKey('com.community.hotpic')) {
+      final installedIndex = _installedPlugins.indexWhere((ip) => ip.id == 'com.community.hotpic');
+      final isInst = installedIndex != -1;
+      final installed = isInst ? _installedPlugins[installedIndex] : null;
+      map['com.community.hotpic'] = hotpicOfficialPlugin.copyWith(
+        isInstalled: isInst,
+        isEnabled: installed?.isEnabled ?? true,
+      );
+    }
+
     // Merge any Admin Custom Plugins deployed via Cloudflare D1
     for (final acp in _adminCustomPlugins) {
       if (!map.containsKey(acp.id)) {
@@ -338,6 +392,22 @@ class PluginService {
 
     return list;
   }
+
+  /// Returns only currently ACTIVE (enabled and not blacklisted) installed plugins
+  List<PluginModel> get activePlugins =>
+      _installedPlugins.where((p) => p.isEnabled && !_blacklistedPluginIds.contains(p.id)).toList();
+
+  /// Returns only currently DISABLED installed plugins
+  List<PluginModel> get disabledPlugins =>
+      _installedPlugins.where((p) => !p.isEnabled && !_blacklistedPluginIds.contains(p.id)).toList();
+
+  /// Checks if a plugin is currently installed, active, and safe
+  bool isPluginActive(String id) =>
+      _installedPlugins.any((p) => p.id == id && p.isEnabled && !_blacklistedPluginIds.contains(p.id));
+
+  /// Checks if a plugin is installed locally
+  bool isPluginInstalled(String id) =>
+      _installedPlugins.any((p) => p.id == id && p.isInstalled);
 
   // ── Plugin Installation & Control ─────────────────────────────────────────
 
@@ -464,11 +534,34 @@ class PluginService {
   }
 
   Future<ExtractionResult?> _executePluginExtraction(PluginModel plugin, String targetUrl) async {
+    // 0. If disabled or blacklisted, NEVER execute
+    if (!plugin.isEnabled || _blacklistedPluginIds.contains(plugin.id)) {
+      return null;
+    }
+
     final cfg = plugin.config;
     final extractType = (cfg['extractType'] ?? 'api').toString().toLowerCase();
 
+    // Direct Video Link Fast-Path
+    final targetLower = targetUrl.toLowerCase().split('?').first;
+    if (targetLower.endsWith('.mp4') ||
+        targetLower.endsWith('.m3u8') ||
+        targetLower.endsWith('.mkv') ||
+        targetLower.endsWith('.webm')) {
+      final fileName = targetUrl.split('/').last.split('?').first;
+      return ExtractionResult(
+        success: true,
+        title: fileName.isNotEmpty ? fileName : plugin.name,
+        thumbnailUrl: plugin.iconUrl,
+        extractedMp4Url: targetUrl,
+        category: plugin.type.displayName,
+        headers: cfg['headers'] is Map ? Map<String, String>.from(cfg['headers']) : null,
+        message: "Direct stream via ${plugin.name}",
+      );
+    }
+
     // 1. Dailymotion built-in plugin engine rule
-    if (plugin.id == 'com.community.dailymotion' || extractType == 'dailymotion') {
+    if (plugin.id == 'com.community.dailymotion' || extractType == 'dailymotion' || targetUrl.contains('dailymotion.com') || targetUrl.contains('dai.ly')) {
       final idMatch = RegExp(r'(?:video/|dai\.ly/)([a-zA-Z0-9]+)').firstMatch(targetUrl);
       final videoId = idMatch?.group(1);
       if (videoId != null && videoId.isNotEmpty) {
@@ -498,6 +591,22 @@ class PluginService {
                 stream = autoList.first['url'] ?? '';
               }
             }
+          }
+
+          // Fallback: Embed page scraping
+          if (stream.isEmpty) {
+            try {
+              final embedUrl = 'https://www.dailymotion.com/embed/video/$videoId';
+              final embedRes = await http.get(Uri.parse(embedUrl), headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+              }).timeout(const Duration(seconds: 5));
+              if (embedRes.statusCode == 200) {
+                final hlsMatch = RegExp(r'"(https?://[^"]+\.m3u8[^"]*)"').firstMatch(embedRes.body);
+                if (hlsMatch != null) {
+                  stream = hlsMatch.group(1)!.replaceAll(r'\/', '/');
+                }
+              }
+            } catch (_) {}
           }
 
           if (stream.isNotEmpty) {
@@ -538,8 +647,90 @@ class PluginService {
       }
     }
 
-    // 3. Generic Declarative API / JSON Rule
-    if (extractType == 'api') {
+    // 2b. HotPic direct & album extractor rule
+    if (plugin.isHotPic ||
+        DomainResolverService.isHotPicUrl(targetUrl) ||
+        targetUrl.contains('hotpic')) {
+      try {
+        final detail = await HotPicService.instance.fetchAlbumDetail(targetUrl);
+        if (detail != null) {
+          final firstVideo = detail.videos.isNotEmpty ? detail.videos.first : null;
+          final firstImage = detail.images.isNotEmpty ? detail.images.first : null;
+          final streamUrl = firstVideo?.contentUrl ?? firstImage?.contentUrl ?? detail.album.url;
+          final thumbUrl = detail.album.coverUrl.isNotEmpty
+              ? detail.album.coverUrl
+              : (firstVideo?.thumbnailUrl ?? firstImage?.thumbnailUrl ?? '');
+
+          return ExtractionResult(
+            success: true,
+            title: detail.album.title,
+            thumbnailUrl: thumbUrl,
+            extractedMp4Url: firstVideo != null ? streamUrl : null,
+            category: "18+ / Adult",
+            headers: const {
+              'Referer': 'https://hotpic2.cc/',
+              'User-Agent':
+                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            },
+            message: "Extracted via HotPic (${detail.items.length} items)",
+          );
+        }
+      } catch (e) {
+        debugPrint("HotPic extraction rule error: $e");
+      }
+    }
+
+    // 3. Declarative Regex / HTML Stream Extractor Rule
+    final regexPattern = cfg['streamExtractionRegex']?.toString() ??
+        cfg['regex']?.toString() ??
+        (extractType == 'regex' ? cfg['pattern']?.toString() : null);
+
+    if (regexPattern != null && regexPattern.isNotEmpty) {
+      try {
+        final Map<String, String> headers = {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        };
+        if (cfg['headers'] is Map) {
+          headers.addAll(Map<String, String>.from(cfg['headers']));
+        }
+
+        final pageRes = await http.get(Uri.parse(targetUrl), headers: headers).timeout(const Duration(seconds: 7));
+        if (pageRes.statusCode == 200) {
+          final body = pageRes.body;
+          final reg = RegExp(regexPattern, caseSensitive: false);
+          final match = reg.firstMatch(body);
+          if (match != null) {
+            final streamUrl = (match.groupCount >= 1 ? match.group(1) : match.group(0))
+                ?.replaceAll(r'\/', '/')
+                .trim();
+
+            if (streamUrl != null && streamUrl.isNotEmpty) {
+              final titleMatch = RegExp(r'<title>(.*?)</title>', caseSensitive: false).firstMatch(body);
+              final ogTitleMatch = RegExp(r'<meta\s+property=["\x27]og:title["\x27]\s+content=["\x27](.*?)["\x27]', caseSensitive: false).firstMatch(body);
+              final pageTitle = ogTitleMatch?.group(1) ?? titleMatch?.group(1) ?? plugin.name;
+
+              final ogImageMatch = RegExp(r'<meta\s+property=["\x27]og:image["\x27]\s+content=["\x27](.*?)["\x27]', caseSensitive: false).firstMatch(body);
+              final pageThumb = ogImageMatch?.group(1) ?? plugin.iconUrl;
+
+              return ExtractionResult(
+                success: true,
+                title: pageTitle.replaceAll('&amp;', '&').trim(),
+                thumbnailUrl: pageThumb.trim(),
+                extractedMp4Url: streamUrl,
+                category: plugin.type.displayName,
+                headers: headers,
+                message: "Extracted via ${plugin.name}",
+              );
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint("Regex extraction attempt note: $e");
+      }
+    }
+
+    // 4. Generic Declarative API / JSON Rule
+    if (extractType == 'api' || cfg['streamEndpoint'] != null) {
       final endpoint = cfg['streamEndpoint']?.toString();
       if (endpoint != null && endpoint.isNotEmpty) {
         final resolvedUrl = endpoint.replaceAll('{url}', Uri.encodeComponent(targetUrl));
@@ -571,7 +762,7 @@ class PluginService {
 
   // ── Scraper Catalog & Content Engine ──────────────────────────────────────
 
-  /// Fetches media catalog from a website scraper or movies scraper plugin
+  /// Fetches media catalog from a website scraper, movies scraper or IPTV plugin
   Future<List<PluginMediaItem>> fetchCatalog(
     PluginModel plugin, {
     int page = 1,
@@ -579,7 +770,44 @@ class PluginService {
   }) async {
     final List<PluginMediaItem> items = [];
 
-    // 1. Internet Archive Catalog Engine
+    // 0. If disabled or blacklisted, NEVER fetch content
+    if (!plugin.isEnabled || _blacklistedPluginIds.contains(plugin.id)) {
+      return items;
+    }
+
+    final cfg = plugin.config;
+
+    // 1. Live TV / IPTV M3U Playlist Handling
+    if (plugin.isIptv || cfg['playlistUrls'] != null || (cfg['catalogEndpoint']?.toString().contains('.m3u') == true)) {
+      final List<String> playlistUrls = [];
+      if (cfg['playlistUrls'] is List) {
+        playlistUrls.addAll((cfg['playlistUrls'] as List).map((e) => e.toString()));
+      }
+      final catEp = cfg['catalogEndpoint']?.toString();
+      if (catEp != null && catEp.isNotEmpty && !playlistUrls.contains(catEp)) {
+        playlistUrls.add(catEp);
+      }
+
+      for (final pUrl in playlistUrls) {
+        try {
+          final res = await http.get(Uri.parse(pUrl)).timeout(const Duration(seconds: 8));
+          if (res.statusCode == 200 && res.body.contains('#EXTINF')) {
+            final parsed = _parseM3u(res.body, plugin);
+            items.addAll(parsed);
+            if (items.isNotEmpty) break;
+          }
+        } catch (e) {
+          debugPrint("IPTV playlist fetch error for $pUrl: $e");
+        }
+      }
+
+      if (category != 'All' && items.isNotEmpty) {
+        return items.where((it) => it.category.toLowerCase() == category.toLowerCase()).toList();
+      }
+      return items;
+    }
+
+    // 2. Internet Archive Catalog Engine
     if (plugin.id == 'org.community.archiveorg') {
       try {
         final url = 'https://archive.org/advancedsearch.php?q=mediatype%3Amovies&fl%5B%5D=identifier,title,description,downloads&sort%5B%5D=downloads+desc&rows=30&page=$page&output=json';
@@ -611,21 +839,73 @@ class PluginService {
       return items;
     }
 
-    // 2. Generic Declarative API Catalog Engine
-    final cfg = plugin.config;
+    // 2b. HotPic Albums & Media Scraper Engine
+    if (plugin.id == 'com.community.hotpic') {
+      try {
+        final albums = await HotPicService.instance.fetchAlbums(page: page, category: category);
+        for (final a in albums) {
+          items.add(PluginMediaItem(
+            id: 'hp_${a.id}',
+            pluginId: plugin.id,
+            title: a.title,
+            originalUrl: a.url,
+            streamUrl: a.url,
+            thumbnailUrl: a.coverUrl,
+            description: "${a.photosCount} Photos • ${a.videosCount} Videos • ${a.views} views",
+            category: a.hasVideo ? 'Videos' : 'Photos',
+          ));
+        }
+      } catch (e) {
+        debugPrint("HotPic plugin fetch error: $e");
+      }
+      return items;
+    }
+
+    // 3. Generic Declarative Catalog Engine (JSON API or HTML Webpage Scraper)
     final catalogEndpoint = cfg['catalogEndpoint']?.toString();
     if (catalogEndpoint != null && catalogEndpoint.isNotEmpty) {
       try {
         final finalUrl = catalogEndpoint
             .replaceAll('{page}', page.toString())
             .replaceAll('{category}', Uri.encodeComponent(category));
-        final res = await http.get(Uri.parse(finalUrl)).timeout(const Duration(seconds: 8));
+        final Map<String, String> headers = {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        };
+        if (cfg['headers'] is Map) {
+          headers.addAll(Map<String, String>.from(cfg['headers']));
+        }
+
+        final res = await http.get(Uri.parse(finalUrl), headers: headers).timeout(const Duration(seconds: 8));
         if (res.statusCode == 200) {
-          final data = jsonDecode(res.body);
-          final list = (data is List) ? data : (data['items'] ?? data['data'] ?? data['results'] as List? ?? []);
-          for (final item in list) {
-            if (item is Map) {
-              items.add(PluginMediaItem.fromJson(Map<String, dynamic>.from(item)));
+          final bodyText = res.body.trim();
+          if (bodyText.startsWith('{') || bodyText.startsWith('[')) {
+            final data = jsonDecode(bodyText);
+            final list = (data is List) ? data : (data['items'] ?? data['data'] ?? data['results'] as List? ?? []);
+            for (final item in list) {
+              if (item is Map) {
+                items.add(PluginMediaItem.fromJson(Map<String, dynamic>.from(item)));
+              }
+            }
+          } else {
+            // HTML Webpage Scraper fallback
+            final cardRegex = RegExp(
+              r'<a\s+[^>]*href=["\x27]([^"\x27]+)["\x27][^>]*>[\s\S]*?<img\s+[^>]*(?:src|data-src)=["\x27]([^"\x27]+)["\x27][^>]*>[\s\S]*?<(?:h2|h3|span|p)[^>]*>(.*?)<\/(?:h2|h3|span|p)>',
+              caseSensitive: false,
+            );
+            for (final m in cardRegex.allMatches(bodyText).take(30)) {
+              final link = m.group(1)?.trim() ?? '';
+              final img = m.group(2)?.trim() ?? '';
+              final rawTitle = m.group(3)?.replaceAll(RegExp(r'<[^>]*>'), '').trim() ?? '';
+              if (link.isNotEmpty && rawTitle.isNotEmpty) {
+                items.add(PluginMediaItem(
+                  id: '${plugin.id}_${items.length}_${link.hashCode.abs()}',
+                  pluginId: plugin.id,
+                  title: rawTitle,
+                  originalUrl: link.startsWith('http') ? link : '${cfg['baseUrl'] ?? ''}$link',
+                  thumbnailUrl: img.startsWith('http') ? img : '${cfg['baseUrl'] ?? ''}$img',
+                  category: category,
+                ));
+              }
             }
           }
         }
@@ -634,6 +914,64 @@ class PluginService {
       }
     }
 
+    return items;
+  }
+
+  /// Parses IPTV M3U Playlist lines into PluginMediaItem list
+  List<PluginMediaItem> _parseM3u(String content, PluginModel plugin) {
+    final List<PluginMediaItem> items = [];
+    final lines = const LineSplitter().convert(content);
+    String? currentTitle;
+    String? currentLogo;
+    String? currentGroup;
+
+    final logoReg = RegExp(r'tvg-logo="([^"]+)"', caseSensitive: false);
+    final groupReg = RegExp(r'group-title="([^"]+)"', caseSensitive: false);
+
+    for (int i = 0; i < lines.length; i++) {
+      final line = lines[i].trim();
+      if (line.isEmpty) continue;
+
+      if (line.startsWith('#EXTINF:')) {
+        final logoMatch = logoReg.firstMatch(line);
+        currentLogo = logoMatch?.group(1);
+
+        final groupMatch = groupReg.firstMatch(line);
+        currentGroup = groupMatch?.group(1) ?? 'Live TV';
+
+        final commaIdx = line.lastIndexOf(',');
+        if (commaIdx != -1) {
+          currentTitle = line.substring(commaIdx + 1).trim();
+        } else {
+          currentTitle = 'Live Channel ${items.length + 1}';
+        }
+      } else if (!line.startsWith('#') && (line.startsWith('http://') || line.startsWith('https://'))) {
+        final title = (currentTitle != null && currentTitle.isNotEmpty)
+            ? currentTitle
+            : 'Channel ${items.length + 1}';
+
+        items.add(PluginMediaItem(
+          id: '${plugin.id}_ch_${items.length}',
+          pluginId: plugin.id,
+          title: title,
+          originalUrl: line,
+          streamUrl: line,
+          thumbnailUrl: (currentLogo != null && currentLogo.isNotEmpty)
+              ? currentLogo
+              : plugin.iconUrl,
+          category: (currentGroup != null && currentGroup.isNotEmpty)
+              ? currentGroup
+              : 'Live TV',
+        ));
+
+        currentTitle = null;
+        currentLogo = null;
+        currentGroup = null;
+
+        // Cap at 150 channels per request for smooth performance
+        if (items.length >= 150) break;
+      }
+    }
     return items;
   }
 
@@ -647,7 +985,20 @@ class PluginService {
     final cleanQ = query.trim();
     if (cleanQ.isEmpty) return items;
 
-    // 1. Internet Archive Search
+    // 0. If disabled or blacklisted, return empty
+    if (!plugin.isEnabled || _blacklistedPluginIds.contains(plugin.id)) {
+      return items;
+    }
+
+    // 1. Live TV Search (filter channels in-memory)
+    if (plugin.isIptv) {
+      final all = await fetchCatalog(plugin);
+      return all.where((it) =>
+          it.title.toLowerCase().contains(cleanQ.toLowerCase()) ||
+          it.category.toLowerCase().contains(cleanQ.toLowerCase())).toList();
+    }
+
+    // 2. Internet Archive Search
     if (plugin.id == 'org.community.archiveorg') {
       try {
         final url = 'https://archive.org/advancedsearch.php?q=mediatype%3Amovies+AND+${Uri.encodeComponent(cleanQ)}&fl%5B%5D=identifier,title,description,downloads&sort%5B%5D=downloads+desc&rows=30&page=$page&output=json';
@@ -679,7 +1030,29 @@ class PluginService {
       return items;
     }
 
-    // 2. Generic Search Endpoint
+    // 2b. HotPic Search Engine
+    if (plugin.id == 'com.community.hotpic') {
+      try {
+        final albums = await HotPicService.instance.searchAlbums(cleanQ, page: page);
+        for (final a in albums) {
+          items.add(PluginMediaItem(
+            id: 'hp_${a.id}',
+            pluginId: plugin.id,
+            title: a.title,
+            originalUrl: a.url,
+            streamUrl: a.url,
+            thumbnailUrl: a.coverUrl,
+            description: "${a.photosCount} Photos • ${a.videosCount} Videos",
+            category: a.hasVideo ? 'Videos' : 'Photos',
+          ));
+        }
+      } catch (e) {
+        debugPrint("HotPic plugin search error: $e");
+      }
+      return items;
+    }
+
+    // 3. Generic Search Endpoint
     final cfg = plugin.config;
     final searchEndpoint = cfg['searchEndpoint']?.toString();
     if (searchEndpoint != null && searchEndpoint.isNotEmpty) {
@@ -687,13 +1060,44 @@ class PluginService {
         final finalUrl = searchEndpoint
             .replaceAll('{query}', Uri.encodeComponent(cleanQ))
             .replaceAll('{page}', page.toString());
-        final res = await http.get(Uri.parse(finalUrl)).timeout(const Duration(seconds: 8));
+        final Map<String, String> headers = {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        };
+        if (cfg['headers'] is Map) {
+          headers.addAll(Map<String, String>.from(cfg['headers']));
+        }
+
+        final res = await http.get(Uri.parse(finalUrl), headers: headers).timeout(const Duration(seconds: 8));
         if (res.statusCode == 200) {
-          final data = jsonDecode(res.body);
-          final list = (data is List) ? data : (data['items'] ?? data['data'] ?? data['results'] as List? ?? []);
-          for (final item in list) {
-            if (item is Map) {
-              items.add(PluginMediaItem.fromJson(Map<String, dynamic>.from(item)));
+          final bodyText = res.body.trim();
+          if (bodyText.startsWith('{') || bodyText.startsWith('[')) {
+            final data = jsonDecode(bodyText);
+            final list = (data is List) ? data : (data['items'] ?? data['data'] ?? data['results'] as List? ?? []);
+            for (final item in list) {
+              if (item is Map) {
+                items.add(PluginMediaItem.fromJson(Map<String, dynamic>.from(item)));
+              }
+            }
+          } else {
+            // HTML search parsing fallback
+            final cardRegex = RegExp(
+              r'<a\s+[^>]*href=["\x27]([^"\x27]+)["\x27][^>]*>[\s\S]*?<img\s+[^>]*(?:src|data-src)=["\x27]([^"\x27]+)["\x27][^>]*>[\s\S]*?<(?:h2|h3|span|p)[^>]*>(.*?)<\/(?:h2|h3|span|p)>',
+              caseSensitive: false,
+            );
+            for (final m in cardRegex.allMatches(bodyText).take(30)) {
+              final link = m.group(1)?.trim() ?? '';
+              final img = m.group(2)?.trim() ?? '';
+              final rawTitle = m.group(3)?.replaceAll(RegExp(r'<[^>]*>'), '').trim() ?? '';
+              if (link.isNotEmpty && rawTitle.isNotEmpty) {
+                items.add(PluginMediaItem(
+                  id: '${plugin.id}_s_${items.length}_${link.hashCode.abs()}',
+                  pluginId: plugin.id,
+                  title: rawTitle,
+                  originalUrl: link.startsWith('http') ? link : '${cfg['baseUrl'] ?? ''}$link',
+                  thumbnailUrl: img.startsWith('http') ? img : '${cfg['baseUrl'] ?? ''}$img',
+                  category: 'Search Result',
+                ));
+              }
             }
           }
         }

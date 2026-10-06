@@ -12,6 +12,12 @@ class PluginProvider extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
 
   List<PluginModel> get installedPlugins => _service.installedPlugins;
+  List<PluginModel> get activePlugins => _service.activePlugins;
+  List<PluginModel> get disabledPlugins => _service.disabledPlugins;
+  int get activeCount => activePlugins.length;
+  int get installedCount => installedPlugins.length;
+  bool isPluginActive(String id) => _service.isPluginActive(id);
+  bool isInstalled(String id) => _service.isPluginInstalled(id);
   List<PluginModel> get availablePlugins => _service.getAvailablePlugins();
   List<PluginRepositoryModel> get repositories => _service.loadedRepositories;
   List<String> get repositoryUrls => _service.repositoryUrls;

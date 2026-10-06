@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
+import '../utils/constants.dart';
 import 'r2_storage_service.dart';
 
 class ChatR2UploadResult {
@@ -19,8 +20,7 @@ class ChatR2UploadResult {
 }
 
 class ChatR2StorageService {
-  static const String _defaultWorkerEndpoint =
-      'https://2ndbackendterastrem.baniarohan009.workers.dev';
+  static const String _defaultWorkerEndpoint = AppConstants.cfWorkerHost;
 
   /// Upload chat media (Image/Video/Audio) to Cloudflare R2 with 30-Day Auto-Expiry
   /// Automatically uploads to Cloudflare Edge R2 bucket `terastream-media`

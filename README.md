@@ -2,14 +2,14 @@
 
 # ⚡ HeyEV — Next-Gen Social Video, HD Calling & Media Streaming Platform
 
-[![Release](https://img.shields.io/badge/Release-v1.0.2-00C853?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Rohanbania009/EV-Public/releases/tag/v1.0.2)
-[![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20Windows%20%7C%20Web-2979FF?style=for-the-badge&logo=flutter&logoColor=white)](https://github.com/Rohanbania009/EV-Public/releases/tag/v1.0.2)
-[![WebRTC](https://img.shields.io/badge/WebRTC-Studio%20HD%20Calling-FF6D00?style=for-the-badge&logo=webrtc&logoColor=white)](https://github.com/Rohanbania009/EV-Public/releases/tag/v1.0.2)
-[![Cloudflare](https://img.shields.io/badge/Backend-Cloudflare%20D1%20%26%20Go%20Relay-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)](https://github.com/Rohanbania009/EV-Public/releases/tag/v1.0.2)
+[![Release](https://img.shields.io/badge/Release-v1.0.2-00C853?style=for-the-badge&logo=android&logoColor=white)](https://github.com/NeoEveyka/EV-Public/releases/tag/v1.0.2)
+[![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20Windows%20%7C%20Web-2979FF?style=for-the-badge&logo=flutter&logoColor=white)](https://github.com/NeoEveyka/EV-Public/releases/tag/v1.0.2)
+[![WebRTC](https://img.shields.io/badge/WebRTC-Studio%20HD%20Calling-FF6D00?style=for-the-badge&logo=webrtc&logoColor=white)](https://github.com/NeoEveyka/EV-Public/releases/tag/v1.0.2)
+[![Cloudflare](https://img.shields.io/badge/Backend-Cloudflare%20D1%20%26%20Go%20Relay-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)](https://github.com/NeoEveyka/EV-Public/releases/tag/v1.0.2)
 
 **HeyEV** is an all-in-one entertainment, communication, and social streaming ecosystem built with Flutter, high-performance Go WebSockets, Cloudflare Edge Network, and WebRTC. Experience crystal-clear HD calling, live TV channels with EPG, synchronized watch parties, encrypted direct messaging, and high-bitrate media playback.
 
-[📥 **Download Latest APK (v1.0.2)**](https://github.com/Rohanbania009/EV-Public/releases/tag/v1.0.2) • [✨ **Features**](#-core-features) • [🚀 **Changelog**](#-changelog-v102)
+[📥 **Download Latest APK (v1.0.2)**](https://github.com/NeoEveyka/EV-Public/releases/tag/v1.0.2) • [✨ **Features**](#-core-features) • [🚀 **Changelog**](#-changelog-v102)
 
 ---
 
@@ -86,7 +86,7 @@
 
 ## 📥 Download & Installation
 
-Download the official release APK matching your device architecture from [GitHub Releases](https://github.com/Rohanbania009/EV-Public/releases/tag/v1.0.2):
+Download the official release APK matching your device architecture from [GitHub Releases](https://github.com/NeoEveyka/EV-Public/releases/tag/v1.0.2):
 
 | File Name | Architecture | Recommended For |
 |:---|:---:|:---|
@@ -98,6 +98,6 @@ Download the official release APK matching your device architecture from [GitHub
 
 <div align="center">
 
-Built with ❤️ by **Rohan Bania** • Powered by Flutter & Cloudflare
+Built with ❤️ by **NeoEveyka** • Powered by Flutter & Cloudflare
 
 </div>

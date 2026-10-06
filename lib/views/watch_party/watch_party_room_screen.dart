@@ -17,6 +17,7 @@ import 'widgets/audio_device_selector_sheet.dart';
 import 'widgets/watch_party_chat_widget.dart';
 import 'widgets/watch_party_participants_sheet.dart';
 import 'widgets/watch_party_change_video_sheet.dart';
+import 'widgets/watch_party_invite_sheet.dart';
 import 'widgets/safe_rtc_video_view.dart';
 
 class WatchPartyRoomScreen extends StatefulWidget {
@@ -1045,23 +1046,25 @@ class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
 
                       // Room Code Badge
                       InkWell(
-                        onTap: () {
-                          Clipboard.setData(ClipboardData(text: room.roomCode));
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Room Code #${room.roomCode} copied!')),
-                          );
-                        },
+                        onTap: () => WatchPartyInviteSheet.show(context, provider: partyProvider, room: room),
                         borderRadius: BorderRadius.circular(10),
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                           decoration: BoxDecoration(
                             color: Colors.white.withValues(alpha: 0.08),
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: Colors.white12),
+                            border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.35)),
                           ),
-                          child: Text(
-                            "Code: ${room.roomCode}",
-                            style: TextStyle(color: AppColors.primaryLight, fontWeight: FontWeight.bold, fontSize: 11),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                "Code: ${room.roomCode}",
+                                style: TextStyle(color: AppColors.primaryLight, fontWeight: FontWeight.bold, fontSize: 11),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(Icons.share_rounded, color: AppColors.primaryLight, size: 11),
+                            ],
                           ),
                         ),
                       ),
@@ -1790,19 +1793,14 @@ class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
         mainAxisSize: MainAxisSize.min,
         children: [
           InkWell(
-            onTap: () {
-              Clipboard.setData(ClipboardData(text: room.roomCode));
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('Room Code #${room.roomCode} copied to clipboard!')),
-              );
-            },
+            onTap: () => WatchPartyInviteSheet.show(context, provider: provider, room: room),
             borderRadius: BorderRadius.circular(12),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
                 color: AppColors.surface,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white12),
+                border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.35)),
               ),
               child: Row(
                 children: [
@@ -1814,8 +1812,8 @@ class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
                       fontSize: 12,
                     ),
                   ),
-                  const SizedBox(width: 4),
-                  Icon(Icons.copy_rounded, color: AppColors.primaryLight, size: 12),
+                  const SizedBox(width: 5),
+                  Icon(Icons.share_rounded, color: AppColors.primaryLight, size: 13),
                 ],
               ),
             ),

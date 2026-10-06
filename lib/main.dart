@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -32,6 +33,8 @@ import 'services/chat_theme_service.dart';
 import 'services/direct_chat_service.dart';
 import 'services/study_key_service.dart';
 import 'services/app_media_kit_video_player.dart';
+import 'services/global_playback_manager.dart';
+import 'services/deep_link_service.dart';
 import 'views/auth/login_screen.dart';
 import 'views/main_layout_screen.dart';
 import 'views/splash/splash_screen.dart';
@@ -157,10 +160,13 @@ void _handleNotificationPayload(String payload) async {
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Enable touch event resampling to match 90Hz/120Hz display refresh rates, eliminating micro-stutters
+  GestureBinding.instance.resamplingEnabled = true;
+
   // Boost image cache capacity for butter-smooth scrolling & instant rendering
   try {
-    PaintingBinding.instance.imageCache.maximumSize = 500;
-    PaintingBinding.instance.imageCache.maximumSizeBytes = 200 * 1024 * 1024; // 200 MB
+    PaintingBinding.instance.imageCache.maximumSize = 1000;
+    PaintingBinding.instance.imageCache.maximumSizeBytes = 300 * 1024 * 1024; // 300 MB
   } catch (_) {}
 
   // Initialize Firebase & FCM Background Handler on mobile platforms
@@ -275,6 +281,9 @@ void main() async {
     ));
   } catch (_) {}
 
+  // Initialize App Links & Deep Linking
+  DeepLinkService.init();
+
   runApp(const LinkSaverApp());
 }
 
@@ -304,6 +313,7 @@ class _AppScrollBehavior extends ScrollBehavior {
 }
 
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
+final RouteObserver<ModalRoute<void>> appRouteObserver = RouteObserver<ModalRoute<void>>();
 
 class LinkSaverApp extends StatelessWidget {
   const LinkSaverApp({super.key});
@@ -333,6 +343,7 @@ class LinkSaverApp extends StatelessWidget {
         builder: (context, themeProvider, _) {
           return MaterialApp(
             navigatorKey: appNavigatorKey,
+            navigatorObservers: [appRouteObserver],
             title: 'HeyEV',
             debugShowCheckedModeBanner: false,
             theme: themeProvider.lightThemeData,
@@ -376,6 +387,14 @@ class _AppLockLifecycleWrapperState extends State<AppLockLifecycleWrapper> with 
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    GlobalPlaybackManager.instance.registerMiniPlayerDismissCallback(() {
+      final ctx = appNavigatorKey.currentContext;
+      if (ctx != null && ctx.mounted) {
+        try {
+          ctx.read<InAppMiniPlayerProvider>().dismissMiniPlayer();
+        } catch (_) {}
+      }
+    });
   }
 
   @override

@@ -63,6 +63,21 @@ class DirectConnectionModel {
     return "${uid2}_$uid1";
   }
 
+  /// Robustly extract peer user ID from connectionId (min(A, B)_max(A, B))
+  /// Immune to any underscores in the user IDs themselves (e.g. guest_android_123)
+  static String extractPeerId(String connectionId, String myUid) {
+    if (connectionId.isEmpty || myUid.isEmpty) return '';
+    if (connectionId.startsWith('${myUid}_')) {
+      return connectionId.substring(myUid.length + 1);
+    }
+    if (connectionId.endsWith('_$myUid')) {
+      return connectionId.substring(0, connectionId.length - myUid.length - 1);
+    }
+    // Fallback split in case connectionId was not formatted canonically
+    final parts = connectionId.split('_');
+    return parts.firstWhere((p) => p != myUid, orElse: () => '');
+  }
+
   bool get isPending => status == 'pending';
   bool get isConnected => status == 'connected' || status == 'accepted';
   bool get isRejected => status == 'rejected';

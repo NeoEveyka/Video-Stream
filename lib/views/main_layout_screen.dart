@@ -1222,21 +1222,25 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                     top: -4,
                     right: -6,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: badgeCount > 9 ? 4 : 2,
+                        vertical: 1,
+                      ),
                       decoration: BoxDecoration(
                         color: const Color(0xFFEF4444),
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFF0F172A), width: 1.2),
+                        border: Border.all(color: const Color(0xFF0F172A), width: 1.4),
                       ),
-                      constraints: const BoxConstraints(minWidth: 14, minHeight: 14),
+                      constraints: const BoxConstraints(minWidth: 15, minHeight: 15),
                       alignment: Alignment.center,
                       child: Text(
                         badgeCount > 99 ? '99+' : '$badgeCount',
+                        textAlign: TextAlign.center,
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 8.5,
-                          fontWeight: FontWeight.w800,
-                          height: 1.1,
+                          fontWeight: FontWeight.w900,
+                          height: 1.0,
                         ),
                       ),
                     ),

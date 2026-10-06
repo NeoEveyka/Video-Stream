@@ -2,11 +2,14 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../services/domain_resolver_service.dart';
 import '../utils/constants.dart';
+import 'video_thumbnail_widget.dart';
 
 /// Highly optimized network image with disk caching, shimmer placeholder,
-/// and smooth fade-in animation.
+/// smooth fade-in animation, and automatic video frame extraction fallback.
 class FastNetworkImage extends StatelessWidget {
   final String imageUrl;
+  final String? fallbackUrl;
+  final String? videoUrl;
   final BoxFit fit;
   final double? width;
   final double? height;
@@ -18,6 +21,8 @@ class FastNetworkImage extends StatelessWidget {
   const FastNetworkImage({
     super.key,
     required this.imageUrl,
+    this.fallbackUrl,
+    this.videoUrl,
     this.fit = BoxFit.cover,
     this.width,
     this.height,
@@ -29,7 +34,17 @@ class FastNetworkImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (imageUrl.isEmpty) {
+    if (imageUrl.isEmpty || imageUrl.toLowerCase().contains('.svg')) {
+      if (videoUrl != null && videoUrl!.trim().isNotEmpty) {
+        return VideoThumbnailWidget(
+          videoUrl: videoUrl!.trim(),
+          fit: fit,
+          width: width,
+          height: height,
+          borderRadius: borderRadius,
+          placeholder: customPlaceholder ?? _buildPlaceholder(),
+        );
+      }
       return _buildPlaceholder();
     }
 
@@ -47,7 +62,15 @@ class FastNetworkImage extends StatelessWidget {
 
     final Map<String, String> resolvedHeaders;
     if (DomainResolverService.isHotPicUrl(effectiveUrl) ||
-        effectiveUrl.contains('phncdn.com') ||
+        effectiveUrl.contains('kiwi') ||
+        effectiveUrl.contains('hotpic')) {
+      resolvedHeaders = const {
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Referer': 'https://hotpic2.cc/',
+        'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+      };
+    } else if (effectiveUrl.contains('phncdn.com') ||
         effectiveUrl.contains('pornhub.com')) {
       resolvedHeaders = AppConstants.imageHeaders;
     } else {
@@ -68,11 +91,55 @@ class FastNetworkImage extends StatelessWidget {
       maxWidthDiskCache: 1280,
       maxHeightDiskCache: 1280,
       filterQuality: FilterQuality.low,
-      fadeInDuration: const Duration(milliseconds: 100),
-      fadeOutDuration: const Duration(milliseconds: 50),
+      fadeInDuration: const Duration(milliseconds: 60),
+      fadeOutDuration: const Duration(milliseconds: 30),
       httpHeaders: resolvedHeaders,
       placeholder: (context, url) => customPlaceholder ?? _buildPlaceholder(),
-      errorWidget: (context, url, error) => _buildPlaceholder(),
+      errorWidget: (context, url, error) {
+        if (fallbackUrl != null &&
+            fallbackUrl!.isNotEmpty &&
+            fallbackUrl != imageUrl &&
+            fallbackUrl != effectiveUrl) {
+          final effectiveFallback = DomainResolverService.isHotPicUrl(fallbackUrl!)
+              ? DomainResolverService.buildHotPicFullUrl(fallbackUrl!)
+              : fallbackUrl!;
+          return CachedNetworkImage(
+            imageUrl: effectiveFallback,
+            width: width,
+            height: height,
+            fit: fit,
+            memCacheWidth: effectiveMemWidth,
+            httpHeaders: resolvedHeaders,
+            placeholder: (c, u) => customPlaceholder ?? _buildPlaceholder(),
+            errorWidget: (c, u, e) {
+              if (videoUrl != null && videoUrl!.trim().isNotEmpty) {
+                return VideoThumbnailWidget(
+                  videoUrl: videoUrl!.trim(),
+                  fit: fit,
+                  width: width,
+                  height: height,
+                  borderRadius: borderRadius,
+                  placeholder: customPlaceholder ?? _buildPlaceholder(),
+                );
+              }
+              return _buildPlaceholder();
+            },
+          );
+        }
+
+        if (videoUrl != null && videoUrl!.trim().isNotEmpty) {
+          return VideoThumbnailWidget(
+            videoUrl: videoUrl!.trim(),
+            fit: fit,
+            width: width,
+            height: height,
+            borderRadius: borderRadius,
+            placeholder: customPlaceholder ?? _buildPlaceholder(),
+          );
+        }
+
+        return _buildPlaceholder();
+      },
     );
 
     if (borderRadius != null) {

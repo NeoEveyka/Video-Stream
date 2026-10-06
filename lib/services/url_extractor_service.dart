@@ -10,6 +10,8 @@ import 'extractors/models/bulk_media_item.dart';
 import 'extractors/models/bulk_extraction_result.dart';
 import 'extractors/models/extraction_result.dart';
 import 'plugin_service.dart';
+import 'domain_resolver_service.dart';
+import 'hotpic_service.dart';
 import '../utils/constants.dart';
 
 export 'backend_extractor_service.dart';
@@ -449,6 +451,34 @@ class UrlExtractorService {
   }
 
   static Future<BulkExtractionResult> extractBulkAlbum(String rawUrl) async {
+    if (DomainResolverService.isHotPicUrl(rawUrl) || rawUrl.contains('hotpic')) {
+      try {
+        final detail = await HotPicService.instance.fetchAlbumDetail(rawUrl);
+        if (detail != null && detail.items.isNotEmpty) {
+          final items = detail.items.map((it) => BulkMediaItem(
+            title: it.title.isNotEmpty ? it.title : detail.album.title,
+            originalUrl: it.contentUrl,
+            extractedMp4Url: it.isVideo ? it.contentUrl : null,
+            thumbnailUrl: it.thumbnailUrl,
+            category: it.isVideo ? 'HotPic Video' : 'HotPic Photo',
+            isImage: !it.isVideo,
+          )).toList();
+
+          return BulkExtractionResult(
+            success: true,
+            title: detail.album.title,
+            thumbnailUrl: detail.album.coverUrl,
+            coverUrl: detail.album.coverUrl,
+            imageUrls: detail.images.map((i) => i.contentUrl).toList(),
+            videoUrls: detail.videos.map((v) => v.contentUrl).toList(),
+            items: items,
+            message: 'Extracted ${detail.items.length} items from HotPic',
+          );
+        }
+      } catch (e) {
+        debugPrint("extractBulkAlbum HotPic error: $e");
+      }
+    }
     return createBulkResultFromUrls([rawUrl]);
   }
 
@@ -603,6 +633,50 @@ class UrlExtractorService {
       }
     } catch (e) {
       debugPrint("Community plugin extraction note: $e");
+    }
+
+    // 1c. HotPic / Kiwi Light-Speed Fast-Path (Go Backend Microservice + Local Fallback)
+    if (DomainResolverService.isHotPicUrl(clean) || clean.contains('hotpic')) {
+      // Direct stream link (0ms)
+      if (clean.toLowerCase().endsWith('.mp4') || clean.toLowerCase().contains('.mp4?')) {
+        return ExtractionResult(
+          success: true,
+          extractedMp4Url: clean,
+          title: extractTitleFromUrl(clean).isNotEmpty ? extractTitleFromUrl(clean) : "HotPic Video",
+          thumbnailUrl: DomainResolverService.buildHotPicFullUrl(clean).replaceAll('.mp4', '.webp'),
+          category: "18+ / Adult",
+          headers: const {
+            'Referer': 'https://hotpic2.cc/',
+            'Origin': 'https://hotpic2.cc',
+            'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          },
+          message: "HotPic stream ready in 0ms ⚡",
+        );
+      }
+
+      // Priority 1: High-Performance Go Backend Engine
+      try {
+        final backendResult = await BackendExtractorService.extract(clean, forceRefresh: forceRefresh)
+            .timeout(const Duration(seconds: 4));
+        if (backendResult.success &&
+            backendResult.extractedMp4Url != null &&
+            backendResult.extractedMp4Url!.isNotEmpty) {
+          return _sanitizeExtractionResult(backendResult);
+        }
+      } catch (e) {
+        debugPrint("Go Backend HotPic extraction error: $e");
+      }
+
+      // Priority 2: Client-side HotPicService single video extraction
+      try {
+        final localResult = await HotPicService.instance.extractSingleVideo(clean);
+        if (localResult != null && localResult.success) {
+          return localResult;
+        }
+      } catch (e) {
+        debugPrint("Local HotPic extraction error: $e");
+      }
     }
 
     // 2. YouTube Fast-Path (with real title/channel via oEmbed)

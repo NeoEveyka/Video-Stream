@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../utils/constants.dart';
 import 'cloudflare_db_service.dart';
 import 'image_compression_service.dart';
 
@@ -135,7 +136,7 @@ class R2StorageService {
     // 2. Direct Cloudflare Edge Worker Upload (100% Reliable & Native)
     try {
       final uploadUri = Uri.parse(
-        'https://2ndbackendterastrem.baniarohan009.workers.dev/api/upload?filename=${Uri.encodeComponent(fileName)}&folder=$folder',
+        '${AppConstants.cfWorkerHost}/api/upload?filename=${Uri.encodeComponent(fileName)}&folder=$folder',
       );
       final response = await http.post(
         uploadUri,

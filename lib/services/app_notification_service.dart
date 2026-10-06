@@ -23,6 +23,9 @@ Future<void> notificationTapBackground(NotificationResponse notificationResponse
   try {
     await Firebase.initializeApp();
   } catch (_) {}
+  try {
+    await AppNotificationService.init();
+  } catch (_) {}
   await AppNotificationService.handleNotificationAction(notificationResponse);
 }
 
@@ -440,6 +443,7 @@ class AppNotificationService {
 
   /// Central Router for Notification Clicks and Interactive Actions (Inline Reply, Mark Read, Call)
   static Future<void> handleNotificationAction(NotificationResponse response) async {
+    await init();
     final actionId = response.actionId;
     final payloadStr = response.payload;
     final input = response.input;
@@ -612,6 +616,7 @@ class AppNotificationService {
   }) async {
     if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
     try {
+      await init();
       final String displayTitle = senderName.isNotEmpty ? senderName : "EV";
       final person = Person(
         name: displayTitle,
@@ -747,6 +752,7 @@ class AppNotificationService {
               ),
             ],
             allowGeneratedReplies: true,
+            cancelNotification: false,
           ),
           const AndroidNotificationAction(
             actionMarkReadId,

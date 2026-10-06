@@ -127,10 +127,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final user = context.watch<AuthProvider>().userModel;
-    final isAdmin = _unlockedState ||
-        user.email.toLowerCase() == 'jupiterbania009@gmail.com' ||
-        user.email.toLowerCase() == 'baniarohan009@gmail.com';
+    final authProv = context.watch<AuthProvider>();
+    final user = authProv.userModel;
+    final isAdmin = _unlockedState || authProv.isAdmin;
 
     if (!isAdmin) {
       return PopScope(

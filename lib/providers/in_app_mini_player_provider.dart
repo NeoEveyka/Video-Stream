@@ -3,6 +3,7 @@ import 'package:video_player/video_player.dart';
 import 'package:chewie/chewie.dart';
 import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 import '../models/link_model.dart';
+import '../services/global_playback_manager.dart';
 import '../views/player/video_player_screen.dart';
 
 import 'package:flutter/scheduler.dart';
@@ -94,12 +95,33 @@ class InAppMiniPlayerProvider extends ChangeNotifier {
     _isVisible = true;
 
     _attachListeners();
+    _requestMiniPlayerAuthority();
     notifyListeners();
+  }
+
+  void _requestMiniPlayerAuthority() {
+    if (_currentLink == null) return;
+    GlobalPlaybackManager.instance.requestPlaybackAuthority(
+      sessionId: 'mini_player_${_currentLink!.id}',
+      onStopRequested: () {
+        try {
+          _videoPlayerController?.pause();
+          _chewieController?.pause();
+          _youtubeController?.pause();
+          notifyListeners();
+        } catch (_) {}
+      },
+    );
   }
 
   void dismissMiniPlayer() {
     _removeListeners();
 
+    try {
+      _videoPlayerController?.pause();
+      _chewieController?.pause();
+      _youtubeController?.pause();
+    } catch (_) {}
     try {
       _chewieController?.dispose();
     } catch (_) {}
@@ -109,6 +131,10 @@ class InAppMiniPlayerProvider extends ChangeNotifier {
     try {
       _youtubeController?.dispose();
     } catch (_) {}
+
+    if (_currentLink != null) {
+      GlobalPlaybackManager.instance.releasePlaybackAuthority('mini_player_${_currentLink!.id}');
+    }
 
     _chewieController = null;
     _videoPlayerController = null;
@@ -128,6 +154,7 @@ class InAppMiniPlayerProvider extends ChangeNotifier {
         if (_youtubeController!.value.isPlaying) {
           _youtubeController!.pause();
         } else {
+          _requestMiniPlayerAuthority();
           _youtubeController!.play();
         }
       }
@@ -136,6 +163,7 @@ class InAppMiniPlayerProvider extends ChangeNotifier {
         if (_videoPlayerController!.value.isPlaying) {
           _videoPlayerController!.pause();
         } else {
+          _requestMiniPlayerAuthority();
           _videoPlayerController!.play();
         }
       }
