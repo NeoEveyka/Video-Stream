@@ -23,7 +23,7 @@ var (
 		"javsub", "missav", "jable", "supjav", "javmost", "daftsex", "youjizz", "slutload", "empflix",
 		"4tube", "pornone", "pussyspace", "xfantasy", "xmovies", "desiuncut", "desitales", "fapnado",
 		"kamareels", "youx", "kamababa", "indiansexstories", "bhabhixxx", "desisex", "hotsex", "xhamsterlive",
-		"streamporn", "porn555", "tubegalore", "pornhat", "gotporn", "upornia",
+		"streamporn", "porn555", "tubegalore", "pornhat", "gotporn", "upornia", "hotpic", "kiwi99", "kiwi100",
 	}
 
 	// Adult Keywords & Transliterated Hindi/Desi terms

@@ -113,6 +113,9 @@ func (p *StreamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			upstreamReq.Header.Set("Origin", "https://hubstream.art")
 		} else if strings.Contains(lowerTarget, "youx") || strings.Contains(lowerTarget, "txxx") || strings.Contains(lowerTarget, "hotmovs") {
 			upstreamReq.Header.Set("Referer", "https://www.youx.xxx/")
+		} else if strings.Contains(lowerTarget, "kiwi") || strings.Contains(lowerTarget, "hotpic") {
+			upstreamReq.Header.Set("Referer", "https://hotpic2.cc/")
+			upstreamReq.Header.Set("Origin", "https://hotpic2.cc")
 		}
 	}
 

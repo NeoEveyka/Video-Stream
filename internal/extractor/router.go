@@ -44,6 +44,7 @@ func NewRouter(cfg *config.Config) *Router {
 		sites.NewKVSExtractor(),
 		sites.NewDesiTubeExtractor(),
 		sites.NewVKExtractor(),
+		sites.NewHotPicExtractor(),
 	}
 
 	dMap := make(map[string]SiteExtractor)
@@ -96,6 +97,14 @@ func (r *Router) ExtractWithContext(ctx context.Context, rawURL string) (*models
 			if title == "" || title == "/" || title == "." {
 				title = parsed.Host
 			}
+			var headers map[string]string
+			if strings.Contains(cleanURL, "kiwi") || strings.Contains(cleanURL, "hotpic") {
+				headers = map[string]string{
+					"Referer":    "https://hotpic2.cc/",
+					"Origin":     "https://hotpic2.cc",
+					"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+				}
+			}
 			return &models.ExtractResponse{
 				Success:     true,
 				OriginalURL: cleanURL,
@@ -103,6 +112,7 @@ func (r *Router) ExtractWithContext(ctx context.Context, rawURL string) (*models
 				Format:      format,
 				Title:       title,
 				Category:    Classify(cleanURL, title),
+				Headers:     headers,
 				Message:     "Direct media stream resolved in 0.01ms ⚡",
 			}, nil
 		}
@@ -170,5 +180,18 @@ func (r *Router) sanitizeResponse(resp *models.ExtractResponse) {
 	classified := Classify(resp.OriginalURL, resp.Title)
 	if classified == "18+ / Adult" || resp.Category == "" || resp.Category == "General" || resp.Category == "Video" || resp.Category == "Direct Media" {
 		resp.Category = classified
+	}
+
+	// Auto-attach HotPic & Kiwi anti-hotlink headers
+	if strings.Contains(resp.OriginalURL, "kiwi") || strings.Contains(resp.OriginalURL, "hotpic") ||
+		strings.Contains(resp.PlayableURL, "kiwi") || strings.Contains(resp.PlayableURL, "hotpic") {
+		if resp.Headers == nil {
+			resp.Headers = make(map[string]string)
+		}
+		if resp.Headers["Referer"] == "" {
+			resp.Headers["Referer"] = "https://hotpic2.cc/"
+			resp.Headers["Origin"] = "https://hotpic2.cc"
+			resp.Headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+		}
 	}
 }
