@@ -2046,6 +2046,8 @@ async function sendFcmHttpV1({ env, token, title, body, data, channelId, priorit
   if (!stringifiedData.title && title) stringifiedData.title = String(title);
   if (!stringifiedData.body && body) stringifiedData.body = String(body);
 
+  const isChatOrCall = stringifiedData.type === 'chat' || stringifiedData.type === 'call' || stringifiedData.type === 'missed_call' || stringifiedData.type === 'call_end';
+
   const messageObj = {
     token: token,
     data: stringifiedData,
@@ -2054,13 +2056,14 @@ async function sendFcmHttpV1({ env, token, title, body, data, channelId, priorit
     },
   };
 
-  if (title || body) {
+  // For generic broadcast notifications (non-chat/call), attach top-level notification object
+  if (!isChatOrCall && (title || body)) {
     messageObj.notification = {
       title: String(title || "HeyEV"),
-      body: String(body || "New message"),
+      body: String(body || "New update"),
     };
     messageObj.android.notification = {
-      channel_id: channelId || "chat_messages_channel",
+      channel_id: channelId || "app_alerts_channel",
       sound: "default",
       click_action: "FLUTTER_NOTIFICATION_CLICK",
     };
