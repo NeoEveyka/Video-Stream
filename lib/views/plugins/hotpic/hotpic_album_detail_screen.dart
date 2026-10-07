@@ -79,24 +79,49 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
   void _playVideo(HotPicMediaItem video) {
     final album = _detail?.album;
     final user = context.read<AuthProvider>().userModel;
-    final link = LinkModel(
-      id: 'hotpic_${album?.id ?? "vid"}_${video.id}',
+    final albumTitle = album?.title.isNotEmpty == true ? album!.title : 'HotPic Album';
+    final allVideos = _detail?.videos ?? [video];
+
+    final playlist = allVideos.map((v) => LinkModel(
+      id: 'hotpic_${album?.id ?? "vid"}_${v.id}',
       userId: user.uid,
       userName: album?.uploader.isNotEmpty == true ? album!.uploader : 'HotPic',
-      title: video.title.isNotEmpty ? video.title : (album?.title ?? 'HotPic Stream'),
-      originalUrl: video.contentUrl,
-      extractedMp4Url: video.contentUrl,
-      thumbnailUrl: video.thumbnailUrl.isNotEmpty
-          ? video.thumbnailUrl
+      title: v.title.isNotEmpty ? v.title : albumTitle,
+      originalUrl: v.contentUrl,
+      extractedMp4Url: v.contentUrl,
+      thumbnailUrl: v.thumbnailUrl.isNotEmpty
+          ? v.thumbnailUrl
           : (album?.coverUrl ?? ''),
-      category: '18+ / Adult',
+      category: 'HotPic / $albumTitle',
       createdAt: DateTime.now(),
       isImage: false,
-    );
+    )).toList();
+
+    final currentIndex = allVideos.indexWhere((v) => v.id == video.id);
+    final link = currentIndex >= 0 && currentIndex < playlist.length
+        ? playlist[currentIndex]
+        : LinkModel(
+            id: 'hotpic_${album?.id ?? "vid"}_${video.id}',
+            userId: user.uid,
+            userName: album?.uploader.isNotEmpty == true ? album!.uploader : 'HotPic',
+            title: video.title.isNotEmpty ? video.title : albumTitle,
+            originalUrl: video.contentUrl,
+            extractedMp4Url: video.contentUrl,
+            thumbnailUrl: video.thumbnailUrl.isNotEmpty
+                ? video.thumbnailUrl
+                : (album?.coverUrl ?? ''),
+            category: 'HotPic / $albumTitle',
+            createdAt: DateTime.now(),
+            isImage: false,
+          );
 
     Navigator.push(
       context,
-      VideoPlayerScreen.route(link: link),
+      VideoPlayerScreen.route(
+        link: link,
+        playlist: playlist.isNotEmpty ? playlist : null,
+        playlistIndex: currentIndex >= 0 ? currentIndex : 0,
+      ),
     );
   }
 

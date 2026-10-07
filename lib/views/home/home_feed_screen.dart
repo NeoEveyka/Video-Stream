@@ -37,6 +37,7 @@ import '../../services/hd_movies_service.dart';
 import '../study/study_home_screen.dart';
 import '../plugins/plugins_screen.dart';
 import '../plugins/hotpic/hotpic_explorer_screen.dart';
+import '../plugins/kamababa/kamababa_explorer_screen.dart';
 import 'history_screen.dart';
 
 class HomeFeedScreen extends StatefulWidget {
@@ -2071,6 +2072,8 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
     final pluginProv = context.watch<PluginProvider>();
     final isHotPicActive = pluginProv.isPluginActive('com.community.hotpic') ||
         pluginProv.activePlugins.any((p) => p.isHotPic);
+    final isKamaBabaActive = pluginProv.isPluginActive('com.community.kamababa') ||
+        pluginProv.activePlugins.any((p) => p.isKamaBaba);
 
     return Container(
       height: 114,
@@ -2080,10 +2083,12 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
         children: [
-          // 1. Watch Party Story Avatar
+          // 1. Watch Party Story Avatar (PARTY Badge)
           _StoryAvatar(
             title: "Party",
             icon: Icons.groups_rounded,
+            badgeText: "PARTY",
+            badgeGradientColors: const [Color(0xFF8B5CF6), Color(0xFFEC4899)],
             gradientColors: const [Color(0xFF8B5CF6), Color(0xFFEC4899)],
             isParty: true,
             onTap: () {
@@ -2096,10 +2101,12 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
             },
           ),
 
-          // 2. HD Movies Story Avatar
+          // 2. HD Movies Story Avatar (HD Badge)
           _StoryAvatar(
             title: "HD Movies",
             icon: Icons.movie_filter_rounded,
+            badgeText: "HD",
+            badgeGradientColors: const [Color(0xFFE50914), Color(0xFFFF5252)],
             gradientColors: const [Color(0xFFE50914), Color(0xFFFF5252)],
             onTap: () {
               Navigator.push(
@@ -2111,12 +2118,13 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
             },
           ),
 
-          // 3. HotPic Story Avatar (only shown when HotPic plugin is installed and active)
+          // 3. HotPic Story Avatar (18+ Badge)
           if (isHotPicActive)
             _StoryAvatar(
               title: "HotPic",
               icon: Icons.local_fire_department_rounded,
               badgeText: "18+",
+              badgeGradientColors: const [Color(0xFFFF1744), Color(0xFFFF8C00)],
               gradientColors: const [
                 Color(0xFFFF1744),
                 Color(0xFFFF5252),
@@ -2132,10 +2140,34 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
               },
             ),
 
-          // 4. PW Study Story Avatar
+          // 4. KamaBaba Story Avatar (18+ Badge)
+          if (isKamaBabaActive)
+            _StoryAvatar(
+              title: "KamaBaba",
+              icon: Icons.whatshot_rounded,
+              badgeText: "18+",
+              badgeGradientColors: const [Color(0xFFFF6D00), Color(0xFFFF3D00)],
+              gradientColors: const [
+                Color(0xFFFF6D00),
+                Color(0xFFFF9100),
+                Color(0xFFFF3D00),
+              ],
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const KamaBabaExplorerScreen(),
+                  ),
+                );
+              },
+            ),
+
+          // 5. PW Study Story Avatar (STUDY Badge)
           _StoryAvatar(
             title: "PW Study",
             icon: Icons.school_rounded,
+            badgeText: "STUDY",
+            badgeGradientColors: const [Color(0xFF6366F1), Color(0xFF8B5CF6)],
             gradientColors: const [Color(0xFF6366F1), Color(0xFF8B5CF6)],
             onTap: () {
               Navigator.push(
@@ -2147,7 +2179,7 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
             },
           ),
 
-          // 4. Top 5 HD Movies
+          // 6. Top 5 HD Movies (HD Badge)
           if (_isLoading && _featuredMovies.isEmpty)
             ...List.generate(
               5,
@@ -2169,6 +2201,10 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
                 imageUrl: movie.posterUrl,
                 isMovie: true,
                 badgeText: "HD",
+                badgeGradientColors: const [
+                  Color(0xFFE50914),
+                  Color(0xFFFF5252),
+                ],
                 gradientColors: const [
                   Color(0xFFE50914),
                   Color(0xFFFF3366),
@@ -2191,6 +2227,7 @@ class _StoryAvatar extends StatefulWidget {
   final IconData? icon;
   final String? imageUrl;
   final List<Color> gradientColors;
+  final List<Color>? badgeGradientColors;
   final bool isParty;
   final bool isMovie;
   final String? badgeText;
@@ -2201,6 +2238,7 @@ class _StoryAvatar extends StatefulWidget {
     this.icon,
     this.imageUrl,
     required this.gradientColors,
+    this.badgeGradientColors,
     this.isParty = false,
     this.isMovie = false,
     this.badgeText,
@@ -2238,7 +2276,8 @@ class _StoryAvatarState extends State<_StoryAvatar> with SingleTickerProviderSta
   Widget build(BuildContext context) {
     final hasImage = widget.imageUrl != null && widget.imageUrl!.trim().isNotEmpty;
     final isLiveTvAll = widget.title == "Live TV";
-    final isChannel = !widget.isParty && !isLiveTvAll && !widget.isMovie;
+    final isLiveBadge = widget.badgeText == "LIVE";
+    final hasBadge = widget.badgeText != null && widget.badgeText!.trim().isNotEmpty;
 
     return GestureDetector(
       onTapDown: (_) => setState(() => _isPressed = true),
@@ -2364,37 +2403,12 @@ class _StoryAvatarState extends State<_StoryAvatar> with SingleTickerProviderSta
                       ),
                     ),
                   ),
-                  if (widget.isMovie || isChannel)
+                  if (hasBadge)
                     Positioned(
                       top: -1,
                       right: -3,
-                      child: widget.isMovie
-                          ? Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                              decoration: BoxDecoration(
-                                gradient: const LinearGradient(
-                                  colors: [Color(0xFFE50914), Color(0xFFFF5252)],
-                                ),
-                                borderRadius: BorderRadius.circular(6),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: const Color(0xFFE50914).withValues(alpha: 0.5),
-                                    blurRadius: 4,
-                                    spreadRadius: 0.5,
-                                  ),
-                                ],
-                              ),
-                              child: Text(
-                                widget.badgeText ?? "HD",
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 7.5,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: 0.5,
-                                ),
-                              ),
-                            )
-                          : AnimatedBuilder(
+                      child: isLiveBadge
+                          ? AnimatedBuilder(
                               animation: _pulseAnimation,
                               builder: (context, child) {
                                 return Container(
@@ -2436,6 +2450,34 @@ class _StoryAvatarState extends State<_StoryAvatar> with SingleTickerProviderSta
                                   ),
                                 );
                               },
+                            )
+                          : Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: widget.badgeGradientColors ??
+                                      widget.gradientColors,
+                                ),
+                                borderRadius: BorderRadius.circular(6),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: (widget.badgeGradientColors?.first ??
+                                            widget.gradientColors.first)
+                                        .withValues(alpha: 0.5),
+                                    blurRadius: 4,
+                                    spreadRadius: 0.5,
+                                  ),
+                                ],
+                              ),
+                              child: Text(
+                                widget.badgeText!,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 7.5,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
                             ),
                     ),
                 ],

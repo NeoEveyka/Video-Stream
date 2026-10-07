@@ -162,24 +162,46 @@ class _HotPicUserVideosScreenState extends State<HotPicUserVideosScreen> {
 
   void _playVideo(HotPicAlbumItem video) {
     final user = context.read<AuthProvider>().userModel;
-    final streamUrl = video.videoUrl.isNotEmpty ? video.videoUrl : video.url;
+    final list = _filteredVideos;
+    final playlist = list.map((v) {
+      final sUrl = v.videoUrl.isNotEmpty ? v.videoUrl : v.url;
+      return LinkModel(
+        id: 'hotpic_user_${widget.username}_${v.id}',
+        userId: user.uid,
+        userName: widget.username,
+        title: v.title.isNotEmpty ? v.title : 'HotPic Video',
+        originalUrl: sUrl,
+        extractedMp4Url: sUrl,
+        thumbnailUrl: v.coverUrl,
+        category: 'HotPic / ${widget.username}',
+        createdAt: DateTime.now(),
+        isImage: false,
+      );
+    }).toList();
 
-    final link = LinkModel(
-      id: 'hotpic_user_${widget.username}_${video.id}',
-      userId: user.uid,
-      userName: widget.username,
-      title: video.title.isNotEmpty ? video.title : 'HotPic Video',
-      originalUrl: streamUrl,
-      extractedMp4Url: streamUrl,
-      thumbnailUrl: video.coverUrl,
-      category: '18+ / Adult',
-      createdAt: DateTime.now(),
-      isImage: false,
-    );
+    final currentIndex = list.indexWhere((v) => v.id == video.id);
+    final link = currentIndex >= 0 && currentIndex < playlist.length
+        ? playlist[currentIndex]
+        : LinkModel(
+            id: 'hotpic_user_${widget.username}_${video.id}',
+            userId: user.uid,
+            userName: widget.username,
+            title: video.title.isNotEmpty ? video.title : 'HotPic Video',
+            originalUrl: video.videoUrl.isNotEmpty ? video.videoUrl : video.url,
+            extractedMp4Url: video.videoUrl.isNotEmpty ? video.videoUrl : video.url,
+            thumbnailUrl: video.coverUrl,
+            category: 'HotPic / ${widget.username}',
+            createdAt: DateTime.now(),
+            isImage: false,
+          );
 
     Navigator.push(
       context,
-      VideoPlayerScreen.route(link: link),
+      VideoPlayerScreen.route(
+        link: link,
+        playlist: playlist.isNotEmpty ? playlist : null,
+        playlistIndex: currentIndex >= 0 ? currentIndex : 0,
+      ),
     );
   }
 

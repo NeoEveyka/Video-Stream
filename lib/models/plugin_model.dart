@@ -107,6 +107,7 @@ class PluginModel {
   bool get isIptv => type == PluginType.iptv;
   bool get isHotPic => id == 'com.community.hotpic' || id.contains('hotpic');
   bool get isVegaMovies => id == 'in.stream.vegamovies' || id.contains('vegamovie');
+  bool get isKamaBaba => id == 'com.community.kamababa' || id.contains('kamababa');
 
   PluginModel copyWith({
     String? id,

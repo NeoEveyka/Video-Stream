@@ -7657,7 +7657,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   /// Dynamic recommendation system:
   /// - If HD Web Series: Shows episode playlist, "Up Next" episode, and recommended series
   /// - If HD Movie: Shows related movies and recommendations by category/rating
-  /// - Otherwise: Standard YouTube-style link recommendations
+  /// - If Playlist/Folder (HotPic Album, KamaBaba Playlist, User Album): Shows all videos in that folder
+  /// - Otherwise: Systematic Plugin-specific and Category-matching link recommendations
   Widget _buildRecommendedVideosSection(BuildContext context, LinkProvider linkProvider) {
     final hdProvider = context.watch<HdMoviesProvider>();
 
@@ -7673,14 +7674,28 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
     }
 
-    // ── Regular Links YouTube-style recommendation feed ─────────────────────────
-    final sessionKey = widget.link.id;
+    // ── 1. Systematic Plugin & Category Matching Logic ────────────────────────
+    final isHotPic = _currentLink.id.contains('hotpic') ||
+        _currentLink.originalUrl.contains('hotpic') ||
+        _currentLink.originalUrl.contains('kiwi') ||
+        _currentLink.category.toLowerCase().contains('hotpic');
+
+    final isKamaBaba = _currentLink.id.startsWith('kb_') ||
+        _currentLink.id.contains('kamababa') ||
+        _currentLink.originalUrl.contains('kamababa') ||
+        _currentLink.category.toLowerCase().contains('kamababa');
+
+    final isVega = _currentLink.id.startsWith('vega_') ||
+        _currentLink.originalUrl.contains('vegamovies') ||
+        _currentLink.category.toLowerCase().contains('vegamovie');
+
+    final sessionKey = '${widget.link.id}_${_playlist.length}';
     if (_cachedRecommendations.isEmpty || _recommendationSessionKey != sessionKey) {
       _recommendationSessionKey = sessionKey;
 
       final currentCat = widget.link.category.trim();
       final allOtherVideos = linkProvider.allRawLinks
-          .where((l) => l.id != widget.link.id)
+          .where((l) => l.id != widget.link.id && !_playlist.any((p) => p.id == l.id))
           .fold<List<LinkModel>>([], (list, item) {
             if (!list.any((x) => x.id == item.id)) list.add(item);
             return list;
@@ -7689,67 +7704,320 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (allOtherVideos.isEmpty) {
         _cachedRecommendations = [];
       } else {
-        final sameCatVideos = allOtherVideos.where((l) {
-          if (currentCat.isEmpty || currentCat.toLowerCase() == 'all') return true;
-          return l.category.trim().toLowerCase() == currentCat.toLowerCase();
+        // Filter by plugin / category matching
+        final pluginMatched = allOtherVideos.where((l) {
+          if (isHotPic) {
+            return l.id.contains('hotpic') ||
+                l.originalUrl.contains('hotpic') ||
+                l.originalUrl.contains('kiwi') ||
+                l.category.toLowerCase().contains('hotpic') ||
+                l.category.contains('18+');
+          }
+          if (isKamaBaba) {
+            return l.id.startsWith('kb_') ||
+                l.id.contains('kamababa') ||
+                l.originalUrl.contains('kamababa') ||
+                l.category.toLowerCase().contains('kamababa') ||
+                l.category.toLowerCase().contains('desi');
+          }
+          if (isVega) {
+            return l.id.startsWith('vega_') ||
+                l.originalUrl.contains('vegamovies') ||
+                l.category.toLowerCase().contains('vegamovie');
+          }
+          if (currentCat.isNotEmpty && currentCat.toLowerCase() != 'all') {
+            return l.category.trim().toLowerCase() == currentCat.toLowerCase();
+          }
+          return false;
         }).toList();
 
-        final otherCatVideos = allOtherVideos.where((l) {
-          if (currentCat.isEmpty || currentCat.toLowerCase() == 'all') return false;
-          return l.category.trim().toLowerCase() != currentCat.toLowerCase();
-        }).toList()..shuffle();
+        final otherVideos = allOtherVideos.where((l) => !pluginMatched.contains(l)).toList()..shuffle();
 
         List<LinkModel> recList = [];
-        int sameIndex = 0;
-        int otherIndex = 0;
+        recList.addAll(pluginMatched);
+        recList.addAll(otherVideos);
 
-        while (sameIndex < sameCatVideos.length || otherIndex < otherCatVideos.length) {
-          for (int i = 0; i < 4 && sameIndex < sameCatVideos.length; i++) {
-            recList.add(sameCatVideos[sameIndex++]);
-          }
-          if (otherIndex < otherCatVideos.length) {
-            recList.add(otherCatVideos[otherIndex++]);
-          }
-          if (sameIndex >= sameCatVideos.length && otherIndex < otherCatVideos.length) {
-            recList.add(otherCatVideos[otherIndex++]);
-          }
-          if (recList.length >= 20) break;
-        }
-
-        if (recList.isEmpty) recList = allOtherVideos;
-        _cachedRecommendations = recList.take(16).toList();
+        _cachedRecommendations = recList.take(20).toList();
       }
     }
 
+    final hasPlaylist = _playlist.length > 1;
     final currentCat = _currentLink.category.trim();
-    if (_cachedRecommendations.isEmpty) return const SizedBox.shrink();
     final displayList = _cachedRecommendations;
+
+    String pluginBadgeTitle = "Related Streams";
+    if (isHotPic) {
+      pluginBadgeTitle = "HotPic Streams";
+    } else if (isKamaBaba) {
+      pluginBadgeTitle = "KamaBaba MMS";
+    } else if (isVega) {
+      pluginBadgeTitle = "VegaMovies";
+    } else if (currentCat.isNotEmpty && currentCat.toLowerCase() != 'all') {
+      pluginBadgeTitle = currentCat;
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 18),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          physics: const BouncingScrollPhysics(),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(8),
+        // ── Section 1: Folder / Album Playlist Queue (When playing from an Album or Multi-video post) ──
+        if (hasPlaylist) ...[
+          const SizedBox(height: 18),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceLight,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.glassBorder),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: isHotPic
+                              ? const [Color(0xFFFF1744), Color(0xFFFF8C00)]
+                              : (isKamaBaba
+                                  ? const [Color(0xFFFF6D00), Color(0xFFFF3D00)]
+                                  : [AppColors.primary, AppColors.secondary]),
+                        ),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Icon(Icons.playlist_play_rounded, color: Colors.white, size: 18),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            isHotPic
+                                ? "Videos in this HotPic Album (${_playlist.length})"
+                                : (isKamaBaba
+                                    ? "KamaBaba Playlist Queue (${_playlist.length})"
+                                    : "Folder / Album Videos (${_playlist.length})"),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            "Playing #${_playlistIndex + 1} of ${_playlist.length} • Tap any to play",
+                            style: TextStyle(
+                              color: AppColors.textMuted,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                child: const Text(
-                  "All",
-                  style: TextStyle(
-                    color: Colors.black,
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
+                const SizedBox(height: 12),
+                Divider(height: 1, color: AppColors.glassBorder),
+                const SizedBox(height: 10),
+
+                // Playlist Items List
+                ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: _playlist.length,
+                  separatorBuilder: (ctx, ix) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    final item = _playlist[index];
+                    final isCurrentPlaying = (index == _playlistIndex) || (item.id == _currentLink.id);
+
+                    return InkWell(
+                      onTap: () => _playAtIndex(index),
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: isCurrentPlaying
+                              ? (isHotPic
+                                  ? const Color(0xFFFF1744).withValues(alpha: 0.15)
+                                  : (isKamaBaba
+                                      ? const Color(0xFFFF6D00).withValues(alpha: 0.15)
+                                      : AppColors.primary.withValues(alpha: 0.18)))
+                              : Colors.white.withValues(alpha: 0.03),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: isCurrentPlaying
+                                ? (isHotPic
+                                    ? const Color(0xFFFF1744)
+                                    : (isKamaBaba
+                                        ? const Color(0xFFFF6D00)
+                                        : AppColors.primaryLight))
+                                : Colors.white.withValues(alpha: 0.06),
+                            width: isCurrentPlaying ? 1.4 : 1.0,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            // Index Number Box
+                            Container(
+                              width: 32,
+                              height: 32,
+                              decoration: BoxDecoration(
+                                color: isCurrentPlaying
+                                    ? (isHotPic
+                                        ? const Color(0xFFFF1744)
+                                        : (isKamaBaba ? const Color(0xFFFF6D00) : AppColors.primary))
+                                    : Colors.white.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Center(
+                                child: Text(
+                                  "${index + 1}",
+                                  style: TextStyle(
+                                    color: isCurrentPlaying ? Colors.white : Colors.white70,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+
+                            // Thumbnail
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: SizedBox(
+                                width: 64,
+                                height: 40,
+                                child: item.thumbnailUrl.isNotEmpty
+                                    ? Image.network(
+                                        item.thumbnailUrl,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (ctx, err, stack) => Container(
+                                          color: const Color(0xFF222222),
+                                          child: const Icon(Icons.video_library_rounded, color: Colors.white30, size: 18),
+                                        ),
+                                      )
+                                    : Container(
+                                        color: const Color(0xFF222222),
+                                        child: const Icon(Icons.video_library_rounded, color: Colors.white30, size: 18),
+                                      ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+
+                            // Title & Playing Badge
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    item.title.isNotEmpty ? item.title : "Video #${index + 1}",
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: isCurrentPlaying
+                                          ? (isHotPic
+                                              ? const Color(0xFFFF5252)
+                                              : (isKamaBaba ? const Color(0xFFFF9100) : AppColors.primaryLight))
+                                          : Colors.white,
+                                      fontWeight: isCurrentPlaying ? FontWeight.bold : FontWeight.w500,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    isCurrentPlaying ? "Currently Playing" : "Tap to Play",
+                                    style: TextStyle(
+                                      color: isCurrentPlaying
+                                          ? AppColors.primaryLight
+                                          : AppColors.textMuted,
+                                      fontSize: 10.5,
+                                      fontWeight: isCurrentPlaying ? FontWeight.bold : FontWeight.normal,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+
+                            if (isCurrentPlaying) ...[
+                              const SizedBox(width: 6),
+                              Icon(
+                                Icons.equalizer_rounded,
+                                color: isHotPic
+                                    ? const Color(0xFFFF1744)
+                                    : (isKamaBaba ? const Color(0xFFFF6D00) : AppColors.primaryLight),
+                                size: 18,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+        ],
+
+        // ── Section 2: Related Plugin Streams & Recommendations ──
+        if (displayList.isNotEmpty) ...[
+          if (!hasPlaylist) const SizedBox(height: 18),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Text(
+                    "All",
+                    style: TextStyle(
+                      color: Colors.black,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
-              ),
-              if (currentCat.isNotEmpty && currentCat.toLowerCase() != 'all') ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: (isHotPic || isKamaBaba)
+                        ? const Color(0xFFFF1744).withValues(alpha: 0.18)
+                        : Colors.white.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: (isHotPic || isKamaBaba)
+                          ? const Color(0xFFFF1744).withValues(alpha: 0.4)
+                          : Colors.white12,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (isHotPic || isKamaBaba) ...[
+                        const Icon(Icons.local_fire_department_rounded, size: 14, color: Color(0xFFFF1744)),
+                        const SizedBox(width: 4),
+                      ],
+                      Text(
+                        pluginBadgeTitle,
+                        style: TextStyle(
+                          color: (isHotPic || isKamaBaba) ? const Color(0xFFFF5252) : Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -7758,9 +8026,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: Colors.white12),
                   ),
-                  child: Text(
-                    currentCat,
-                    style: const TextStyle(
+                  child: const Text(
+                    "More Like This",
+                    style: TextStyle(
                       color: Colors.white,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -7768,27 +8036,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   ),
                 ),
               ],
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.white12),
-                ),
-                child: const Text(
-                  "Related",
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
-        const SizedBox(height: 14),
+          const SizedBox(height: 14),
+        ],
 
         ListView.separated(
           shrinkWrap: true,

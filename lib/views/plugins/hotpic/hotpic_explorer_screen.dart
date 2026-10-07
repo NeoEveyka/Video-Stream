@@ -192,22 +192,43 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
     // ⚡ Light-Speed Instant Playback for Videos Only or Single Video Posts
     if (album.hasVideo && (album.photosCount == 0 || _selectedCategory == 'Videos Only') && album.videoUrl.isNotEmpty) {
       final user = context.read<AuthProvider>().userModel;
-      final link = LinkModel(
-        id: 'hotpic_${album.id}',
+      final videoAlbums = _albums.where((a) => a.hasVideo && a.videoUrl.isNotEmpty).toList();
+      final playlist = videoAlbums.map((a) => LinkModel(
+        id: 'hotpic_${a.id}',
         userId: user.uid,
-        userName: album.uploader.isNotEmpty ? album.uploader : 'HotPic',
-        title: album.title.isNotEmpty ? album.title : 'HotPic Video',
-        originalUrl: album.videoUrl,
-        extractedMp4Url: album.videoUrl,
-        thumbnailUrl: album.coverUrl,
-        category: '18+ / Adult',
+        userName: a.uploader.isNotEmpty ? a.uploader : 'HotPic',
+        title: a.title.isNotEmpty ? a.title : 'HotPic Video',
+        originalUrl: a.videoUrl,
+        extractedMp4Url: a.videoUrl,
+        thumbnailUrl: a.coverUrl,
+        category: 'HotPic / ${_selectedCategory.isNotEmpty ? _selectedCategory : "Videos"}',
         createdAt: DateTime.now(),
         isImage: false,
-      );
+      )).toList();
+
+      final currentIndex = videoAlbums.indexWhere((a) => a.id == album.id);
+      final link = currentIndex >= 0 && currentIndex < playlist.length
+          ? playlist[currentIndex]
+          : LinkModel(
+              id: 'hotpic_${album.id}',
+              userId: user.uid,
+              userName: album.uploader.isNotEmpty ? album.uploader : 'HotPic',
+              title: album.title.isNotEmpty ? album.title : 'HotPic Video',
+              originalUrl: album.videoUrl,
+              extractedMp4Url: album.videoUrl,
+              thumbnailUrl: album.coverUrl,
+              category: 'HotPic / ${_selectedCategory.isNotEmpty ? _selectedCategory : "Videos"}',
+              createdAt: DateTime.now(),
+              isImage: false,
+            );
 
       Navigator.push(
         context,
-        VideoPlayerScreen.route(link: link),
+        VideoPlayerScreen.route(
+          link: link,
+          playlist: playlist.isNotEmpty ? playlist : null,
+          playlistIndex: currentIndex >= 0 ? currentIndex : 0,
+        ),
       );
       return;
     }

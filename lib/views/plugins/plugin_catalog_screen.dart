@@ -11,6 +11,9 @@ import 'hotpic/hotpic_explorer_screen.dart';
 import 'hotpic/hotpic_album_detail_screen.dart';
 import 'vegamovies/vegamovies_detail_screen.dart';
 import '../../models/vegamovies_model.dart';
+import 'kamababa/kamababa_explorer_screen.dart';
+import 'kamababa/kamababa_detail_screen.dart';
+import '../../models/kamababa_model.dart';
 
 class PluginCatalogScreen extends StatefulWidget {
   final PluginModel plugin;
@@ -326,6 +329,17 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
                 );
               },
             ),
+          if (widget.plugin.isKamaBaba)
+            IconButton(
+              icon: const Icon(Icons.local_fire_department_rounded, color: Color(0xFFFF6D00)),
+              tooltip: "Open KamaBaba Explorer",
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const KamaBabaExplorerScreen()),
+                );
+              },
+            ),
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
             color: AppColors.textSecondary,
@@ -541,6 +555,21 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
                   url: item.originalUrl,
                   posterUrl: item.thumbnailUrl,
                   category: item.category,
+                ),
+              ),
+            ),
+          );
+        } else if (widget.plugin.isKamaBaba) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => KamaBabaDetailScreen(
+                video: KamaBabaVideoItem(
+                  id: item.id.replaceFirst('kb_', ''),
+                  title: item.title,
+                  url: item.originalUrl,
+                  posterUrl: item.thumbnailUrl,
+                  categories: item.category.isNotEmpty ? [item.category] : const [],
                 ),
               ),
             ),

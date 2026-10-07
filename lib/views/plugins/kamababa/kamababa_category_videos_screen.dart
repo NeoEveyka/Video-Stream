@@ -1,0 +1,227 @@
+import 'package:flutter/material.dart';
+import '../../../models/kamababa_model.dart';
+import '../../../services/kamababa_service.dart';
+import '../../../utils/responsive_util.dart';
+import 'widgets/kamababa_video_card.dart';
+
+/// Screen displaying videos for a specific KamaBaba category or tag
+class KamaBabaCategoryVideosScreen extends StatefulWidget {
+  final String title;
+  final String? categorySlug;
+  final String? tagSlug;
+
+  const KamaBabaCategoryVideosScreen({
+    super.key,
+    required this.title,
+    this.categorySlug,
+    this.tagSlug,
+  });
+
+  @override
+  State<KamaBabaCategoryVideosScreen> createState() =>
+      _KamaBabaCategoryVideosScreenState();
+}
+
+class _KamaBabaCategoryVideosScreenState
+    extends State<KamaBabaCategoryVideosScreen> {
+  final ScrollController _scrollController = ScrollController();
+
+  List<KamaBabaVideoItem> _videos = [];
+  bool _isLoading = true;
+  bool _isLoadingMore = false;
+  int _currentPage = 1;
+
+  static const Color brandPrimary = Color(0xFFFF6D00);
+  static const Color bgDark = Color(0xFF0F0F18);
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchVideos();
+    _scrollController.addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (_scrollController.position.pixels >=
+            _scrollController.position.maxScrollExtent - 300 &&
+        !_isLoading &&
+        !_isLoadingMore) {
+      _loadMore();
+    }
+  }
+
+  Future<void> _fetchVideos({bool refresh = false}) async {
+    if (refresh) _currentPage = 1;
+    setState(() => _isLoading = true);
+
+    try {
+      final results = await KamaBabaService.instance.fetchVideos(
+        page: _currentPage,
+        categorySlug: widget.categorySlug,
+        tagSlug: widget.tagSlug,
+      );
+
+      if (mounted) {
+        setState(() {
+          _videos = results;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      debugPrint("Error fetching category videos: $e");
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _loadMore() async {
+    setState(() => _isLoadingMore = true);
+    _currentPage++;
+
+    try {
+      final results = await KamaBabaService.instance.fetchVideos(
+        page: _currentPage,
+        categorySlug: widget.categorySlug,
+        tagSlug: widget.tagSlug,
+      );
+
+      if (mounted) {
+        setState(() {
+          _videos.addAll(results);
+          _isLoadingMore = false;
+        });
+      }
+    } catch (e) {
+      debugPrint("Error loading more category videos: $e");
+      if (mounted) setState(() => _isLoadingMore = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Scaffold(
+      backgroundColor: isDark ? bgDark : const Color(0xFFF5F5FA),
+      appBar: AppBar(
+        backgroundColor: isDark ? const Color(0xFF141420) : Colors.white,
+        elevation: 0,
+        leading: IconButton(
+          icon: Icon(Icons.arrow_back_ios_new_rounded,
+              color: isDark ? Colors.white : Colors.black87, size: 20),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: Row(
+          children: [
+            Icon(
+              widget.categorySlug != null ? Icons.folder_rounded : Icons.tag_rounded,
+              color: brandPrimary,
+              size: 20,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                widget.title,
+                style: TextStyle(
+                  color: isDark ? Colors.white : Colors.black87,
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator(color: brandPrimary))
+          : _videos.isEmpty
+              ? _buildEmptyState(isDark)
+              : RefreshIndicator(
+                  color: brandPrimary,
+                  onRefresh: () => _fetchVideos(refresh: true),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: ResponsiveUtil.horizontalPadding(context),
+                      vertical: 12,
+                    ),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final cols = constraints.maxWidth > 1200
+                            ? 4
+                            : (constraints.maxWidth > 850
+                                ? 3
+                                : (constraints.maxWidth > 550 ? 2 : 1));
+
+                        return CustomScrollView(
+                          controller: _scrollController,
+                          slivers: [
+                            SliverGrid(
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: cols,
+                                crossAxisSpacing: 14,
+                                mainAxisSpacing: 14,
+                                childAspectRatio: cols == 1 ? 1.25 : 1.12,
+                              ),
+                              delegate: SliverChildBuilderDelegate(
+                                (ctx, idx) {
+                                  final vid = _videos[idx];
+                                  return KamaBabaVideoCard(
+                                    video: vid,
+                                    playlist: _videos,
+                                    playlistIndex: idx,
+                                  );
+                                },
+                                childCount: _videos.length,
+                              ),
+                            ),
+                            if (_isLoadingMore)
+                              const SliverToBoxAdapter(
+                                child: Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 24),
+                                  child: Center(
+                                    child: CircularProgressIndicator(
+                                        color: brandPrimary),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ),
+    );
+  }
+
+  Widget _buildEmptyState(bool isDark) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.video_library_outlined, size: 56, color: isDark ? Colors.white24 : Colors.black26),
+          const SizedBox(height: 14),
+          Text(
+            "No videos found in this category",
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: isDark ? Colors.white70 : Colors.black54,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ElevatedButton(
+            onPressed: () => _fetchVideos(refresh: true),
+            style: ElevatedButton.styleFrom(backgroundColor: brandPrimary),
+            child: const Text("Refresh", style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+}

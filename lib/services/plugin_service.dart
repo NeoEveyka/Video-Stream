@@ -14,6 +14,7 @@ import '../views/player/video_player_screen.dart';
 import 'domain_resolver_service.dart';
 import 'hotpic_service.dart';
 import 'vegamovies_service.dart';
+import 'kamababa_service.dart';
 
 /// Central Core Service for Dynamic Community Plugins & Extensible Git Repositories
 class PluginService {
@@ -285,6 +286,48 @@ class PluginService {
     },
   );
 
+  static const PluginModel kamababaOfficialPlugin = PluginModel(
+    id: 'com.community.kamababa',
+    name: 'KamaBaba Desi Streams & MMS',
+    version: '1.0.0',
+    description: 'Stream latest Desi MMS, Viral Videos, JAV, Hardcore and trending adult clips directly in HD.',
+    author: 'KamaBaba Community',
+    type: PluginType.websiteScraper,
+    iconUrl: 'https://kamababa15.com/wp-content/uploads/2025/04/kamababa_logo.png',
+    downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/kamababa_provider.json',
+    sourceUrl: 'https://kamababa15.com',
+    supportedDomains: [
+      'kamababa15.com',
+      'kamababa.cam',
+      'kamababa.com',
+      'kamababa.net',
+      'kamababa.org',
+    ],
+    isEnabled: true,
+    isInstalled: false,
+    config: {
+      'baseUrl': 'https://kamababa15.com',
+      'catalogEndpoint': 'https://kamababa15.com/page/{page}/?filter={filter}',
+      'searchEndpoint': 'https://kamababa15.com/page/{page}/?s={query}',
+      'categories': [
+        'All',
+        'Desi',
+        'Viral MMS',
+        'MILF',
+        'Family',
+        'MOM',
+        'Hardcore',
+        'JAV',
+        'Nepali Girl',
+        'Nude Girls',
+        'Outdoor',
+        'Pakistani',
+        'StepDaddy',
+        'Tamil XXX',
+      ],
+    },
+  );
+
   Future<void> _saveInstalledPlugins() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -407,6 +450,17 @@ class PluginService {
       final isInst = installedIndex != -1;
       final installed = isInst ? _installedPlugins[installedIndex] : null;
       map['in.stream.vegamovies'] = vegamoviesOfficialPlugin.copyWith(
+        isInstalled: isInst,
+        isEnabled: installed?.isEnabled ?? true,
+      );
+    }
+
+    // Ensure official KamaBaba plugin is always present in catalog/store
+    if (!map.containsKey('com.community.kamababa')) {
+      final installedIndex = _installedPlugins.indexWhere((ip) => ip.id == 'com.community.kamababa' || ip.id.contains('kamababa'));
+      final isInst = installedIndex != -1;
+      final installed = isInst ? _installedPlugins[installedIndex] : null;
+      map['com.community.kamababa'] = kamababaOfficialPlugin.copyWith(
         isInstalled: isInst,
         isEnabled: installed?.isEnabled ?? true,
       );
@@ -936,6 +990,34 @@ class PluginService {
       return items;
     }
 
+    // 2d. KamaBaba Desi Streams & MMS Scraper Engine
+    if (plugin.isKamaBaba || plugin.id == 'com.community.kamababa') {
+      try {
+        final categorySlug = (category.isNotEmpty && category.toLowerCase() != 'all')
+            ? category.toLowerCase().replaceAll(' ', '-')
+            : null;
+        final videos = await KamaBabaService.instance.fetchVideos(
+          page: page,
+          categorySlug: categorySlug,
+        );
+        for (final v in videos) {
+          items.add(PluginMediaItem(
+            id: 'kb_${v.id}',
+            pluginId: plugin.id,
+            title: v.title,
+            originalUrl: v.url,
+            streamUrl: v.directStreamUrl.isNotEmpty ? v.directStreamUrl : v.url,
+            thumbnailUrl: v.posterUrl,
+            description: "${v.duration} • ${v.views} views • ${v.rating} likes",
+            category: v.categories.isNotEmpty ? v.categories.first : 'Desi MMS',
+          ));
+        }
+      } catch (e) {
+        debugPrint("KamaBaba plugin fetch error: $e");
+      }
+      return items;
+    }
+
     // 3. Generic Declarative Catalog Engine (JSON API or HTML Webpage Scraper)
     final catalogEndpoint = cfg['catalogEndpoint']?.toString();
     if (catalogEndpoint != null && catalogEndpoint.isNotEmpty) {
@@ -1145,6 +1227,28 @@ class PluginService {
         }
       } catch (e) {
         debugPrint("VegaMovies plugin search error: $e");
+      }
+      return items;
+    }
+
+    // 2d. KamaBaba Search Engine
+    if (plugin.isKamaBaba || plugin.id == 'com.community.kamababa') {
+      try {
+        final videos = await KamaBabaService.instance.searchVideos(cleanQ, page: page);
+        for (final v in videos) {
+          items.add(PluginMediaItem(
+            id: 'kb_${v.id}',
+            pluginId: plugin.id,
+            title: v.title,
+            originalUrl: v.url,
+            streamUrl: v.directStreamUrl.isNotEmpty ? v.directStreamUrl : v.url,
+            thumbnailUrl: v.posterUrl,
+            description: "${v.duration} • ${v.views} views",
+            category: v.categories.isNotEmpty ? v.categories.first : 'Desi MMS',
+          ));
+        }
+      } catch (e) {
+        debugPrint("KamaBaba plugin search error: $e");
       }
       return items;
     }

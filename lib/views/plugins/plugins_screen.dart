@@ -9,6 +9,7 @@ import '../../services/plugin_service.dart';
 import 'plugin_catalog_screen.dart';
 import 'hotpic/hotpic_explorer_screen.dart';
 import 'vegamovies/vegamovies_explorer_screen.dart';
+import 'kamababa/kamababa_explorer_screen.dart';
 
 class PluginsScreen extends StatefulWidget {
   const PluginsScreen({super.key});
@@ -576,6 +577,33 @@ class _PluginsScreenState extends State<PluginsScreen>
                               ),
                             ),
                             const SizedBox(width: 6),
+                            if (plugin.isHotPic || plugin.isKamaBaba) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    colors: [Color(0xFFFF1744), Color(0xFFFF5252)],
+                                  ),
+                                  borderRadius: BorderRadius.circular(4),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: const Color(0xFFFF1744).withValues(alpha: 0.4),
+                                      blurRadius: 4,
+                                    ),
+                                  ],
+                                ),
+                                child: const Text(
+                                  "18+",
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 0.5,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                            ],
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                               decoration: BoxDecoration(
@@ -761,6 +789,35 @@ class _PluginsScreenState extends State<PluginsScreen>
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFFE50914),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                        elevation: 2,
+                      ),
+                    )
+                  else if (plugin.isKamaBaba)
+                    ElevatedButton.icon(
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        if (!isEnabled) {
+                          prov.togglePlugin(plugin.id, true);
+                        }
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const KamaBabaExplorerScreen(),
+                          ),
+                        );
+                      },
+                      icon: const Icon(
+                        Icons.local_fire_department_rounded,
+                        size: 16,
+                      ),
+                      label: Text(
+                        isEnabled ? "Explore KamaBaba" : "Turn ON & Explore",
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFFF6D00),
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                         textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
