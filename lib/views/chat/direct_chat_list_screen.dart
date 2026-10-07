@@ -16,6 +16,34 @@ import 'sub_screens/direct_call_screen.dart';
 import 'widgets/chat_qr_connect_sheet.dart';
 import 'widgets/friend_requests_view.dart';
 
+/// Ultra Smooth Curved Spring Page Route for Chat Screens
+class SmoothChatPageRoute<T> extends PageRouteBuilder<T> {
+  final Widget page;
+  SmoothChatPageRoute({required this.page})
+      : super(
+          pageBuilder: (context, animation, secondaryAnimation) => page,
+          transitionDuration: const Duration(milliseconds: 280),
+          reverseTransitionDuration: const Duration(milliseconds: 240),
+          transitionsBuilder: (context, animation, secondaryAnimation, child) {
+            final curved = CurvedAnimation(
+              parent: animation,
+              curve: Curves.easeOutCubic,
+              reverseCurve: Curves.easeInCubic,
+            );
+            return SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0.08, 0),
+                end: Offset.zero,
+              ).animate(curved),
+              child: FadeTransition(
+                opacity: Tween<double>(begin: 0.0, end: 1.0).animate(curved),
+                child: child,
+              ),
+            );
+          },
+        );
+}
+
 class DirectChatListScreen extends StatefulWidget {
   const DirectChatListScreen({super.key});
 
@@ -746,8 +774,8 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
                   context.read<DirectChatProvider>().markConversationAsRead(conn.connectionId);
                 } else {
                   Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => DirectChatScreen(connection: conn),
+                    SmoothChatPageRoute(
+                      page: DirectChatScreen(connection: conn),
                     ),
                   );
                 }
@@ -1027,8 +1055,8 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
               chatProvider.markConversationAsRead(conn.connectionId);
             } else {
               Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => DirectChatScreen(connection: conn),
+                SmoothChatPageRoute(
+                  page: DirectChatScreen(connection: conn),
                 ),
               );
             }
@@ -1041,44 +1069,50 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Row(
               children: [
-                // Avatar with live status dot
-                Stack(
-                  children: [
-                    CircleAvatar(
-                      radius: 24,
-                      backgroundColor: AppColors.primary,
-                      backgroundImage: otherPhoto.isNotEmpty
-                          ? CachedNetworkImageProvider(otherPhoto)
-                          : null,
-                      child: otherPhoto.isEmpty
-                          ? Text(
-                              otherName.isNotEmpty
-                                  ? otherName[0].toUpperCase()
-                                  : 'U',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 17,
-                              ),
-                            )
-                          : null,
-                    ),
-                    if (isOnline)
-                      Positioned(
-                        bottom: 0,
-                        right: 0,
-                        child: Container(
-                          width: 13,
-                          height: 13,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF10B981),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                                color: AppColors.cardBg, width: 2),
-                          ),
+                // Avatar with live status dot and Hero animation
+                Hero(
+                  tag: 'chat_avatar_${conn.connectionId}',
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: Stack(
+                      children: [
+                        CircleAvatar(
+                          radius: 24,
+                          backgroundColor: AppColors.primary,
+                          backgroundImage: otherPhoto.isNotEmpty
+                              ? CachedNetworkImageProvider(otherPhoto)
+                              : null,
+                          child: otherPhoto.isEmpty
+                              ? Text(
+                                  otherName.isNotEmpty
+                                      ? otherName[0].toUpperCase()
+                                      : 'U',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 17,
+                                  ),
+                                )
+                              : null,
                         ),
-                      ),
-                  ],
+                        if (isOnline)
+                          Positioned(
+                            bottom: 0,
+                            right: 0,
+                            child: Container(
+                              width: 13,
+                              height: 13,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF10B981),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                    color: AppColors.cardBg, width: 2),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
                 const SizedBox(width: 13),
 

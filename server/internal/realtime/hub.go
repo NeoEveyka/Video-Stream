@@ -31,6 +31,7 @@ type Hub struct {
 	rooms        map[string]*PartyRoom              // Key: RoomID
 	connectCodes map[string]*ConnectCodeData        // Key: 6-digit code
 	userCodes    map[string]string                  // Key: UserID -> 6-digit code
+	lastSeenTimes map[string]int64                  // Key: UserID -> Timestamp (millis) when user went offline
 
 	Register   chan *Client
 	Unregister chan *Client
@@ -46,6 +47,7 @@ func NewHub() *Hub {
 		rooms:        make(map[string]*PartyRoom),
 		connectCodes: make(map[string]*ConnectCodeData),
 		userCodes:    make(map[string]string),
+		lastSeenTimes: make(map[string]int64),
 		Register:     make(chan *Client),
 		Unregister:   make(chan *Client),
 		Broadcast:    make(chan *WebSocketMessage),
@@ -83,6 +85,7 @@ func (h *Hub) Run() {
 				delete(clientMap, client)
 				if len(clientMap) == 0 {
 					delete(h.clients, client.UserID)
+					h.lastSeenTimes[client.UserID] = time.Now().UnixMilli()
 					userFullyDisconnected = true
 					log.Printf("👋 User completely disconnected from Realtime Hub: %s", client.UserID)
 				} else {
@@ -308,6 +311,10 @@ func (h *Hub) handlePresenceQuery(msg *WebSocketMessage) {
 	h.mu.RLock()
 	clientMap, isOnline := h.clients[targetID]
 	hasActive := isOnline && len(clientMap) > 0
+	var lastSeen int64
+	if !hasActive {
+		lastSeen = h.lastSeenTimes[targetID]
+	}
 	h.mu.RUnlock()
 
 	h.relayToUser(msg.SenderID, &WebSocketMessage{
@@ -318,7 +325,7 @@ func (h *Hub) handlePresenceQuery(msg *WebSocketMessage) {
 		Payload: map[string]interface{}{
 			"userId":   targetID,
 			"isOnline": hasActive,
-			"lastSeen": time.Now().UnixMilli(),
+			"lastSeen": lastSeen,
 		},
 	})
 }

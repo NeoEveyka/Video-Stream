@@ -120,12 +120,12 @@ class DirectConnectionModel {
 
   String getFormattedLastSeen(String myId) {
     final dt = getOtherUserLastSeen(myId);
-    if (dt == null) return "Offline";
+    if (dt == null) return "offline";
 
     final now = DateTime.now();
     final difference = now.difference(dt);
 
-    if (difference.inSeconds < 60) {
+    if (difference.inSeconds < 60 && difference.inSeconds >= -5) {
       return "last seen just now";
     }
 
@@ -136,7 +136,7 @@ class DirectConnectionModel {
 
     final isToday = dt.year == now.year && dt.month == now.month && dt.day == now.day;
     if (isToday) {
-      return "last seen at $timeStr";
+      return "last seen today at $timeStr";
     }
 
     final yesterday = now.subtract(const Duration(days: 1));
@@ -149,10 +149,10 @@ class DirectConnectionModel {
     final monthName = months[dt.month - 1];
 
     if (dt.year == now.year) {
-      return "Last seen ${dt.day} $monthName at $timeStr";
+      return "last seen ${dt.day} $monthName at $timeStr";
     }
 
-    return "Last seen ${dt.day} $monthName ${dt.year} at $timeStr";
+    return "last seen ${dt.day} $monthName ${dt.year} at $timeStr";
   }
 
   DirectConnectionModel copyWithUserTyping({
@@ -172,16 +172,17 @@ class DirectConnectionModel {
     required bool isOnline,
     DateTime? lastSeen,
   }) {
-    final now = lastSeen ?? DateTime.now();
     if (userId == user1Id) {
+      final updatedLastSeen = isOnline ? user1LastSeen : (lastSeen ?? user1LastSeen);
       return copyWith(
         user1Online: isOnline,
-        user1LastSeen: isOnline ? null : now,
+        user1LastSeen: updatedLastSeen,
       );
     } else if (userId == user2Id) {
+      final updatedLastSeen = isOnline ? user2LastSeen : (lastSeen ?? user2LastSeen);
       return copyWith(
         user2Online: isOnline,
-        user2LastSeen: isOnline ? null : now,
+        user2LastSeen: updatedLastSeen,
       );
     }
     return this;

@@ -635,13 +635,48 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
           // 4. Circular Action Button (Mic with Listener / Send)
           Padding(
             padding: const EdgeInsets.only(right: 4, bottom: 3),
-            child: _hasText
-                ? Tooltip(
-                    message: "Send",
-                    child: InkWell(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 200),
+              transitionBuilder: (child, animation) {
+                return ScaleTransition(
+                  scale: CurvedAnimation(
+                    parent: animation,
+                    curve: Curves.easeOutBack,
+                  ),
+                  child: FadeTransition(
+                    opacity: animation,
+                    child: child,
+                  ),
+                );
+              },
+              child: _hasText
+                  ? Tooltip(
                       key: const ValueKey("send_btn"),
-                      onTap: _handleSend,
-                      borderRadius: BorderRadius.circular(21),
+                      message: "Send",
+                      child: InkWell(
+                        onTap: _handleSend,
+                        borderRadius: BorderRadius.circular(21),
+                        child: Container(
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: theme.accentColor,
+                          ),
+                          child: const Center(
+                            child: Icon(Icons.send_rounded,
+                                color: Colors.white, size: 20),
+                          ),
+                        ),
+                      ),
+                    )
+                  : Listener(
+                      key: const ValueKey("mic_listener"),
+                      behavior: HitTestBehavior.opaque,
+                      onPointerDown: _onMicPointerDown,
+                      onPointerMove: _onMicPointerMove,
+                      onPointerUp: _onMicPointerUp,
+                      onPointerCancel: _onMicPointerCancel,
                       child: Container(
                         width: 42,
                         height: 42,
@@ -650,32 +685,12 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
                           color: theme.accentColor,
                         ),
                         child: const Center(
-                          child: Icon(Icons.send_rounded,
-                              color: Colors.white, size: 20),
+                          child: Icon(Icons.mic_rounded,
+                              color: Colors.white, size: 22),
                         ),
                       ),
                     ),
-                  )
-                : Listener(
-                    key: const ValueKey("mic_listener"),
-                    behavior: HitTestBehavior.opaque,
-                    onPointerDown: _onMicPointerDown,
-                    onPointerMove: _onMicPointerMove,
-                    onPointerUp: _onMicPointerUp,
-                    onPointerCancel: _onMicPointerCancel,
-                    child: Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: theme.accentColor,
-                      ),
-                      child: const Center(
-                        child: Icon(Icons.mic_rounded,
-                            color: Colors.white, size: 22),
-                      ),
-                    ),
-                  ),
+            ),
           ),
         ],
       ),

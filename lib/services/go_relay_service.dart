@@ -340,7 +340,7 @@ class GoRelayService {
       'payload': {
         'userId': _currentUser?.uid,
         'isOnline': isOnline,
-        'lastSeen': (lastSeen ?? DateTime.now()).millisecondsSinceEpoch,
+        'lastSeen': isOnline ? 0 : (lastSeen?.millisecondsSinceEpoch ?? (lastSeen == null ? 0 : DateTime.now().millisecondsSinceEpoch)),
       },
     };
     _sendEnvelope(envelope);

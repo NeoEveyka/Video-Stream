@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -11,6 +12,9 @@ import '../models/direct_connection_model.dart';
 import 'chat_encryption_service.dart';
 
 class ChatLocalStorageService {
+  static const MethodChannel _mediaScannerChannel =
+      MethodChannel('video.play.in.link_saver/media_scanner');
+
   static Future<Directory> get _baseMediaDir async {
     final appDocDir = await getApplicationDocumentsDirectory();
     final dir = Directory(p.join(appDocDir.path, 'LinkStream_Chat_Media'));
@@ -29,6 +33,49 @@ class ChatLocalStorageService {
     return dir;
   }
 
+  /// Trigger Android MediaScanner so file appears instantly in Phone Gallery
+  static void scanFileForGallery(String path) {
+    try {
+      _mediaScannerChannel.invokeMethod('scanFile', {'path': path});
+    } catch (_) {}
+  }
+
+  /// Save media item directly to public Android Gallery (Pictures / Movies)
+  static Future<String?> saveFileToPublicGallery({
+    required Uint8List bytes,
+    required String fileName,
+    required DirectMessageType type,
+  }) async {
+    final isVideo = type == DirectMessageType.video;
+    final candidateDirs = isVideo
+        ? [
+            "/storage/emulated/0/Movies/LinkStream",
+            "/storage/emulated/0/DCIM/LinkStream",
+            "/storage/emulated/0/Download",
+          ]
+        : [
+            "/storage/emulated/0/Pictures/LinkStream",
+            "/storage/emulated/0/DCIM/LinkStream",
+            "/storage/emulated/0/Download",
+          ];
+
+    for (final dirPath in candidateDirs) {
+      try {
+        final dir = Directory(dirPath);
+        if (!await dir.exists()) {
+          await dir.create(recursive: true);
+        }
+        final filePath = p.join(dirPath, fileName);
+        final file = File(filePath);
+        await file.writeAsBytes(bytes);
+
+        scanFileForGallery(filePath);
+        return filePath;
+      } catch (_) {}
+    }
+    return null;
+  }
+
   /// Get Local File Path for a Media Item
   static Future<File?> getLocalMediaFile(String? localFilePath) async {
     if (localFilePath == null || localFilePath.isEmpty) return null;
@@ -39,7 +86,7 @@ class ChatLocalStorageService {
     return null;
   }
 
-  /// Save Image/Video/Audio bytes locally to phone storage
+  /// Save Image/Video/Audio bytes locally to phone storage & auto-export to gallery
   static Future<String> saveMediaLocally({
     required Uint8List bytes,
     required String extension, // e.g. '.jpg', '.mp4', '.m4a'
@@ -60,6 +107,16 @@ class ChatLocalStorageService {
         "${type.name}_${DateTime.now().millisecondsSinceEpoch}$extension";
     final file = File(p.join(targetDir.path, filename));
     await file.writeAsBytes(bytes);
+
+    // Auto-save copy to public phone gallery for Images & Videos so it appears immediately in Gallery
+    if (type == DirectMessageType.image || type == DirectMessageType.video) {
+      unawaited(saveFileToPublicGallery(
+        bytes: bytes,
+        fileName: filename,
+        type: type,
+      ));
+    }
+
     return file.path;
   }
 

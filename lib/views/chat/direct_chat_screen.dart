@@ -1684,73 +1684,79 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                                 horizontal: 5, vertical: 3),
                             child: Row(
                               children: [
-                                // Contact Avatar with Gradient / Photo
-                                Container(
-                                  width: 38,
-                                  height: 38,
-                                  decoration: const BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    gradient: LinearGradient(
-                                      colors: [
-                                        Color(0xFFF59E0B),
-                                        Color(0xFFEF4444)
-                                      ],
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
+                                // Contact Avatar with Gradient / Photo and Hero transition
+                                Hero(
+                                  tag: 'chat_avatar_${currentConn.connectionId}',
+                                  child: Material(
+                                    type: MaterialType.transparency,
+                                    child: Container(
+                                      width: 38,
+                                      height: 38,
+                                      decoration: const BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        gradient: LinearGradient(
+                                          colors: [
+                                            Color(0xFFF59E0B),
+                                            Color(0xFFEF4444)
+                                          ],
+                                          begin: Alignment.topLeft,
+                                          end: Alignment.bottomRight,
+                                        ),
+                                      ),
+                                      child: otherPhoto.isNotEmpty
+                                          ? ClipOval(
+                                              child: CachedNetworkImage(
+                                                imageUrl: otherPhoto,
+                                                fit: BoxFit.cover,
+                                                memCacheWidth: 100,
+                                                memCacheHeight: 100,
+                                                placeholder: (context, url) =>
+                                                    Center(
+                                                  child: Text(
+                                                    otherName.isNotEmpty
+                                                        ? otherName[0]
+                                                            .toUpperCase()
+                                                        : 'U',
+                                                    style: const TextStyle(
+                                                      color: Colors.white,
+                                                      fontSize: 16,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                    ),
+                                                  ),
+                                                ),
+                                                errorWidget:
+                                                    (context, url, error) =>
+                                                        Center(
+                                                  child: Text(
+                                                    otherName.isNotEmpty
+                                                        ? otherName[0]
+                                                            .toUpperCase()
+                                                        : 'U',
+                                                    style: const TextStyle(
+                                                      color: Colors.white,
+                                                      fontSize: 16,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            )
+                                          : Center(
+                                              child: Text(
+                                                otherName.isNotEmpty
+                                                    ? otherName[0].toUpperCase()
+                                                    : 'U',
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                            ),
                                     ),
                                   ),
-                                  child: otherPhoto.isNotEmpty
-                                      ? ClipOval(
-                                          child: CachedNetworkImage(
-                                            imageUrl: otherPhoto,
-                                            fit: BoxFit.cover,
-                                            memCacheWidth: 100,
-                                            memCacheHeight: 100,
-                                            placeholder: (context, url) =>
-                                                Center(
-                                              child: Text(
-                                                otherName.isNotEmpty
-                                                    ? otherName[0]
-                                                        .toUpperCase()
-                                                    : 'U',
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 16,
-                                                  fontWeight:
-                                                      FontWeight.bold,
-                                                ),
-                                              ),
-                                            ),
-                                            errorWidget:
-                                                (context, url, error) =>
-                                                    Center(
-                                              child: Text(
-                                                otherName.isNotEmpty
-                                                    ? otherName[0]
-                                                        .toUpperCase()
-                                                    : 'U',
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 16,
-                                                  fontWeight:
-                                                      FontWeight.bold,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        )
-                                      : Center(
-                                          child: Text(
-                                            otherName.isNotEmpty
-                                                ? otherName[0].toUpperCase()
-                                                : 'U',
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                          ),
-                                        ),
                                 ),
                                 const SizedBox(width: 9),
 

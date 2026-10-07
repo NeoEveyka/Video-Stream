@@ -466,11 +466,12 @@ class DirectChatService {
       if (userId.isEmpty) return;
       final isOnline = presenceMap['isOnline'] == true;
       final lastSeenRaw = presenceMap['lastSeen'];
-      final lastSeen = lastSeenRaw != null
-          ? (lastSeenRaw is int
-              ? DateTime.fromMillisecondsSinceEpoch(lastSeenRaw)
-              : DateTime.tryParse(lastSeenRaw.toString()) ?? DateTime.now())
-          : DateTime.now();
+      DateTime? lastSeen;
+      if (lastSeenRaw is int && lastSeenRaw > 0) {
+        lastSeen = DateTime.fromMillisecondsSinceEpoch(lastSeenRaw);
+      } else if (lastSeenRaw is String && lastSeenRaw.isNotEmpty) {
+        lastSeen = DateTime.tryParse(lastSeenRaw);
+      }
 
       if (_connectionsCache.isEmpty) {
         final loaded = await ChatLocalStorageService.loadLocalCachedConnections();
@@ -1785,7 +1786,7 @@ class DirectChatService {
       _relay.sendPresenceStatus(
         targetId: targetId,
         isOnline: isOnline,
-        lastSeen: DateTime.now(),
+        lastSeen: isOnline ? null : DateTime.now(),
       );
     }
   }
@@ -1806,7 +1807,7 @@ class DirectChatService {
         _relay.sendPresenceStatus(
           targetId: otherId,
           isOnline: isOnline,
-          lastSeen: DateTime.now(),
+          lastSeen: isOnline ? null : DateTime.now(),
         );
       }
     }

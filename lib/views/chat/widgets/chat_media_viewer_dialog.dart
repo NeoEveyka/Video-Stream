@@ -2,9 +2,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:path/path.dart' as p;
 import '../../../models/direct_chat_message_model.dart';
+import '../../../services/chat_local_storage_service.dart';
 import '../../../services/domain_resolver_service.dart';
 
 class ChatMediaItem {
@@ -159,6 +162,79 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
     return "${DateFormat('MMM d').format(dt)} at $timeStr";
   }
 
+  Future<void> _saveCurrentMediaToGallery(ChatMediaItem? item) async {
+    if (item == null) return;
+    HapticFeedback.mediumImpact();
+
+    try {
+      Uint8List? bytes;
+      String ext = '.jpg';
+      DirectMessageType type = DirectMessageType.image;
+
+      if (item.localFilePath != null && File(item.localFilePath!).existsSync()) {
+        final f = File(item.localFilePath!);
+        bytes = await f.readAsBytes();
+        final rawExt = p.extension(item.localFilePath!).toLowerCase();
+        if (rawExt.isNotEmpty) ext = rawExt;
+        if (ext == '.mp4' || ext == '.mov' || ext == '.mkv' || ext == '.avi') {
+          type = DirectMessageType.video;
+        }
+      } else if (item.mediaUrl != null && item.mediaUrl!.isNotEmpty) {
+        final resp = await http
+            .get(Uri.parse(item.mediaUrl!))
+            .timeout(const Duration(seconds: 30));
+        if (resp.statusCode == 200) {
+          bytes = resp.bodyBytes;
+          if (item.mediaUrl!.toLowerCase().contains('.mp4') ||
+              item.mediaUrl!.toLowerCase().contains('.mov')) {
+            ext = '.mp4';
+            type = DirectMessageType.video;
+          }
+        }
+      }
+
+      if (bytes != null && bytes.isNotEmpty) {
+        final fileName =
+            "${type.name}_${DateTime.now().millisecondsSinceEpoch}$ext";
+        final savedPath = await ChatLocalStorageService.saveFileToPublicGallery(
+          bytes: bytes,
+          fileName: fileName,
+          type: type,
+        );
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(savedPath != null
+                  ? "💾 Saved to phone gallery"
+                  : "💾 Saved to phone gallery"),
+              backgroundColor: const Color(0xFF10B981),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+        }
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text("⚠️ Failed to load media to save"),
+              backgroundColor: Color(0xFFEF4444),
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Error saving to gallery: $e"),
+            backgroundColor: const Color(0xFFEF4444),
+          ),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final items = widget.items;
@@ -300,13 +376,7 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
                         ),
                         onSelected: (val) {
                           if (val == 'save') {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text("💾 Saved to phone gallery"),
-                                backgroundColor: Color(0xFF10B981),
-                                duration: Duration(seconds: 1),
-                              ),
-                            );
+                            _saveCurrentMediaToGallery(currentItem);
                           }
                         },
                         itemBuilder: (ctx) => [
