@@ -13,6 +13,7 @@ import '../services/extractors/models/extraction_result.dart';
 import '../views/player/video_player_screen.dart';
 import 'domain_resolver_service.dart';
 import 'hotpic_service.dart';
+import 'vegamovies_service.dart';
 
 /// Central Core Service for Dynamic Community Plugins & Extensible Git Repositories
 class PluginService {
@@ -243,6 +244,47 @@ class PluginService {
     },
   );
 
+  static const PluginModel vegamoviesOfficialPlugin = PluginModel(
+    id: 'in.stream.vegamovies',
+    name: 'VegaMovies HD & 4K',
+    version: '1.0.0',
+    description: 'Stream and download Bollywood, Hollywood Dual Audio, South Indian Hindi Dubbed movies & Web Series.',
+    author: 'VegaMovies Community',
+    type: PluginType.moviesScraper,
+    iconUrl: 'https://vegamoviess.io/templates/vegamovies/images/v-l-200x197.png',
+    downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/vegamovies_provider.json',
+    sourceUrl: 'https://vegamoviess.io',
+    supportedDomains: [
+      'vegamoviess.io',
+      'vegamovies.yt',
+      'vegamovies.im',
+      'vegamovies.ph',
+      'vegamovies.dad',
+      'vegamovies.ws',
+      'vegamovies.is',
+      'nexdrive.you',
+    ],
+    isEnabled: true,
+    isInstalled: false,
+    config: {
+      'baseUrl': 'https://vegamoviess.io',
+      'catalogEndpoint': 'https://vegamoviess.io/page/{page}/',
+      'searchEndpoint': 'https://vegamoviess.io/index.php?do=search&subaction=search&story={query}',
+      'categories': [
+        'All',
+        'Bollywood',
+        'Hollywood',
+        'Dual Audio',
+        'Web Series',
+        'South Hindi',
+        '1080p FHD',
+        '300MB Movies',
+        'Action',
+        'Adventure',
+      ],
+    },
+  );
+
   Future<void> _saveInstalledPlugins() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -354,6 +396,17 @@ class PluginService {
       final isInst = installedIndex != -1;
       final installed = isInst ? _installedPlugins[installedIndex] : null;
       map['com.community.hotpic'] = hotpicOfficialPlugin.copyWith(
+        isInstalled: isInst,
+        isEnabled: installed?.isEnabled ?? true,
+      );
+    }
+
+    // Ensure official VegaMovies plugin is always present in catalog/store
+    if (!map.containsKey('in.stream.vegamovies')) {
+      final installedIndex = _installedPlugins.indexWhere((ip) => ip.id == 'in.stream.vegamovies');
+      final isInst = installedIndex != -1;
+      final installed = isInst ? _installedPlugins[installedIndex] : null;
+      map['in.stream.vegamovies'] = vegamoviesOfficialPlugin.copyWith(
         isInstalled: isInst,
         isEnabled: installed?.isEnabled ?? true,
       );
@@ -861,6 +914,28 @@ class PluginService {
       return items;
     }
 
+    // 2c. VegaMovies HD & 4K Scraper Engine
+    if (plugin.isVegaMovies || plugin.id == 'in.stream.vegamovies') {
+      try {
+        final movies = await VegaMoviesService.instance.fetchMovies(page: page, category: category);
+        for (final m in movies) {
+          items.add(PluginMediaItem(
+            id: m.id,
+            pluginId: plugin.id,
+            title: m.title,
+            originalUrl: m.url,
+            streamUrl: m.url,
+            thumbnailUrl: m.posterUrl,
+            description: "${m.category} • ${m.date}",
+            category: m.category,
+          ));
+        }
+      } catch (e) {
+        debugPrint("VegaMovies plugin fetch error: $e");
+      }
+      return items;
+    }
+
     // 3. Generic Declarative Catalog Engine (JSON API or HTML Webpage Scraper)
     final catalogEndpoint = cfg['catalogEndpoint']?.toString();
     if (catalogEndpoint != null && catalogEndpoint.isNotEmpty) {
@@ -1048,6 +1123,28 @@ class PluginService {
         }
       } catch (e) {
         debugPrint("HotPic plugin search error: $e");
+      }
+      return items;
+    }
+
+    // 2c. VegaMovies Search Engine
+    if (plugin.isVegaMovies || plugin.id == 'in.stream.vegamovies') {
+      try {
+        final movies = await VegaMoviesService.instance.searchMovies(cleanQ, page: page);
+        for (final m in movies) {
+          items.add(PluginMediaItem(
+            id: m.id,
+            pluginId: plugin.id,
+            title: m.title,
+            originalUrl: m.url,
+            streamUrl: m.url,
+            thumbnailUrl: m.posterUrl,
+            description: "${m.category} • ${m.date}",
+            category: m.category,
+          ));
+        }
+      } catch (e) {
+        debugPrint("VegaMovies plugin search error: $e");
       }
       return items;
     }

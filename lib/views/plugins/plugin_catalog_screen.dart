@@ -9,6 +9,8 @@ import '../../utils/constants.dart';
 import '../../utils/responsive_util.dart';
 import 'hotpic/hotpic_explorer_screen.dart';
 import 'hotpic/hotpic_album_detail_screen.dart';
+import 'vegamovies/vegamovies_detail_screen.dart';
+import '../../models/vegamovies_model.dart';
 
 class PluginCatalogScreen extends StatefulWidget {
   final PluginModel plugin;
@@ -525,6 +527,21 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
                 albumUrlOrId: item.originalUrl,
                 initialTitle: item.title,
                 initialCoverUrl: item.thumbnailUrl,
+              ),
+            ),
+          );
+        } else if (widget.plugin.isVegaMovies) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => VegaMovieDetailScreen(
+                movie: VegaMovieItem(
+                  id: item.id,
+                  title: item.title,
+                  url: item.originalUrl,
+                  posterUrl: item.thumbnailUrl,
+                  category: item.category,
+                ),
               ),
             ),
           );

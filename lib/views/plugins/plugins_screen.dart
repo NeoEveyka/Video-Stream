@@ -8,6 +8,7 @@ import '../../utils/constants.dart';
 import '../../services/plugin_service.dart';
 import 'plugin_catalog_screen.dart';
 import 'hotpic/hotpic_explorer_screen.dart';
+import 'vegamovies/vegamovies_explorer_screen.dart';
 
 class PluginsScreen extends StatefulWidget {
   const PluginsScreen({super.key});
@@ -731,6 +732,35 @@ class _PluginsScreenState extends State<PluginsScreen>
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFFFF1744),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                        elevation: 2,
+                      ),
+                    )
+                  else if (plugin.isVegaMovies)
+                    ElevatedButton.icon(
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        if (!isEnabled) {
+                          prov.togglePlugin(plugin.id, true);
+                        }
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const VegaMoviesExplorerScreen(),
+                          ),
+                        );
+                      },
+                      icon: const Icon(
+                        Icons.movie_filter_rounded,
+                        size: 16,
+                      ),
+                      label: Text(
+                        isEnabled ? "Explore VegaMovies" : "Turn ON & Explore",
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFE50914),
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                         textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
