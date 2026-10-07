@@ -1096,6 +1096,11 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         memCacheHeight: height != null ? (height * 2).toInt() : null,
         maxWidthDiskCache: 1200,
         maxHeightDiskCache: 1200,
+        httpHeaders: const {
+          'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+        },
         placeholder: (context, url) {
           if (hasThumb) {
             try {
@@ -1120,12 +1125,25 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
             ),
           );
         },
-        errorWidget: (context, url, error) => Container(
-          color: const Color(0xFF1E293B),
-          child: const Center(
-            child: Icon(Icons.broken_image_rounded, color: Colors.white54),
-          ),
-        ),
+        errorWidget: (context, url, error) {
+          if (hasThumb) {
+            try {
+              final thumbBytes = base64Decode(thumbBase64);
+              return Image.memory(
+                thumbBytes,
+                fit: fit,
+                width: double.infinity,
+                height: height,
+              );
+            } catch (_) {}
+          }
+          return Container(
+            color: const Color(0xFF1E293B),
+            child: const Center(
+              child: Icon(Icons.broken_image_rounded, color: Colors.white54),
+            ),
+          );
+        },
       );
     }
 

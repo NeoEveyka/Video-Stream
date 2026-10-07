@@ -245,7 +245,9 @@ class DirectChatMessageModel {
       receiverId: rawReceiver,
       text: rawText,
       type: parseType(map['type']?.toString()),
-      mediaUrl: map['mediaUrl']?.toString() ?? map['media_url']?.toString(),
+      mediaUrl: map['mediaUrl']?.toString() ??
+          map['media_url']?.toString() ??
+          map['url']?.toString(),
       localFilePath: map['localFilePath']?.toString() ?? map['local_file_path']?.toString(),
       expiresAt: map['expiresAt'] != null
           ? parseTime(map['expiresAt'])
@@ -276,9 +278,22 @@ class DirectChatMessageModel {
           map['replyToSenderName']?.toString() ?? map['reply_to_sender_name']?.toString(),
       reactions: parseReactions(map['reactions']),
       isDeleted: (map['isDeleted'] as bool?) ?? (map['is_deleted'] == 1),
-      extraData: map['extraData'] is Map
-          ? Map<String, dynamic>.from(map['extraData'])
-          : (map['extra_data'] is Map ? Map<String, dynamic>.from(map['extra_data']) : null),
+      extraData: () {
+        Map<String, dynamic>? ed;
+        if (map['extraData'] is Map) {
+          ed = Map<String, dynamic>.from(map['extraData']);
+        } else if (map['extra_data'] is Map) {
+          ed = Map<String, dynamic>.from(map['extra_data']);
+        }
+        final rootThumb = map['thumbnailUrl']?.toString() ??
+            map['thumbnail_url']?.toString() ??
+            map['thumb']?.toString();
+        if (rootThumb != null && rootThumb.isNotEmpty) {
+          ed = (ed != null) ? Map<String, dynamic>.from(ed) : <String, dynamic>{};
+          ed.putIfAbsent('thumb', () => rootThumb);
+        }
+        return ed;
+      }(),
     );
   }
 

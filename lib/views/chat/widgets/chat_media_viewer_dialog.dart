@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +13,7 @@ class ChatMediaItem {
   final String? caption;
   final String? senderName;
   final DateTime? timestamp;
+  final String? thumbBase64;
 
   const ChatMediaItem({
     this.localFilePath,
@@ -19,6 +21,7 @@ class ChatMediaItem {
     this.caption,
     this.senderName,
     this.timestamp,
+    this.thumbBase64,
   });
 
   factory ChatMediaItem.fromMessage(DirectChatMessageModel message) {
@@ -30,6 +33,7 @@ class ChatMediaItem {
           : (message.extraData?['caption'] as String?),
       senderName: message.senderName,
       timestamp: message.timestamp,
+      thumbBase64: message.extraData?['thumb'] as String?,
     );
   }
 }
@@ -53,6 +57,7 @@ class ChatMediaViewerDialog extends StatefulWidget {
     String? caption,
     String? senderName,
     DateTime? timestamp,
+    String? thumbBase64,
     List<DirectChatMessageModel>? messages,
     List<ChatMediaItem>? customItems,
     int initialIndex = 0,
@@ -72,6 +77,7 @@ class ChatMediaViewerDialog extends StatefulWidget {
           caption: caption,
           senderName: senderName,
           timestamp: timestamp,
+          thumbBase64: thumbBase64,
         ),
       ];
     }
@@ -480,24 +486,68 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
                     fit: BoxFit.contain,
                     width: double.infinity,
                     height: double.infinity,
-                    placeholder: (context, url) => const Center(
-                      child: CircularProgressIndicator(
-                        color: Color(0xFF2AABEE),
-                        strokeWidth: 2.5,
-                      ),
-                    ),
-                    errorWidget: (context, url, error) => const Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.broken_image_rounded,
-                              color: Colors.white54, size: 54),
-                          SizedBox(height: 8),
-                          Text("Media unavailable",
-                              style: TextStyle(color: Colors.white54)),
-                        ],
-                      ),
-                    ),
+                    httpHeaders: const {
+                      'User-Agent':
+                          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                      'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+                    },
+                    placeholder: (context, url) {
+                      if (item.thumbBase64 != null &&
+                          item.thumbBase64!.isNotEmpty) {
+                        try {
+                          final thumbBytes = base64Decode(item.thumbBase64!);
+                          return Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Image.memory(
+                                thumbBytes,
+                                fit: BoxFit.contain,
+                                width: double.infinity,
+                                height: double.infinity,
+                              ),
+                              const Center(
+                                child: CircularProgressIndicator(
+                                  color: Color(0xFF2AABEE),
+                                  strokeWidth: 2.5,
+                                ),
+                              ),
+                            ],
+                          );
+                        } catch (_) {}
+                      }
+                      return const Center(
+                        child: CircularProgressIndicator(
+                          color: Color(0xFF2AABEE),
+                          strokeWidth: 2.5,
+                        ),
+                      );
+                    },
+                    errorWidget: (context, url, error) {
+                      if (item.thumbBase64 != null &&
+                          item.thumbBase64!.isNotEmpty) {
+                        try {
+                          final thumbBytes = base64Decode(item.thumbBase64!);
+                          return Image.memory(
+                            thumbBytes,
+                            fit: BoxFit.contain,
+                            width: double.infinity,
+                            height: double.infinity,
+                          );
+                        } catch (_) {}
+                      }
+                      return const Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.broken_image_rounded,
+                                color: Colors.white54, size: 54),
+                            SizedBox(height: 8),
+                            Text("Media unavailable",
+                                style: TextStyle(color: Colors.white54)),
+                          ],
+                        ),
+                      );
+                    },
                   )
                 : const Center(
                     child: Text("Media unavailable",
@@ -522,12 +572,33 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
             ? DomainResolverService.buildHotPicFullUrl(item.mediaUrl!)
             : item.mediaUrl!,
         fit: BoxFit.cover,
-        placeholder: (context, url) => Container(color: Colors.grey[900]),
-        errorWidget: (context, url, error) => Container(
-          color: Colors.grey[900],
-          child: const Icon(Icons.image_not_supported,
-              color: Colors.white24, size: 16),
-        ),
+        httpHeaders: const {
+          'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+        },
+        placeholder: (context, url) {
+          if (item.thumbBase64 != null && item.thumbBase64!.isNotEmpty) {
+            try {
+              final bytes = base64Decode(item.thumbBase64!);
+              return Image.memory(bytes, fit: BoxFit.cover);
+            } catch (_) {}
+          }
+          return Container(color: Colors.grey[900]);
+        },
+        errorWidget: (context, url, error) {
+          if (item.thumbBase64 != null && item.thumbBase64!.isNotEmpty) {
+            try {
+              final bytes = base64Decode(item.thumbBase64!);
+              return Image.memory(bytes, fit: BoxFit.cover);
+            } catch (_) {}
+          }
+          return Container(
+            color: Colors.grey[900],
+            child: const Icon(Icons.image_not_supported,
+                color: Colors.white24, size: 16),
+          );
+        },
       );
     }
     return Container(

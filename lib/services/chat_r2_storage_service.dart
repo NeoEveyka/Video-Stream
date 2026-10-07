@@ -22,6 +22,19 @@ class ChatR2UploadResult {
 class ChatR2StorageService {
   static const String _defaultWorkerEndpoint = AppConstants.cfWorkerHost;
 
+  static String _guessContentType(String fileName) {
+    final lower = fileName.toLowerCase();
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.gif')) return 'image/gif';
+    if (lower.endsWith('.mp4')) return 'video/mp4';
+    if (lower.endsWith('.mov')) return 'video/quicktime';
+    if (lower.endsWith('.mkv')) return 'video/x-matroska';
+    if (lower.endsWith('.m4a') || lower.endsWith('.mp3') || lower.endsWith('.aac')) return 'audio/mp4';
+    return 'application/octet-stream';
+  }
+
   /// Upload chat media (Image/Video/Audio) to Cloudflare R2 with 30-Day Auto-Expiry
   /// Automatically uploads to Cloudflare Edge R2 bucket `terastream-media`
   static Future<ChatR2UploadResult> uploadChatMedia({
@@ -33,6 +46,7 @@ class ChatR2StorageService {
     final expiresAt = now.add(Duration(days: expiryDays));
     final dateFolder = DateFormat('yyyyMMdd').format(now);
     final folderPath = 'chat_media/$dateFolder';
+    final contentType = _guessContentType(fileName);
 
     // 1. Direct Edge Worker R2 Upload (Zero Config, 100% Native)
     try {
@@ -43,10 +57,10 @@ class ChatR2StorageService {
       final response = await http.post(
         uploadUri,
         headers: {
-          'Content-Type': fileName.endsWith('.webp') ? 'image/webp' : 'application/octet-stream',
+          'Content-Type': contentType,
         },
         body: bytes,
-      );
+      ).timeout(const Duration(seconds: 40));
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         final data = jsonDecode(response.body);
@@ -58,6 +72,8 @@ class ChatR2StorageService {
             expiresAt: expiresAt,
           );
         }
+      } else {
+        debugPrint("Edge worker direct upload failed (${response.statusCode}): ${response.body}");
       }
     } catch (edgeErr) {
       debugPrint("Edge worker direct upload error: $edgeErr, falling back to S3 client...");

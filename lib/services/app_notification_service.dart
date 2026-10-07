@@ -15,6 +15,7 @@ import '../services/direct_chat_service.dart';
 import '../services/go_relay_service.dart';
 import '../services/cloudflare_db_service.dart';
 import '../models/direct_chat_message_model.dart';
+import '../models/direct_connection_model.dart';
 
 /// Top-level background entrypoint for Android notification actions (Reply, Mark Read, Call)
 @pragma('vm:entry-point')
@@ -24,7 +25,7 @@ Future<void> notificationTapBackground(NotificationResponse notificationResponse
     await Firebase.initializeApp();
   } catch (_) {}
   try {
-    await AppNotificationService.init();
+    await AppNotificationService.init(isBackground: true);
   } catch (_) {}
   await AppNotificationService.handleNotificationAction(notificationResponse);
 }
@@ -168,7 +169,10 @@ class AppNotificationService {
   static const int callNotificationId = 777;
 
   /// Initialize Local Notification Plugin & Firebase Cloud Messaging with Foreground & Background action handlers
-  static Future<void> init({void Function(String payload)? onTapped}) async {
+  static Future<void> init({
+    void Function(String payload)? onTapped,
+    bool isBackground = false,
+  }) async {
     if (onTapped != null) {
       onNotificationTapped = onTapped;
     }
@@ -263,6 +267,13 @@ class AppNotificationService {
         );
       }
 
+      // If running in background isolate (action tap / inline reply), stop here!
+      // Do not request UI permissions or set up foreground FCM listeners.
+      if (isBackground) {
+        _isInitialized = true;
+        return;
+      }
+
       // 3. Initialize Firebase Cloud Messaging listeners
       try {
         final messaging = FirebaseMessaging.instance;
@@ -319,11 +330,18 @@ class AppNotificationService {
       final type = data['type']?.toString() ?? 'chat';
 
       if (type == 'chat') {
-        final connectionId = data['connectionId']?.toString() ?? '';
+        final connectionId = data['connectionId']?.toString() ??
+            data['chatId']?.toString() ??
+            data['chat_id']?.toString() ??
+            '';
         final senderName = data['senderName']?.toString() ??
+            data['title']?.toString() ??
             message.notification?.title ??
             'Friend';
-        final senderId = data['senderId']?.toString() ?? '';
+        final senderId = data['senderId']?.toString() ??
+            data['sender_id']?.toString() ??
+            data['fromId']?.toString() ??
+            '';
         final messageText = data['text']?.toString() ??
             data['body']?.toString() ??
             message.notification?.body ??
@@ -443,7 +461,7 @@ class AppNotificationService {
 
   /// Central Router for Notification Clicks and Interactive Actions (Inline Reply, Mark Read, Call)
   static Future<void> handleNotificationAction(NotificationResponse response) async {
-    await init();
+    await init(isBackground: true);
     final actionId = response.actionId;
     final payloadStr = response.payload;
     final input = response.input;
@@ -456,36 +474,67 @@ class AppNotificationService {
       final data = jsonDecode(payloadStr) as Map<String, dynamic>;
 
       // ── 1. INLINE QUICK REPLY (Instant WhatsApp / Telegram Style) ─────────
-      if (actionId == actionReplyId) {
+      final isInlineReply = (actionId == actionReplyId) ||
+          (input != null && input.trim().isNotEmpty);
+
+      if (isInlineReply) {
         if (input != null && input.trim().isNotEmpty) {
-          final connectionId = data['connectionId']?.toString() ?? '';
-          final senderId = data['senderId']?.toString() ?? '';
-          final senderName = data['senderName']?.toString() ?? 'Friend';
+          final connectionId = data['connectionId']?.toString() ??
+              data['chatId']?.toString() ??
+              data['chat_id']?.toString() ??
+              '';
+          final senderId = data['senderId']?.toString() ??
+              data['sender_id']?.toString() ??
+              data['targetUserId']?.toString() ??
+              '';
+          final senderName = data['senderName']?.toString() ??
+              data['title']?.toString() ??
+              'Friend';
           final notificationId = response.id ?? (connectionId.hashCode.abs() % 100000);
 
           if (connectionId.isNotEmpty) {
             try {
-              // 🚀 1. Dispatch encrypted message over WebSocket + Cloudflare D1 (await to prevent Android OS killing background isolate)
-              await DirectChatService.sendQuickReplyFromNotification(
-                connectionId: connectionId,
-                replyText: input.trim(),
-                targetUserId: senderId,
-              );
-
-              // ✨ 2. Instant sent checkmark feedback on notification & auto-dismiss
-              await showReplySentNotification(
+              // ⏳ WhatsApp Style: Show sending loading progress state on notification
+              await showSendingReplyNotification(
                 notificationId: notificationId,
                 connectionId: connectionId,
                 senderName: senderName,
                 replyText: input.trim(),
               );
+
+              // 🚀 1. Dispatch encrypted message over WebSocket + Cloudflare D1
+              final success = await DirectChatService.sendQuickReplyFromNotification(
+                connectionId: connectionId,
+                replyText: input.trim(),
+                targetUserId: senderId,
+              );
+
+              if (success) {
+                // ✨ 2. Instant sent checkmark feedback on notification & auto-dismiss
+                await showReplySentNotification(
+                  notificationId: notificationId,
+                  connectionId: connectionId,
+                  senderName: senderName,
+                  replyText: input.trim(),
+                );
+              } else {
+                debugPrint("❌ Quick reply returned false from service");
+                try {
+                  await _notificationsPlugin.cancel(notificationId);
+                } catch (_) {}
+              }
             } catch (e) {
               debugPrint("Quick reply dispatch error: $e");
               try {
                 await _notificationsPlugin.cancel(notificationId);
               } catch (_) {}
             }
+          } else {
+            debugPrint("⚠️ Inline reply skipped: connectionId is empty in payload");
           }
+        } else {
+          // User clicked "Reply" button without entering inline text -> open chat screen
+          onNotificationTapped?.call(payloadStr);
         }
       }
       // ── 2. MARK AS READ ACTION ─────────────────────────────────────────────
@@ -704,9 +753,23 @@ class AppNotificationService {
       if (trimmedBody.isEmpty) return;
       final String displayBody = trimmedBody;
 
+      // Resolve senderId if not provided (extract peer id from connectionId)
+      String resolvedSenderId = senderId ?? '';
+      if (resolvedSenderId.isEmpty && connectionId.isNotEmpty) {
+        try {
+          final sp = await SharedPreferences.getInstance();
+          final myUid = sp.getString('cf_auth_user_data') != null
+              ? (jsonDecode(sp.getString('cf_auth_user_data')!)['uid']?.toString() ?? '')
+              : (sp.getString('auth_guest_device_uid') ?? sp.getString('auth_guest_uid') ?? '');
+          if (myUid.isNotEmpty) {
+            resolvedSenderId = DirectConnectionModel.extractPeerId(connectionId, myUid);
+          }
+        } catch (_) {}
+      }
+
       final person = Person(
         name: displayTitle,
-        key: senderId ?? connectionId,
+        key: resolvedSenderId.isNotEmpty ? resolvedSenderId : connectionId,
       );
 
       // Use original message send timestamp so notification shows correct time
@@ -753,11 +816,13 @@ class AppNotificationService {
             ],
             allowGeneratedReplies: true,
             cancelNotification: false,
+            showsUserInterface: false,
           ),
           const AndroidNotificationAction(
             actionMarkReadId,
             'Mark as read',
             cancelNotification: true,
+            showsUserInterface: false,
           ),
         ],
       );
@@ -767,8 +832,9 @@ class AppNotificationService {
       final payload = jsonEncode({
         'type': 'chat',
         'connectionId': connectionId,
-        'senderId': senderId ?? '',
-        'senderName': senderName,
+        'chatId': connectionId,
+        'senderId': resolvedSenderId,
+        'senderName': displayTitle,
       });
 
       await _notificationsPlugin.show(

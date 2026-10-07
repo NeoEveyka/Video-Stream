@@ -469,6 +469,7 @@ class _ChatInlineVideoPlayerState extends State<ChatInlineVideoPlayer> {
     final hasLocal = message.localFilePath != null &&
         File(message.localFilePath!).existsSync();
     final thumbBase64 = message.extraData?['thumb'] as String?;
+    final hasCloud = message.mediaUrl != null && message.mediaUrl!.isNotEmpty;
 
     if (hasLocal) {
       return VideoThumbnailWidget(
@@ -488,9 +489,28 @@ class _ChatInlineVideoPlayerState extends State<ChatInlineVideoPlayer> {
           height: 190,
           width: double.infinity,
           gaplessPlayback: true,
-          errorBuilder: (ctx, err, stack) => _buildFallbackPoster(),
+          errorBuilder: (ctx, err, stack) {
+            if (hasCloud) {
+              return VideoThumbnailWidget(
+                videoUrl: message.mediaUrl!,
+                fit: BoxFit.cover,
+                height: 190,
+                placeholder: _buildFallbackPoster(),
+              );
+            }
+            return _buildFallbackPoster();
+          },
         );
       } catch (_) {}
+    }
+
+    if (hasCloud) {
+      return VideoThumbnailWidget(
+        videoUrl: message.mediaUrl!,
+        fit: BoxFit.cover,
+        height: 190,
+        placeholder: _buildFallbackPoster(),
+      );
     }
 
     return _buildFallbackPoster();

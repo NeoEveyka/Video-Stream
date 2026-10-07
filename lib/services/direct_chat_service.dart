@@ -1592,7 +1592,7 @@ class DirectChatService {
       localFilePath: localFilePath,
       fileSizeBytes: fileSizeBytes,
       expiresAt: expiresAt ?? existing.expiresAt,
-      status: MessageDeliveryStatus.sending,
+      status: MessageDeliveryStatus.sent,
       extraData: updatedExtra,
     );
 
@@ -2165,41 +2165,61 @@ class DirectChatService {
         }
       }
 
+      UserModel activeSender = sender;
+      final customName = sp.getString('auth_custom_name');
+      final customPhoto = sp.getString('auth_custom_photo');
+      if (customName != null && customName.isNotEmpty) {
+        activeSender = activeSender.copyWith(displayName: customName);
+      }
+      if (customPhoto != null && customPhoto.isNotEmpty) {
+        activeSender = activeSender.copyWith(photoUrl: customPhoto);
+      }
+
       // 2. Robust receiver resolution
       String receiverId = targetUserId ?? '';
-      if (receiverId.isEmpty) {
+      if (receiverId.isEmpty || receiverId == activeSender.uid) {
+        if (connectionId.isNotEmpty) {
+          receiverId = DirectConnectionModel.extractPeerId(connectionId, activeSender.uid);
+        }
+      }
+
+      if (receiverId.isEmpty || receiverId == activeSender.uid) {
         try {
           final conns = await ChatLocalStorageService.loadLocalCachedConnections();
           for (final c in conns) {
             if (c.connectionId == connectionId ||
                 DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id) == connectionId) {
-              receiverId = c.getOtherUserId(sender.uid);
+              receiverId = c.getOtherUserId(activeSender.uid);
               break;
             }
           }
         } catch (_) {}
       }
 
-      if (receiverId.isEmpty && connectionId.isNotEmpty) {
-        receiverId = DirectConnectionModel.extractPeerId(connectionId, sender.uid);
+      if (receiverId.isEmpty || receiverId == activeSender.uid) {
+        if (connectionId.isNotEmpty) {
+          final parts = connectionId.split('_');
+          receiverId = parts.firstWhere((p) => p != activeSender.uid && p.isNotEmpty, orElse: () => '');
+        }
       }
 
       if (receiverId.isEmpty) {
-        receiverId = 'peer';
+        debugPrint("❌ sendQuickReplyFromNotification: Cannot resolve recipient ID for chat: $connectionId");
+        return false;
       }
 
-      final canonicalChatId = DirectConnectionModel.getCanonicalId(sender.uid, receiverId);
+      final canonicalChatId = DirectConnectionModel.getCanonicalId(activeSender.uid, receiverId);
       final activeChatId = connectionId.isNotEmpty ? connectionId : canonicalChatId;
 
-      final msgId = "${sender.uid}_${DateTime.now().millisecondsSinceEpoch}_reply";
+      final msgId = "${activeSender.uid}_${DateTime.now().millisecondsSinceEpoch}_reply";
       final encryptedText = ChatEncryptionService.encryptText(replyText, activeChatId);
 
       final replyMsg = DirectChatMessageModel(
         id: msgId,
         chatId: activeChatId,
-        senderId: sender.uid,
-        senderName: sender.displayName,
-        senderPhoto: sender.photoUrl,
+        senderId: activeSender.uid,
+        senderName: activeSender.displayName,
+        senderPhoto: activeSender.photoUrl,
         receiverId: receiverId,
         text: encryptedText,
         type: DirectMessageType.text,
@@ -2207,25 +2227,6 @@ class DirectChatService {
         timestamp: DateTime.now(),
       );
 
-      // 3. Dispatch to Go WebSocket Relay
-      // Await connection if needed so socket frames are actually transmitted
-      // before Android OS terminates the background isolate
-      try {
-        if (!relay.isConnected) {
-          try {
-            await relay.connect(sender).timeout(const Duration(seconds: 4));
-          } catch (_) {}
-        }
-        relay.sendChatMessage(replyMsg);
-        if (relay.isConnected) {
-          // Allow brief grace period (300ms) for socket frames to flush over network
-          await Future.delayed(const Duration(milliseconds: 300));
-        }
-      } catch (e) {
-        debugPrint("Quick reply WebSocket dispatch note: $e");
-      }
-
-      // 4. Dispatch to Cloudflare D1 Serverless (Awaited so background isolate doesn't terminate before HTTP completes)
       final cloudMsgPayload = {
         'id': replyMsg.id,
         'chatId': activeChatId,
@@ -2246,7 +2247,38 @@ class DirectChatService {
         'status': 'sent',
         'timestamp': replyMsg.createdAt.millisecondsSinceEpoch,
       };
-      await CloudflareDbService.instance.sendDirectMessageCloud(cloudMsgPayload);
+
+      // 3 & 4. Concurrent transmission: Cloudflare D1 Serverless + Go WebSocket Relay
+      // Both run in parallel so Render WebSocket cold start never delays Cloudflare HTTP API
+      try {
+        final cloudTask = CloudflareDbService.instance
+            .sendDirectMessageCloud(cloudMsgPayload)
+            .catchError((e) {
+          debugPrint("Cloudflare sendDirectMessageCloud error: $e");
+          return false;
+        });
+
+        final relayTask = () async {
+          try {
+            if (!relay.isConnected) {
+              await relay.connect(activeSender).timeout(const Duration(seconds: 2));
+            }
+            if (relay.isConnected) {
+              relay.sendChatMessage(replyMsg);
+              await Future.delayed(const Duration(milliseconds: 200));
+            }
+          } catch (e) {
+            debugPrint("Quick reply WebSocket dispatch note: $e");
+          }
+        }();
+
+        await Future.wait([cloudTask, relayTask]).timeout(
+          const Duration(seconds: 8),
+          onTimeout: () => [],
+        );
+      } catch (e) {
+        debugPrint("Quick reply transmission error: $e");
+      }
 
       // 5. Persist locally with cleartext so it is immediately visible in chat screen
       final localClearMsg = replyMsg.copyWith(text: replyText);
@@ -2280,7 +2312,7 @@ class DirectChatService {
           conns[idx] = conns[idx].copyWith(
             lastMessage: replyText,
             lastMessageType: 'text',
-            lastMessageSenderId: sender.uid,
+            lastMessageSenderId: activeSender.uid,
             lastMessageTime: DateTime.now(),
           );
           await ChatLocalStorageService.cacheConnectionsLocally(conns);

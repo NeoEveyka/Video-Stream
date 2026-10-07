@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -359,7 +360,10 @@ class DirectChatProvider extends ChangeNotifier {
               msg.type == DirectMessageType.video ||
               msg.type == DirectMessageType.audio) &&
           msg.mediaUrl != null &&
-          (msg.localFilePath == null || msg.localFilePath!.isEmpty)) {
+          msg.mediaUrl!.isNotEmpty &&
+          (msg.localFilePath == null ||
+              msg.localFilePath!.isEmpty ||
+              !File(msg.localFilePath!).existsSync())) {
         ChatLocalStorageService.downloadAndCacheMedia(
           mediaUrl: msg.mediaUrl!,
           type: msg.type,
@@ -795,15 +799,20 @@ class DirectChatProvider extends ChangeNotifier {
 
           final localPath = await ChatLocalStorageService.saveMediaLocally(
             bytes: bytes,
-            extension: '.webp',
+            extension: '.jpg',
             type: DirectMessageType.image,
           );
 
           final r2Result = await ChatR2StorageService.uploadChatMedia(
             bytes: bytes,
-            fileName: "img_${DateTime.now().millisecondsSinceEpoch}.webp",
+            fileName: "img_${DateTime.now().millisecondsSinceEpoch}.jpg",
             expiryDays: 30,
           );
+
+          if (!r2Result.success || r2Result.url == null || r2Result.url!.isEmpty) {
+            debugPrint("Background image upload failed: ${r2Result.error}");
+            return;
+          }
 
           final finalWidth = compressed.width > 0 ? compressed.width : (imgWidth ?? 800);
           final finalHeight = compressed.height > 0 ? compressed.height : (imgHeight ?? 600);
@@ -942,11 +951,36 @@ class DirectChatProvider extends ChangeNotifier {
                 expiryDays: 30,
               );
 
+              if (!r2Result.success || r2Result.url == null || r2Result.url!.isEmpty) {
+                debugPrint("Album video upload failed: ${r2Result.error}");
+                continue;
+              }
+
               Uint8List? thumbBytes = compResult.thumbnailBytes;
               if (thumbBytes == null) {
                 final tPath = await VideoThumbnailService.instance.getThumbnail(file.path);
                 if (tPath != null && File(tPath).existsSync()) {
                   thumbBytes = await File(tPath).readAsBytes();
+                }
+              }
+
+              String microThumb = '';
+              if (thumbBytes != null && thumbBytes.isNotEmpty) {
+                try {
+                  final tiny = await FlutterImageCompress.compressWithList(
+                    thumbBytes,
+                    minWidth: 60,
+                    minHeight: 60,
+                    quality: 25,
+                    format: CompressFormat.jpeg,
+                  );
+                  if (tiny.isNotEmpty && tiny.length < 15000) {
+                    microThumb = base64Encode(tiny);
+                  }
+                } catch (_) {
+                  if (thumbBytes.length < 10000) {
+                    microThumb = base64Encode(thumbBytes);
+                  }
                 }
               }
 
@@ -959,8 +993,8 @@ class DirectChatProvider extends ChangeNotifier {
                 expiresAt: null,
                 extraData: {
                   'durationSeconds': compResult.durationSeconds,
-                  if (thumbBytes != null && thumbBytes.isNotEmpty)
-                    'thumb': base64Encode(thumbBytes),
+                  if (microThumb.isNotEmpty)
+                    'thumb': microThumb,
                 },
               );
             } else {
@@ -973,15 +1007,20 @@ class DirectChatProvider extends ChangeNotifier {
 
               final localPath = await ChatLocalStorageService.saveMediaLocally(
                 bytes: bytes,
-                extension: '.webp',
+                extension: '.jpg',
                 type: DirectMessageType.image,
               );
 
               final r2Result = await ChatR2StorageService.uploadChatMedia(
                 bytes: bytes,
-                fileName: "img_${DateTime.now().millisecondsSinceEpoch}_$i.webp",
+                fileName: "img_${DateTime.now().millisecondsSinceEpoch}_$i.jpg",
                 expiryDays: 30,
               );
+
+              if (!r2Result.success || r2Result.url == null || r2Result.url!.isEmpty) {
+                debugPrint("Album image upload failed: ${r2Result.error}");
+                continue;
+              }
 
               final finalWidth = compressed.width > 0 ? compressed.width : 800;
               final finalHeight = compressed.height > 0 ? compressed.height : 600;
@@ -1077,11 +1116,37 @@ class DirectChatProvider extends ChangeNotifier {
             fileName: "vid_${DateTime.now().millisecondsSinceEpoch}.mp4",
           );
 
+          if (!r2Result.success || r2Result.url == null || r2Result.url!.isEmpty) {
+            debugPrint("Background video upload failed: ${r2Result.error}");
+            return;
+          }
+
           Uint8List? thumbBytes = compResult.thumbnailBytes;
           if (thumbBytes == null) {
             final tPath = await VideoThumbnailService.instance.getThumbnail(rawFile.path);
             if (tPath != null && File(tPath).existsSync()) {
               thumbBytes = await File(tPath).readAsBytes();
+            }
+          }
+
+          // Micro-thumbnail generation (< 5KB) to prevent WebSocket frame explosion
+          String microThumb = '';
+          if (thumbBytes != null && thumbBytes.isNotEmpty) {
+            try {
+              final tiny = await FlutterImageCompress.compressWithList(
+                thumbBytes,
+                minWidth: 60,
+                minHeight: 60,
+                quality: 25,
+                format: CompressFormat.jpeg,
+              );
+              if (tiny.isNotEmpty && tiny.length < 15000) {
+                microThumb = base64Encode(tiny);
+              }
+            } catch (_) {
+              if (thumbBytes.length < 10000) {
+                microThumb = base64Encode(thumbBytes);
+              }
             }
           }
 
@@ -1094,8 +1159,8 @@ class DirectChatProvider extends ChangeNotifier {
             expiresAt: null,
             extraData: {
               'durationSeconds': compResult.durationSeconds,
-              if (thumbBytes != null && thumbBytes.isNotEmpty)
-                'thumb': base64Encode(thumbBytes),
+              if (microThumb.isNotEmpty)
+                'thumb': microThumb,
             },
           );
         } catch (vidErr) {
