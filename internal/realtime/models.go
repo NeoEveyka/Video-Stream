@@ -53,21 +53,22 @@ type WebSocketMessage struct {
 
 // ChatMessagePayload represents an encrypted 1-on-1 chat message
 type ChatMessagePayload struct {
-	ID             string `json:"id"`
-	ChatID         string `json:"chatId"`
-	SenderID       string `json:"senderId"`
-	SenderName     string `json:"senderName"`
-	SenderPhoto    string `json:"senderPhoto,omitempty"`
-	RecipientID    string `json:"recipientId"`
-	EncryptedText  string `json:"encryptedText"` // E2EE encrypted ciphertext
-	Type           string `json:"type"`          // text, image, video, audio, file
-	MediaURL       string `json:"mediaUrl,omitempty"`
-	ThumbnailURL   string `json:"thumbnailUrl,omitempty"`
-	FileName       string `json:"fileName,omitempty"`
-	FileSize       int64  `json:"fileSize,omitempty"`
-	DurationMs     int    `json:"durationMs,omitempty"`
-	ReplyToID      string `json:"replyToId,omitempty"`
-	CreatedAt      int64  `json:"createdAt"`
+	ID             string                 `json:"id"`
+	ChatID         string                 `json:"chatId"`
+	SenderID       string                 `json:"senderId"`
+	SenderName     string                 `json:"senderName"`
+	SenderPhoto    string                 `json:"senderPhoto,omitempty"`
+	RecipientID    string                 `json:"recipientId"`
+	EncryptedText  string                 `json:"encryptedText"` // E2EE encrypted ciphertext
+	Type           string                 `json:"type"`          // text, image, video, audio, file
+	MediaURL       string                 `json:"mediaUrl,omitempty"`
+	ThumbnailURL   string                 `json:"thumbnailUrl,omitempty"`
+	FileName       string                 `json:"fileName,omitempty"`
+	FileSize       int64                  `json:"fileSize,omitempty"`
+	DurationMs     int                    `json:"durationMs,omitempty"`
+	ReplyToID      string                 `json:"replyToId,omitempty"`
+	CreatedAt      int64                  `json:"createdAt"`
+	ExtraData      map[string]interface{} `json:"extraData,omitempty"`
 }
 
 // UnmarshalJSON custom unmarshaler supporting both Flutter and Go client formats
@@ -140,6 +141,12 @@ func (p *ChatMessagePayload) UnmarshalJSON(data []byte) error {
 		p.DurationMs = int(d * 1000)
 	}
 
+	if ed, ok := raw["extraData"].(map[string]interface{}); ok {
+		p.ExtraData = ed
+	} else if ed, ok := raw["extra_data"].(map[string]interface{}); ok {
+		p.ExtraData = ed
+	}
+
 	return nil
 }
 
@@ -148,14 +155,16 @@ func (p *ChatMessagePayload) MarshalJSON() ([]byte, error) {
 	type Alias ChatMessagePayload
 	return json.Marshal(&struct {
 		*Alias
-		Text       string `json:"text"`
-		ReceiverID string `json:"receiverId"`
-		Timestamp  int64  `json:"timestamp"`
+		Text       string                 `json:"text"`
+		ReceiverID string                 `json:"receiverId"`
+		Timestamp  int64                  `json:"timestamp"`
+		ExtraData  map[string]interface{} `json:"extraData,omitempty"`
 	}{
 		Alias:      (*Alias)(p),
 		Text:       p.EncryptedText,
 		ReceiverID: p.RecipientID,
 		Timestamp:  p.CreatedAt,
+		ExtraData:  p.ExtraData,
 	})
 }
 
