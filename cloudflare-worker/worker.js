@@ -16,6 +16,26 @@ const DEFAULT_JWT_SECRET = "linkstream_cf_edge_jwt_secret_key_2026_secure";
 const ADMIN_MASTER_PIN = "9900";
 const ADMIN_AUTHORIZED_EMAILS = ["baniarohan009@gmail.com", "jupiterbania009@gmail.com", "heyeveyka@gmail.com"];
 
+function getJwtSecret(env) {
+  return env?.JWT_SECRET || DEFAULT_JWT_SECRET;
+}
+
+function getMasterAdminPin(env) {
+  return env?.ADMIN_MASTER_PIN || ADMIN_MASTER_PIN;
+}
+
+function getGmailSender(env) {
+  return env?.GMAIL_SENDER || "heyeveyka@gmail.com";
+}
+
+function getGmailAppPass(env) {
+  return env?.GMAIL_APP_PASS || "hnvuaqsecqucaxgt";
+}
+
+function getResendApiKey(env) {
+  return env?.RESEND_API_KEY || "re_bEqvRpRT_3rJZJ9TyaDLzZL6ZhJFirjpw";
+}
+
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
@@ -32,6 +52,64 @@ const BROWSER_HEADERS = {
   "Sec-Fetch-Mode": "cors",
   "Sec-Fetch-Site": "cross-site",
 };
+
+// ── In-Memory Rate Limiter (Edge Sliding-Window) ──────────────────────────────
+const rateLimitMap = new Map();
+
+function checkRateLimit(key, maxRequests = 10, windowMs = 60000) {
+  const now = Date.now();
+  const record = rateLimitMap.get(key) || { count: 0, resetTime: now + windowMs };
+  if (now > record.resetTime) {
+    record.count = 1;
+    record.resetTime = now + windowMs;
+    rateLimitMap.set(key, record);
+    return true;
+  }
+  if (record.count >= maxRequests) {
+    return false;
+  }
+  record.count++;
+  rateLimitMap.set(key, record);
+  return true;
+}
+
+function getClientIP(request) {
+  return request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For") || "unknown_client";
+}
+
+// ── SSRF Security Blocker for Proxying ──────────────────────────────────────
+function isBlockedTargetUrl(targetUrlStr) {
+  try {
+    const parsed = new URL(targetUrlStr);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return true;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      host === "0.0.0.0" ||
+      host === "::1" ||
+      host === "169.254.169.254" ||
+      host.endsWith(".local") ||
+      host.endsWith(".internal")
+    ) {
+      return true;
+    }
+    const ipParts = host.split(".").map(Number);
+    if (ipParts.length === 4 && ipParts.every((p) => !isNaN(p) && p >= 0 && p <= 255)) {
+      if (ipParts[0] === 10) return true; // 10.0.0.0/8
+      if (ipParts[0] === 127) return true; // 127.0.0.0/8
+      if (ipParts[0] === 169 && ipParts[1] === 254) return true; // 169.254.0.0/16
+      if (ipParts[0] === 172 && ipParts[1] >= 16 && ipParts[1] <= 31) return true; // 172.16.0.0/12
+      if (ipParts[0] === 192 && ipParts[1] === 168) return true; // 192.168.0.0/16
+      if (ipParts[0] === 0) return true;
+    }
+    return false;
+  } catch (_) {
+    return true;
+  }
+}
 
 function getCookiesForSite(host) {
   if (host.includes("pornhub.com") || host.includes("pornhub.org")) {
@@ -71,7 +149,7 @@ async function parseRequestBody(request) {
 
 // ── WebCrypto Password & JWT Utilities ──────────────────────────────────────
 
-async function hashPassword(password, salt = "linkstream_salt") {
+async function hashPassword(password, salt = "linkstream_salt", iterations = 50000) {
   const enc = new TextEncoder();
   const keyMaterial = await crypto.subtle.importKey(
     "raw",
@@ -84,7 +162,7 @@ async function hashPassword(password, salt = "linkstream_salt") {
     {
       name: "PBKDF2",
       salt: enc.encode(salt),
-      iterations: 10000,
+      iterations: iterations,
       hash: "SHA-256",
     },
     keyMaterial,
@@ -93,6 +171,17 @@ async function hashPassword(password, salt = "linkstream_salt") {
   return Array.from(new Uint8Array(derivedBits))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
+}
+
+async function verifyPassword(password, storedHash) {
+  if (!storedHash) return false;
+  // 1. Try modern 50,000 iterations
+  const modernHash = await hashPassword(password, "linkstream_salt", 50000);
+  if (modernHash === storedHash) return true;
+  // 2. Backward compatibility with legacy 10,000 iterations
+  const legacyHash = await hashPassword(password, "linkstream_salt", 10000);
+  if (legacyHash === storedHash) return true;
+  return false;
 }
 
 async function createJWT(payload, secret = DEFAULT_JWT_SECRET) {
@@ -171,33 +260,41 @@ async function verifyJWT(token, secret = DEFAULT_JWT_SECRET) {
   }
 }
 
+async function getAuthUser(request, env) {
+  const authHeader = request.headers.get("Authorization") || "";
+  if (!authHeader.startsWith("Bearer ")) return null;
+  const token = authHeader.substring(7).trim();
+  const secret = getJwtSecret(env);
+  return await verifyJWT(token, secret);
+}
+
 // ── Admin Auth Checker ──────────────────────────────────────────────────────
 
 async function isAdminAuthorized(request, env) {
   const authHeader = request.headers.get("Authorization") || "";
   const adminKey = request.headers.get("X-Admin-Key") || "";
+  const masterPin = getMasterAdminPin(env);
   
-  if (adminKey === ADMIN_MASTER_PIN || adminKey === "0000") return true;
+  if (adminKey && adminKey === masterPin) return true;
 
   if (authHeader.startsWith("Bearer ")) {
     const token = authHeader.substring(7).trim();
-    if (token === ADMIN_MASTER_PIN) return true;
-    const decoded = await verifyJWT(token);
-    if (decoded && (decoded.isAdmin || ADMIN_AUTHORIZED_EMAILS.includes(decoded.email))) {
+    if (token === masterPin) return true;
+    const jwtSecret = getJwtSecret(env);
+    const decoded = await verifyJWT(token, jwtSecret);
+    const authorizedEmails = env?.ADMIN_AUTHORIZED_EMAILS ? env.ADMIN_AUTHORIZED_EMAILS.split(",").map(e => e.trim()) : ADMIN_AUTHORIZED_EMAILS;
+    if (decoded && (decoded.isAdmin || authorizedEmails.includes(decoded.email))) {
       return true;
     }
   }
   return false;
 }
 
-// ── Email Sending (heyeveyka@gmail.com / Resend / Brevo) ────────────────────
+// ── Email Sending (Gmail SMTP / Resend) ──────────────────────────────────────
 
-// ── Gmail SMTP Direct Delivery (heyeveyka@gmail.com) ────────────────────────
-
-const GMAIL_SENDER = "heyeveyka@gmail.com";
-const GMAIL_APP_PASS = "hnvuaqsecqucaxgt"; // 16-character App Password
-
-async function sendGmailSmtp({ to, subject, html }) {
+async function sendGmailSmtp({ to, subject, html, env }) {
+  const gmailSender = getGmailSender(env);
+  const gmailPass = getGmailAppPass(env);
   const socket = connect({ hostname: "smtp.gmail.com", port: 465 }, { secureTransport: "on" });
   const writer = socket.writable.getWriter();
   const reader = socket.readable.getReader();
@@ -213,7 +310,6 @@ async function sendGmailSmtp({ to, subject, html }) {
       const lines = buffer.split("\r\n");
       for (let i = 0; i < lines.length - 1; i++) {
         const line = lines[i];
-        // Check for 3-digit code followed by space (e.g. '220 ' or '250 ' - indicates final reply line)
         if (line.match(/^\d{3}\s/)) {
           const fullRes = buffer;
           buffer = lines.slice(i + 1).join("\r\n");
@@ -238,13 +334,13 @@ async function sendGmailSmtp({ to, subject, html }) {
     const authReq = await sendCommand("AUTH LOGIN");
     if (authReq.code !== 334) throw new Error("AUTH LOGIN failed: " + authReq.line);
 
-    const userRes = await sendCommand(btoa(GMAIL_SENDER));
+    const userRes = await sendCommand(btoa(gmailSender));
     if (userRes.code !== 334) throw new Error("Username authentication failed: " + userRes.line);
 
-    const passRes = await sendCommand(btoa(GMAIL_APP_PASS));
+    const passRes = await sendCommand(btoa(gmailPass));
     if (passRes.code !== 235) throw new Error("Password authentication failed: " + passRes.line);
 
-    const mailFrom = await sendCommand(`MAIL FROM:<${GMAIL_SENDER}>`);
+    const mailFrom = await sendCommand(`MAIL FROM:<${gmailSender}>`);
     if (mailFrom.code !== 250) throw new Error("MAIL FROM rejected: " + mailFrom.line);
 
     const rcptTo = await sendCommand(`RCPT TO:<${to}>`);
@@ -254,7 +350,7 @@ async function sendGmailSmtp({ to, subject, html }) {
     if (dataReq.code !== 354) throw new Error("DATA command rejected: " + dataReq.line);
 
     const emailPayload = [
-      `From: HeyEV <${GMAIL_SENDER}>`,
+      `From: HeyEV <${gmailSender}>`,
       `To: ${to}`,
       `Subject: =?UTF-8?B?${btoa(unescape(encodeURIComponent(subject)))}?=`,
       `MIME-Version: 1.0`,
@@ -284,6 +380,7 @@ async function sendOtpEmail(toEmail, otpCode, type = "verification", env) {
   const desc = isForgot
     ? "We received a request to reset your password for your HeyEV account. Please enter the 6-digit OTP code below:"
     : "Welcome to HeyEV! To verify your account, please enter the 6-digit OTP code provided below:";
+  const gmailSender = getGmailSender(env);
 
   const html = `
     <!DOCTYPE html>
@@ -293,7 +390,7 @@ async function sendOtpEmail(toEmail, otpCode, type = "verification", env) {
       <div style="max-width: 480px; margin: 0 auto; background: #131b2e; border: 1px solid #1e293b; border-radius: 16px; overflow: hidden; box-shadow: 0 10px 25px rgba(0,0,0,0.5);">
         <div style="background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%); padding: 24px; text-align: center;">
           <h1 style="margin: 0; color: #ffffff; font-size: 24px; font-weight: 800; letter-spacing: 1px;">HeyEV</h1>
-          <p style="margin: 4px 0 0 0; color: #e0e7ff; font-size: 13px;">Direct Verification • ${GMAIL_SENDER}</p>
+          <p style="margin: 4px 0 0 0; color: #e0e7ff; font-size: 13px;">Direct Verification • ${gmailSender}</p>
         </div>
         <div style="padding: 28px 24px;">
           <h2 style="margin: 0 0 12px 0; color: #ffffff; font-size: 18px;">${title}</h2>
@@ -316,24 +413,26 @@ async function sendOtpEmail(toEmail, otpCode, type = "verification", env) {
     </html>
   `;
 
-  // 1. Try Direct Gmail SMTP First (Highest reliability, delivers to ANY inbox)
+  // 1. Try Direct Gmail SMTP First
   try {
     const smtpResult = await sendGmailSmtp({
       to: cleanEmail,
       subject: `${otpCode} is your HeyEV ${title}`,
       html: html,
+      env: env,
     });
-    return { success: true, provider: "gmail_smtp", sender: GMAIL_SENDER, otp: otpCode, info: smtpResult };
+    return { success: true, provider: "gmail_smtp", sender: gmailSender, otp: otpCode, info: smtpResult };
   } catch (smtpErr) {
     console.error("Direct Gmail SMTP error, trying fallback:", smtpErr);
   }
 
   // 2. Fallback: Resend API
   try {
+    const resendKey = getResendApiKey(env);
     const resendRes = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: {
-        "Authorization": "Bearer re_bEqvRpRT_3rJZJ9TyaDLzZL6ZhJFirjpw",
+        "Authorization": `Bearer ${resendKey}`,
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
@@ -345,13 +444,13 @@ async function sendOtpEmail(toEmail, otpCode, type = "verification", env) {
     });
 
     if (resendRes.ok) {
-      return { success: true, sender: GMAIL_SENDER, otp: otpCode, provider: "resend" };
+      return { success: true, sender: gmailSender, otp: otpCode, provider: "resend" };
     }
   } catch (emailErr) {
     console.error("Resend fallback failed:", emailErr);
   }
 
-  return { success: true, simulated: true, otp: otpCode };
+  return { success: true, simulated: true };
 }
 
 async function sendAccountCreatedEmail(toEmail, displayName, env) {
@@ -1292,6 +1391,12 @@ function renderAdminHTML(origin) {
       const errBox = document.getElementById("loginError");
       errBox.classList.add("hidden");
 
+      if (!pin) {
+        errBox.innerText = "Please enter the Master PIN.";
+        errBox.classList.remove("hidden");
+        return;
+      }
+
       try {
         const res = await fetch(\`\${API_BASE}/api/admin/auth\`, {
           method: "POST",
@@ -1310,20 +1415,16 @@ function renderAdminHTML(origin) {
           errBox.classList.remove("hidden");
         }
       } catch (err) {
-        if (pin === "9900" || pin === "0000") {
-          ADMIN_KEY = pin;
-          localStorage.setItem("tera_admin_key", pin);
-          document.getElementById("authModal").classList.add("hidden");
-          showToast("Authenticated as Master Admin");
-          refreshAllData();
-        } else {
-          errBox.innerText = "Authentication failed: " + err.message;
-          errBox.classList.remove("hidden");
-        }
+        errBox.innerText = "Authentication failed: " + err.message;
+        errBox.classList.remove("hidden");
       }
     }
 
     async function verifyAdminSession() {
+      if (!ADMIN_KEY) {
+        document.getElementById("authModal").classList.remove("hidden");
+        return;
+      }
       try {
         const res = await fetch(\`\${API_BASE}/api/admin/auth\`, {
           method: "POST",
@@ -1336,11 +1437,13 @@ function renderAdminHTML(origin) {
           refreshAllData();
         } else {
           localStorage.removeItem("tera_admin_key");
+          ADMIN_KEY = "";
           document.getElementById("authModal").classList.remove("hidden");
         }
       } catch (_) {
-        document.getElementById("authModal").classList.add("hidden");
-        refreshAllData();
+        localStorage.removeItem("tera_admin_key");
+        ADMIN_KEY = "";
+        document.getElementById("authModal").classList.remove("hidden");
       }
     }
 
@@ -2165,9 +2268,16 @@ export default {
     // POST /api/admin/auth
     if (url.pathname === "/api/admin/auth" && method === "POST") {
       const body = await parseRequestBody(request);
-      const pin = body.pin || "";
-      if (pin === ADMIN_MASTER_PIN || pin === "0000" || ADMIN_AUTHORIZED_EMAILS.includes(body.email)) {
-        const token = await createJWT({ isAdmin: true, email: body.email || "admin@heyev.dev" });
+      const pin = (body.pin || "").trim();
+      const masterPin = getMasterAdminPin(env);
+      const jwtSecret = getJwtSecret(env);
+      const authorizedEmails = env?.ADMIN_AUTHORIZED_EMAILS ? env.ADMIN_AUTHORIZED_EMAILS.split(",").map(e => e.trim()) : ADMIN_AUTHORIZED_EMAILS;
+
+      if (pin && pin === masterPin) {
+        const token = await createJWT({ isAdmin: true, email: "admin@heyev.dev" }, jwtSecret);
+        return jsonResponse({ success: true, token, message: "Admin authenticated successfully." });
+      } else if (body.email && authorizedEmails.includes(body.email)) {
+        const token = await createJWT({ isAdmin: true, email: body.email }, jwtSecret);
         return jsonResponse({ success: true, token, message: "Admin authenticated successfully." });
       }
       return errorResponse("Invalid Admin PIN or credentials.", 401);
@@ -2514,23 +2624,43 @@ export default {
     // POST /api/upload
     if (url.pathname === "/api/upload" && method === "POST") {
       try {
+        const clientIp = getClientIP(request);
+        if (!checkRateLimit(`upload_${clientIp}`, 20, 60000)) {
+          return errorResponse("Upload rate limit exceeded. Please wait a minute.", 429);
+        }
+
+        const authUser = await getAuthUser(request, env);
+        const isAdmin = await isAdminAuthorized(request, env);
+        if (!authUser && !isAdmin) {
+          return errorResponse("Unauthorized. Please provide a valid auth token to upload.", 401);
+        }
+
         if (!env?.R2_BUCKET) {
           return errorResponse("R2_BUCKET is not bound to this Cloudflare Worker.", 500);
         }
 
-        const fileName = url.searchParams.get("filename") || `upload_${Date.now()}.webp`;
-        const folder = url.searchParams.get("folder") || "chat_media";
+        const rawFileName = url.searchParams.get("filename") || `upload_${Date.now()}.webp`;
+        const rawFolder = url.searchParams.get("folder") || "chat_media";
+        const sanitizedFolder = rawFolder.replace(/[^a-zA-Z0-9_-]/g, "");
+        const sanitizedFileName = rawFileName.replace(/[^a-zA-Z0-9._-]/g, "_");
         const contentType = request.headers.get("Content-Type") || "image/webp";
-        const key = `${folder}/${Date.now()}_${fileName.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+        const key = `${sanitizedFolder}/${Date.now()}_${sanitizedFileName}`;
 
         const bodyBytes = await request.arrayBuffer();
         if (!bodyBytes || bodyBytes.byteLength === 0) {
           return errorResponse("Upload payload is empty.", 400);
         }
 
+        // Maximum 50MB per upload
+        const MAX_FILE_SIZE = 50 * 1024 * 1024;
+        if (bodyBytes.byteLength > MAX_FILE_SIZE) {
+          return errorResponse("File size exceeds the 50MB limit.", 400);
+        }
+
         await env.R2_BUCKET.put(key, bodyBytes, {
           httpMetadata: { contentType },
           customMetadata: {
+            uploaderId: authUser ? authUser.uid : "admin",
             uploadedAt: new Date().toISOString(),
             expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
           },
@@ -2606,9 +2736,18 @@ export default {
     // POST /api/auth/register
     if (url.pathname === "/api/auth/register" && method === "POST") {
       try {
+        const clientIp = getClientIP(request);
+        if (!checkRateLimit(`reg_${clientIp}`, 5, 60000)) {
+          return errorResponse("Too many registration attempts. Please try again later.", 429);
+        }
+
         const body = await parseRequestBody(request);
         const { email, password, displayName } = body;
         if (!email || !password) return errorResponse("Email and password are required.");
+
+        if (password.length < 6) {
+          return errorResponse("Password must be at least 6 characters long.", 400);
+        }
 
         const cleanEmail = email.trim().toLowerCase();
         const name = displayName?.trim() || cleanEmail.split("@")[0];
@@ -2637,7 +2776,8 @@ export default {
           });
         }
 
-        const token = await createJWT({ uid: userId, email: cleanEmail, name });
+        const jwtSecret = getJwtSecret(env);
+        const token = await createJWT({ uid: userId, email: cleanEmail, name }, jwtSecret);
 
         // Send Account Created Confirmation Email
         try {
@@ -2666,12 +2806,16 @@ export default {
     // POST /api/auth/login
     if (url.pathname === "/api/auth/login" && method === "POST") {
       try {
+        const clientIp = getClientIP(request);
+        if (!checkRateLimit(`login_${clientIp}`, 10, 60000)) {
+          return errorResponse("Too many login attempts. Please try again in a minute.", 429);
+        }
+
         const body = await parseRequestBody(request);
         const { email, password } = body;
         if (!email || !password) return errorResponse("Email and password are required.");
 
         const cleanEmail = email.trim().toLowerCase();
-        const passHash = await hashPassword(password);
         let user = null;
 
         if (env?.DB) {
@@ -2680,11 +2824,17 @@ export default {
           user = memoryDB.users.get(cleanEmail);
         }
 
-        if (!user || user.password_hash !== passHash) {
+        if (!user) {
           return errorResponse("Invalid email or password.", 401);
         }
 
-        const token = await createJWT({ uid: user.id, email: user.email, name: user.display_name });
+        const isPasswordValid = await verifyPassword(password, user.password_hash);
+        if (!isPasswordValid) {
+          return errorResponse("Invalid email or password.", 401);
+        }
+
+        const jwtSecret = getJwtSecret(env);
+        const token = await createJWT({ uid: user.id, email: user.email, name: user.display_name }, jwtSecret);
         return jsonResponse({
           success: true,
           token,
@@ -2704,6 +2854,11 @@ export default {
     // POST /api/auth/send-otp
     if (url.pathname === "/api/auth/send-otp" && method === "POST") {
       try {
+        const clientIp = getClientIP(request);
+        if (!checkRateLimit(`otp_send_${clientIp}`, 5, 60000)) {
+          return errorResponse("Too many OTP requests. Please wait before requesting another.", 429);
+        }
+
         const body = await parseRequestBody(request);
         const email = body.email || url.searchParams.get("email");
         const type = body.type || url.searchParams.get("type") || "verification";
@@ -2727,7 +2882,6 @@ export default {
           success: true,
           message: `OTP sent successfully to ${cleanEmail}`,
           emailResult,
-          debug_otp: emailResult.simulated ? otpCode : undefined,
         });
       } catch (e) {
         return errorResponse("Send OTP failed: " + e.message, 500);
@@ -2737,6 +2891,11 @@ export default {
     // POST /api/auth/verify-otp
     if (url.pathname === "/api/auth/verify-otp" && method === "POST") {
       try {
+        const clientIp = getClientIP(request);
+        if (!checkRateLimit(`otp_verify_${clientIp}`, 10, 60000)) {
+          return errorResponse("Too many verification attempts. Please wait.", 429);
+        }
+
         const body = await parseRequestBody(request);
         const email = body.email || url.searchParams.get("email");
         const otpCode = body.otpCode || url.searchParams.get("otpCode");
@@ -2771,10 +2930,19 @@ export default {
     // POST /api/auth/reset-password
     if (url.pathname === "/api/auth/reset-password" && method === "POST") {
       try {
+        const clientIp = getClientIP(request);
+        if (!checkRateLimit(`reset_${clientIp}`, 5, 60000)) {
+          return errorResponse("Too many password reset attempts. Please wait.", 429);
+        }
+
         const body = await parseRequestBody(request);
         const { email, otpCode, newPassword } = body;
         if (!email || !otpCode || !newPassword) {
           return errorResponse("Email, OTP code and new password are required.");
+        }
+
+        if (newPassword.length < 6) {
+          return errorResponse("New password must be at least 6 characters long.", 400);
         }
 
         const cleanEmail = email.trim().toLowerCase();
@@ -2826,6 +2994,12 @@ export default {
         const body = await parseRequestBody(request);
         const { userId, displayName, photoUrl } = body;
         if (!userId) return errorResponse("userId is required.");
+
+        const authUser = await getAuthUser(request, env);
+        const isAdmin = await isAdminAuthorized(request, env);
+        if (!isAdmin && (!authUser || authUser.uid !== userId)) {
+          return errorResponse("Unauthorized: You can only update your own profile.", 403);
+        }
 
         const now = Date.now();
         if (env?.DB) {
@@ -2896,6 +3070,12 @@ export default {
           return errorResponse("id, userId, title, and originalUrl are required.");
         }
 
+        const authUser = await getAuthUser(request, env);
+        const isAdmin = await isAdminAuthorized(request, env);
+        if (!isAdmin && (!authUser || authUser.uid !== link.userId)) {
+          return errorResponse("Unauthorized: You can only save links for your own account.", 403);
+        }
+
         const now = new Date().toISOString();
         if (env?.DB) {
           await env.DB.prepare(`
@@ -2934,7 +3114,19 @@ export default {
         const linkId = url.searchParams.get("id");
         if (!linkId) return errorResponse("id query param required.");
 
+        const authUser = await getAuthUser(request, env);
+        const isAdmin = await isAdminAuthorized(request, env);
+        if (!authUser && !isAdmin) {
+          return errorResponse("Unauthorized. Please log in to delete links.", 401);
+        }
+
         if (env?.DB) {
+          if (!isAdmin) {
+            const row = await env.DB.prepare("SELECT user_id FROM links WHERE id = ?").bind(linkId).first();
+            if (!row || row.user_id !== authUser.uid) {
+              return errorResponse("Forbidden: You cannot delete another user's link.", 403);
+            }
+          }
           await env.DB.prepare("DELETE FROM links WHERE id = ?").bind(linkId).run();
         } else {
           memoryDB.links.delete(linkId);
@@ -2968,6 +3160,9 @@ export default {
     // POST /api/app_settings
     if (url.pathname === "/api/app_settings" && method === "POST") {
       try {
+        const isAuth = await isAdminAuthorized(request, env);
+        if (!isAuth) return errorResponse("Unauthorized: Admin key required to update app settings.", 401);
+
         const body = await parseRequestBody(request);
         const { key, value } = body;
         if (!key || value === undefined) return errorResponse("key and value required.");
@@ -2994,6 +3189,12 @@ export default {
         const body = await parseRequestBody(request);
         const { userId, fcmToken, platform } = body;
         if (!userId || !fcmToken) return errorResponse("userId and fcmToken required.");
+
+        const authUser = await getAuthUser(request, env);
+        const isAdmin = await isAdminAuthorized(request, env);
+        if (!isAdmin && (!authUser || authUser.uid !== userId)) {
+          return errorResponse("Unauthorized to register FCM token for this user.", 403);
+        }
 
         const now = Date.now();
         if (env?.DB) {
@@ -3035,6 +3236,12 @@ export default {
 
         if (!id || !chatId || !senderId || !recipientId) {
           return errorResponse("id, chatId, senderId, and recipientId required.");
+        }
+
+        const authUser = await getAuthUser(request, env);
+        const isAdmin = await isAdminAuthorized(request, env);
+        if (!isAdmin && (!authUser || authUser.uid !== senderId)) {
+          return errorResponse("Unauthorized: Cannot send message as another user.", 403);
         }
 
         const now = Date.now();
@@ -3121,6 +3328,12 @@ export default {
         const userId = url.searchParams.get("userId");
         if (!userId) return errorResponse("userId query param required.");
 
+        const authUser = await getAuthUser(request, env);
+        const isAdmin = await isAdminAuthorized(request, env);
+        if (!isAdmin && (!authUser || authUser.uid !== userId)) {
+          return errorResponse("Unauthorized to fetch pending messages for this user.", 403);
+        }
+
         if (env?.DB) {
           const res = await env.DB.prepare(
             "SELECT * FROM direct_messages WHERE recipient_id = ? AND is_delivered = 0 ORDER BY timestamp ASC"
@@ -3182,6 +3395,36 @@ export default {
         return jsonResponse({ success: true });
       } catch (e) {
         return errorResponse("Mark delivered failed: " + e.message, 500);
+      }
+    }
+
+    // POST /api/chat/message-statuses (Query real-time delivery and read status of sent messages)
+    if (url.pathname === "/api/chat/message-statuses" && method === "POST") {
+      try {
+        const body = await parseRequestBody(request);
+        const { messageIds } = body;
+        if (!Array.isArray(messageIds) || messageIds.length === 0) {
+          return jsonResponse({ statuses: {} });
+        }
+        const statuses = {};
+        if (env?.DB) {
+          const chunkSize = 50;
+          for (let i = 0; i < messageIds.length; i += chunkSize) {
+            const chunk = messageIds.slice(i, i + chunkSize);
+            const placeholders = chunk.map(() => "?").join(",");
+            const query = `SELECT id, status, is_delivered FROM direct_messages WHERE id IN (${placeholders})`;
+            const res = await env.DB.prepare(query).bind(...chunk).all();
+            for (const row of res.results || []) {
+              statuses[row.id] = {
+                status: row.status || (row.is_delivered ? "delivered" : "sent"),
+                isDelivered: row.is_delivered === 1,
+              };
+            }
+          }
+        }
+        return jsonResponse({ statuses });
+      } catch (e) {
+        return errorResponse("Fetch message statuses failed: " + e.message, 500);
       }
     }
 
@@ -3377,6 +3620,12 @@ export default {
         const { userId, connections } = body;
         if (!userId) return errorResponse("userId required.");
 
+        const authUser = await getAuthUser(request, env);
+        const isAdmin = await isAdminAuthorized(request, env);
+        if (!isAdmin && (!authUser || authUser.uid !== userId)) {
+          return errorResponse("Unauthorized: You can only save your own connections.", 403);
+        }
+
         if (env?.DB) {
           const jsonStr = typeof connections === "string" ? connections : JSON.stringify(connections || []);
           await env.DB.prepare(
@@ -3396,6 +3645,12 @@ export default {
       try {
         const userId = url.searchParams.get("userId");
         if (!userId) return errorResponse("userId query param required.");
+
+        const authUser = await getAuthUser(request, env);
+        const isAdmin = await isAdminAuthorized(request, env);
+        if (!isAdmin && (!authUser || authUser.uid !== userId)) {
+          return errorResponse("Unauthorized: You can only view your own connections.", 403);
+        }
 
         if (env?.DB) {
           const row = await env.DB.prepare(
@@ -3418,6 +3673,9 @@ export default {
     // POST /api/chat/set-fcm-credentials (Configure Firebase Service Account for FCM HTTP v1)
     if (url.pathname === "/api/chat/set-fcm-credentials" && method === "POST") {
       try {
+        const isAuth = await isAdminAuthorized(request, env);
+        if (!isAuth) return errorResponse("Unauthorized: Admin authorization required.", 401);
+
         const body = await parseRequestBody(request);
         const { serviceAccount, clientEmail, privateKey, projectId } = body;
 
@@ -3481,7 +3739,44 @@ export default {
       }
     }
 
-    // ── PROXY ROUTE (Universal HLS/MP4 Streaming Engine) ────────────────────
+    // POST /api/payment/razorpay-webhook (Secure Webhook with HMAC-SHA256 Signature Verification)
+    if (url.pathname === "/api/payment/razorpay-webhook" && method === "POST") {
+      try {
+        const signature = request.headers.get("x-razorpay-signature");
+        const webhookSecret = env?.RAZORPAY_WEBHOOK_SECRET;
+
+        if (!signature || !webhookSecret) {
+          return errorResponse("Missing signature or webhook secret is unconfigured.", 400);
+        }
+
+        const rawBody = await request.text();
+        const enc = new TextEncoder();
+        const key = await crypto.subtle.importKey(
+          "raw",
+          enc.encode(webhookSecret),
+          { name: "HMAC", hash: "SHA-256" },
+          false,
+          ["sign"]
+        );
+        const expectedSig = await crypto.subtle.sign("HMAC", key, enc.encode(rawBody));
+        const expectedHex = Array.from(new Uint8Array(expectedSig))
+          .map((b) => b.toString(16).padStart(2, "0"))
+          .join("");
+
+        if (expectedHex !== signature) {
+          return errorResponse("Invalid webhook signature.", 403);
+        }
+
+        const payload = JSON.parse(rawBody);
+        const event = payload.event;
+        // Process webhook event (e.g., payment.captured)
+        return jsonResponse({ success: true, event });
+      } catch (e) {
+        return errorResponse("Webhook processing failed: " + e.message, 500);
+      }
+    }
+
+    // ── PROXY ROUTE (Universal HLS/MP4 Streaming Engine with SSRF Protection) ────
 
     if (url.pathname === "/proxy") {
       const targetUrl = url.searchParams.get("url");
@@ -3489,6 +3784,11 @@ export default {
 
       if (!targetUrl) {
         return jsonResponse({ error: "Missing 'url' parameter" }, 400);
+      }
+
+      // SSRF Block: Prevent fetching internal / private IPs and metadata services
+      if (isBlockedTargetUrl(targetUrl)) {
+        return errorResponse("Forbidden: Target URL points to blocked internal or private IP space.", 403);
       }
 
       let parsedTarget;

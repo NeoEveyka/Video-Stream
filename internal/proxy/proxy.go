@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -28,6 +29,27 @@ func NewStreamProxy() *StreamProxy {
 	return &StreamProxy{
 		client: httpx.DefaultClient,
 	}
+}
+
+func isBlockedTargetURL(target string) bool {
+	parsed, err := url.Parse(target)
+	if err != nil {
+		return true
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return true
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if host == "localhost" || host == "127.0.0.1" || host == "0.0.0.0" || host == "::1" || host == "169.254.169.254" || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	if ip != nil {
+		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *StreamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -59,6 +81,12 @@ func (p *StreamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		targetURL = inner
+	}
+
+	// 🛑 SSRF Protection: Block access to local/private network and metadata IPs
+	if isBlockedTargetURL(targetURL) {
+		http.Error(w, "Forbidden: Target URL points to blocked internal or private IP address space", http.StatusForbidden)
+		return
 	}
 
 	// 🛑 AdBlocker: Drop ad tracking and commercial requests instantly
