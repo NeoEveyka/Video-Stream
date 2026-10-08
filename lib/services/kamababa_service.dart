@@ -9,6 +9,7 @@ import '../models/link_model.dart';
 import '../providers/auth_provider.dart';
 import '../providers/link_provider.dart';
 import '../views/player/video_player_screen.dart';
+import 'backend_extractor_service.dart';
 import 'plugin_service.dart';
 import 'watch_history_service.dart';
 
@@ -115,6 +116,21 @@ class KamaBabaService {
       debugPrint("KamaBabaService searchVideos error: $e");
     }
     return [];
+  }
+
+  /// Fetches recommended videos for in-app video player recommendations
+  Future<List<LinkModel>> fetchRecommendedVideos({int limit = 20}) async {
+    try {
+      final items = await fetchVideos(page: 1, filter: 'most-viewed');
+      if (items.isEmpty) {
+        final latestItems = await fetchVideos(page: 1, filter: 'latest');
+        return latestItems.take(limit).map((v) => v.toLinkModel('kamababa')).toList();
+      }
+      return items.take(limit).map((v) => v.toLinkModel('kamababa')).toList();
+    } catch (e) {
+      debugPrint("KamaBabaService fetchRecommendedVideos error: $e");
+      return [];
+    }
   }
 
   // ── 3. PARSE HTML VIDEO CARDS ─────────────────────────────────────────────
@@ -275,11 +291,24 @@ class KamaBabaService {
       final htmlBody = res.body;
       final document = html_parser.parse(htmlBody);
 
-      // 1. Direct Content URL from Schema / OpenGraph meta
+      // 0. High-Speed Go Backend Stream Extraction (Primary)
       String streamUrl = '';
-      final contentUrlMeta = document.querySelector('meta[itemprop="contentURL"]');
-      if (contentUrlMeta != null) {
-        streamUrl = contentUrlMeta.attributes['content']?.trim() ?? '';
+      try {
+        final goResult = await BackendExtractorService.extract(pageUrl)
+            .timeout(const Duration(seconds: 4));
+        if (goResult.success && goResult.extractedMp4Url != null && goResult.extractedMp4Url!.isNotEmpty) {
+          streamUrl = goResult.extractedMp4Url!;
+        }
+      } catch (e) {
+        debugPrint("Go Backend KamaBaba extraction note: $e");
+      }
+
+      // 1. Direct Content URL from Schema / OpenGraph meta
+      if (streamUrl.isEmpty) {
+        final contentUrlMeta = document.querySelector('meta[itemprop="contentURL"]');
+        if (contentUrlMeta != null) {
+          streamUrl = contentUrlMeta.attributes['content']?.trim() ?? '';
+        }
       }
 
       // 2. Direct Source inside Video Tag
@@ -320,6 +349,11 @@ class KamaBabaService {
         if (mp4Match != null) {
           streamUrl = mp4Match.group(0) ?? '';
         }
+      }
+
+      // Proxy stream through Go server if required
+      if (streamUrl.isNotEmpty && (streamUrl.contains('phncdn.com') || streamUrl.contains('pornhub') || streamUrl.contains('/stream/'))) {
+        streamUrl = BackendExtractorService.getProxiedStreamUrl(streamUrl, referer: pageUrl);
       }
 
       // 4. Poster / Thumbnail
@@ -514,6 +548,7 @@ class KamaBabaService {
     int playlistIndex = 0,
   }) async {
     String streamUrl = detail?.streamUrl ?? video.directStreamUrl;
+    KamaBabaVideoDetail? resolvedDetail = detail;
 
     if (streamUrl.isEmpty) {
       // Show fast loading dialog while resolving stream
@@ -530,7 +565,7 @@ class KamaBabaService {
                 children: [
                   CircularProgressIndicator(color: Color(0xFFFF6D00)),
                   SizedBox(height: 14),
-                  Text("Resolving HD Stream...", style: TextStyle(color: Colors.white, fontSize: 13)),
+                  Text("⚡ Extracting HD Stream via Go Engine...", style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
                 ],
               ),
             ),
@@ -538,15 +573,30 @@ class KamaBabaService {
         ),
       );
 
-      final resolved = await fetchVideoDetail(video);
+      // 1. Try Go server extraction first
+      try {
+        final goRes = await BackendExtractorService.extract(video.url)
+            .timeout(const Duration(seconds: 4));
+        if (goRes.success && goRes.extractedMp4Url != null && goRes.extractedMp4Url!.isNotEmpty) {
+          streamUrl = goRes.extractedMp4Url!;
+        }
+      } catch (e) {
+        debugPrint("playVideo Go extraction note: $e");
+      }
+
+      // 2. Fallback to fetchVideoDetail
+      if (streamUrl.isEmpty) {
+        resolvedDetail = await fetchVideoDetail(video);
+        if (resolvedDetail != null && resolvedDetail.hasDirectStream) {
+          streamUrl = resolvedDetail.streamUrl;
+        }
+      }
+
       if (context.mounted) {
         Navigator.of(context, rootNavigator: true).pop(); // dismiss loading
       }
 
-      if (resolved != null && resolved.hasDirectStream) {
-        streamUrl = resolved.streamUrl;
-        detail = resolved;
-      } else {
+      if (streamUrl.isEmpty && resolvedDetail == null) {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -568,7 +618,7 @@ class KamaBabaService {
     final linkModel = video.toLinkModel(
       userId,
       streamUrl: streamUrl,
-      description: detail?.description,
+      description: resolvedDetail?.description ?? detail?.description,
     );
 
     // Save to local watch history
@@ -579,12 +629,16 @@ class KamaBabaService {
       isTemp: true,
     );
 
-    // Build optional playlist
+    // Build playlist from passed playlist OR resolved related videos
     List<LinkModel>? playerPlaylist;
-    if (playlist != null && playlist.isNotEmpty) {
-      playerPlaylist = playlist
+    final candidatePlaylist = playlist ?? resolvedDetail?.relatedVideos ?? detail?.relatedVideos;
+    if (candidatePlaylist != null && candidatePlaylist.isNotEmpty) {
+      playerPlaylist = candidatePlaylist
           .map((v) => v.toLinkModel(userId, streamUrl: v.directStreamUrl.isNotEmpty ? v.directStreamUrl : null))
           .toList();
+      if (!playerPlaylist.any((p) => p.id == linkModel.id || p.originalUrl == linkModel.originalUrl)) {
+        playerPlaylist.insert(playlistIndex.clamp(0, playerPlaylist.length), linkModel);
+      }
     }
 
     Navigator.push(

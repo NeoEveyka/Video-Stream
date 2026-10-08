@@ -103,17 +103,12 @@ class WebRTCCallOverlayWidget extends StatelessWidget {
 
               const Spacer(),
 
-              // Quick Controls: Mic (Hold to Speak)
+              // Quick Controls: Mic (Tap to Toggle Mute, Long-press for Push-to-Talk)
               GestureDetector(
-                onTapDown: (_) {
-                  HapticFeedback.heavyImpact();
-                  provider.setPushToTalkActive(true);
-                },
-                onTapUp: (_) {
+                onTap: () {
                   HapticFeedback.lightImpact();
-                  provider.setPushToTalkActive(false);
+                  provider.toggleMute();
                 },
-                onTapCancel: () => provider.setPushToTalkActive(false),
                 onLongPressStart: (_) {
                   HapticFeedback.heavyImpact();
                   provider.setPushToTalkActive(true);
@@ -126,21 +121,21 @@ class WebRTCCallOverlayWidget extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.all(7),
                   decoration: BoxDecoration(
-                    color: provider.isPushToTalkTalking
-                        ? AppColors.primaryLight.withValues(alpha: 0.25)
+                    color: !provider.isAudioMuted
+                        ? const Color(0xFF25D366).withValues(alpha: 0.25)
                         : Colors.white.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
-                      color: provider.isPushToTalkTalking
-                          ? AppColors.primaryLight
+                      color: !provider.isAudioMuted
+                          ? const Color(0xFF25D366)
                           : Colors.white24,
-                      width: provider.isPushToTalkTalking ? 1.5 : 0.8,
+                      width: !provider.isAudioMuted ? 1.5 : 0.8,
                     ),
                   ),
                   child: Icon(
-                    provider.isPushToTalkTalking ? Icons.mic_rounded : Icons.mic_off_rounded,
+                    !provider.isAudioMuted ? Icons.mic_rounded : Icons.mic_off_rounded,
                     size: 16,
-                    color: provider.isPushToTalkTalking ? AppColors.primaryLight : Colors.white60,
+                    color: !provider.isAudioMuted ? const Color(0xFF25D366) : const Color(0xFFEF4444),
                   ),
                 ),
               ),

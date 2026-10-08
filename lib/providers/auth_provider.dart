@@ -9,6 +9,7 @@ import '../services/cloudflare_auth_service.dart';
 import '../services/cloudflare_db_service.dart';
 import '../services/go_relay_service.dart';
 import '../services/app_notification_service.dart';
+import '../services/direct_chat_service.dart';
 import '../models/user_model.dart';
 
 class AuthProvider extends ChangeNotifier {
@@ -37,11 +38,8 @@ class AuthProvider extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
 
   bool get isAdmin {
-    final email = _userModel?.email.toLowerCase() ?? '';
-    return email == 'heyeveyka@gmail.com' ||
-        email == 'jupiterbania009@gmail.com' ||
-        email == 'baniarohan009@gmail.com' ||
-        email == 'rohanbania009@gmail.com';
+    final email = _userModel?.email.toLowerCase().trim() ?? '';
+    return email == 'jupiterbania472@gmail.com';
   }
 
   UserModel get userModel {
@@ -269,6 +267,7 @@ class AuthProvider extends ChangeNotifier {
     _isGuest = false;
     _userModel = null;
     GoRelayService.instance.disconnect();
+    DirectChatService.instance.resetSession();
 
     try {
       final prefs = await SharedPreferences.getInstance();

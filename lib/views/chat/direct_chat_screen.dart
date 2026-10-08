@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import '../../models/direct_connection_model.dart';
@@ -59,6 +61,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
 
   String? _highlightedMessageId;
   Timer? _highlightTimer;
+  Timer? _presenceProbeTimer;
   final Map<String, GlobalKey> _messageKeys = {};
 
   GlobalKey _getMessageKey(String id) {
@@ -161,6 +164,20 @@ class _DirectChatScreenState extends State<DirectChatScreen>
           _isFirstLoad = false;
         }
       });
+
+      // Periodically probe peer presence, refresh last-seen time, and sync delivery status in real-time
+      _presenceProbeTimer?.cancel();
+      _presenceProbeTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+        if (!mounted) return;
+        final auth = _authProvider ?? context.read<AuthProvider>();
+        final myUid = auth.userModel.uid;
+        final peerId = widget.connection.getOtherUserId(myUid);
+        if (peerId.isNotEmpty) {
+          DirectChatService.instance.probePeerPresence(peerId);
+        }
+        DirectChatService.instance.syncPendingMessageStatuses(specificChatId: widget.connection.connectionId);
+        setState(() {});
+      });
     });
   }
 
@@ -255,6 +272,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.removeListener(_onScroll);
     _highlightTimer?.cancel();
+    _presenceProbeTimer?.cancel();
     _cleanupChatSession();
     _textController.dispose();
     _scrollController.dispose();
@@ -988,7 +1006,11 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                               final actualIdx = hasTyping ? idx - 1 : idx;
                               final group = reversedGroups[actualIdx];
                               final msg = group.primaryMessage;
-                              final isMe = msg.senderId == myUid;
+                              final isMe = (myUid.isNotEmpty && msg.senderId == myUid) ||
+                                  (currentConn.user1Id == myUid && msg.senderId == currentConn.user1Id) ||
+                                  (currentConn.user2Id == myUid && msg.senderId == currentConn.user2Id) ||
+                                  (otherUid.isNotEmpty && msg.receiverId == otherUid) ||
+                                  (otherUid.isNotEmpty && msg.senderId != otherUid && msg.senderId.isNotEmpty);
                               final isBrandNew = !_isFirstLoad &&
                                   !_animatedMessageIds.contains(msg.id);
                               if (isBrandNew) {
@@ -1207,6 +1229,36 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                                   const Duration(milliseconds: 100),
                                   _scrollToBottom);
                             },
+                            onContentInserted: (content) async {
+                              Uint8List? bytes = content.data;
+                              if (bytes == null || bytes.isEmpty) {
+                                if (content.uri.isNotEmpty) {
+                                  try {
+                                    final uri = Uri.tryParse(content.uri);
+                                    if (uri != null && uri.scheme == 'file') {
+                                      bytes = await File(uri.toFilePath()).readAsBytes();
+                                    } else if (File(content.uri).existsSync()) {
+                                      bytes = await File(content.uri).readAsBytes();
+                                    }
+                                  } catch (e) {
+                                    debugPrint("Error reading keyboard content: $e");
+                                  }
+                                }
+                              }
+
+                              if (bytes != null && bytes.isNotEmpty) {
+                                HapticFeedback.lightImpact();
+                                chatProvider.sendStickerOrRichContent(
+                                  connectionId: currentConn.connectionId,
+                                  receiverId: otherUid,
+                                  bytes: bytes,
+                                  mimeType: content.mimeType,
+                                );
+                                Future.delayed(
+                                    const Duration(milliseconds: 100),
+                                    _scrollToBottom);
+                              }
+                            },
                             onPickGalleryImage: () {
                               chatProvider.sendImage(
                                 connectionId: currentConn.connectionId,
@@ -1247,6 +1299,31 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                           if (_showEmojiPicker)
                             ChatEmojiPickerPanel(
                               controller: _textController,
+                              onStickerSelected: (sticker) {
+                                HapticFeedback.lightImpact();
+                                chatProvider.sendStickerMedia(
+                                  connectionId: currentConn.connectionId,
+                                  receiverId: otherUid,
+                                  stickerUrl: sticker.url,
+                                  stickerName: sticker.name,
+                                  isAnimated: sticker.isAnimated,
+                                );
+                                Future.delayed(
+                                    const Duration(milliseconds: 100),
+                                    _scrollToBottom);
+                              },
+                              onGifSelected: (gif) {
+                                HapticFeedback.lightImpact();
+                                chatProvider.sendGifMedia(
+                                  connectionId: currentConn.connectionId,
+                                  receiverId: otherUid,
+                                  gifUrl: gif.url,
+                                  gifTitle: gif.title,
+                                );
+                                Future.delayed(
+                                    const Duration(milliseconds: 100),
+                                    _scrollToBottom);
+                              },
                             ),
                         ],
                       ),

@@ -23,7 +23,10 @@ class AlbumsScreen extends StatefulWidget {
   State<AlbumsScreen> createState() => _AlbumsScreenState();
 }
 
-class _AlbumsScreenState extends State<AlbumsScreen> {
+class _AlbumsScreenState extends State<AlbumsScreen>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
   final TextEditingController _searchController = TextEditingController();
   String _selectedFilter = 'All'; // 'All', 'Bookmarked', 'Paid Premium', 'Free', 'My Albums'
   String _searchQuery = '';
@@ -252,6 +255,7 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final albumProvider = context.watch<AlbumProvider>();
     final linkProvider = context.watch<LinkProvider>();
     final currentUserId = context.watch<AuthProvider>().userModel.uid;

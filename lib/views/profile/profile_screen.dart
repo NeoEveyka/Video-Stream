@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/link_provider.dart';
 import '../../providers/theme_provider.dart';
+import '../../providers/direct_chat_provider.dart';
 import '../auth/login_screen.dart';
 import '../../utils/constants.dart';
 
@@ -36,7 +37,10 @@ class ProfileScreen extends StatefulWidget {
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends State<ProfileScreen> {
+class _ProfileScreenState extends State<ProfileScreen>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
   final ScrollController _scrollController = ScrollController();
 
   @override
@@ -70,6 +74,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ElevatedButton(
             onPressed: () async {
               Navigator.pop(ctx);
+              try {
+                context.read<DirectChatProvider>().reset();
+              } catch (_) {}
               final auth = context.read<AuthProvider>();
               await auth.signOut();
               if (context.mounted) {
@@ -190,6 +197,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final auth = context.watch<AuthProvider>();
     final authUser = auth.userModel;
     final isGuest = auth.isGuest;

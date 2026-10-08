@@ -1303,16 +1303,16 @@ class _AnimatedTabSwitcherState extends State<_AnimatedTabSwitcher> {
 
   @override
   Widget build(BuildContext context) {
-    final children = List<Widget>.generate(widget.screens.length, (index) {
-      if (_activatedIndices.contains(index)) {
-        return widget.screens[index];
-      }
-      return const SizedBox.shrink();
-    });
-
     return IndexedStack(
       index: widget.currentIndex,
-      children: children,
+      children: List<Widget>.generate(widget.screens.length, (index) {
+        if (_activatedIndices.contains(index)) {
+          return RepaintBoundary(
+            child: widget.screens[index],
+          );
+        }
+        return const SizedBox.shrink();
+      }),
     );
   }
 }

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import '../utils/constants.dart';
+import 'cloudflare_auth_service.dart';
 import 'r2_storage_service.dart';
 
 class ChatR2UploadResult {
@@ -47,6 +48,7 @@ class ChatR2StorageService {
     final dateFolder = DateFormat('yyyyMMdd').format(now);
     final folderPath = 'chat_media/$dateFolder';
     final contentType = _guessContentType(fileName);
+    final token = CloudflareAuthService.instance.jwtToken;
 
     // 1. Direct Edge Worker R2 Upload (Zero Config, 100% Native)
     try {
@@ -58,6 +60,7 @@ class ChatR2StorageService {
         uploadUri,
         headers: {
           'Content-Type': contentType,
+          if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
         },
         body: bytes,
       ).timeout(const Duration(seconds: 40));

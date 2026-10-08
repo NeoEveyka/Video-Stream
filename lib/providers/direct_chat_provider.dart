@@ -110,6 +110,23 @@ class DirectChatProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Reset provider state on logout
+  void reset() {
+    _connectionsSubscription?.cancel();
+    _connectionsSubscription = null;
+    _messagesSubscription?.cancel();
+    _messagesSubscription = null;
+    _currentUser = null;
+    _userConnectCode = '';
+    _connections = [];
+    _activeMessages = [];
+    _activeChatId = null;
+    _isActiveChatIsUser1 = null;
+    _replyingToMessage = null;
+    _chatService.resetSession();
+    notifyListeners();
+  }
+
   void _listenToConnections() {
     if (_currentUser == null) return;
     _connectionsSubscription?.cancel();
@@ -845,6 +862,180 @@ class DirectChatProvider extends ChangeNotifier {
       debugPrint("Send image error: $e");
       return false;
     }
+  }
+
+  /// 🎨 Send GBoard / Keyboard Rich Content (Stickers, Animated WebP, GIFs, Images)
+  /// WhatsApp-Style 0ms Instant Optimistic Placement + Background R2 Upload & Relay
+  Future<bool> sendStickerOrRichContent({
+    required String connectionId,
+    required String receiverId,
+    required Uint8List bytes,
+    required String mimeType,
+    String? caption,
+  }) async {
+    if (_currentUser == null || bytes.isEmpty) return false;
+
+    try {
+      final isGif = mimeType.toLowerCase().contains('gif');
+      final isWebp = mimeType.toLowerCase().contains('webp');
+      final ext = isGif ? '.gif' : (isWebp ? '.webp' : '.png');
+      final format = isGif ? 'gif' : 'sticker';
+
+      // 1. Save locally to app cache/storage
+      final localPath = await ChatLocalStorageService.saveMediaLocally(
+        bytes: bytes,
+        extension: ext,
+        type: DirectMessageType.image,
+      );
+
+      final reply = _replyingToMessage;
+      _replyingToMessage = null;
+      notifyListeners();
+
+      final messageText = caption?.trim().isNotEmpty == true
+          ? caption!.trim()
+          : (isGif ? 'GIF' : 'Sticker');
+
+      // ⚡ 1. 0ms INSTANT OPTIMISTIC RENDERING ON CHAT SCREEN
+      final optimisticMsg = await _chatService.addOptimisticMediaMessage(
+        connectionId: connectionId,
+        sender: _currentUser!,
+        receiverId: receiverId,
+        type: DirectMessageType.image,
+        localFilePath: localPath,
+        text: messageText,
+        replyToMessageId: reply?.id,
+        replyToText: reply?.text,
+        replyToSenderName: reply?.senderName,
+        extraData: {
+          'isSticker': true,
+          'format': format,
+          'mimeType': mimeType,
+          'width': 512,
+          'height': 512,
+          if (caption != null && caption.trim().isNotEmpty) 'caption': caption.trim(),
+        },
+      );
+
+      // 🚀 2. Background Cloudflare R2 Upload (Non-blocking)
+      unawaited(() async {
+        try {
+          final fileName = "sticker_${DateTime.now().millisecondsSinceEpoch}$ext";
+          final r2Result = await ChatR2StorageService.uploadChatMedia(
+            bytes: bytes,
+            fileName: fileName,
+            expiryDays: 30,
+          );
+
+          if (!r2Result.success || r2Result.url == null || r2Result.url!.isEmpty) {
+            debugPrint("Background sticker upload failed: ${r2Result.error}");
+            return;
+          }
+
+          await _chatService.finalizeMediaMessage(
+            connectionId: connectionId,
+            messageId: optimisticMsg.id,
+            mediaUrl: r2Result.url,
+            localFilePath: localPath,
+            fileSizeBytes: bytes.length,
+            expiresAt: null,
+            extraData: {
+              'isSticker': true,
+              'format': format,
+              'mimeType': mimeType,
+              'width': 512,
+              'height': 512,
+            },
+          );
+        } catch (e) {
+          debugPrint("Background sticker processing/upload error: $e");
+        }
+      }());
+
+      return true;
+    } catch (e) {
+      debugPrint("Send sticker error: $e");
+      return false;
+    }
+  }
+
+  /// 🎨 Send Sticker from Admin Catalog (URL or pre-uploaded asset)
+  Future<bool> sendStickerMedia({
+    required String connectionId,
+    required String receiverId,
+    required String stickerUrl,
+    String? stickerName,
+    bool isAnimated = false,
+  }) async {
+    if (_currentUser == null || stickerUrl.isEmpty) return false;
+
+    try {
+      final reply = _replyingToMessage;
+      _replyingToMessage = null;
+      notifyListeners();
+
+      final isGif = stickerUrl.toLowerCase().contains('.gif');
+      final isWebp = stickerUrl.toLowerCase().contains('.webp');
+      final format = isGif ? 'gif' : 'sticker';
+
+      // ⚡ 1. 0ms INSTANT OPTIMISTIC RENDERING ON CHAT SCREEN
+      final optimisticMsg = await _chatService.addOptimisticMediaMessage(
+        connectionId: connectionId,
+        sender: _currentUser!,
+        receiverId: receiverId,
+        type: DirectMessageType.image,
+        localFilePath: '',
+        text: isGif ? 'GIF' : (stickerName?.isNotEmpty == true ? stickerName! : 'Sticker'),
+        replyToMessageId: reply?.id,
+        replyToText: reply?.text,
+        replyToSenderName: reply?.senderName,
+        extraData: {
+          'isSticker': true,
+          'format': format,
+          'isAnimated': isAnimated || isGif || isWebp,
+          'width': 512,
+          'height': 512,
+        },
+      );
+
+      // Finalize immediately since mediaUrl is already hosted on Cloudflare R2
+      await _chatService.finalizeMediaMessage(
+        connectionId: connectionId,
+        messageId: optimisticMsg.id,
+        mediaUrl: stickerUrl,
+        localFilePath: '',
+        fileSizeBytes: 0,
+        expiresAt: null,
+        extraData: {
+          'isSticker': true,
+          'format': format,
+          'isAnimated': isAnimated || isGif || isWebp,
+          'width': 512,
+          'height': 512,
+        },
+      );
+
+      return true;
+    } catch (e) {
+      debugPrint("Send sticker media error: $e");
+      return false;
+    }
+  }
+
+  /// 🎬 Send GIF from Admin Catalog
+  Future<bool> sendGifMedia({
+    required String connectionId,
+    required String receiverId,
+    required String gifUrl,
+    String? gifTitle,
+  }) async {
+    return sendStickerMedia(
+      connectionId: connectionId,
+      receiverId: receiverId,
+      stickerUrl: gifUrl,
+      stickerName: gifTitle ?? 'GIF',
+      isAnimated: true,
+    );
   }
 
   /// Send Multiple Images / Videos as an Album (Instant Optimistic Collage + Background Processing)

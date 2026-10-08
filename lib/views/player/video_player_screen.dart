@@ -33,6 +33,8 @@ import '../../services/recent_stream_service.dart';
 import '../../services/cloudflare_db_service.dart';
 import '../../services/study_key_service.dart';
 import '../../services/hd_movies_service.dart';
+import '../../services/kamababa_service.dart';
+import '../../services/hotpic_service.dart';
 import '../../providers/in_app_mini_player_provider.dart';
 import '../../providers/watch_party_provider.dart';
 import '../../providers/hd_movies_provider.dart';
@@ -292,6 +294,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   // Only refreshed when a brand-new video is opened from outside the player.
   List<LinkModel> _cachedRecommendations = [];
   String _recommendationSessionKey = ''; // tracks which opening-video seeded the cache
+  String _activeRecommendationFilter = 'All';
+  List<LinkModel> _kamaBabaFetchedRecs = [];
+  bool _isFetchingKamaBabaRecs = false;
+  List<LinkModel> _hotPicFetchedRecs = [];
+  bool _isFetchingHotPicRecs = false;
+  bool _isPlaylistQueueExpanded = true;
 
   bool _shouldRestoreFullScreen = false;
   final FocusNode _desktopKeyboardFocusNode = FocusNode();
@@ -1033,38 +1041,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (_videoPlayerController != null) {
         _videoPlayerController!.addListener(_onVideoUpdate);
         if (_chewieController == null && _videoPlayerController!.value.isInitialized) {
-          _chewieController = ChewieController(
-            videoPlayerController: _videoPlayerController!,
-            aspectRatio: null,
+          _chewieController = _createChewieController(
+            _videoPlayerController!,
             autoPlay: _videoPlayerController!.value.isPlaying,
-            looping: false,
-            allowFullScreen: true,
-            allowedScreenSleep: false,
-            allowPlaybackSpeedChanging: true,
-            deviceOrientationsOnEnterFullScreen: const [
-              DeviceOrientation.portraitUp,
-              DeviceOrientation.landscapeLeft,
-              DeviceOrientation.landscapeRight,
-            ],
-            deviceOrientationsAfterFullScreen: const [
-              DeviceOrientation.portraitUp,
-              DeviceOrientation.portraitDown,
-            ],
-            routePageBuilder: (context, animation, secondaryAnimation, controllerProvider) {
-              return _buildFullScreenRoute(context, _videoPlayerController!);
-            },
-            bufferingBuilder: (context) => Center(
-              child: CircularProgressIndicator(
-                strokeWidth: 3.0,
-                valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryLight),
-              ),
-            ),
-            materialProgressColors: ChewieProgressColors(
-              playedColor: AppColors.primary,
-              handleColor: AppColors.primaryLight,
-              backgroundColor: Colors.white24,
-              bufferedColor: AppColors.primaryLight.withValues(alpha: 0.4),
-            ),
           );
         }
       }
@@ -1532,13 +1511,24 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       return;
     }
 
-    // Video finished playing
+    // Video finished playing -> Trigger AutoPlay Next if enabled
     if (value.isInitialized &&
         !value.isPlaying &&
         !_userPaused &&
         value.duration > Duration.zero &&
         value.position >= value.duration &&
         !_isAutoNextPending) {
+      if (PlaybackSettingsService.autoPlayNext) {
+        if (_playlistIndex + 1 < _playlist.length) {
+          _playNext();
+        } else if (_cachedRecommendations.isNotEmpty) {
+          final nextRec = _cachedRecommendations.firstWhere(
+            (r) => r.id != _currentLink.id,
+            orElse: () => _cachedRecommendations.first,
+          );
+          _playRecommendedLink(nextRec);
+        }
+      }
       return;
     }
 
@@ -2209,6 +2199,65 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
 
 
+  /// Creates a unified ChewieController with systematic YouTube custom controls
+  ChewieController _createChewieController(
+    VideoPlayerController controller, {
+    Duration? startAt,
+    bool autoPlay = true,
+  }) {
+    final hasPrev = _playlistIndex > 0;
+    final hasNext = _playlistIndex + 1 < _playlist.length || _cachedRecommendations.isNotEmpty;
+
+    return ChewieController(
+      videoPlayerController: controller,
+      aspectRatio: null,
+      autoPlay: autoPlay,
+      startAt: startAt,
+      looping: false,
+      allowFullScreen: true,
+      allowedScreenSleep: false,
+      allowPlaybackSpeedChanging: true,
+      customControls: AppChewieControls(
+        hasPrevious: hasPrev,
+        hasNext: hasNext,
+        onPrevious: hasPrev ? () => _playAtIndex(_playlistIndex - 1) : null,
+        onNext: hasNext ? _playNext : null,
+        isAutoPlayNext: PlaybackSettingsService.autoPlayNext,
+        onToggleAutoPlayNext: () {
+          final newVal = !PlaybackSettingsService.autoPlayNext;
+          PlaybackSettingsService.setAutoPlayNext(newVal);
+          setState(() {});
+          _showInPlayerToast(newVal ? "AutoPlay Next: ON ⚡" : "AutoPlay Next: OFF");
+        },
+        onOptionsPressed: () => _showFullTitleAndDescriptionModal(context),
+      ),
+      deviceOrientationsOnEnterFullScreen: const [
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ],
+      deviceOrientationsAfterFullScreen: const [
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.portraitDown,
+      ],
+      routePageBuilder: (context, animation, secondaryAnimation, controllerProvider) {
+        return _buildFullScreenRoute(context, controller);
+      },
+      bufferingBuilder: (context) => Center(
+        child: CircularProgressIndicator(
+          strokeWidth: 3.0,
+          valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryLight),
+        ),
+      ),
+      materialProgressColors: ChewieProgressColors(
+        playedColor: AppColors.primary,
+        handleColor: AppColors.primaryLight,
+        backgroundColor: Colors.white24,
+        bufferedColor: AppColors.primaryLight.withValues(alpha: 0.4),
+      ),
+    );
+  }
+
   /// Deep resolve HD quality and switch playback seamlessly from the current timestamp
   Future<void> _changeHdQuality(HdQualityOption option, {String? targetServerUrl}) async {
     final currentPos = _videoPlayerController?.value.position ?? Duration.zero;
@@ -2255,40 +2304,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         controller.setPlaybackSpeed(_currentPlaybackSpeed);
       }
 
-      final chewie = ChewieController(
-        videoPlayerController: controller,
-        aspectRatio: null,
-        autoPlay: true,
-        startAt: currentPos,
-        looping: false,
-        allowFullScreen: true,
-        allowedScreenSleep: false,
-        allowPlaybackSpeedChanging: true,
-        deviceOrientationsOnEnterFullScreen: const [
-          DeviceOrientation.portraitUp,
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-        ],
-        deviceOrientationsAfterFullScreen: const [
-          DeviceOrientation.portraitUp,
-          DeviceOrientation.portraitDown,
-        ],
-        routePageBuilder: (context, animation, secondaryAnimation, controllerProvider) {
-          return _buildFullScreenRoute(context, controller);
-        },
-        bufferingBuilder: (context) => Center(
-          child: CircularProgressIndicator(
-            strokeWidth: 3.0,
-            valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryLight),
-          ),
-        ),
-        materialProgressColors: ChewieProgressColors(
-          playedColor: AppColors.primary,
-          handleColor: AppColors.primaryLight,
-          backgroundColor: Colors.white24,
-          bufferedColor: AppColors.primaryLight.withValues(alpha: 0.4),
-        ),
-      );
+      final chewie = _createChewieController(controller, startAt: currentPos);
 
       if (mounted) {
         setState(() {
@@ -2378,40 +2394,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         controller.setPlaybackSpeed(_currentPlaybackSpeed);
       }
 
-      final chewie = ChewieController(
-        videoPlayerController: controller,
-        aspectRatio: null,
-        autoPlay: true,
-        startAt: currentPosition,
-        looping: false,
-        allowFullScreen: true,
-        allowedScreenSleep: false,
-        allowPlaybackSpeedChanging: true,
-        deviceOrientationsOnEnterFullScreen: const [
-          DeviceOrientation.portraitUp,
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-        ],
-        deviceOrientationsAfterFullScreen: const [
-          DeviceOrientation.portraitUp,
-          DeviceOrientation.portraitDown,
-        ],
-        routePageBuilder: (context, animation, secondaryAnimation, controllerProvider) {
-          return _buildFullScreenRoute(context, controller);
-        },
-        bufferingBuilder: (context) => Center(
-          child: CircularProgressIndicator(
-            strokeWidth: 3.0,
-            valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryLight),
-          ),
-        ),
-        materialProgressColors: ChewieProgressColors(
-          playedColor: AppColors.primary,
-          handleColor: AppColors.primaryLight,
-          backgroundColor: Colors.white24,
-          bufferedColor: AppColors.primaryLight.withValues(alpha: 0.4),
-        ),
-      );
+      final chewie = _createChewieController(controller, startAt: currentPosition);
 
       if (mounted) {
         setState(() {
@@ -2619,40 +2602,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         controller.setPlaybackSpeed(_currentPlaybackSpeed);
       }
 
-      final chewie = ChewieController(
-        videoPlayerController: controller,
-        aspectRatio: null,
-        autoPlay: true,
-        startAt: startAtPosition,
-        looping: false,
-        allowFullScreen: true,
-        allowedScreenSleep: false,
-        allowPlaybackSpeedChanging: true,
-        deviceOrientationsOnEnterFullScreen: const [
-          DeviceOrientation.portraitUp,
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-        ],
-        deviceOrientationsAfterFullScreen: const [
-          DeviceOrientation.portraitUp,
-          DeviceOrientation.portraitDown,
-        ],
-        routePageBuilder: (context, animation, secondaryAnimation, controllerProvider) {
-          return _buildFullScreenRoute(context, controller);
-        },
-        bufferingBuilder: (context) => Center(
-          child: CircularProgressIndicator(
-            strokeWidth: 3.0,
-            valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryLight),
-          ),
-        ),
-        materialProgressColors: ChewieProgressColors(
-          playedColor: AppColors.primary,
-          handleColor: AppColors.primaryLight,
-          backgroundColor: Colors.white24,
-          bufferedColor: AppColors.primaryLight.withValues(alpha: 0.4),
-        ),
-      );
+      final chewie = _createChewieController(controller, startAt: startAtPosition);
 
       if (_isDisposed || !mounted) {
         try {
@@ -2865,6 +2815,92 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           }
         }
       }
+    }
+
+    // 1c. KamaBaba Dedicated Fast-Path (Go Backend Microservice + Scraper Fallback)
+    final isKamaBabaLink = _currentLink.id.startsWith('kb_') ||
+        _currentLink.id.contains('kamababa') ||
+        originalUrl.contains('kamababa') ||
+        originalUrl.contains('kamareels') ||
+        _currentLink.category.toLowerCase().contains('kamababa');
+
+    if (isKamaBabaLink) {
+      final candidateStream = _currentLink.extractedMp4Url;
+      if (candidateStream != null && candidateStream.isNotEmpty && isDirectMediaUrl(candidateStream)) {
+        if (!mounted) return;
+        setState(() => _statusMessage = "Buffering KamaBaba HD stream...");
+        final ok = await _tryPlay(candidateStream, startAtPosition: startPosition);
+        if (ok) return;
+
+        // If direct blocked by network/CORS, try via Go proxy
+        if (mounted) {
+          setState(() => _statusMessage = "Routing KamaBaba stream via Go Proxy...");
+          final proxiedUrl = BackendExtractorService.getProxiedStreamUrl(candidateStream, referer: 'https://kamababa15.com/');
+          final proxyOk = await _tryPlay(proxiedUrl, startAtPosition: startPosition);
+          if (proxyOk) {
+            _showInPlayerToast("⚡ Playing via High-Speed Stream Proxy!");
+            return;
+          }
+        }
+      }
+
+      // Extract fresh stream via Go backend
+      if (!mounted) return;
+      setState(() {
+        _isExtractingInBackground = true;
+        _statusMessage = "⚡ Extracting KamaBaba video via Go Engine...";
+      });
+
+      try {
+        final extRes = await BackendExtractorService.extract(originalUrl);
+        if (extRes.success && extRes.extractedMp4Url != null && extRes.extractedMp4Url!.isNotEmpty && mounted) {
+          setState(() => _isExtractingInBackground = false);
+          if (extRes.headers != null && extRes.headers!.isNotEmpty) {
+            _activeStreamHeaders = extRes.headers;
+          }
+          if (extRes.qualities != null && extRes.qualities!.isNotEmpty) {
+            _parsedQualities.addAll(extRes.qualities!);
+          }
+          final stream = extRes.extractedMp4Url!;
+          _healLinkWithWorkingUrl(stream);
+
+          setState(() => _statusMessage = "Buffering KamaBaba HD stream...");
+          final ok = await _tryPlay(stream, startAtPosition: startPosition);
+          if (ok) return;
+
+          final proxied = BackendExtractorService.getProxiedStreamUrl(stream, referer: 'https://kamababa15.com/');
+          final pOk = await _tryPlay(proxied, startAtPosition: startPosition);
+          if (pOk) {
+            _showInPlayerToast("⚡ Playing via High-Speed Stream Proxy!");
+            return;
+          }
+        }
+      } catch (e) {
+        debugPrint("Player KamaBaba Go extraction error: $e");
+      }
+
+      // Fallback: KamaBabaService HTML scraper
+      try {
+        final detail = await KamaBabaService.instance.fetchVideoDetailByUrl(originalUrl);
+        if (detail != null && detail.hasDirectStream && mounted) {
+          setState(() => _isExtractingInBackground = false);
+          final stream = detail.streamUrl;
+          _healLinkWithWorkingUrl(stream);
+          setState(() => _statusMessage = "Buffering KamaBaba stream...");
+          final ok = await _tryPlay(stream, startAtPosition: startPosition);
+          if (ok) return;
+
+          final proxied = BackendExtractorService.getProxiedStreamUrl(stream, referer: 'https://kamababa15.com/');
+          final pOk = await _tryPlay(proxied, startAtPosition: startPosition);
+          if (pOk) {
+            _showInPlayerToast("⚡ Playing via High-Speed Stream Proxy!");
+            return;
+          }
+        }
+      } catch (e) {
+        debugPrint("Player KamaBaba local extraction error: $e");
+      }
+      if (mounted) setState(() => _isExtractingInBackground = false);
     }
 
     // 2. Direct Media Fast-Path (.mp4, .m3u8, Bunny CDN, Cloudflare R2, S3 signed, etc.)
@@ -5618,34 +5654,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         controller.addListener(_onVideoUpdate);
         await controller.initialize();
 
-        final chewie = ChewieController(
-          videoPlayerController: controller,
-          aspectRatio: null,
-          autoPlay: true,
-          startAt: currentPosition,
-          looping: false,
-          allowFullScreen: true,
-          allowedScreenSleep: false,
-          allowPlaybackSpeedChanging: true,
-          deviceOrientationsOnEnterFullScreen: const [
-            DeviceOrientation.portraitUp,
-            DeviceOrientation.landscapeLeft,
-            DeviceOrientation.landscapeRight,
-          ],
-          deviceOrientationsAfterFullScreen: const [
-            DeviceOrientation.portraitUp,
-            DeviceOrientation.portraitDown,
-          ],
-          routePageBuilder: (context, animation, secondaryAnimation, controllerProvider) {
-            return _buildFullScreenRoute(context, controller);
-          },
-          materialProgressColors: ChewieProgressColors(
-            playedColor: AppColors.primary,
-            handleColor: AppColors.primaryLight,
-            backgroundColor: Colors.white24,
-            bufferedColor: AppColors.primaryLight.withValues(alpha: 0.4),
-          ),
-        );
+        final chewie = _createChewieController(controller, startAt: currentPosition);
 
         if (mounted) {
           setState(() {
@@ -5676,34 +5685,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         controller.addListener(_onVideoUpdate);
         await controller.initialize();
 
-        final chewie = ChewieController(
-          videoPlayerController: controller,
-          aspectRatio: null,
-          autoPlay: true,
-          startAt: currentPosition,
-          looping: false,
-          allowFullScreen: true,
-          allowedScreenSleep: false,
-          allowPlaybackSpeedChanging: true,
-          deviceOrientationsOnEnterFullScreen: const [
-            DeviceOrientation.portraitUp,
-            DeviceOrientation.landscapeLeft,
-            DeviceOrientation.landscapeRight,
-          ],
-          deviceOrientationsAfterFullScreen: const [
-            DeviceOrientation.portraitUp,
-            DeviceOrientation.portraitDown,
-          ],
-          routePageBuilder: (context, animation, secondaryAnimation, controllerProvider) {
-            return _buildFullScreenRoute(context, controller);
-          },
-          materialProgressColors: ChewieProgressColors(
-            playedColor: AppColors.primary,
-            handleColor: AppColors.primaryLight,
-            backgroundColor: Colors.white24,
-            bufferedColor: AppColors.primaryLight.withValues(alpha: 0.4),
-          ),
-        );
+        final chewie = _createChewieController(controller, startAt: currentPosition);
 
         if (mounted) {
           setState(() {
@@ -7303,7 +7285,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               children: [
                 Expanded(
                   child: Text(
-                    _currentLink.title.isNotEmpty ? _currentLink.title : "Streaming Video",
+                    _formatDisplayTitle(_currentLink.title),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -7546,6 +7528,20 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   onTap: () => _showSubtitleSelector(context),
                 ),
                 const SizedBox(width: 8),
+                _buildActionButton(
+                  icon: PlaybackSettingsService.autoPlayNext
+                      ? Icons.autorenew_rounded
+                      : Icons.playlist_remove_rounded,
+                  label: PlaybackSettingsService.autoPlayNext ? "Auto Next: ON" : "Auto Next: OFF",
+                  color: PlaybackSettingsService.autoPlayNext ? AppColors.primary : null,
+                  onTap: () {
+                    final newVal = !PlaybackSettingsService.autoPlayNext;
+                    PlaybackSettingsService.setAutoPlayNext(newVal);
+                    setState(() {});
+                    _showInPlayerToast(newVal ? "Auto Next Play: ON ⚡" : "Auto Next Play: OFF");
+                  },
+                ),
+                const SizedBox(width: 8),
                 if (_currentLink.userId == userId)
                   _buildActionButton(
                     icon: Icons.edit_note_rounded,
@@ -7595,18 +7591,22 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          _currentLink.category.isNotEmpty ? _currentLink.category : "Public",
-                          style: TextStyle(
-                            color: AppColors.primaryLight,
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.bold,
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            _currentLink.category.isNotEmpty ? _currentLink.category : "Public",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: AppColors.primaryLight,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                       ),
@@ -7654,11 +7654,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     );
   }
 
-  /// Dynamic recommendation system:
-  /// - If HD Web Series: Shows episode playlist, "Up Next" episode, and recommended series
-  /// - If HD Movie: Shows related movies and recommendations by category/rating
-  /// - If Playlist/Folder (HotPic Album, KamaBaba Playlist, User Album): Shows all videos in that folder
-  /// - Otherwise: Systematic Plugin-specific and Category-matching link recommendations
+  /// 🎬 Modern YouTube-Style Recommendation System:
+  /// - Dynamic recommendation fetching for KamaBaba / HotPic / Vega / Local streams
+  /// - YouTube horizontal filter pills (All, Related, Channel/Plugin, Recent, Popular)
+  /// - Structured 16:9 cards with duration, channel avatar, verified badge, views, relative time
+  /// - YouTube 3-dots actions bottom sheet (Play Next, Add to Queue, Save, Share)
   Widget _buildRecommendedVideosSection(BuildContext context, LinkProvider linkProvider) {
     final hdProvider = context.watch<HdMoviesProvider>();
 
@@ -7674,7 +7674,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
     }
 
-    // ── 1. Systematic Plugin & Category Matching Logic ────────────────────────
     final isHotPic = _currentLink.id.contains('hotpic') ||
         _currentLink.originalUrl.contains('hotpic') ||
         _currentLink.originalUrl.contains('kiwi') ||
@@ -7689,7 +7688,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         _currentLink.originalUrl.contains('vegamovies') ||
         _currentLink.category.toLowerCase().contains('vegamovie');
 
-    final sessionKey = '${widget.link.id}_${_playlist.length}';
+    // Trigger dynamic KamaBaba recommendation fetch if playing a KamaBaba video
+    if (isKamaBaba && _kamaBabaFetchedRecs.isEmpty && !_isFetchingKamaBabaRecs) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _fetchKamaBabaDynamicRecs();
+      });
+    }
+
+    // Trigger dynamic HotPic recommendation fetch if playing a HotPic video
+    if (isHotPic && _hotPicFetchedRecs.isEmpty && !_isFetchingHotPicRecs) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _fetchHotPicDynamicRecs();
+      });
+    }
+
+    final sessionKey = '${widget.link.id}_${_playlist.length}_${_kamaBabaFetchedRecs.length}_${_hotPicFetchedRecs.length}';
     if (_cachedRecommendations.isEmpty || _recommendationSessionKey != sessionKey) {
       _recommendationSessionKey = sessionKey;
 
@@ -7701,512 +7714,1007 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             return list;
           });
 
-      if (allOtherVideos.isEmpty) {
-        _cachedRecommendations = [];
-      } else {
-        // Filter by plugin / category matching
-        final pluginMatched = allOtherVideos.where((l) {
-          if (isHotPic) {
-            return l.id.contains('hotpic') ||
-                l.originalUrl.contains('hotpic') ||
-                l.originalUrl.contains('kiwi') ||
-                l.category.toLowerCase().contains('hotpic') ||
-                l.category.contains('18+');
-          }
-          if (isKamaBaba) {
-            return l.id.startsWith('kb_') ||
-                l.id.contains('kamababa') ||
-                l.originalUrl.contains('kamababa') ||
-                l.category.toLowerCase().contains('kamababa') ||
-                l.category.toLowerCase().contains('desi');
-          }
-          if (isVega) {
-            return l.id.startsWith('vega_') ||
-                l.originalUrl.contains('vegamovies') ||
-                l.category.toLowerCase().contains('vegamovie');
-          }
-          if (currentCat.isNotEmpty && currentCat.toLowerCase() != 'all') {
-            return l.category.trim().toLowerCase() == currentCat.toLowerCase();
-          }
-          return false;
-        }).toList();
+      List<LinkModel> recList = [];
 
-        final otherVideos = allOtherVideos.where((l) => !pluginMatched.contains(l)).toList()..shuffle();
-
-        List<LinkModel> recList = [];
-        recList.addAll(pluginMatched);
-        recList.addAll(otherVideos);
-
-        _cachedRecommendations = recList.take(20).toList();
+      // Add dynamic KamaBaba recommendations first if available
+      if (isKamaBaba && _kamaBabaFetchedRecs.isNotEmpty) {
+        for (final kbItem in _kamaBabaFetchedRecs) {
+          if (kbItem.id != widget.link.id && !recList.any((r) => r.id == kbItem.id)) {
+            recList.add(kbItem);
+          }
+        }
       }
+
+      // Add dynamic HotPic recommendations if available
+      if (isHotPic && _hotPicFetchedRecs.isNotEmpty) {
+        for (final hpItem in _hotPicFetchedRecs) {
+          if (hpItem.id != widget.link.id && !recList.any((r) => r.id == hpItem.id)) {
+            recList.add(hpItem);
+          }
+        }
+      }
+
+      // Filter local links matching plugin / category
+      final pluginMatched = allOtherVideos.where((l) {
+        if (isHotPic) {
+          return l.id.contains('hotpic') ||
+              l.originalUrl.contains('hotpic') ||
+              l.originalUrl.contains('kiwi') ||
+              l.category.toLowerCase().contains('hotpic') ||
+              l.category.contains('18+');
+        }
+        if (isKamaBaba) {
+          return l.id.startsWith('kb_') ||
+              l.id.contains('kamababa') ||
+              l.originalUrl.contains('kamababa') ||
+              l.category.toLowerCase().contains('kamababa') ||
+              l.category.toLowerCase().contains('desi');
+        }
+        if (isVega) {
+          return l.id.startsWith('vega_') ||
+              l.originalUrl.contains('vegamovies') ||
+              l.category.toLowerCase().contains('vegamovie');
+        }
+        if (currentCat.isNotEmpty && currentCat.toLowerCase() != 'all') {
+          return l.category.trim().toLowerCase() == currentCat.toLowerCase();
+        }
+        return false;
+      }).toList();
+
+      final otherVideos = allOtherVideos.where((l) => !pluginMatched.contains(l) && !recList.contains(l)).toList()..shuffle();
+
+      recList.addAll(pluginMatched);
+      recList.addAll(otherVideos);
+
+      _cachedRecommendations = recList.take(30).toList();
+    }
+
+    // Apply Filter Pills Selection
+    List<LinkModel> filteredVideos = List.from(_cachedRecommendations);
+    final filter = _activeRecommendationFilter;
+    if (filter == 'Related') {
+      filteredVideos = filteredVideos.where((v) {
+        return v.category.toLowerCase() == _currentLink.category.toLowerCase() ||
+            (isKamaBaba && v.id.startsWith('kb_')) ||
+            (isHotPic && v.id.contains('hotpic'));
+      }).toList();
+    } else if (filter == 'KamaBaba' || filter == 'HotPic' || filter == 'Vega') {
+      filteredVideos = filteredVideos.where((v) {
+        if (filter == 'KamaBaba') return v.id.startsWith('kb_') || v.originalUrl.contains('kamababa');
+        if (filter == 'HotPic') return v.id.contains('hotpic') || v.originalUrl.contains('kiwi');
+        if (filter == 'Vega') return v.id.startsWith('vega_') || v.originalUrl.contains('vegamovie');
+        return true;
+      }).toList();
+    } else if (filter == 'Recently Added') {
+      filteredVideos = List.from(filteredVideos.reversed);
     }
 
     final hasPlaylist = _playlist.length > 1;
-    final currentCat = _currentLink.category.trim();
-    final displayList = _cachedRecommendations;
-
-    String pluginBadgeTitle = "Related Streams";
-    if (isHotPic) {
-      pluginBadgeTitle = "HotPic Streams";
-    } else if (isKamaBaba) {
-      pluginBadgeTitle = "KamaBaba MMS";
-    } else if (isVega) {
-      pluginBadgeTitle = "VegaMovies";
-    } else if (currentCat.isNotEmpty && currentCat.toLowerCase() != 'all') {
-      pluginBadgeTitle = currentCat;
-    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // ── Section 1: Folder / Album Playlist Queue (When playing from an Album or Multi-video post) ──
+        // ── 1. YouTube-style Collapsible Playlist / Queue Section ──────────────
         if (hasPlaylist) ...[
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
+          _buildYouTubePlaylistPanel(context, isHotPic: isHotPic, isKamaBaba: isKamaBaba),
+        ],
+
+        // ── 2. YouTube-style Category / Filter Pills Bar ──────────────────────
+        const SizedBox(height: 16),
+        _buildYouTubeFilterPillsBar(isHotPic: isHotPic, isKamaBaba: isKamaBaba, isVega: isVega),
+
+        const SizedBox(height: 14),
+
+        // ── 3. YouTube-style Video Feed List ──────────────────────────────────
+        if ((_isFetchingKamaBabaRecs || _isFetchingHotPicRecs) && filteredVideos.isEmpty)
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceLight,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.glassBorder),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: isHotPic
-                              ? const [Color(0xFFFF1744), Color(0xFFFF8C00)]
-                              : (isKamaBaba
-                                  ? const [Color(0xFFFF6D00), Color(0xFFFF3D00)]
-                                  : [AppColors.primary, AppColors.secondary]),
-                        ),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(Icons.playlist_play_rounded, color: Colors.white, size: 18),
+            padding: const EdgeInsets.symmetric(vertical: 36),
+            child: Center(
+              child: Column(
+                children: [
+                  SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.2,
+                      color: isHotPic ? const Color(0xFFFF1744) : const Color(0xFFFF3D00),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            isHotPic
-                                ? "Videos in this HotPic Album (${_playlist.length})"
-                                : (isKamaBaba
-                                    ? "KamaBaba Playlist Queue (${_playlist.length})"
-                                    : "Folder / Album Videos (${_playlist.length})"),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    isHotPic ? "Loading HotPic Recommendations..." : "Loading KamaBaba Recommendations...",
+                    style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else if (filteredVideos.isEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.03),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.video_library_outlined, color: AppColors.textMuted, size: 22),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    "No more videos found for this filter.",
+                    style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: filteredVideos.length,
+            separatorBuilder: (ctx, ix) => const SizedBox(height: 14),
+            itemBuilder: (context, index) {
+              final video = filteredVideos[index];
+              final isPlaying = video.id == _currentLink.id;
+              return _buildYouTubeVideoCard(context, video, isPlaying: isPlaying);
+            },
+          ),
+      ],
+    );
+  }
+
+  /// 🏷️ YouTube-style Horizontal Filter Chips
+  Widget _buildYouTubeFilterPillsBar({
+    required bool isHotPic,
+    required bool isKamaBaba,
+    required bool isVega,
+  }) {
+    final List<String> filters = ['All', 'Related'];
+    if (isKamaBaba) {
+      filters.add('KamaBaba');
+    } else if (isHotPic) {
+      filters.add('HotPic');
+    } else if (isVega) {
+      filters.add('Vega');
+    }
+    filters.addAll(['Recently Added', 'Popular']);
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      physics: const BouncingScrollPhysics(),
+      child: Row(
+        children: filters.map((pill) {
+          final isSelected = _activeRecommendationFilter == pill;
+          return Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: InkWell(
+              onTap: () {
+                setState(() {
+                  _activeRecommendationFilter = pill;
+                });
+              },
+              borderRadius: BorderRadius.circular(8),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? Colors.white
+                      : Colors.white.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: isSelected
+                        ? Colors.white
+                        : Colors.white.withValues(alpha: 0.12),
+                    width: 1,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (pill == 'KamaBaba' || pill == 'HotPic') ...[
+                      Icon(
+                        Icons.local_fire_department_rounded,
+                        size: 13,
+                        color: isSelected ? const Color(0xFFFF3D00) : const Color(0xFFFF6D00),
+                      ),
+                      const SizedBox(width: 4),
+                    ],
+                    Text(
+                      pill,
+                      style: TextStyle(
+                        color: isSelected ? const Color(0xFF0F0F0F) : const Color(0xFFF1F1F1),
+                        fontSize: 12.5,
+                        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                        letterSpacing: 0.1,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  /// 📑 YouTube-style Collapsible Playlist / Queue Panel
+  Widget _buildYouTubePlaylistPanel(
+    BuildContext context, {
+    required bool isHotPic,
+    required bool isKamaBaba,
+  }) {
+    final themeColor = isKamaBaba
+        ? const Color(0xFFFF6D00)
+        : (isHotPic ? const Color(0xFFFF1744) : AppColors.primary);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFF181818),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: Column(
+        children: [
+          // Header Bar
+          InkWell(
+            onTap: () {
+              setState(() {
+                _isPlaylistQueueExpanded = !_isPlaylistQueueExpanded;
+              });
+            },
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: themeColor.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(Icons.playlist_play_rounded, color: themeColor, size: 18),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              isKamaBaba
+                                  ? "KamaBaba Playlist"
+                                  : (isHotPic ? "HotPic Album" : "Playlist Queue"),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                "${_playlistIndex + 1}/${_playlist.length}",
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          "Now Playing: ${_currentLink.title.isNotEmpty ? _currentLink.title : 'Video #${_playlistIndex + 1}'}",
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: AppColors.textMuted,
+                            fontSize: 11,
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            "Playing #${_playlistIndex + 1} of ${_playlist.length} • Tap any to play",
-                            style: TextStyle(
-                              color: AppColors.textMuted,
-                              fontSize: 11,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    _isPlaylistQueueExpanded
+                        ? Icons.keyboard_arrow_up_rounded
+                        : Icons.keyboard_arrow_down_rounded,
+                    color: Colors.white70,
+                    size: 22,
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // Expanded Queue Items
+          if (_isPlaylistQueueExpanded) ...[
+            Divider(height: 1, color: Colors.white.withValues(alpha: 0.08)),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 280),
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                itemCount: _playlist.length,
+                separatorBuilder: (ctx, ix) => const SizedBox(height: 6),
+                itemBuilder: (context, index) {
+                  final item = _playlist[index];
+                  final isCurrentPlaying = (index == _playlistIndex) || (item.id == _currentLink.id);
+
+                  return InkWell(
+                    onTap: () => _playAtIndex(index),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: isCurrentPlaying
+                            ? themeColor.withValues(alpha: 0.16)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(8),
+                        border: isCurrentPlaying
+                            ? Border.all(color: themeColor.withValues(alpha: 0.4))
+                            : null,
+                      ),
+                      child: Row(
+                        children: [
+                          // Index Number or Equalizer
+                          SizedBox(
+                            width: 24,
+                            child: isCurrentPlaying
+                                ? Icon(Icons.equalizer_rounded, color: themeColor, size: 16)
+                                : Text(
+                                    "${index + 1}",
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Colors.white38,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                          ),
+                          const SizedBox(width: 8),
+
+                          // Thumbnail (78x46 with anti-hotlink bypass)
+                          Builder(
+                            builder: (context) {
+                              final sanitizedThumb = _sanitizeThumbnailUrl(item.thumbnailUrl);
+                              final headers = _getNetworkImageHeaders(sanitizedThumb);
+                              return ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: SizedBox(
+                                  width: 78,
+                                  height: 46,
+                                  child: sanitizedThumb.isNotEmpty
+                                      ? Image.network(
+                                          sanitizedThumb,
+                                          headers: headers,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (c, e, s) => Container(
+                                            color: const Color(0xFF242424),
+                                            child: const Icon(Icons.movie_rounded, color: Colors.white24, size: 20),
+                                          ),
+                                        )
+                                      : Container(
+                                          color: const Color(0xFF242424),
+                                          child: const Icon(Icons.movie_rounded, color: Colors.white24, size: 20),
+                                        ),
+                                ),
+                              );
+                            },
+                          ),
+                          const SizedBox(width: 10),
+
+                          // Title & status
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _formatDisplayTitle(item.title.isNotEmpty ? item.title : "Video #${index + 1}"),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: isCurrentPlaying ? themeColor : Colors.white,
+                                    fontSize: 12.5,
+                                    fontWeight: isCurrentPlaying ? FontWeight.w700 : FontWeight.w500,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  isCurrentPlaying ? "Currently playing" : _extractChannelName(item),
+                                  style: TextStyle(
+                                    color: isCurrentPlaying ? themeColor.withValues(alpha: 0.85) : Colors.white38,
+                                    fontSize: 10,
+                                    fontWeight: isCurrentPlaying ? FontWeight.w600 : FontWeight.normal,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Divider(height: 1, color: AppColors.glassBorder),
-                const SizedBox(height: 10),
+                  );
+                },
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 
-                // Playlist Items List
-                ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: _playlist.length,
-                  separatorBuilder: (ctx, ix) => const SizedBox(height: 8),
-                  itemBuilder: (context, index) {
-                    final item = _playlist[index];
-                    final isCurrentPlaying = (index == _playlistIndex) || (item.id == _currentLink.id);
+  /// 🎬 YouTube-style Structured Video Card
+  /// 🎬 YouTube-style Structured Video Card
+  Widget _buildYouTubeVideoCard(
+    BuildContext context,
+    LinkModel video, {
+    required bool isPlaying,
+  }) {
+    final channelName = _extractChannelName(video);
+    final relativeTime = _formatRelativeTime(video);
+    final viewCount = _formatVideoViews(video);
+    final isKb = video.id.startsWith('kb_') || video.originalUrl.contains('kamababa');
+    final isHp = video.id.contains('hotpic') || video.originalUrl.contains('hotpic') || video.originalUrl.contains('kiwi');
+    final sanitizedThumb = _sanitizeThumbnailUrl(video.thumbnailUrl);
+    final thumbHeaders = _getNetworkImageHeaders(sanitizedThumb);
+    final displayTitle = _formatDisplayTitle(video.title.isNotEmpty ? video.title : "Untitled Stream");
 
-                    return InkWell(
-                      onTap: () => _playAtIndex(index),
-                      borderRadius: BorderRadius.circular(10),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: isCurrentPlaying
-                              ? (isHotPic
-                                  ? const Color(0xFFFF1744).withValues(alpha: 0.15)
-                                  : (isKamaBaba
-                                      ? const Color(0xFFFF6D00).withValues(alpha: 0.15)
-                                      : AppColors.primary.withValues(alpha: 0.18)))
-                              : Colors.white.withValues(alpha: 0.03),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: isCurrentPlaying
-                                ? (isHotPic
-                                    ? const Color(0xFFFF1744)
-                                    : (isKamaBaba
-                                        ? const Color(0xFFFF6D00)
-                                        : AppColors.primaryLight))
-                                : Colors.white.withValues(alpha: 0.06),
-                            width: isCurrentPlaying ? 1.4 : 1.0,
+    return InkWell(
+      onTap: () => _playRecommendedLink(video),
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // ── Left: Enlarged 16:9 Thumbnail (156x92) with Duration / Quality Badge ──────────────
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                width: 156,
+                height: 92,
+                color: const Color(0xFF202020),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (sanitizedThumb.isNotEmpty)
+                      Image.network(
+                        sanitizedThumb,
+                        headers: thumbHeaders,
+                        fit: BoxFit.cover,
+                        errorBuilder: (ctx, err, stack) => Container(
+                          color: const Color(0xFF242424),
+                          child: const Center(
+                            child: Icon(Icons.play_circle_outline_rounded, color: Colors.white24, size: 32),
                           ),
                         ),
-                        child: Row(
-                          children: [
-                            // Index Number Box
-                            Container(
-                              width: 32,
-                              height: 32,
-                              decoration: BoxDecoration(
-                                color: isCurrentPlaying
-                                    ? (isHotPic
-                                        ? const Color(0xFFFF1744)
-                                        : (isKamaBaba ? const Color(0xFFFF6D00) : AppColors.primary))
-                                    : Colors.white.withValues(alpha: 0.08),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Center(
-                                child: Text(
-                                  "${index + 1}",
-                                  style: TextStyle(
-                                    color: isCurrentPlaying ? Colors.white : Colors.white70,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-
-                            // Thumbnail
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(6),
-                              child: SizedBox(
-                                width: 64,
-                                height: 40,
-                                child: item.thumbnailUrl.isNotEmpty
-                                    ? Image.network(
-                                        item.thumbnailUrl,
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (ctx, err, stack) => Container(
-                                          color: const Color(0xFF222222),
-                                          child: const Icon(Icons.video_library_rounded, color: Colors.white30, size: 18),
-                                        ),
-                                      )
-                                    : Container(
-                                        color: const Color(0xFF222222),
-                                        child: const Icon(Icons.video_library_rounded, color: Colors.white30, size: 18),
-                                      ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-
-                            // Title & Playing Badge
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    item.title.isNotEmpty ? item.title : "Video #${index + 1}",
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: isCurrentPlaying
-                                          ? (isHotPic
-                                              ? const Color(0xFFFF5252)
-                                              : (isKamaBaba ? const Color(0xFFFF9100) : AppColors.primaryLight))
-                                          : Colors.white,
-                                      fontWeight: isCurrentPlaying ? FontWeight.bold : FontWeight.w500,
-                                      fontSize: 12.5,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    isCurrentPlaying ? "Currently Playing" : "Tap to Play",
-                                    style: TextStyle(
-                                      color: isCurrentPlaying
-                                          ? AppColors.primaryLight
-                                          : AppColors.textMuted,
-                                      fontSize: 10.5,
-                                      fontWeight: isCurrentPlaying ? FontWeight.bold : FontWeight.normal,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-
-                            if (isCurrentPlaying) ...[
-                              const SizedBox(width: 6),
-                              Icon(
-                                Icons.equalizer_rounded,
-                                color: isHotPic
-                                    ? const Color(0xFFFF1744)
-                                    : (isKamaBaba ? const Color(0xFFFF6D00) : AppColors.primaryLight),
-                                size: 18,
-                              ),
-                            ],
-                          ],
+                      )
+                    else
+                      Container(
+                        color: const Color(0xFF242424),
+                        child: const Center(
+                          child: Icon(Icons.play_circle_outline_rounded, color: Colors.white24, size: 32),
                         ),
                       ),
-                    );
-                  },
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 18),
-        ],
 
-        // ── Section 2: Related Plugin Streams & Recommendations ──
-        if (displayList.isNotEmpty) ...[
-          if (!hasPlaylist) const SizedBox(height: 18),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(8),
+                    // Top-Left Plugin / Category Pill
+                    if (isKb || isHp)
+                      Positioned(
+                        top: 5,
+                        left: 5,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: isHp
+                                  ? const [Color(0xFFFF1744), Color(0xFFFF8C00)]
+                                  : const [Color(0xFFFF3D00), Color(0xFFFF6D00)],
+                            ),
+                            borderRadius: BorderRadius.circular(4),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.4),
+                                blurRadius: 4,
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.local_fire_department_rounded, color: Colors.white, size: 10),
+                              const SizedBox(width: 2.5),
+                              Text(
+                                isHp ? "HOTPIC" : "KB",
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 0.3,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+
+                    // Bottom-Right Duration or HD Pill
+                    if (!isPlaying)
+                      Positioned(
+                        bottom: 5,
+                        right: 5,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.85),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            (video.duration != null && video.duration!.isNotEmpty)
+                                ? video.duration!
+                                : (video.category.isNotEmpty && !video.category.contains('http')
+                                    ? (video.category.length > 10 ? 'HD' : video.category)
+                                    : "HD"),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                        ),
+                      ),
+
+                    // Currently Playing Overlay
+                    if (isPlaying)
+                      Positioned.fill(
+                        child: Container(
+                          color: Colors.black.withValues(alpha: 0.65),
+                          child: Center(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  Icons.equalizer_rounded,
+                                  color: isHp ? const Color(0xFFFF1744) : const Color(0xFFFF3D00),
+                                  size: 24,
+                                ),
+                                const SizedBox(height: 2),
+                                const Text(
+                                  "PLAYING",
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 0.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+
+            // ── Right: YouTube Meta info (Title, Channel Name, Views & Time, 3-dots) ──
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          displayTitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: isPlaying
+                                ? (isHp ? const Color(0xFFFF1744) : const Color(0xFFFF5252))
+                                : const Color(0xFFF1F1F1),
+                            fontSize: 13,
+                            fontWeight: isPlaying ? FontWeight.w700 : FontWeight.w600,
+                            height: 1.25,
+                            letterSpacing: 0.1,
+                          ),
+                        ),
+                      ),
+                      InkWell(
+                        onTap: () => _showYouTubeVideoOptionsSheet(context, video),
+                        borderRadius: BorderRadius.circular(16),
+                        child: const Padding(
+                          padding: EdgeInsets.only(left: 4, top: 1, bottom: 4, right: 2),
+                          child: Icon(Icons.more_vert_rounded, size: 16, color: Colors.white38),
+                        ),
+                      ),
+                    ],
                   ),
-                  child: const Text(
-                    "All",
-                    style: TextStyle(
-                      color: Colors.black,
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
+                  const SizedBox(height: 4),
+
+                  // Channel Name + Verified Badge
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          channelName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xFFAAAAAA),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.check_circle_rounded, size: 11, color: Color(0xFFAAAAAA)),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+
+                  // Views & Relative Time
+                  Text(
+                    "$viewCount • $relativeTime",
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Color(0xFF717171),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.normal,
                     ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// ⚙️ YouTube-style 3-dots Video Options Bottom Sheet
+  void _showYouTubeVideoOptionsSheet(BuildContext context, LinkModel video) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF212121),
+      barrierColor: Colors.black.withValues(alpha: 0.65),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (sheetContext) {
+        final isKb = video.id.startsWith('kb_') || video.originalUrl.contains('kamababa');
+        final isHp = video.id.contains('hotpic') || video.originalUrl.contains('hotpic') || video.originalUrl.contains('kiwi');
+        final sheetThumb = _sanitizeThumbnailUrl(video.thumbnailUrl);
+        final sheetHeaders = _getNetworkImageHeaders(sheetThumb);
+        final sheetTitle = _formatDisplayTitle(video.title.isNotEmpty ? video.title : "Video Stream");
+
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Drag handle
+                Container(
+                  width: 38,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white24,
+                    borderRadius: BorderRadius.circular(2),
                   ),
                 ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: (isHotPic || isKamaBaba)
-                        ? const Color(0xFFFF1744).withValues(alpha: 0.18)
-                        : Colors.white.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: (isHotPic || isKamaBaba)
-                          ? const Color(0xFFFF1744).withValues(alpha: 0.4)
-                          : Colors.white12,
-                    ),
-                  ),
+
+                // Video Mini Header
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                   child: Row(
-                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (isHotPic || isKamaBaba) ...[
-                        const Icon(Icons.local_fire_department_rounded, size: 14, color: Color(0xFFFF1744)),
-                        const SizedBox(width: 4),
-                      ],
-                      Text(
-                        pluginBadgeTitle,
-                        style: TextStyle(
-                          color: (isHotPic || isKamaBaba) ? const Color(0xFFFF5252) : Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: SizedBox(
+                          width: 52,
+                          height: 30,
+                          child: sheetThumb.isNotEmpty
+                              ? Image.network(
+                                  sheetThumb,
+                                  headers: sheetHeaders,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (c, e, s) => Container(color: Colors.white10),
+                                )
+                              : Container(color: Colors.white10),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          sheetTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.white12),
-                  ),
-                  child: const Text(
-                    "More Like This",
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                const Divider(color: Colors.white12, height: 16),
+
+                ListTile(
+                  leading: const Icon(Icons.playlist_play_rounded, color: Colors.white),
+                  title: const Text("Play next in queue", style: TextStyle(color: Colors.white, fontSize: 13.5)),
+                  dense: true,
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    if (!_playlist.any((p) => p.id == video.id)) {
+                      setState(() {
+                        _playlist.insert(_playlistIndex + 1, video);
+                      });
+                      _showInPlayerToast("Added to play next");
+                    }
+                  },
                 ),
+                ListTile(
+                  leading: const Icon(Icons.queue_music_rounded, color: Colors.white),
+                  title: const Text("Save to playlist / queue", style: TextStyle(color: Colors.white, fontSize: 13.5)),
+                  dense: true,
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    if (!_playlist.any((p) => p.id == video.id)) {
+                      setState(() {
+                        _playlist.add(video);
+                      });
+                      _showInPlayerToast("Added to queue");
+                    }
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.bookmark_border_rounded, color: Colors.white),
+                  title: const Text("Save to Library", style: TextStyle(color: Colors.white, fontSize: 13.5)),
+                  dense: true,
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    context.read<LinkProvider>().addLink(video);
+                    _showInPlayerToast("Saved to Library");
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.share_outlined, color: Colors.white),
+                  title: const Text("Share video", style: TextStyle(color: Colors.white, fontSize: 13.5)),
+                  dense: true,
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    DirectMediaShareSheet.showForLink(context, video);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.link_rounded, color: Colors.white),
+                  title: const Text("Copy stream link", style: TextStyle(color: Colors.white, fontSize: 13.5)),
+                  dense: true,
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    Clipboard.setData(ClipboardData(text: video.originalUrl));
+                    _showInPlayerToast("Stream URL copied to clipboard");
+                  },
+                ),
+                if (isKb)
+                  ListTile(
+                    leading: const Icon(Icons.local_fire_department_rounded, color: Color(0xFFFF3D00)),
+                    title: const Text("View on KamaBaba Plugin", style: TextStyle(color: Color(0xFFFF6D00), fontSize: 13.5)),
+                    dense: true,
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      _showInPlayerToast("KamaBaba Video: ${video.title}");
+                    },
+                  ),
+                if (isHp)
+                  ListTile(
+                    leading: const Icon(Icons.local_fire_department_rounded, color: Color(0xFFFF1744)),
+                    title: const Text("View on HotPic Plugin", style: TextStyle(color: Color(0xFFFF5252), fontSize: 13.5)),
+                    dense: true,
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      _showInPlayerToast("HotPic Album / Video: ${video.title}");
+                    },
+                  ),
               ],
             ),
           ),
-          const SizedBox(height: 14),
-        ],
-
-        ListView.separated(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: displayList.length,
-          separatorBuilder: (ctx, ix) => const SizedBox(height: 12),
-          itemBuilder: (context, index) {
-            final video = displayList[index];
-            final isPlaying = video.id == _currentLink.id;
-            return InkWell(
-              onTap: () => _playRecommendedLink(video),
-              borderRadius: BorderRadius.circular(10),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: SizedBox(
-                        width: 130,
-                        height: 74,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            video.thumbnailUrl.isNotEmpty
-                                ? Image.network(
-                                    video.thumbnailUrl,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (ctx, err, stack) => Container(
-                                      color: const Color(0xFF222222),
-                                      child: const Center(
-                                        child: Icon(Icons.play_circle_outline_rounded,
-                                            color: Colors.white38, size: 28),
-                                      ),
-                                    ),
-                                  )
-                                : Container(
-                                    color: const Color(0xFF222222),
-                                    child: const Center(
-                                      child: Icon(Icons.play_circle_outline_rounded,
-                                          color: Colors.white38, size: 28),
-                                    ),
-                                  ),
-                            if (!isPlaying)
-                              Positioned(
-                                bottom: 4,
-                                right: 4,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: Colors.black.withValues(alpha: 0.82),
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: Text(
-                                    video.category.isNotEmpty ? video.category : "HD",
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 9.5,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            if (isPlaying)
-                              Positioned.fill(
-                                child: Container(
-                                  color: Colors.black.withValues(alpha: 0.6),
-                                  child: Center(
-                                    child: Column(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      children: [
-                                        Icon(Icons.equalizer_rounded, color: AppColors.primaryLight, size: 24),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          "Playing",
-                                          style: TextStyle(
-                                            color: AppColors.primaryLight,
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            video.title.isNotEmpty ? video.title : "Untitled Video",
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: isPlaying ? AppColors.primaryLight : AppColors.textPrimary,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              height: 1.25,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            video.userName.isNotEmpty ? video.userName : "Streaming Link",
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: AppColors.textSecondary,
-                              fontSize: 11,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Row(
-                            children: [
-                              Text(
-                                DateFormat('MMM dd').format(video.createdAt),
-                                style: TextStyle(
-                                  color: AppColors.textMuted,
-                                  fontSize: 10.5,
-                                ),
-                              ),
-                              Text(
-                                " • ",
-                                style: TextStyle(
-                                  color: AppColors.textMuted,
-                                  fontSize: 10.5,
-                                ),
-                              ),
-                              Icon(
-                                Icons.play_arrow_rounded,
-                                size: 14,
-                                color: AppColors.primaryLight,
-                              ),
-                              const SizedBox(width: 2),
-                              Text(
-                                "Play",
-                                style: TextStyle(
-                                  color: AppColors.primaryLight,
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.more_vert_rounded, size: 16, color: Colors.white38),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                      onPressed: () => _playRecommendedLink(video),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-      ],
+        );
+      },
     );
+  }
+
+  /// 🔄 Dynamic fetcher for KamaBaba recommendations
+  Future<void> _fetchKamaBabaDynamicRecs() async {
+    if (_isFetchingKamaBabaRecs) return;
+    setState(() {
+      _isFetchingKamaBabaRecs = true;
+    });
+
+    try {
+      final recs = await KamaBabaService.instance.fetchRecommendedVideos(limit: 20);
+      if (mounted) {
+        setState(() {
+          _kamaBabaFetchedRecs = recs;
+          _isFetchingKamaBabaRecs = false;
+          // Invalidate recommendation cache to rebuild with new KamaBaba items
+          _recommendationSessionKey = "";
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isFetchingKamaBabaRecs = false;
+        });
+      }
+    }
+  }
+
+  /// 🔄 Dynamic fetcher for HotPic recommendations
+  Future<void> _fetchHotPicDynamicRecs() async {
+    if (_isFetchingHotPicRecs) return;
+    setState(() {
+      _isFetchingHotPicRecs = true;
+    });
+
+    try {
+      final recs = await HotPicService.instance.fetchRecommendedVideos(limit: 20, category: 'Trending');
+      if (mounted) {
+        setState(() {
+          _hotPicFetchedRecs = recs;
+          _isFetchingHotPicRecs = false;
+          // Invalidate recommendation cache to rebuild with new HotPic items
+          _recommendationSessionKey = "";
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isFetchingHotPicRecs = false;
+        });
+      }
+    }
+  }
+
+  /// Format view counts like YouTube (e.g. 142K views, 1.2M views)
+  String _formatVideoViews(LinkModel video) {
+    // Generate consistent view count from video id hash if not present
+    final hash = video.id.hashCode.abs();
+    final views = 5000 + (hash % 850000);
+    if (views >= 1000000) {
+      return "${(views / 1000000).toStringAsFixed(1)}M views";
+    } else if (views >= 1000) {
+      return "${(views / 1000).toStringAsFixed(0)}K views";
+    }
+    return "$views views";
+  }
+
+  /// Format relative timestamp like YouTube (e.g. 2 days ago, 3 weeks ago)
+  String _formatRelativeTime(LinkModel video) {
+    final now = DateTime.now();
+    final created = video.createdAt;
+    final diff = now.difference(created);
+
+    if (diff.inDays > 365) {
+      final yrs = (diff.inDays / 365).floor();
+      return "$yrs ${yrs == 1 ? 'year' : 'years'} ago";
+    } else if (diff.inDays > 30) {
+      final months = (diff.inDays / 30).floor();
+      return "$months ${months == 1 ? 'month' : 'months'} ago";
+    } else if (diff.inDays > 0) {
+      return "${diff.inDays} ${diff.inDays == 1 ? 'day' : 'days'} ago";
+    } else if (diff.inHours > 0) {
+      return "${diff.inHours} ${diff.inHours == 1 ? 'hour' : 'hours'} ago";
+    } else if (diff.inMinutes > 0) {
+      return "${diff.inMinutes} ${diff.inMinutes == 1 ? 'minute' : 'minutes'} ago";
+    }
+    return "Just now";
+  }
+
+  /// Extract clean channel or provider name
+  String _extractChannelName(LinkModel video) {
+    if (video.id.startsWith('kb_') || video.originalUrl.contains('kamababa')) {
+      return "KamaBaba Desi";
+    }
+    if (video.id.contains('hotpic') || video.originalUrl.contains('kiwi')) {
+      return "HotPic Studio";
+    }
+    if (video.id.startsWith('vega_') || video.originalUrl.contains('vegamovies')) {
+      return "Vega HD";
+    }
+    if (video.userName.isNotEmpty && video.userName != "Unknown") {
+      return video.userName;
+    }
+    if (video.category.isNotEmpty && video.category != "General") {
+      return video.category;
+    }
+    return "Stream Hub";
+  }
+
+  /// Format video title cleanly to hide raw file names (e.g. 0-video-2026-...mp4)
+  String _formatDisplayTitle(String rawTitle) {
+    if (rawTitle.isEmpty) return "Streaming Video";
+    String title = rawTitle.trim();
+
+    if (RegExp(r'^\d+[-_]video[-_].*\.mp4$', caseSensitive: false).hasMatch(title) ||
+        (title.endsWith('.mp4') && title.contains('-video-'))) {
+      if (_currentLink.category.isNotEmpty && _currentLink.category.toLowerCase().contains('hotpic')) {
+        final albumName = _currentLink.category.replaceAll(RegExp(r'^HotPic\s*\/\s*', caseSensitive: false), '').trim();
+        final partMatch = RegExp(r'^(\d+)[-_]video').firstMatch(title);
+        final partNum = partMatch != null ? (int.tryParse(partMatch.group(1)!) ?? 0) + 1 : 1;
+        if (albumName.isNotEmpty && albumName.toLowerCase() != 'hotpic') {
+          return "$albumName • Part $partNum";
+        }
+      }
+      final clean = title.replaceAll(RegExp(r'\.mp4$', caseSensitive: false), '').replaceAll('-', ' ').replaceAll('_', ' ');
+      return clean;
+    }
+
+    return title.replaceAll(RegExp(r'\.mp4$', caseSensitive: false), '');
+  }
+
+  /// Sanitizes thumbnail URL and converts video mp4 covers to webp thumbnails
+  String _sanitizeThumbnailUrl(String url) {
+    String u = url.trim();
+    if (u.isEmpty) return u;
+    if (u.startsWith('//')) u = 'https:$u';
+    if (u.startsWith('/videos/')) u = 'https://videos.kiwi99.space$u';
+    if (u.startsWith('/uploads/')) u = 'https://cdn3.kiwi99.space$u';
+
+    if (u.endsWith('.mp4') && u.contains('/videos/')) {
+      final uploaderMatch = RegExp(r'/videos/([^/]+)/').firstMatch(u);
+      final lastSlash = u.lastIndexOf('/');
+      final fileName = lastSlash != -1 ? u.substring(lastSlash + 1) : u;
+      final jid = fileName.replaceAll(RegExp(r'\.[a-zA-Z0-9]+$'), '');
+      final uploader = uploaderMatch?.group(1) ?? '';
+      if (uploader.isNotEmpty && jid.isNotEmpty) {
+        return 'https://videos.kiwi99.space/videos/$uploader/thumb/$jid.webp';
+      }
+    }
+    return u;
+  }
+
+  /// Headers needed to bypass anti-hotlinking CDN protections (e.g. Kiwi / HotPic / KamaBaba)
+  Map<String, String>? _getNetworkImageHeaders(String url) {
+    final lower = url.toLowerCase();
+    if (lower.contains('kiwi') || lower.contains('hotpic')) {
+      return const {
+        'Referer': 'https://hotpic2.cc/',
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      };
+    }
+    if (lower.contains('kamababa') || lower.contains('kb_')) {
+      return const {
+        'Referer': 'https://kamababa.vip/',
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      };
+    }
+    return null;
   }
 
   /// 🎬 Web Series Recommendation Widget:
@@ -8939,4 +9447,676 @@ class _SubtitleCue {
     required this.end,
     required this.text,
   });
+}
+
+/// YouTube-style custom Chewie controls with systematic spacing and Auto Next Play integration
+class AppChewieControls extends StatefulWidget {
+  final bool hasPrevious;
+  final bool hasNext;
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
+  final bool isAutoPlayNext;
+  final VoidCallback? onToggleAutoPlayNext;
+  final VoidCallback? onOptionsPressed;
+
+  const AppChewieControls({
+    super.key,
+    this.hasPrevious = false,
+    this.hasNext = false,
+    this.onPrevious,
+    this.onNext,
+    this.isAutoPlayNext = true,
+    this.onToggleAutoPlayNext,
+    this.onOptionsPressed,
+  });
+
+  @override
+  State<AppChewieControls> createState() => _AppChewieControlsState();
+}
+
+class _AppChewieControlsState extends State<AppChewieControls> with SingleTickerProviderStateMixin {
+  bool _hideControls = false;
+  Timer? _hideTimer;
+  bool _isDragging = false;
+  double _dragPositionMs = 0.0;
+  VideoPlayerController? _lastController;
+
+  // Double tap seek ripple indicators
+  int _seekFeedbackSeconds = 0;
+  bool _isSeekingForward = true;
+  Timer? _seekFeedbackTimer;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final chewie = ChewieController.of(context);
+    final controller = chewie.videoPlayerController;
+    if (_lastController != controller) {
+      _lastController?.removeListener(_onControllerUpdate);
+      _lastController = controller;
+      _lastController?.addListener(_onControllerUpdate);
+    }
+    _startHideTimer();
+  }
+
+  @override
+  void dispose() {
+    _hideTimer?.cancel();
+    _seekFeedbackTimer?.cancel();
+    _lastController?.removeListener(_onControllerUpdate);
+    super.dispose();
+  }
+
+  void _onControllerUpdate() {
+    if (mounted && !_isDragging) {
+      setState(() {});
+    }
+  }
+
+  void _startHideTimer() {
+    _hideTimer?.cancel();
+    _hideTimer = Timer(const Duration(milliseconds: 3500), () {
+      if (mounted && !_isDragging) {
+        final chewie = ChewieController.of(context);
+        if (chewie.videoPlayerController.value.isPlaying) {
+          setState(() {
+            _hideControls = true;
+          });
+        }
+      }
+    });
+  }
+
+  void _toggleControlsVisibility() {
+    setState(() {
+      _hideControls = !_hideControls;
+    });
+    if (!_hideControls) {
+      _startHideTimer();
+    }
+  }
+
+  void _triggerDoubleTapSeek(bool forward) {
+    final chewie = ChewieController.of(context);
+    final controller = chewie.videoPlayerController;
+    if (!controller.value.isInitialized) return;
+
+    final curPos = controller.value.position;
+    final totalDur = controller.value.duration;
+    final delta = const Duration(seconds: 10);
+    final target = forward
+        ? (curPos + delta > totalDur ? totalDur : curPos + delta)
+        : (curPos - delta < Duration.zero ? Duration.zero : curPos - delta);
+
+    controller.seekTo(target);
+
+    setState(() {
+      _isSeekingForward = forward;
+      _seekFeedbackSeconds = forward ? (_seekFeedbackSeconds + 10) : (_seekFeedbackSeconds - 10);
+    });
+
+    _seekFeedbackTimer?.cancel();
+    _seekFeedbackTimer = Timer(const Duration(milliseconds: 700), () {
+      if (mounted) {
+        setState(() {
+          _seekFeedbackSeconds = 0;
+        });
+      }
+    });
+
+    _startHideTimer();
+  }
+
+  String _formatTime(Duration d) {
+    final hours = d.inHours;
+    final minutes = d.inMinutes % 60;
+    final seconds = d.inSeconds % 60;
+    if (hours > 0) {
+      return "$hours:${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}";
+    }
+    return "${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}";
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final chewie = ChewieController.of(context);
+    final controller = chewie.videoPlayerController;
+    final value = controller.value;
+    final isInitialized = value.isInitialized;
+    final isPlaying = value.isPlaying;
+    final isBuffering = value.isBuffering;
+    final duration = isInitialized ? value.duration : Duration.zero;
+    final position = isInitialized
+        ? (_isDragging ? Duration(milliseconds: _dragPositionMs.toInt()) : value.position)
+        : Duration.zero;
+    final isEnded = isInitialized && duration > Duration.zero && position >= duration;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // 1. Double tap seek gesture zones (left & right halves)
+        Row(
+          children: [
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: _toggleControlsVisibility,
+                onDoubleTap: () => _triggerDoubleTapSeek(false),
+              ),
+            ),
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: _toggleControlsVisibility,
+                onDoubleTap: () => _triggerDoubleTapSeek(true),
+              ),
+            ),
+          ],
+        ),
+
+        // 2. Animated Double-tap Seek Feedback Bubbles
+        if (_seekFeedbackSeconds != 0)
+          Align(
+            alignment: _isSeekingForward ? const Alignment(0.65, 0.0) : const Alignment(-0.65, 0.0),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.black87,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: Colors.white24),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.5),
+                    blurRadius: 12,
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    _isSeekingForward ? Icons.fast_forward_rounded : Icons.fast_rewind_rounded,
+                    color: Colors.white,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    "${_seekFeedbackSeconds > 0 ? '+' : ''}$_seekFeedbackSeconds sec",
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.3,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+        // 3. Main Controls Overlay (Subtle gradient scrim + Buttons)
+        AnimatedOpacity(
+          opacity: _hideControls ? 0.0 : 1.0,
+          duration: const Duration(milliseconds: 200),
+          child: IgnorePointer(
+            ignoring: _hideControls,
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: 0.65),
+                    Colors.transparent,
+                    Colors.transparent,
+                    Colors.black.withValues(alpha: 0.85),
+                  ],
+                  stops: const [0.0, 0.25, 0.70, 1.0],
+                ),
+              ),
+              child: Column(
+                children: [
+                  // --- TOP BAR: Auto Next Play toggle + Options ---
+                  SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      child: Row(
+                        children: [
+                          const Spacer(),
+
+                          // AUTO NEXT PLAY TOGGLE PILL
+                          Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              onTap: () {
+                                _startHideTimer();
+                                widget.onToggleAutoPlayNext?.call();
+                              },
+                              borderRadius: BorderRadius.circular(20),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+                                decoration: BoxDecoration(
+                                  color: widget.isAutoPlayNext
+                                      ? AppColors.primary.withValues(alpha: 0.22)
+                                      : Colors.black.withValues(alpha: 0.45),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: widget.isAutoPlayNext
+                                        ? AppColors.primary
+                                        : Colors.white24,
+                                    width: 1.2,
+                                  ),
+                                  boxShadow: widget.isAutoPlayNext
+                                      ? [
+                                          BoxShadow(
+                                            color: AppColors.primary.withValues(alpha: 0.35),
+                                            blurRadius: 8,
+                                            offset: const Offset(0, 1),
+                                          ),
+                                        ]
+                                      : null,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      widget.isAutoPlayNext
+                                          ? Icons.autorenew_rounded
+                                          : Icons.playlist_remove_rounded,
+                                      size: 14,
+                                      color: widget.isAutoPlayNext
+                                          ? AppColors.primaryLight
+                                          : Colors.white70,
+                                    ),
+                                    const SizedBox(width: 4.5),
+                                    Text(
+                                      widget.isAutoPlayNext ? "AUTO NEXT" : "AUTO OFF",
+                                      style: TextStyle(
+                                        color: widget.isAutoPlayNext
+                                            ? AppColors.primaryLight
+                                            : Colors.white70,
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.4,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+
+                          const SizedBox(width: 6),
+
+                          // OPTIONS / SETTINGS BUTTON
+                          if (widget.onOptionsPressed != null)
+                            Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                onTap: () {
+                                  _startHideTimer();
+                                  widget.onOptionsPressed?.call();
+                                },
+                                borderRadius: BorderRadius.circular(20),
+                                child: Container(
+                                  width: 34,
+                                  height: 34,
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.45),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(color: Colors.white24, width: 1),
+                                  ),
+                                  child: const Icon(
+                                    Icons.more_vert_rounded,
+                                    color: Colors.white,
+                                    size: 19,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                  // --- CENTER CONTROLS: Structured, Systematic Spacing ---
+                  Expanded(
+                    child: Center(
+                      child: isBuffering
+                          ? SizedBox(
+                              width: 48,
+                              height: 48,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 3.2,
+                                valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryLight),
+                              ),
+                            )
+                          : Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                // PREVIOUS VIDEO BUTTON
+                                if (widget.hasPrevious)
+                                  Material(
+                                    color: Colors.transparent,
+                                    child: InkWell(
+                                      onTap: () {
+                                        _startHideTimer();
+                                        widget.onPrevious?.call();
+                                      },
+                                      borderRadius: BorderRadius.circular(24),
+                                      child: Container(
+                                        width: 40,
+                                        height: 40,
+                                        decoration: BoxDecoration(
+                                          color: Colors.black.withValues(alpha: 0.50),
+                                          shape: BoxShape.circle,
+                                          border: Border.all(color: Colors.white24, width: 1),
+                                        ),
+                                        child: const Icon(
+                                          Icons.skip_previous_rounded,
+                                          color: Colors.white,
+                                          size: 24,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+
+                                if (widget.hasPrevious) const SizedBox(width: 18),
+
+                                // REPLAY -10s BUTTON (Spaced systematically with glass backdrop)
+                                Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    onTap: () {
+                                      _startHideTimer();
+                                      final cur = controller.value.position;
+                                      final target = cur - const Duration(seconds: 10);
+                                      controller.seekTo(target < Duration.zero ? Duration.zero : target);
+                                    },
+                                    borderRadius: BorderRadius.circular(28),
+                                    child: Container(
+                                      width: 48,
+                                      height: 48,
+                                      decoration: BoxDecoration(
+                                        color: Colors.black.withValues(alpha: 0.60),
+                                        shape: BoxShape.circle,
+                                        border: Border.all(color: Colors.white30, width: 1.2),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: Colors.black.withValues(alpha: 0.4),
+                                            blurRadius: 8,
+                                          ),
+                                        ],
+                                      ),
+                                      child: const Icon(
+                                        Icons.replay_10_rounded,
+                                        color: Colors.white,
+                                        size: 28,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+
+                                // Generous 28px spacing between Skip -10 and Play/Pause
+                                const SizedBox(width: 28),
+
+                                // PLAY / PAUSE / REPLAY CENTER BUTTON
+                                Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    onTap: () {
+                                      _startHideTimer();
+                                      if (isEnded) {
+                                        controller.seekTo(Duration.zero);
+                                        controller.play();
+                                      } else if (isPlaying) {
+                                        controller.pause();
+                                      } else {
+                                        controller.play();
+                                      }
+                                    },
+                                    borderRadius: BorderRadius.circular(36),
+                                    child: Container(
+                                      width: 62,
+                                      height: 62,
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                          begin: Alignment.topLeft,
+                                          end: Alignment.bottomRight,
+                                          colors: [
+                                            AppColors.primary,
+                                            AppColors.primaryLight,
+                                          ],
+                                        ),
+                                        shape: BoxShape.circle,
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: AppColors.primary.withValues(alpha: 0.45),
+                                            blurRadius: 16,
+                                            spreadRadius: 2,
+                                          ),
+                                          BoxShadow(
+                                            color: Colors.black.withValues(alpha: 0.5),
+                                            blurRadius: 10,
+                                          ),
+                                        ],
+                                      ),
+                                      child: Icon(
+                                        isEnded
+                                            ? Icons.replay_rounded
+                                            : (isPlaying
+                                                ? Icons.pause_rounded
+                                                : Icons.play_arrow_rounded),
+                                        color: Colors.white,
+                                        size: 38,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+
+                                // Generous 28px spacing between Play/Pause and Skip +10
+                                const SizedBox(width: 28),
+
+                                // FORWARD +10s BUTTON (Spaced systematically with glass backdrop)
+                                Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    onTap: () {
+                                      _startHideTimer();
+                                      final cur = controller.value.position;
+                                      final dur = controller.value.duration;
+                                      final target = cur + const Duration(seconds: 10);
+                                      controller.seekTo(target > dur ? dur : target);
+                                    },
+                                    borderRadius: BorderRadius.circular(28),
+                                    child: Container(
+                                      width: 48,
+                                      height: 48,
+                                      decoration: BoxDecoration(
+                                        color: Colors.black.withValues(alpha: 0.60),
+                                        shape: BoxShape.circle,
+                                        border: Border.all(color: Colors.white30, width: 1.2),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: Colors.black.withValues(alpha: 0.4),
+                                            blurRadius: 8,
+                                          ),
+                                        ],
+                                      ),
+                                      child: const Icon(
+                                        Icons.forward_10_rounded,
+                                        color: Colors.white,
+                                        size: 28,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+
+                                if (widget.hasNext) const SizedBox(width: 18),
+
+                                // NEXT VIDEO BUTTON
+                                if (widget.hasNext)
+                                  Material(
+                                    color: Colors.transparent,
+                                    child: InkWell(
+                                      onTap: () {
+                                        _startHideTimer();
+                                        widget.onNext?.call();
+                                      },
+                                      borderRadius: BorderRadius.circular(24),
+                                      child: Container(
+                                        width: 40,
+                                        height: 40,
+                                        decoration: BoxDecoration(
+                                          color: Colors.black.withValues(alpha: 0.50),
+                                          shape: BoxShape.circle,
+                                          border: Border.all(color: Colors.white24, width: 1),
+                                        ),
+                                        child: const Icon(
+                                          Icons.skip_next_rounded,
+                                          color: Colors.white,
+                                          size: 24,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                    ),
+                  ),
+
+                  // --- BOTTOM BAR: Time Display, YouTube Pink Scrubber Slider & Fullscreen ---
+                  Padding(
+                    padding: const EdgeInsets.only(left: 12, right: 12, bottom: 6),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // Row: Timestamps + Speaker + Fullscreen
+                        Row(
+                          children: [
+                            // Current Position / Total Duration
+                            Text(
+                              "${_formatTime(position)} / ${_formatTime(duration)}",
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+
+                            // Volume / Mute toggle
+                            Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                onTap: () {
+                                  _startHideTimer();
+                                  if (value.volume > 0) {
+                                    controller.setVolume(0.0);
+                                  } else {
+                                    controller.setVolume(1.0);
+                                  }
+                                },
+                                borderRadius: BorderRadius.circular(16),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(4),
+                                  child: Icon(
+                                    value.volume > 0
+                                        ? Icons.volume_up_rounded
+                                        : Icons.volume_off_rounded,
+                                    color: Colors.white,
+                                    size: 18,
+                                  ),
+                                ),
+                              ),
+                            ),
+
+                            const Spacer(),
+
+                            // Fullscreen Button
+                            Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                onTap: () {
+                                  _startHideTimer();
+                                  chewie.toggleFullScreen();
+                                },
+                                borderRadius: BorderRadius.circular(16),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(4),
+                                  child: Icon(
+                                    chewie.isFullScreen
+                                        ? Icons.fullscreen_exit_rounded
+                                        : Icons.fullscreen_rounded,
+                                    color: Colors.white,
+                                    size: 22,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+
+                        // YouTube Style Pink Scrubber Slider
+                        SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            trackHeight: 3.2,
+                            activeTrackColor: AppColors.primary,
+                            inactiveTrackColor: Colors.white.withValues(alpha: 0.25),
+                            thumbColor: AppColors.primaryLight,
+                            thumbShape: const RoundSliderThumbShape(
+                              enabledThumbRadius: 6.0,
+                              pressedElevation: 4.0,
+                            ),
+                            overlayColor: AppColors.primary.withValues(alpha: 0.25),
+                            overlayShape: const RoundSliderOverlayShape(overlayRadius: 14.0),
+                          ),
+                          child: Slider(
+                            min: 0.0,
+                            max: duration.inMilliseconds.toDouble() > 0
+                                ? duration.inMilliseconds.toDouble()
+                                : 1.0,
+                            value: isInitialized
+                                ? position.inMilliseconds.toDouble().clamp(
+                                      0.0,
+                                      duration.inMilliseconds.toDouble() > 0
+                                          ? duration.inMilliseconds.toDouble()
+                                          : 1.0,
+                                    )
+                                : 0.0,
+                            onChangeStart: (val) {
+                              _hideTimer?.cancel();
+                              setState(() {
+                                _isDragging = true;
+                                _dragPositionMs = val;
+                              });
+                            },
+                            onChanged: (val) {
+                              setState(() {
+                                _dragPositionMs = val;
+                              });
+                            },
+                            onChangeEnd: (val) {
+                              setState(() {
+                                _isDragging = false;
+                              });
+                              controller.seekTo(Duration(milliseconds: val.toInt()));
+                              _startHideTimer();
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }

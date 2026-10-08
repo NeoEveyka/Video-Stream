@@ -12,6 +12,7 @@ import 'extractors/models/extraction_result.dart';
 import 'plugin_service.dart';
 import 'domain_resolver_service.dart';
 import 'hotpic_service.dart';
+import 'kamababa_service.dart';
 import '../utils/constants.dart';
 
 export 'backend_extractor_service.dart';
@@ -676,6 +677,62 @@ class UrlExtractorService {
         }
       } catch (e) {
         debugPrint("Local HotPic extraction error: $e");
+      }
+    }
+
+    // 1d. KamaBaba Light-Speed Fast-Path (Go Backend Microservice + Scraper Fallback)
+    if (clean.contains('kamababa') || clean.contains('kamareels')) {
+      // Direct stream link (0ms)
+      if (clean.toLowerCase().endsWith('.mp4') || clean.toLowerCase().contains('.mp4?')) {
+        return ExtractionResult(
+          success: true,
+          extractedMp4Url: clean,
+          title: extractTitleFromUrl(clean).isNotEmpty ? extractTitleFromUrl(clean) : "KamaBaba Video",
+          thumbnailUrl: "",
+          category: "18+ / Adult",
+          headers: const {
+            'Referer': 'https://kamababa15.com/',
+            'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          },
+          message: "KamaBaba stream ready ⚡",
+        );
+      }
+
+      // Priority 1: High-Performance Go Backend Engine
+      try {
+        final backendResult = await BackendExtractorService.extract(clean, forceRefresh: forceRefresh)
+            .timeout(const Duration(seconds: 4));
+        if (backendResult.success &&
+            backendResult.extractedMp4Url != null &&
+            backendResult.extractedMp4Url!.isNotEmpty) {
+          return _sanitizeExtractionResult(backendResult);
+        }
+      } catch (e) {
+        debugPrint("Go Backend KamaBaba extraction note: $e");
+      }
+
+      // Priority 2: Client-side KamaBabaService extraction
+      try {
+        final detail = await KamaBabaService.instance.fetchVideoDetailByUrl(clean);
+        if (detail != null && detail.hasDirectStream) {
+          return ExtractionResult(
+            success: true,
+            extractedMp4Url: detail.streamUrl,
+            title: detail.video.title,
+            thumbnailUrl: detail.video.posterUrl,
+            category: "18+ / Adult",
+            duration: detail.video.duration,
+            headers: const {
+              'Referer': 'https://kamababa15.com/',
+              'User-Agent':
+                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            },
+            message: "Extracted via KamaBaba Engine ⚡",
+          );
+        }
+      } catch (e) {
+        debugPrint("Local KamaBaba extraction note: $e");
       }
     }
 

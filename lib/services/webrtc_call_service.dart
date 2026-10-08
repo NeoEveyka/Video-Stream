@@ -54,16 +54,82 @@ class WebRTCCallService {
       {'urls': 'stun:stun.l.google.com:19302'},
       {'urls': 'stun:stun1.l.google.com:19302'},
       {'urls': 'stun:stun2.l.google.com:19302'},
+      {'urls': 'stun:stun3.l.google.com:19302'},
+      {'urls': 'stun:stun4.l.google.com:19302'},
       {'urls': 'stun:stun.cloudflare.com:3478'},
       {
-        'urls': 'turn:openrelay.metered.ca:80',
+        'urls': [
+          'turn:openrelay.metered.ca:80',
+          'turn:openrelay.metered.ca:443',
+          'turn:openrelay.metered.ca:443?transport=tcp',
+        ],
         'username': 'openrelayproject',
         'credential': 'openrelayproject',
       },
     ],
-    'iceCandidatePoolSize': 0,
+    'iceCandidatePoolSize': 10,
     'sdpSemantics': 'unified-plan',
   };
+
+  /// WhatsApp-Grade Crystal-Clear 48kHz HD Studio Opus Audio & 720p HD Video SDP Optimizer
+  String _optimizeSdp(String sdp, {bool isVideo = false}) {
+    if (sdp.isEmpty) return sdp;
+    try {
+      var modifiedSdp = sdp;
+      final lineBreak = modifiedSdp.contains('\r\n') ? '\r\n' : '\n';
+
+      // 1. Optimize Opus Audio for HD Studio Quality (In-band FEC, high bitrate, stereo)
+      modifiedSdp = modifiedSdp.replaceAllMapped(
+        RegExp(r'(a=fmtp:(\d+)\s+.*opus.*)', caseSensitive: false),
+        (match) {
+          final line = match.group(0)!;
+          if (!line.contains('maxaveragebitrate')) {
+            return '$line;minptime=10;useinbandfec=1;maxaveragebitrate=64000;stereo=1;sprop-stereo=1;cbr=1;maxplaybackrate=48000';
+          }
+          return line;
+        },
+      );
+
+      final opusMatch = RegExp(r'a=rtpmap:(\d+)\s+opus/48000/2', caseSensitive: false).firstMatch(modifiedSdp);
+      if (opusMatch != null) {
+        final pt = opusMatch.group(1)!;
+        final fmtpPattern = RegExp('a=fmtp:$pt\\s+(.*)');
+        if (fmtpPattern.hasMatch(modifiedSdp)) {
+          modifiedSdp = modifiedSdp.replaceAllMapped(fmtpPattern, (m) {
+            final existing = m.group(1) ?? '';
+            if (!existing.contains('maxaveragebitrate')) {
+              return 'a=fmtp:$pt $existing;minptime=10;useinbandfec=1;maxaveragebitrate=64000;stereo=1;sprop-stereo=1;cbr=1;maxplaybackrate=48000';
+            }
+            return m.group(0)!;
+          });
+        } else {
+          modifiedSdp = modifiedSdp.replaceFirst(
+            opusMatch.group(0)!,
+            '${opusMatch.group(0)!}${lineBreak}a=fmtp:$pt minptime=10;useinbandfec=1;maxaveragebitrate=64000;stereo=1;sprop-stereo=1;cbr=1;maxplaybackrate=48000',
+          );
+        }
+      }
+
+      // 2. Optimize Video Bandwidth for 720p HD (2.5 Mbps)
+      if (isVideo && modifiedSdp.contains('m=video')) {
+        if (!modifiedSdp.contains('b=AS:')) {
+          modifiedSdp = modifiedSdp.replaceFirstMapped(
+            RegExp(r'(m=video[^\r\n]*\r?\n)'),
+            (match) {
+              final mLine = match.group(0)!;
+              final ending = mLine.endsWith('\r\n') ? '\r\n' : '\n';
+              return '$mLine' 'b=AS:2500${ending}b=TIAS:2500000$ending';
+            },
+          );
+        }
+      }
+
+      return modifiedSdp;
+    } catch (e) {
+      debugPrint("⚠️ WebRTCCallService _optimizeSdp error, using original SDP: $e");
+      return sdp;
+    }
+  }
 
   WebRTCCallService() {
     _listenToMeshSignaling();
@@ -101,14 +167,20 @@ class WebRTCCallService {
             'offerToReceiveVideo': 1,
           };
           final answer = await pc.createAnswer(answerOptions);
-          await pc.setLocalDescription(answer);
+          final optSdp = _optimizeSdp(answer.sdp ?? '', isVideo: !isVideoOff);
+          final optAnswer = RTCSessionDescription(optSdp, answer.type);
+          try {
+            await pc.setLocalDescription(optAnswer);
+          } catch (e) {
+            await pc.setLocalDescription(answer);
+          }
 
           _relay.sendPartyEvent('party_mesh_signal', roomId, {
             'type': 'answer',
             'from': _selfUid,
             'to': from,
-            'sdp': answer.sdp,
-            'sdpType': answer.type,
+            'sdp': optAnswer.sdp,
+            'sdpType': optAnswer.type,
           }, targetId: from);
         } else if (type == 'answer') {
           final pc = _peerConnections[from];
@@ -192,32 +264,45 @@ class WebRTCCallService {
         return;
       }
 
-      // 2. Primary Media Acquisition
+      // 2. High-Definition HD Constraints (720p 30fps Video & 48kHz Studio Opus Audio)
       final Map<String, dynamic> mediaConstraints = {
         'audio': wantAudio
-            ? (isMobile
-                ? {
-                    'echoCancellation': true,
-                    'noiseSuppression': true,
-                    'autoGainControl': true,
-                  }
-                : true)
+            ? {
+                'echoCancellation': true,
+                'noiseSuppression': true,
+                'autoGainControl': true,
+                'highpassFilter': true,
+                'audioProcessing': true,
+                'sampleRate': 48000,
+                'sampleSize': 16,
+                'channelCount': 2,
+              }
             : false,
         'video': wantVideo
             ? (isMobile
                 ? {
-                    'facingMode': 'user',
+                    'facingMode': _isFrontCamera ? 'user' : 'environment',
                     'mandatory': {
-                      'minWidth': '640',
-                      'minHeight': '480',
+                      'minWidth': '1280',
+                      'minHeight': '720',
                       'minFrameRate': '30',
+                      'maxFrameRate': '30',
                     },
-                    'optional': [],
+                    'optional': [
+                      {'minAspectRatio': '1.7777777778'},
+                    ],
                   }
                 : isWindows
                     ? {
-                        'width': {'ideal': 640},
-                        'height': {'ideal': 480},
+                        'mandatory': {
+                          'minWidth': '1280',
+                          'minHeight': '720',
+                          'maxWidth': '1920',
+                          'maxHeight': '1080',
+                          'minFrameRate': '24',
+                          'maxFrameRate': '30',
+                        },
+                        'optional': [],
                       }
                     : true)
             : false,
@@ -520,14 +605,20 @@ class WebRTCCallService {
           'offerToReceiveVideo': 1,
         };
         final offer = await pc.createOffer(offerOptions);
-        await pc.setLocalDescription(offer);
+        final optSdp = _optimizeSdp(offer.sdp ?? '', isVideo: !isVideoOff);
+        final optOffer = RTCSessionDescription(optSdp, offer.type);
+        try {
+          await pc.setLocalDescription(optOffer);
+        } catch (e) {
+          await pc.setLocalDescription(offer);
+        }
 
         _relay.sendPartyEvent('party_mesh_signal', roomId, {
           'type': 'offer',
           'from': selfUid,
           'to': remoteUid,
-          'sdp': offer.sdp,
-          'sdpType': offer.type,
+          'sdp': optOffer.sdp,
+          'sdpType': optOffer.type,
         }, targetId: remoteUid);
       }
     } catch (e) {
@@ -675,17 +766,26 @@ class WebRTCCallService {
               ? {
                   'facingMode': _isFrontCamera ? 'user' : 'environment',
                   'mandatory': {
-                    'minWidth': '640',
-                    'minHeight': '480',
+                    'minWidth': '1280',
+                    'minHeight': '720',
                     'minFrameRate': '30',
+                    'maxFrameRate': '30',
                   },
-                  'optional': [],
+                  'optional': [
+                    {'minAspectRatio': '1.7777777778'},
+                  ],
                 }
               : isWindows
                   ? {
-                      'width': 640,
-                      'height': 480,
-                      'frameRate': 30,
+                      'mandatory': {
+                        'minWidth': '1280',
+                        'minHeight': '720',
+                        'maxWidth': '1920',
+                        'maxHeight': '1080',
+                        'minFrameRate': '24',
+                        'maxFrameRate': '30',
+                      },
+                      'optional': [],
                     }
                   : true,
         };
@@ -737,14 +837,20 @@ class WebRTCCallService {
         'offerToReceiveVideo': 1,
       };
       final offer = await pc.createOffer(offerOptions);
-      await pc.setLocalDescription(offer);
+      final optSdp = _optimizeSdp(offer.sdp ?? '', isVideo: !isVideoOff);
+      final optOffer = RTCSessionDescription(optSdp, offer.type);
+      try {
+        await pc.setLocalDescription(optOffer);
+      } catch (e) {
+        await pc.setLocalDescription(offer);
+      }
 
       _relay.sendPartyEvent('party_mesh_signal', _currentRoomId!, {
         'type': 'offer',
         'from': _selfUid!,
         'to': remoteUid,
-        'sdp': offer.sdp,
-        'sdpType': offer.type,
+        'sdp': optOffer.sdp,
+        'sdpType': optOffer.type,
       }, targetId: remoteUid);
     } catch (e) {
       debugPrint("Renegotiate peer $remoteUid error: $e");

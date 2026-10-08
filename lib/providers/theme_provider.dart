@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/chat_theme_service.dart';
 import '../utils/constants.dart';
+import '../utils/app_theme.dart';
 
 class ThemePreset {
   final String name;
@@ -619,6 +620,16 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
       ),
       // ── Icon ─────────────────────────────────────────────────────────────
       iconTheme: IconThemeData(color: secondaryTxt, size: 20),
+      // ── Smooth Page Transitions ──────────────────────────────────────────
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: AppPageTransitionsBuilder(),
+          TargetPlatform.iOS: AppPageTransitionsBuilder(),
+          TargetPlatform.macOS: AppPageTransitionsBuilder(),
+          TargetPlatform.windows: AppPageTransitionsBuilder(),
+          TargetPlatform.linux: AppPageTransitionsBuilder(),
+        },
+      ),
     );
   }
 }

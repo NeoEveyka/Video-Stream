@@ -79,41 +79,65 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
   void _playVideo(HotPicMediaItem video) {
     final album = _detail?.album;
     final user = context.read<AuthProvider>().userModel;
-    final albumTitle = album?.title.isNotEmpty == true ? album!.title : 'HotPic Album';
+    final albumTitle = album?.title.isNotEmpty == true ? album!.title.trim() : 'HotPic Album';
+    final albumCover = album?.coverUrl.trim() ?? '';
     final allVideos = _detail?.videos ?? [video];
 
-    final playlist = allVideos.map((v) => LinkModel(
-      id: 'hotpic_${album?.id ?? "vid"}_${v.id}',
-      userId: user.uid,
-      userName: album?.uploader.isNotEmpty == true ? album!.uploader : 'HotPic',
-      title: v.title.isNotEmpty ? v.title : albumTitle,
-      originalUrl: v.contentUrl,
-      extractedMp4Url: v.contentUrl,
-      thumbnailUrl: v.thumbnailUrl.isNotEmpty
-          ? v.thumbnailUrl
-          : (album?.coverUrl ?? ''),
-      category: 'HotPic / $albumTitle',
-      createdAt: DateTime.now(),
-      isImage: false,
-    )).toList();
+    final playlist = allVideos.asMap().entries.map((entry) {
+      final index = entry.key;
+      final v = entry.value;
+
+      String itemThumb = v.thumbnailUrl.trim();
+      if (itemThumb.isEmpty || itemThumb.toLowerCase().endsWith('.mp4')) {
+        if (v.contentUrl.contains('/videos/')) {
+          final m = RegExp(r'/videos/([^/]+)/([^/]+)\.mp4', caseSensitive: false).firstMatch(v.contentUrl);
+          if (m != null) {
+            itemThumb = 'https://videos.kiwi99.space/videos/${m.group(1)}/thumb/${m.group(2)}.webp';
+          }
+        }
+        if (itemThumb.isEmpty || itemThumb.toLowerCase().endsWith('.mp4')) {
+          itemThumb = albumCover;
+        }
+      }
+
+      String itemTitle = v.title.trim();
+      if (itemTitle.isEmpty ||
+          itemTitle.toLowerCase().endsWith('.mp4') ||
+          RegExp(r'^\d+[-_]video[-_]', caseSensitive: false).hasMatch(itemTitle)) {
+        itemTitle = allVideos.length > 1
+            ? '$albumTitle • Video ${index + 1}'
+            : albumTitle;
+      }
+
+      return LinkModel(
+        id: 'hotpic_${album?.id ?? "vid"}_${v.id}',
+        userId: user.uid,
+        userName: album?.uploader.isNotEmpty == true ? album!.uploader : 'HotPic',
+        title: itemTitle,
+        originalUrl: v.contentUrl,
+        extractedMp4Url: v.contentUrl,
+        thumbnailUrl: itemThumb,
+        category: 'HotPic / $albumTitle',
+        createdAt: DateTime.now(),
+        isImage: false,
+      );
+    }).toList();
 
     final currentIndex = allVideos.indexWhere((v) => v.id == video.id);
     final link = currentIndex >= 0 && currentIndex < playlist.length
         ? playlist[currentIndex]
-        : LinkModel(
+        : (playlist.isNotEmpty ? playlist.first : LinkModel(
             id: 'hotpic_${album?.id ?? "vid"}_${video.id}',
             userId: user.uid,
             userName: album?.uploader.isNotEmpty == true ? album!.uploader : 'HotPic',
-            title: video.title.isNotEmpty ? video.title : albumTitle,
+            title: albumTitle,
             originalUrl: video.contentUrl,
             extractedMp4Url: video.contentUrl,
-            thumbnailUrl: video.thumbnailUrl.isNotEmpty
-                ? video.thumbnailUrl
-                : (album?.coverUrl ?? ''),
+            thumbnailUrl: albumCover,
             category: 'HotPic / $albumTitle',
             createdAt: DateTime.now(),
             isImage: false,
-          );
+          ));
 
     Navigator.push(
       context,

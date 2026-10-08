@@ -17,7 +17,10 @@ class MyLinksScreen extends StatefulWidget {
   State<MyLinksScreen> createState() => _MyLinksScreenState();
 }
 
-class _MyLinksScreenState extends State<MyLinksScreen> {
+class _MyLinksScreenState extends State<MyLinksScreen>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
   int _selectedSubTab = 0; // 0: Bookmarked Videos, 1: Bookmarked Albums
 
   @override
@@ -51,6 +54,7 @@ class _MyLinksScreenState extends State<MyLinksScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final linkProvider = context.watch<LinkProvider>();
     final albumProvider = context.watch<AlbumProvider>();
     final currentUserId = context.watch<AuthProvider>().userModel.uid;

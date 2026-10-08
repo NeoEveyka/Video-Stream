@@ -6,6 +6,7 @@ import '../models/link_model.dart';
 import '../models/album_model.dart';
 import '../models/user_model.dart';
 import '../utils/constants.dart';
+import 'cloudflare_auth_service.dart';
 import 'local_db_cache_service.dart';
 
 /// Central Cloudflare D1 Serverless Database & Edge Service
@@ -17,9 +18,13 @@ class CloudflareDbService {
 
   String get _baseUrl => AppConstants.cfWorkerHost.replaceAll(RegExp(r'/+$'), '');
 
-  Map<String, String> get _headers => {
-        'Content-Type': 'application/json',
-      };
+  Map<String, String> get _headers {
+    final token = CloudflareAuthService.instance.jwtToken;
+    return {
+      'Content-Type': 'application/json',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
+  }
 
   // In-memory cache fallback for instant rendering
   final Map<String, List<LinkModel>> _linksCache = {};
@@ -555,6 +560,35 @@ class CloudflareDbService {
       debugPrint("CloudflareDbService markMessagesDelivered error: $e");
       return false;
     }
+  }
+
+  /// Fetch real-time delivery and read statuses of specific message IDs from Cloudflare D1
+  Future<Map<String, String>> fetchMessageStatuses(List<String> messageIds) async {
+    if (messageIds.isEmpty) return {};
+    final uri = Uri.parse("$_baseUrl/api/chat/message-statuses");
+    try {
+      final res = await http.post(
+        uri,
+        headers: _headers,
+        body: jsonEncode({'messageIds': messageIds}),
+      ).timeout(const Duration(seconds: 4));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        final rawMap = data['statuses'] as Map<String, dynamic>? ?? {};
+        final result = <String, String>{};
+        rawMap.forEach((key, val) {
+          if (val is Map && val['status'] != null) {
+            result[key] = val['status'].toString();
+          } else if (val is String) {
+            result[key] = val;
+          }
+        });
+        return result;
+      }
+    } catch (e) {
+      debugPrint("CloudflareDbService fetchMessageStatuses error: $e");
+    }
+    return {};
   }
 
   Future<void> sendCallPushNotification({

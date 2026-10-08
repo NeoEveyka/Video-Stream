@@ -71,7 +71,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     if (widget.animateEntrance) {
       _animController = AnimationController(
         vsync: this,
-        duration: const Duration(milliseconds: 220),
+        duration: const Duration(milliseconds: 260),
       );
 
       _fadeAnim = CurvedAnimation(
@@ -79,7 +79,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         curve: Curves.easeOut,
       );
 
-      _scaleAnim = Tween<double>(begin: 0.94, end: 1.0).animate(
+      _scaleAnim = Tween<double>(begin: 0.86, end: 1.0).animate(
         CurvedAnimation(
           parent: _animController!,
           curve: Curves.easeOutBack,
@@ -87,7 +87,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
       );
 
       _slideAnim = Tween<Offset>(
-        begin: Offset(widget.isMe ? 0.05 : -0.05, 0.12),
+        begin: Offset(widget.isMe ? 0.03 : -0.03, 0.06),
         end: Offset.zero,
       ).animate(
         CurvedAnimation(
@@ -115,7 +115,8 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
   Widget build(BuildContext context) {
     final message = widget.message;
     final isMe = widget.isMe;
-    final isMediaMessage = message.type == DirectMessageType.image ||
+    final isSticker = message.isSticker;
+    final isMediaMessage = (message.type == DirectMessageType.image && !isSticker) ||
         message.type == DirectMessageType.video ||
         _isAlbum;
     final timeStr = DateFormat('h:mm a').format(message.timestamp);
@@ -234,53 +235,67 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                         duration: const Duration(milliseconds: 300),
                         curve: Curves.easeInOut,
                         decoration: BoxDecoration(
-                          color: widget.isHighlighted
-                              ? (isMe
-                                  ? currentTheme.bubbleColorMe.withValues(alpha: 0.95)
-                                  : currentTheme.bubbleColorOther.withValues(alpha: 0.95))
-                              : (isMe
-                                  ? currentTheme.bubbleColorMe
-                                  : currentTheme.bubbleColorOther),
-                          borderRadius: BorderRadius.only(
-                            topLeft: const Radius.circular(16),
-                            topRight: const Radius.circular(16),
-                            bottomLeft: Radius.circular(isMe ? 16 : 4),
-                            bottomRight: Radius.circular(isMe ? 4 : 16),
-                          ),
-                          border: Border.all(
-                            color: widget.isHighlighted
-                                ? AppColors.primaryLight
-                                : (isMe
-                                    ? currentTheme.accentColor.withValues(alpha: 0.35)
-                                    : (currentTheme.isLight
-                                        ? const Color(0xFFE5DFD3)
-                                        : Colors.white.withValues(alpha: 0.08))),
-                            width: widget.isHighlighted ? 2.4 : 1.0,
-                          ),
-                          boxShadow: [
-                            if (widget.isHighlighted)
-                              BoxShadow(
-                                color: AppColors.primaryLight.withValues(alpha: 0.65),
-                                blurRadius: 18,
-                                spreadRadius: 2.5,
-                              )
-                            else
-                              BoxShadow(
-                                color: currentTheme.isLight
-                                    ? const Color(0x120A1128)
-                                    : Colors.black.withValues(alpha: 0.22),
-                                blurRadius: 5,
-                                offset: const Offset(0, 2),
-                              ),
-                          ],
+                          color: isSticker
+                              ? Colors.transparent
+                              : (widget.isHighlighted
+                                  ? (isMe
+                                      ? currentTheme.bubbleColorMe.withValues(alpha: 0.95)
+                                      : currentTheme.bubbleColorOther.withValues(alpha: 0.95))
+                                  : (isMe
+                                      ? currentTheme.bubbleColorMe
+                                      : currentTheme.bubbleColorOther)),
+                          borderRadius: isSticker
+                              ? BorderRadius.circular(12)
+                              : BorderRadius.only(
+                                  topLeft: const Radius.circular(16),
+                                  topRight: const Radius.circular(16),
+                                  bottomLeft: Radius.circular(isMe ? 16 : 4),
+                                  bottomRight: Radius.circular(isMe ? 4 : 16),
+                                ),
+                          border: isSticker
+                              ? (widget.isHighlighted
+                                  ? Border.all(color: AppColors.primaryLight, width: 2.0)
+                                  : null)
+                              : Border.all(
+                                  color: widget.isHighlighted
+                                      ? AppColors.primaryLight
+                                      : (isMe
+                                          ? currentTheme.accentColor.withValues(alpha: 0.35)
+                                          : (currentTheme.isLight
+                                              ? const Color(0xFFE5DFD3)
+                                              : Colors.white.withValues(alpha: 0.08))),
+                                  width: widget.isHighlighted ? 2.4 : 1.0,
+                                ),
+                          boxShadow: isSticker
+                              ? null
+                              : [
+                                  if (widget.isHighlighted)
+                                    BoxShadow(
+                                      color: AppColors.primaryLight.withValues(alpha: 0.65),
+                                      blurRadius: 18,
+                                      spreadRadius: 2.5,
+                                    )
+                                  else
+                                    BoxShadow(
+                                      color: currentTheme.isLight
+                                          ? const Color(0x120A1128)
+                                          : Colors.black.withValues(alpha: 0.22),
+                                      blurRadius: 5,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                ],
                         ),
-                        clipBehavior: isMediaMessage ? Clip.antiAlias : Clip.none,
-                        padding: isMediaMessage
+                        clipBehavior: (isMediaMessage && !isSticker) ? Clip.antiAlias : Clip.none,
+                        padding: isSticker
                             ? EdgeInsets.zero
-                            : const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 8),
+                            : (isMediaMessage
+                                ? EdgeInsets.zero
+                                : const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 8)),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          crossAxisAlignment: isSticker
+                              ? (isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start)
+                              : CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             // 1. Quoted Reply Preview
@@ -295,6 +310,9 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                               // 🚫 WhatsApp Style Deleted Message Bubble
                               if (message.isDeleted)
                                 _buildDeletedMessageContent(isMe, timeStr)
+                              // 🎨 WhatsApp Style GBoard Sticker & Animated WebP/GIF Content
+                              else if (isSticker)
+                                _buildStickerContent(context)
                               // 2. Telegram Album Collage Layout (Image 4 reference)
                               else if (_isAlbum)
                                 _buildAlbumCollageContent(
@@ -351,9 +369,10 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                                   ),
                                 ),
 
-                              // Non-text, non-image bottom timestamp fallback
+                              // Non-text, non-image bottom timestamp fallback (Excluded for stickers)
                               if (message.type != DirectMessageType.text &&
                                   message.type != DirectMessageType.callLog &&
+                                  !isSticker &&
                                   !isMediaMessage) ...[
                                 const SizedBox(height: 4),
                                 Align(
@@ -425,11 +444,13 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     );
   }
 
-  Widget _buildTimestampAndStatus(bool isMe, String timeStr) {
+  Widget _buildTimestampAndStatus(bool isMe, String timeStr, {bool forceWhite = false}) {
     final currentTheme = ChatThemeService.instance.currentTheme;
-    final textColor = isMe
-        ? currentTheme.bubbleTextMe.withValues(alpha: 0.85)
-        : currentTheme.bubbleTextOther.withValues(alpha: 0.72);
+    final textColor = forceWhite
+        ? Colors.white.withValues(alpha: 0.92)
+        : (isMe
+            ? currentTheme.bubbleTextMe.withValues(alpha: 0.85)
+            : currentTheme.bubbleTextOther.withValues(alpha: 0.72));
 
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -447,21 +468,25 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         ),
         if (isMe) ...[
           const SizedBox(width: 4.0),
-          _buildStatusTick(widget.message.status),
+          _buildStatusTick(widget.message.status, forceWhite: forceWhite),
         ],
       ],
     );
   }
 
-  Widget _buildStatusTick(MessageDeliveryStatus status) {
+  Widget _buildStatusTick(MessageDeliveryStatus status, {bool forceWhite = false}) {
     final currentTheme = ChatThemeService.instance.currentTheme;
-    final tickColor = currentTheme.bubbleTextMe.withValues(alpha: 0.75);
+    final tickColor = forceWhite
+        ? Colors.white.withValues(alpha: 0.90)
+        : currentTheme.bubbleTextMe.withValues(alpha: 0.75);
 
     switch (status) {
       case MessageDeliveryStatus.sending:
         return Icon(
           Icons.access_time_rounded,
-          color: currentTheme.bubbleTextMe.withValues(alpha: 0.60),
+          color: forceWhite
+              ? Colors.white.withValues(alpha: 0.70)
+              : currentTheme.bubbleTextMe.withValues(alpha: 0.60),
           size: 11.0,
         );
       case MessageDeliveryStatus.sent:
@@ -623,6 +648,57 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  // ==========================================
+  // WHATSAPP STYLE STICKERS & GBOARD CONTENT
+  // ==========================================
+  Widget _buildStickerContent(BuildContext context) {
+    final message = widget.message;
+    final isMe = widget.isMe;
+    final timeStr = DateFormat('h:mm a').format(message.timestamp);
+
+    return Align(
+      alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+      child: GestureDetector(
+        onTap: () {
+          ChatMediaViewerDialog.show(
+            context,
+            messages: [message],
+            initialIndex: 0,
+            title: message.senderName,
+          );
+        },
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Container(
+              constraints: const BoxConstraints(
+                maxWidth: 165,
+                maxHeight: 165,
+                minWidth: 100,
+                minHeight: 100,
+              ),
+              alignment: Alignment.center,
+              child: _buildImageWidget(message, fit: BoxFit.contain),
+            ),
+            // WhatsApp style floating dark pill badge for transparent stickers
+            Positioned(
+              bottom: 4,
+              right: 4,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 2.5),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.52),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: _buildTimestampAndStatus(isMe, timeStr, forceWhite: true),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1063,17 +1139,24 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
       );
     }
 
+    final isStk = message.isSticker;
+    final isAnimated = isStk ||
+        message.localFilePath?.toLowerCase().endsWith('.gif') == true ||
+        message.localFilePath?.toLowerCase().endsWith('.webp') == true ||
+        message.mediaUrl?.toLowerCase().contains('.gif') == true ||
+        message.mediaUrl?.toLowerCase().contains('.webp') == true;
+
     Widget baseImage;
     if (hasLocal) {
       baseImage = Image.file(
         File(message.localFilePath!),
-        fit: fit,
-        width: double.infinity,
+        fit: isStk ? BoxFit.contain : fit,
+        width: isStk ? null : double.infinity,
         height: height,
-        cacheWidth: 800,
-        cacheHeight: height != null ? (height * 2).toInt() : null,
+        cacheWidth: isAnimated ? null : 800,
+        cacheHeight: (isAnimated || height == null) ? null : (height * 2).toInt(),
         errorBuilder: (context, error, stackTrace) => Container(
-          color: const Color(0xFF1E293B),
+          color: isStk ? Colors.transparent : const Color(0xFF1E293B),
           alignment: Alignment.center,
           height: height ?? 120,
           child: const Column(
@@ -1089,13 +1172,13 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     } else {
       baseImage = CachedNetworkImage(
         imageUrl: message.mediaUrl!,
-        fit: fit,
-        width: double.infinity,
+        fit: isStk ? BoxFit.contain : fit,
+        width: isStk ? null : double.infinity,
         height: height,
-        memCacheWidth: 800,
-        memCacheHeight: height != null ? (height * 2).toInt() : null,
-        maxWidthDiskCache: 1200,
-        maxHeightDiskCache: 1200,
+        memCacheWidth: isAnimated ? null : 800,
+        memCacheHeight: (isAnimated || height == null) ? null : (height * 2).toInt(),
+        maxWidthDiskCache: isAnimated ? null : 1200,
+        maxHeightDiskCache: isAnimated ? null : 1200,
         httpHeaders: const {
           'User-Agent':
               'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -1107,14 +1190,14 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
               final thumbBytes = base64Decode(thumbBase64);
               return Image.memory(
                 thumbBytes,
-                fit: fit,
-                width: double.infinity,
+                fit: isStk ? BoxFit.contain : fit,
+                width: isStk ? null : double.infinity,
                 height: height,
               );
             } catch (_) {}
           }
           return Container(
-            color: const Color(0xFF1E293B),
+            color: isStk ? Colors.transparent : const Color(0xFF1E293B),
             child: const Center(
               child: SizedBox(
                 width: 22,

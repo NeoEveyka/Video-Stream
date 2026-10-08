@@ -9,6 +9,7 @@ import '../../providers/album_provider.dart';
 import '../../providers/link_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/in_app_notification.dart';
+import 'backend_extractor_service.dart';
 import 'domain_resolver_service.dart';
 import 'extractors/models/extraction_result.dart';
 import 'plugin_service.dart';
@@ -1064,12 +1065,77 @@ class HotPicService {
     }
   }
 
-  /// Fast client-side extractor for HotPic video pages or direct video URLs
+  /// Fetches recommended HotPic videos & albums formatted as LinkModel for YouTube recommendation feed
+  Future<List<LinkModel>> fetchRecommendedVideos({int limit = 20, String category = 'Trending'}) async {
+    try {
+      final albums = await fetchAlbums(page: 1, category: category);
+      final List<LinkModel> items = [];
+      for (final a in albums) {
+        String thumb = a.coverUrl.trim();
+        if (thumb.startsWith('/')) {
+          thumb = 'https://videos.kiwi99.space$thumb';
+        }
+        if (thumb.endsWith('.mp4')) {
+          final uploaderMatch = RegExp(r'/videos/([^/]+)/').firstMatch(thumb);
+          final uploader = uploaderMatch?.group(1) ?? a.uploader;
+          final lastSlash = thumb.lastIndexOf('/');
+          final fileName = lastSlash != -1 ? thumb.substring(lastSlash + 1) : thumb;
+          final jid = fileName.replaceAll(RegExp(r'\.[a-zA-Z0-9]+$'), '');
+          if (uploader.isNotEmpty && jid.isNotEmpty) {
+            thumb = 'https://videos.kiwi99.space/videos/$uploader/thumb/$jid.webp';
+          }
+        }
+
+        items.add(LinkModel(
+          id: 'hotpic_${a.id}',
+          userId: 'hotpic_system',
+          userName: a.uploader.isNotEmpty ? a.uploader : 'HotPic Studio',
+          title: a.title.isNotEmpty ? a.title : 'HotPic Video',
+          originalUrl: a.videoUrl.isNotEmpty ? a.videoUrl : a.url,
+          extractedMp4Url: a.videoUrl.isNotEmpty ? a.videoUrl : null,
+          thumbnailUrl: thumb,
+          category: 'HotPic / ${a.uploader.isNotEmpty ? a.uploader : category}',
+          createdAt: DateTime.now(),
+          isImage: false,
+        ));
+        if (items.length >= limit) break;
+      }
+      return items;
+    } catch (e) {
+      debugPrint("HotPic fetchRecommendedVideos error: $e");
+      return [];
+    }
+  }
+
+  /// Fast client-side and Go Server extractor for HotPic video pages or direct video URLs
   Future<ExtractionResult?> extractSingleVideo(String rawUrl) async {
     final clean = rawUrl.trim();
     if (clean.isEmpty) return null;
 
-    // 1. If it's already a direct video stream (.mp4 / .m3u8)
+    // 1. High-Performance Go Backend Extractor (Priority 1)
+    try {
+      final backendRes = await BackendExtractorService.extract(clean)
+          .timeout(const Duration(milliseconds: 3500));
+      if (backendRes.success &&
+          backendRes.extractedMp4Url != null &&
+          backendRes.extractedMp4Url!.isNotEmpty) {
+        return backendRes.copyWith(
+          category: backendRes.category?.isNotEmpty == true ? backendRes.category : '18+ / Adult',
+          headers: {
+            'Referer': 'https://hotpic2.cc/',
+            'Origin': 'https://hotpic2.cc',
+            'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            if (backendRes.headers != null) ...backendRes.headers!,
+          },
+          message: 'HotPic video extracted via Go Engine ⚡',
+        );
+      }
+    } catch (e) {
+      debugPrint("HotPic Go backend extraction fallback: $e");
+    }
+
+    // 2. If it's already a direct video stream (.mp4 / .m3u8)
     final lower = clean.toLowerCase();
     if (lower.endsWith('.mp4') || lower.contains('.mp4?')) {
       final uploaderMatch = RegExp(r'/videos/([^/]+)/').firstMatch(clean);

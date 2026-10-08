@@ -494,7 +494,7 @@ class AppNotificationService {
 
           if (connectionId.isNotEmpty) {
             try {
-              // ⏳ WhatsApp Style: Show sending loading progress state on notification
+              // ⏳ WhatsApp Style: Show instant sending feedback on notification
               await showSendingReplyNotification(
                 notificationId: notificationId,
                 connectionId: connectionId,
@@ -519,9 +519,7 @@ class AppNotificationService {
                 );
               } else {
                 debugPrint("❌ Quick reply returned false from service");
-                try {
-                  await _notificationsPlugin.cancel(notificationId);
-                } catch (_) {}
+                await _notificationsPlugin.cancel(notificationId);
               }
             } catch (e) {
               debugPrint("Quick reply dispatch error: $e");
@@ -619,7 +617,7 @@ class AppNotificationService {
         groupConversation: false,
         messages: [
           Message(
-            "⏳ Sending: $replyText",
+            "⏳ $replyText",
             DateTime.now(),
             null, // from current user
           ),
@@ -636,12 +634,8 @@ class AppNotificationService {
         styleInformation: messagingStyleInfo,
         playSound: false,
         enableVibration: false,
-        ongoing: true,
-        autoCancel: false,
-        showProgress: true,
-        indeterminate: true,
-        maxProgress: 0,
-        progress: 0,
+        ongoing: false,
+        autoCancel: true,
         icon: '@mipmap/launcher_icon',
       );
 
@@ -678,7 +672,7 @@ class AppNotificationService {
         groupConversation: false,
         messages: [
           Message(
-            "✓ Sent: $replyText",
+            "✓ $replyText",
             DateTime.now(),
             null, // from current user
           ),
@@ -707,8 +701,8 @@ class AppNotificationService {
         NotificationDetails(android: androidDetails),
       );
 
-      // Auto dismiss after 1.4 seconds like WhatsApp
-      Future.delayed(const Duration(milliseconds: 1400), () async {
+      // Auto dismiss after 1.0 second like WhatsApp
+      Future.delayed(const Duration(milliseconds: 1000), () async {
         try {
           await _notificationsPlugin.cancel(notificationId);
         } catch (_) {}
@@ -834,6 +828,7 @@ class AppNotificationService {
         'connectionId': connectionId,
         'chatId': connectionId,
         'senderId': resolvedSenderId,
+        'targetUserId': resolvedSenderId,
         'senderName': displayTitle,
       });
 

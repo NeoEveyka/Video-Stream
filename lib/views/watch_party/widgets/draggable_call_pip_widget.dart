@@ -646,17 +646,12 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
-                    // Mic Control (Hold to Talk)
+                    // Mic Control (Tap to Toggle Mute, Long-press to Hold Mic)
                     GestureDetector(
-                      onTapDown: (_) {
-                        HapticFeedback.heavyImpact();
-                        widget.provider.setPushToTalkActive(true);
-                      },
-                      onTapUp: (_) {
+                      onTap: () {
                         HapticFeedback.lightImpact();
-                        widget.provider.setPushToTalkActive(false);
+                        widget.provider.toggleMute();
                       },
-                      onTapCancel: () => widget.provider.setPushToTalkActive(false),
                       onLongPressStart: (_) {
                         HapticFeedback.heavyImpact();
                         widget.provider.setPushToTalkActive(true);
@@ -667,17 +662,20 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
                       },
                       onLongPressCancel: () => widget.provider.setPushToTalkActive(false),
                       child: _buildLargeControl(
-                        icon: widget.provider.isPushToTalkTalking
+                        icon: !widget.provider.isAudioMuted
                             ? Icons.mic_rounded
                             : Icons.mic_off_rounded,
-                        label: widget.provider.isPushToTalkTalking
-                            ? "Speaking"
-                            : "Hold Mic",
-                        isActive: widget.provider.isPushToTalkTalking,
-                        color: widget.provider.isPushToTalkTalking
-                            ? Colors.greenAccent
-                            : Colors.white70,
-                        onTap: () {},
+                        label: !widget.provider.isAudioMuted
+                            ? "Mic On"
+                            : "Mic Off",
+                        isActive: !widget.provider.isAudioMuted,
+                        color: !widget.provider.isAudioMuted
+                            ? const Color(0xFF25D366)
+                            : const Color(0xFFEF4444),
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          widget.provider.toggleMute();
+                        },
                       ),
                     ),
                     // Camera Toggle

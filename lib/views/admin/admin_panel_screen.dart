@@ -22,6 +22,7 @@ import '../../widgets/in_app_notification.dart';
 import '../albums/album_detail_screen.dart';
 import 'admin_hotpic_cdn_screen.dart';
 import 'admin_plugins_control_screen.dart';
+import 'admin_stickers_gifs_screen.dart';
 
 /// Helper to pop screen safely without crashing if stack is empty
 void _safePop(BuildContext context) {
@@ -591,6 +592,25 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           context,
                           MaterialPageRoute(
                             builder: (_) => const AdminPluginsControlScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  // 12. Stickers & GIFs Hub Card
+                  Expanded(
+                    child: _AdminBigCard(
+                      title: "Stickers & GIFs",
+                      subtitle: "Animated Packs & Catalog",
+                      icon: Icons.sticky_note_2_rounded,
+                      badgeText: "Chat Assets",
+                      gradientColors: const [Color(0xFFEC4899), Color(0xFFD946EF)],
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const AdminStickersGifsScreen(),
                           ),
                         );
                       },

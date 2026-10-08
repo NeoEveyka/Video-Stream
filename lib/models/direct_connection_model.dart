@@ -90,9 +90,38 @@ class DirectConnectionModel {
   bool isOutgoingRequest(String myId) => isPending && requestedBy == myId;
 
   /// Helper to get the other user's info for a given current user ID
-  String getOtherUserId(String myId) => myId == user1Id ? user2Id : user1Id;
-  String getOtherUserName(String myId) => myId == user1Id ? user2Name : user1Name;
-  String getOtherUserPhoto(String myId) => myId == user1Id ? user2Photo : user1Photo;
+  String getOtherUserId(String myId) {
+    if (myId.isNotEmpty) {
+      if (myId == user1Id) return user2Id;
+      if (myId == user2Id) return user1Id;
+      final peer = extractPeerId(connectionId, myId);
+      if (peer.isNotEmpty) return peer;
+    }
+    return user2Id.isNotEmpty ? user2Id : user1Id;
+  }
+
+  String getOtherUserName(String myId) {
+    if (myId.isNotEmpty) {
+      if (myId == user1Id) return user1Name.isEmpty || user2Name.isNotEmpty ? user2Name : 'Friend';
+      if (myId == user2Id) return user1Name.isNotEmpty ? user1Name : 'Friend';
+    }
+    final otherId = getOtherUserId(myId);
+    if (otherId == user1Id) return user1Name.isNotEmpty ? user1Name : 'Friend';
+    if (otherId == user2Id) return user2Name.isNotEmpty ? user2Name : 'Friend';
+    return user2Name.isNotEmpty ? user2Name : (user1Name.isNotEmpty ? user1Name : 'Friend');
+  }
+
+  String getOtherUserPhoto(String myId) {
+    if (myId.isNotEmpty) {
+      if (myId == user1Id) return user2Photo;
+      if (myId == user2Id) return user1Photo;
+    }
+    final otherId = getOtherUserId(myId);
+    if (otherId == user1Id) return user1Photo;
+    if (otherId == user2Id) return user2Photo;
+    return user2Photo.isNotEmpty ? user2Photo : user1Photo;
+  }
+
   int getUnreadCount(String myId) {
     if (myId.isEmpty) return 0;
     if (myId == user1Id) return unreadCountUser1;
@@ -119,40 +148,52 @@ class DirectConnectionModel {
   }
 
   String getFormattedLastSeen(String myId) {
+    if (isOtherUserOnline(myId)) {
+      return "online";
+    }
     final dt = getOtherUserLastSeen(myId);
     if (dt == null) return "offline";
 
     final now = DateTime.now();
     final difference = now.difference(dt);
 
-    if (difference.inSeconds < 60 && difference.inSeconds >= -5) {
+    if (difference.isNegative || difference.inSeconds < 60) {
       return "last seen just now";
     }
 
-    final hour = dt.hour > 12 ? dt.hour - 12 : (dt.hour == 0 ? 12 : dt.hour);
-    final minute = dt.minute.toString().padLeft(2, '0');
-    final ampm = dt.hour >= 12 ? "PM" : "AM";
-    final timeStr = "$hour:$minute $ampm";
+    if (difference.inMinutes < 60) {
+      final mins = difference.inMinutes;
+      return "last seen $mins min${mins > 1 ? 's' : ''} ago";
+    }
 
     final isToday = dt.year == now.year && dt.month == now.month && dt.day == now.day;
     if (isToday) {
-      return "last seen today at $timeStr";
+      final hour = dt.hour > 12 ? dt.hour - 12 : (dt.hour == 0 ? 12 : dt.hour);
+      final minute = dt.minute.toString().padLeft(2, '0');
+      final ampm = dt.hour >= 12 ? "PM" : "AM";
+      return "last seen today at $hour:$minute $ampm";
     }
 
     final yesterday = now.subtract(const Duration(days: 1));
     final isYesterday = dt.year == yesterday.year && dt.month == yesterday.month && dt.day == yesterday.day;
     if (isYesterday) {
-      return "last seen yesterday at $timeStr";
+      final hour = dt.hour > 12 ? dt.hour - 12 : (dt.hour == 0 ? 12 : dt.hour);
+      final minute = dt.minute.toString().padLeft(2, '0');
+      final ampm = dt.hour >= 12 ? "PM" : "AM";
+      return "last seen yesterday at $hour:$minute $ampm";
     }
 
     const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     final monthName = months[dt.month - 1];
+    final hour = dt.hour > 12 ? dt.hour - 12 : (dt.hour == 0 ? 12 : dt.hour);
+    final minute = dt.minute.toString().padLeft(2, '0');
+    final ampm = dt.hour >= 12 ? "PM" : "AM";
 
     if (dt.year == now.year) {
-      return "last seen ${dt.day} $monthName at $timeStr";
+      return "last seen ${dt.day} $monthName at $hour:$minute $ampm";
     }
 
-    return "last seen ${dt.day} $monthName ${dt.year} at $timeStr";
+    return "last seen ${dt.day} $monthName ${dt.year} at $hour:$minute $ampm";
   }
 
   DirectConnectionModel copyWithUserTyping({
@@ -173,13 +214,13 @@ class DirectConnectionModel {
     DateTime? lastSeen,
   }) {
     if (userId == user1Id) {
-      final updatedLastSeen = isOnline ? user1LastSeen : (lastSeen ?? user1LastSeen);
+      final updatedLastSeen = isOnline ? null : (lastSeen ?? (user1Online ? DateTime.now() : (user1LastSeen ?? DateTime.now())));
       return copyWith(
         user1Online: isOnline,
         user1LastSeen: updatedLastSeen,
       );
     } else if (userId == user2Id) {
-      final updatedLastSeen = isOnline ? user2LastSeen : (lastSeen ?? user2LastSeen);
+      final updatedLastSeen = isOnline ? null : (lastSeen ?? (user2Online ? DateTime.now() : (user2LastSeen ?? DateTime.now())));
       return copyWith(
         user2Online: isOnline,
         user2LastSeen: updatedLastSeen,
@@ -237,7 +278,18 @@ class DirectConnectionModel {
 
     DateTime? parseNullableTime(dynamic val) {
       if (val == null) return null;
-      if (val is String) return DateTime.tryParse(val);
+      if (val is String) {
+        final parsed = DateTime.tryParse(val);
+        if (parsed != null && parsed.year > 1971) return parsed;
+        final numVal = int.tryParse(val);
+        if (numVal != null && numVal > 0) {
+          final ms = numVal < 10000000000 ? numVal * 1000 : numVal;
+          return DateTime.fromMillisecondsSinceEpoch(ms);
+        }
+      } else if (val is num && val > 0) {
+        final ms = val.toInt() < 10000000000 ? val.toInt() * 1000 : val.toInt();
+        return DateTime.fromMillisecondsSinceEpoch(ms);
+      }
       return null;
     }
 

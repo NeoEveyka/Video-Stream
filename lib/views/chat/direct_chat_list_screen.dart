@@ -51,7 +51,10 @@ class DirectChatListScreen extends StatefulWidget {
   State<DirectChatListScreen> createState() => _DirectChatListScreenState();
 }
 
-class _DirectChatListScreenState extends State<DirectChatListScreen> {
+class _DirectChatListScreenState extends State<DirectChatListScreen>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   DirectConnectionModel? _selectedConnection;
@@ -273,6 +276,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final auth = context.watch<AuthProvider>();
     final myUid = auth.userModel.uid;
     final chatProvider = context.watch<DirectChatProvider>();

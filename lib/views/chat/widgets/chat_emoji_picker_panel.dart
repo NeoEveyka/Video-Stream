@@ -1,14 +1,22 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../../models/sticker_pack_model.dart';
+import '../../../services/sticker_service.dart';
+import '../../../utils/constants.dart';
 
 class ChatEmojiPickerPanel extends StatefulWidget {
   final TextEditingController controller;
   final VoidCallback? onEmojiSelected;
+  final Function(StickerMediaModel sticker)? onStickerSelected;
+  final Function(GifItemModel gif)? onGifSelected;
 
   const ChatEmojiPickerPanel({
     super.key,
     required this.controller,
     this.onEmojiSelected,
+    this.onStickerSelected,
+    this.onGifSelected,
   });
 
   @override
@@ -18,8 +26,12 @@ class ChatEmojiPickerPanel extends StatefulWidget {
 class _ChatEmojiPickerPanelState extends State<ChatEmojiPickerPanel> {
   int _selectedCategoryIndex = 1; // Default to Smileys
   int _bottomTabIndex = 0; // 0: Emoji, 1: GIFs, 2: Stickers
+  int _selectedStickerPackIndex = 0;
+  String _selectedGifCategory = 'All';
   final TextEditingController _searchController = TextEditingController();
+  final TextEditingController _gifSearchController = TextEditingController();
   String _searchQuery = '';
+  final String _gifSearchQuery = '';
 
   static const List<Map<String, dynamic>> _categories = [
     {
@@ -120,28 +132,10 @@ class _ChatEmojiPickerPanelState extends State<ChatEmojiPickerPanel> {
     },
   ];
 
-  static const List<Map<String, String>> _stickers = [
-    {'name': 'Love', 'emoji': '❤️'},
-    {'name': 'Laugh', 'emoji': '😂'},
-    {'name': 'Party', 'emoji': '🎉'},
-    {'name': 'Fire', 'emoji': '🔥'},
-    {'name': 'Cool', 'emoji': '😎'},
-    {'name': 'Kiss', 'emoji': '😘'},
-    {'name': 'Cinema', 'emoji': '🍿'},
-    {'name': 'TV', 'emoji': '📺'},
-    {'name': 'Music', 'emoji': '🎵'},
-    {'name': 'Cry', 'emoji': '😭'},
-    {'name': 'Hug', 'emoji': '🫂'},
-    {'name': 'Crown', 'emoji': '👑'},
-  ];
-
-  static const List<String> _gifTags = [
-    'Trending', 'Happy', 'Sad', 'Love', 'Party', 'Dance', 'Movie', 'Cat', 'Dog', 'Laugh'
-  ];
-
   @override
   void dispose() {
     _searchController.dispose();
+    _gifSearchController.dispose();
     super.dispose();
   }
 
@@ -154,11 +148,13 @@ class _ChatEmojiPickerPanelState extends State<ChatEmojiPickerPanel> {
       final newText = text.replaceRange(selection.start, selection.end, emoji);
       widget.controller.value = TextEditingValue(
         text: newText,
-        selection: TextSelection.collapsed(offset: selection.start + emoji.length),
+        selection:
+            TextSelection.collapsed(offset: selection.start + emoji.length),
       );
     } else {
       widget.controller.text = text + emoji;
-      widget.controller.selection = TextSelection.collapsed(offset: widget.controller.text.length);
+      widget.controller.selection =
+          TextSelection.collapsed(offset: widget.controller.text.length);
     }
 
     widget.onEmojiSelected?.call();
@@ -172,7 +168,6 @@ class _ChatEmojiPickerPanelState extends State<ChatEmojiPickerPanel> {
     if (text.isEmpty) return;
 
     if (selection.start > 0) {
-      // Handle surrogate pairs (such as emojis which take 2 runes)
       final runes = text.runes.toList();
       runes.removeLast();
       final newText = String.fromCharCodes(runes);
@@ -185,7 +180,8 @@ class _ChatEmojiPickerPanelState extends State<ChatEmojiPickerPanel> {
       runes.removeLast();
       final newText = String.fromCharCodes(runes);
       widget.controller.text = newText;
-      widget.controller.selection = TextSelection.collapsed(offset: newText.length);
+      widget.controller.selection =
+          TextSelection.collapsed(offset: newText.length);
     }
   }
 
@@ -201,17 +197,19 @@ class _ChatEmojiPickerPanelState extends State<ChatEmojiPickerPanel> {
       ),
       child: Column(
         children: [
-          // 1. Top Category Bar (Recent, Smileys, Animals, Food, etc.)
+          // 1. Top Category Bar (For Emojis)
           if (_bottomTabIndex == 0) _buildCategoryIconsBar(),
 
-          // 2. Search Bar
+          // 2. Search Bar (For Emojis)
           if (_bottomTabIndex == 0) _buildSearchBar(),
 
           // 3. Main Content Grid (Emoji / GIFs / Stickers)
           Expanded(
             child: _bottomTabIndex == 0
                 ? _buildEmojiGrid()
-                : (_bottomTabIndex == 1 ? _buildGifsView() : _buildStickersView()),
+                : (_bottomTabIndex == 1
+                    ? _buildGifsView()
+                    : _buildStickersView()),
           ),
 
           // 4. Bottom Tab Bar: [Emoji] [GIFs] [Stickers] + Backspace button
@@ -221,36 +219,42 @@ class _ChatEmojiPickerPanelState extends State<ChatEmojiPickerPanel> {
     );
   }
 
+  // ── 1. EMOJIS VIEW ─────────────────────────────────────────────────────────
+
   Widget _buildCategoryIconsBar() {
     return Container(
       height: 40,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: const BoxDecoration(
         color: Color(0xFF17212B),
         border: Border(bottom: BorderSide(color: Color(0xFF1F2B38), width: 0.8)),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: List.generate(_categories.length, (idx) {
-          final isSelected = _selectedCategoryIndex == idx;
-          return IconButton(
-            icon: Icon(
-              _categories[idx]['icon'] as IconData,
-              size: 21,
-              color: isSelected ? const Color(0xFF2AABEE) : const Color(0xFF7E90A2),
-            ),
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-            onPressed: () {
-              HapticFeedback.selectionClick();
-              setState(() {
-                _selectedCategoryIndex = idx;
-                _searchQuery = '';
-                _searchController.clear();
-              });
-            },
-          );
-        }),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Row(
+          children: List.generate(_categories.length, (idx) {
+            final isSelected = _selectedCategoryIndex == idx;
+            return IconButton(
+              icon: Icon(
+                _categories[idx]['icon'] as IconData,
+                size: 20,
+                color: isSelected
+                    ? const Color(0xFF2AABEE)
+                    : const Color(0xFF7E90A2),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              constraints: const BoxConstraints(minWidth: 38, minHeight: 36),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                setState(() {
+                  _selectedCategoryIndex = idx;
+                  _searchQuery = '';
+                  _searchController.clear();
+                });
+              },
+            );
+          }),
+        ),
       ),
     );
   }
@@ -274,7 +278,7 @@ class _ChatEmojiPickerPanelState extends State<ChatEmojiPickerPanel> {
               controller: _searchController,
               style: const TextStyle(color: Colors.white, fontSize: 13),
               decoration: const InputDecoration(
-                hintText: "Search",
+                hintText: "Search emojis...",
                 hintStyle: TextStyle(color: Color(0xFF7E90A2), fontSize: 13),
                 border: InputBorder.none,
                 isDense: true,
@@ -290,12 +294,10 @@ class _ChatEmojiPickerPanelState extends State<ChatEmojiPickerPanel> {
           if (_searchQuery.isNotEmpty)
             GestureDetector(
               onTap: () {
-                setState(() {
-                  _searchQuery = '';
-                  _searchController.clear();
-                });
+                _searchController.clear();
+                setState(() => _searchQuery = '');
               },
-              child: const Icon(Icons.cancel_rounded,
+              child: const Icon(Icons.clear_rounded,
                   color: Color(0xFF7E90A2), size: 16),
             ),
         ],
@@ -304,40 +306,37 @@ class _ChatEmojiPickerPanelState extends State<ChatEmojiPickerPanel> {
   }
 
   Widget _buildEmojiGrid() {
-    List<String> emojisToShow;
+    List<String> emojisToShow = [];
+
     if (_searchQuery.isNotEmpty) {
-      // Search across all categories
-      final all = <String>[];
       for (final cat in _categories) {
-        all.addAll(List<String>.from(cat['emojis']));
+        final list = cat['emojis'] as List<String>;
+        emojisToShow.addAll(list);
       }
-      emojisToShow = all.toSet().toList();
+      emojisToShow = emojisToShow.toSet().toList();
     } else {
-      emojisToShow = List<String>.from(_categories[_selectedCategoryIndex]['emojis']);
+      emojisToShow =
+          _categories[_selectedCategoryIndex]['emojis'] as List<String>;
     }
 
     return GridView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      physics: const BouncingScrollPhysics(),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 8,
-        mainAxisSpacing: 6,
-        crossAxisSpacing: 6,
+        crossAxisSpacing: 4,
+        mainAxisSpacing: 4,
         childAspectRatio: 1.0,
       ),
       itemCount: emojisToShow.length,
-      itemBuilder: (ctx, idx) {
-        final emoji = emojisToShow[idx];
-        return Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: () => _insertEmoji(emoji),
-            child: Center(
-              child: Text(
-                emoji,
-                style: const TextStyle(fontSize: 26),
-              ),
+      itemBuilder: (ctx, i) {
+        final emoji = emojisToShow[i];
+        return InkWell(
+          onTap: () => _insertEmoji(emoji),
+          borderRadius: BorderRadius.circular(8),
+          child: Center(
+            child: Text(
+              emoji,
+              style: const TextStyle(fontSize: 26),
             ),
           ),
         );
@@ -345,134 +344,362 @@ class _ChatEmojiPickerPanelState extends State<ChatEmojiPickerPanel> {
     );
   }
 
-  Widget _buildGifsView() {
-    return Column(
-      children: [
-        // GIF category tags
-        SizedBox(
-          height: 38,
-          child: ListView.builder(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            itemCount: _gifTags.length,
-            itemBuilder: (ctx, i) {
-              return Container(
-                margin: const EdgeInsets.only(right: 6, top: 4, bottom: 4),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1E2938),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.white10),
-                ),
-                child: Center(
-                  child: Text(
-                    _gifTags[i],
-                    style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        Expanded(
-          child: GridView.builder(
-            padding: const EdgeInsets.all(8),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              crossAxisSpacing: 8,
-              mainAxisSpacing: 8,
-              childAspectRatio: 1.4,
-            ),
-            itemCount: 6,
-            itemBuilder: (ctx, i) {
-              final tags = ['Party Time! 🎬', 'Watching Movie 🍿', 'LOL 😂', 'Love ❤️', 'Dance 🕺', 'Mindblown 🤯'];
-              final colors = [
-                const Color(0xFF8B5CF6),
-                const Color(0xFF3B82F6),
-                const Color(0xFF10B981),
-                const Color(0xFFEC4899),
-                const Color(0xFFF59E0B),
-                const Color(0xFF6366F1),
-              ];
-              return InkWell(
-                onTap: () {
-                  _insertEmoji("🎬");
-                  Navigator.of(context).maybePop();
-                },
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
-                    gradient: LinearGradient(
-                      colors: [
-                        colors[i % colors.length].withValues(alpha: 0.35),
-                        colors[i % colors.length].withValues(alpha: 0.65),
-                      ],
-                    ),
-                    border: Border.all(color: Colors.white12),
-                  ),
-                  child: Center(
-                    child: Text(
-                      tags[i],
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
+  // ── 2. STICKERS VIEW (Loaded from Admin Cloudflare D1) ─────────────────────
 
   Widget _buildStickersView() {
-    return GridView.builder(
-      padding: const EdgeInsets.all(12),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 4,
-        crossAxisSpacing: 10,
-        mainAxisSpacing: 10,
-        childAspectRatio: 1.0,
-      ),
-      itemCount: _stickers.length,
-      itemBuilder: (ctx, i) {
-        final sticker = _stickers[i];
-        return InkWell(
-          onTap: () => _insertEmoji(sticker['emoji']!),
-          borderRadius: BorderRadius.circular(16),
-          child: Container(
-            decoration: BoxDecoration(
-              color: const Color(0xFF1E2938),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+    return ValueListenableBuilder<List<StickerPackModel>>(
+      valueListenable: StickerService.instance.stickerPacksNotifier,
+      builder: (context, packs, _) {
+        if (packs.isEmpty) {
+          return _buildEmptyState(
+            icon: Icons.sticky_note_2_rounded,
+            title: "No Stickers Yet",
+            subtitle: "Stickers uploaded by Admin will appear here.",
+          );
+        }
+
+        if (_selectedStickerPackIndex >= packs.length) {
+          _selectedStickerPackIndex = 0;
+        }
+
+        final activePack = packs[_selectedStickerPackIndex];
+
+        return Column(
+          children: [
+            // Sticker Pack Selector Bar (WhatsApp style pack icons)
+            Container(
+              height: 42,
+              decoration: const BoxDecoration(
+                color: Color(0xFF17212B),
+                border: Border(
+                    bottom: BorderSide(color: Color(0xFF1F2B38), width: 0.8)),
+              ),
+              child: ListView.builder(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                itemCount: packs.length,
+                itemBuilder: (ctx, pIdx) {
+                  final pack = packs[pIdx];
+                  final isSelected = _selectedStickerPackIndex == pIdx;
+                  return GestureDetector(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() {
+                        _selectedStickerPackIndex = pIdx;
+                      });
+                    },
+                    child: Container(
+                      margin: const EdgeInsets.only(right: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? const Color(0xFF242F3D)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: isSelected
+                              ? const Color(0xFF2AABEE)
+                              : Colors.transparent,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (pack.iconUrl.isNotEmpty)
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: CachedNetworkImage(
+                                imageUrl: pack.iconUrl,
+                                width: 22,
+                                height: 22,
+                                fit: BoxFit.contain,
+                                errorWidget: (context, url, error) => const Icon(
+                                    Icons.sticky_note_2_rounded,
+                                    size: 16,
+                                    color: Colors.white54),
+                              ),
+                            )
+                          else
+                            const Icon(Icons.sticky_note_2_rounded,
+                                size: 16, color: Colors.white54),
+                          const SizedBox(width: 6),
+                          Text(
+                            pack.name,
+                            style: TextStyle(
+                              color: isSelected ? Colors.white : Colors.white60,
+                              fontWeight: isSelected
+                                  ? FontWeight.bold
+                                  : FontWeight.normal,
+                              fontSize: 12,
+                            ),
+                          ),
+                          if (pack.isAnimated) ...[
+                            const SizedBox(width: 4),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 4, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEC4899)
+                                    .withValues(alpha: 0.25),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: const Text(
+                                "GIF",
+                                style: TextStyle(
+                                    color: Color(0xFFEC4899),
+                                    fontSize: 8,
+                                    fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
             ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  sticker['emoji']!,
-                  style: const TextStyle(fontSize: 34),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  sticker['name']!,
-                  style: const TextStyle(color: Colors.white60, fontSize: 10.5),
-                ),
-              ],
+
+            // Active Pack Stickers Grid
+            Expanded(
+              child: activePack.stickers.isEmpty
+                  ? const Center(
+                      child: Text(
+                        "This pack has no stickers yet.",
+                        style: TextStyle(color: Colors.white54, fontSize: 13),
+                      ),
+                    )
+                  : GridView.builder(
+                      padding: const EdgeInsets.all(10),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 4,
+                        crossAxisSpacing: 10,
+                        mainAxisSpacing: 10,
+                        childAspectRatio: 1.0,
+                      ),
+                      itemCount: activePack.stickers.length,
+                      itemBuilder: (ctx, sIdx) {
+                        final stk = activePack.stickers[sIdx];
+                        return InkWell(
+                          onTap: () {
+                            HapticFeedback.lightImpact();
+                            widget.onStickerSelected?.call(stk);
+                          },
+                          borderRadius: BorderRadius.circular(14),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF1E2938),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.05)),
+                            ),
+                            padding: const EdgeInsets.all(6),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: CachedNetworkImage(
+                                imageUrl: stk.url,
+                                fit: BoxFit.contain,
+                                placeholder: (context, url) => const Center(
+                                  child: SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2, color: Colors.white38),
+                                  ),
+                                ),
+                                errorWidget: (context, url, error) => const Center(
+                                  child: Icon(Icons.broken_image_rounded,
+                                      color: Colors.white38, size: 24),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
             ),
-          ),
+          ],
         );
       },
     );
   }
+
+  // ── 3. GIFS VIEW (Loaded from Admin Cloudflare D1) ─────────────────────────
+
+  Widget _buildGifsView() {
+    return ValueListenableBuilder<List<GifItemModel>>(
+      valueListenable: StickerService.instance.gifsNotifier,
+      builder: (context, gifs, _) {
+        if (gifs.isEmpty) {
+          return _buildEmptyState(
+            icon: Icons.gif_box_rounded,
+            title: "No GIFs Yet",
+            subtitle: "GIFs uploaded by Admin will appear here.",
+          );
+        }
+
+        final categories = {'All', ...gifs.map((g) => g.category)};
+        final filtered = gifs.where((g) {
+          final matchesCategory = _selectedGifCategory == 'All' ||
+              g.category.toLowerCase() == _selectedGifCategory.toLowerCase();
+          final matchesQuery = _gifSearchQuery.isEmpty ||
+              g.title.toLowerCase().contains(_gifSearchQuery) ||
+              g.category.toLowerCase().contains(_gifSearchQuery);
+          return matchesCategory && matchesQuery;
+        }).toList();
+
+        return Column(
+          children: [
+            // GIF Category Tags
+            Container(
+              height: 38,
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                children: categories.map((cat) {
+                  final isSelected = _selectedGifCategory == cat;
+                  return GestureDetector(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => _selectedGifCategory = cat);
+                    },
+                    child: Container(
+                      margin: const EdgeInsets.only(right: 6),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? AppColors.primary
+                            : const Color(0xFF1E2938),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                            color: isSelected
+                                ? Colors.transparent
+                                : Colors.white10),
+                      ),
+                      child: Center(
+                        child: Text(
+                          cat,
+                          style: TextStyle(
+                            color: isSelected ? Colors.white : Colors.white70,
+                            fontSize: 12,
+                            fontWeight: isSelected
+                                ? FontWeight.bold
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+
+            // GIFs Grid
+            Expanded(
+              child: filtered.isEmpty
+                  ? const Center(
+                      child: Text(
+                        "No GIFs found matching search.",
+                        style: TextStyle(color: Colors.white54, fontSize: 13),
+                      ),
+                    )
+                  : GridView.builder(
+                      padding: const EdgeInsets.all(8),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        crossAxisSpacing: 8,
+                        mainAxisSpacing: 8,
+                        childAspectRatio: 1.4,
+                      ),
+                      itemCount: filtered.length,
+                      itemBuilder: (ctx, i) {
+                        final gif = filtered[i];
+                        return InkWell(
+                          onTap: () {
+                            HapticFeedback.lightImpact();
+                            widget.onGifSelected?.call(gif);
+                          },
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF1E2938),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.08)),
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  CachedNetworkImage(
+                                    imageUrl: gif.url,
+                                    fit: BoxFit.cover,
+                                    placeholder: (context, url) => const Center(
+                                      child: SizedBox(
+                                        width: 20,
+                                        height: 20,
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white38),
+                                      ),
+                                    ),
+                                    errorWidget: (context, url, error) => const Center(
+                                      child: Icon(Icons.broken_image_rounded,
+                                          color: Colors.white38),
+                                    ),
+                                  ),
+                                  if (gif.title.isNotEmpty)
+                                    Positioned(
+                                      bottom: 0,
+                                      left: 0,
+                                      right: 0,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          gradient: LinearGradient(
+                                            begin: Alignment.topCenter,
+                                            end: Alignment.bottomCenter,
+                                            colors: [
+                                              Colors.transparent,
+                                              Colors.black
+                                                  .withValues(alpha: 0.75),
+                                            ],
+                                          ),
+                                        ),
+                                        child: Text(
+                                          gif.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  // ── 4. BOTTOM BAR & HELPERS ───────────────────────────────────────────────
 
   Widget _buildBottomNavBar() {
     return Container(
@@ -509,7 +736,7 @@ class _ChatEmojiPickerPanelState extends State<ChatEmojiPickerPanel> {
 
           const Spacer(),
 
-          // Backspace Delete Button (matching Screenshot 5 on far right)
+          // Backspace Delete Button
           IconButton(
             icon: const Icon(
               Icons.backspace_outlined,
@@ -540,9 +767,7 @@ class _ChatEmojiPickerPanelState extends State<ChatEmojiPickerPanel> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: isSelected
-              ? const Color(0xFF242F3D)
-              : Colors.transparent,
+          color: isSelected ? const Color(0xFF242F3D) : Colors.transparent,
           borderRadius: BorderRadius.circular(16),
         ),
         child: Row(
@@ -551,7 +776,9 @@ class _ChatEmojiPickerPanelState extends State<ChatEmojiPickerPanel> {
             Icon(
               icon,
               size: 16,
-              color: isSelected ? const Color(0xFF2AABEE) : const Color(0xFF7E90A2),
+              color: isSelected
+                  ? const Color(0xFF2AABEE)
+                  : const Color(0xFF7E90A2),
             ),
             const SizedBox(width: 5),
             Text(
@@ -561,6 +788,47 @@ class _ChatEmojiPickerPanelState extends State<ChatEmojiPickerPanel> {
                 fontSize: 12,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyState({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+  }) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24.0),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1E2938),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white10),
+              ),
+              child: Icon(icon, color: Colors.white38, size: 36),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              title,
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+                fontSize: 15,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white54, fontSize: 12),
             ),
           ],
         ),

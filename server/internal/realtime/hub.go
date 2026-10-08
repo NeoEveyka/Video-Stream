@@ -69,6 +69,7 @@ func (h *Hub) Run() {
 				h.clients[client.UserID] = make(map[*Client]bool)
 			}
 			h.clients[client.UserID][client] = true
+			delete(h.lastSeenTimes, client.UserID)
 			totalActive := len(h.clients[client.UserID])
 			h.mu.Unlock()
 

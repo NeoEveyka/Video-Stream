@@ -26,7 +26,10 @@ class LiveTvScreen extends StatefulWidget {
   State<LiveTvScreen> createState() => _LiveTvScreenState();
 }
 
-class _LiveTvScreenState extends State<LiveTvScreen> {
+class _LiveTvScreenState extends State<LiveTvScreen>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
   Map<String, List<ChannelModel>> _groupedChannels = {};
   List<ChannelModel> _filteredChannels = [];
 
@@ -1511,6 +1514,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final liveCount = _filteredChannels.length;
     final isAdmin = context.watch<AuthProvider>().isAdmin;
 

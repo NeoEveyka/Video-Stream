@@ -556,17 +556,12 @@ class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              // Push to Talk Mic Button (Hold to Speak, Auto Mute on release)
+              // Mic Button (Tap to Toggle Mute, Long Press to Hold to Talk)
               GestureDetector(
-                onTapDown: (_) {
-                  HapticFeedback.heavyImpact();
-                  partyProvider.setPushToTalkActive(true);
-                },
-                onTapUp: (_) {
+                onTap: () {
                   HapticFeedback.lightImpact();
-                  partyProvider.setPushToTalkActive(false);
+                  partyProvider.toggleMute();
                 },
-                onTapCancel: () => partyProvider.setPushToTalkActive(false),
                 onLongPressStart: (_) {
                   HapticFeedback.heavyImpact();
                   partyProvider.setPushToTalkActive(true);
@@ -580,38 +575,38 @@ class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
                   duration: const Duration(milliseconds: 150),
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                   decoration: BoxDecoration(
-                    color: partyProvider.isPushToTalkTalking
-                        ? AppColors.success
+                    color: !partyProvider.isAudioMuted
+                        ? const Color(0xFF25D366).withValues(alpha: 0.25)
                         : Colors.white.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: partyProvider.isPushToTalkTalking
-                          ? AppColors.success
+                      color: !partyProvider.isAudioMuted
+                          ? const Color(0xFF25D366)
                           : Colors.white24,
-                      width: partyProvider.isPushToTalkTalking ? 1.5 : 1,
+                      width: !partyProvider.isAudioMuted ? 1.5 : 1,
                     ),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        partyProvider.isPushToTalkTalking
+                        !partyProvider.isAudioMuted
                             ? Icons.mic_rounded
                             : Icons.mic_off_rounded,
                         size: 15,
-                        color: partyProvider.isPushToTalkTalking
-                            ? Colors.black
-                            : Colors.white70,
+                        color: !partyProvider.isAudioMuted
+                            ? const Color(0xFF25D366)
+                            : const Color(0xFFEF4444),
                       ),
                       const SizedBox(width: 5),
                       Text(
-                        partyProvider.isPushToTalkTalking
-                            ? "Speaking..."
-                            : "Hold to Talk 🎙️",
+                        !partyProvider.isAudioMuted
+                            ? (partyProvider.isPushToTalkTalking ? "Speaking..." : "Mic ON 🎙️")
+                            : "Mic OFF 🔇",
                         style: TextStyle(
-                          color: partyProvider.isPushToTalkTalking
-                              ? Colors.black
-                              : Colors.white,
+                          color: !partyProvider.isAudioMuted
+                              ? const Color(0xFF25D366)
+                              : Colors.white70,
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
                         ),

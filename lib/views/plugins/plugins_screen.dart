@@ -19,7 +19,9 @@ class PluginsScreen extends StatefulWidget {
 }
 
 class _PluginsScreenState extends State<PluginsScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
   late TabController _tabController;
   String _selectedCategory = 'All';
   String _installedFilter = 'All'; // 'All', 'Active', 'Disabled'
@@ -224,6 +226,7 @@ class _PluginsScreenState extends State<PluginsScreen>
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final theme = context.watch<ThemeProvider>();
     final pluginProv = context.watch<PluginProvider>();
 

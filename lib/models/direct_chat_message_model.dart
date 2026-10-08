@@ -85,6 +85,13 @@ class DirectChatMessageModel {
   String get recipientId => receiverId;
   DateTime get createdAt => timestamp;
 
+  /// Check if this message is a sticker (e.g. from GBoard, keyboard sticker packs, animated WebP/GIF)
+  bool get isSticker =>
+      type == DirectMessageType.image &&
+      (extraData?['isSticker'] == true ||
+          extraData?['format'] == 'sticker' ||
+          extraData?['format'] == 'gif');
+
   /// Check if this message is quoting another message
   bool get isReplying =>
       replyToMessageId != null && replyToMessageId!.isNotEmpty;

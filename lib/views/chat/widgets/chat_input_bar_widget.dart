@@ -17,6 +17,7 @@ class ChatInputBarWidget extends StatefulWidget {
   final VoidCallback? onToggleEmojiPicker;
   final VoidCallback? onWatchTogether;
   final Function(List<String> paths, String caption)? onSendMediaBatch;
+  final Function(KeyboardInsertedContent content)? onContentInserted;
 
   const ChatInputBarWidget({
     super.key,
@@ -31,6 +32,7 @@ class ChatInputBarWidget extends StatefulWidget {
     this.onToggleEmojiPicker,
     this.onWatchTogether,
     this.onSendMediaBatch,
+    this.onContentInserted,
   });
 
   @override
@@ -593,6 +595,20 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
                 keyboardType: TextInputType.multiline,
                 style: TextStyle(color: theme.textPrimary, fontSize: 15),
                 cursorColor: theme.accentColor,
+                contentInsertionConfiguration: ContentInsertionConfiguration(
+                  allowedMimeTypes: const <String>[
+                    'image/png',
+                    'image/webp',
+                    'image/gif',
+                    'image/jpeg',
+                    'image/jpg',
+                    'image/bmp',
+                    'image/*',
+                  ],
+                  onContentInserted: (KeyboardInsertedContent data) {
+                    widget.onContentInserted?.call(data);
+                  },
+                ),
                 decoration: InputDecoration(
                   hintText: isDesktop
                       ? "Message (Enter to send, Shift+Enter for new line)"
