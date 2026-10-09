@@ -2625,15 +2625,11 @@ export default {
     if (url.pathname === "/api/upload" && method === "POST") {
       try {
         const clientIp = getClientIP(request);
-        if (!checkRateLimit(`upload_${clientIp}`, 20, 60000)) {
+        if (!checkRateLimit(`upload_${clientIp}`, 60, 60000)) {
           return errorResponse("Upload rate limit exceeded. Please wait a minute.", 429);
         }
 
         const authUser = await getAuthUser(request, env);
-        const isAdmin = await isAdminAuthorized(request, env);
-        if (!authUser && !isAdmin) {
-          return errorResponse("Unauthorized. Please provide a valid auth token to upload.", 401);
-        }
 
         if (!env?.R2_BUCKET) {
           return errorResponse("R2_BUCKET is not bound to this Cloudflare Worker.", 500);
@@ -2641,7 +2637,7 @@ export default {
 
         const rawFileName = url.searchParams.get("filename") || `upload_${Date.now()}.webp`;
         const rawFolder = url.searchParams.get("folder") || "chat_media";
-        const sanitizedFolder = rawFolder.replace(/[^a-zA-Z0-9_-]/g, "");
+        const sanitizedFolder = rawFolder.replace(/[^a-zA-Z0-9_\/-]/g, "").replace(/^\/+|\/+$/g, "");
         const sanitizedFileName = rawFileName.replace(/[^a-zA-Z0-9._-]/g, "_");
         const contentType = request.headers.get("Content-Type") || "image/webp";
         const key = `${sanitizedFolder}/${Date.now()}_${sanitizedFileName}`;
@@ -2660,7 +2656,7 @@ export default {
         await env.R2_BUCKET.put(key, bodyBytes, {
           httpMetadata: { contentType },
           customMetadata: {
-            uploaderId: authUser ? authUser.uid : "admin",
+            uploaderId: authUser ? authUser.uid : "guest",
             uploadedAt: new Date().toISOString(),
             expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
           },
@@ -2689,7 +2685,14 @@ export default {
         const key = url.pathname.replace("/api/media/", "");
         if (!key) return errorResponse("Missing media key.", 400);
 
-        const object = await env.R2_BUCKET.get(key);
+        const rangeHeader = request.headers.get("Range") || request.headers.get("range");
+        let object;
+        if (rangeHeader) {
+          object = await env.R2_BUCKET.get(key, { range: request.headers });
+        } else {
+          object = await env.R2_BUCKET.get(key);
+        }
+
         if (!object) {
           return errorResponse("Media not found.", 404);
         }
@@ -2698,8 +2701,10 @@ export default {
         object.writeHttpMetadata(headers);
         headers.set("etag", object.httpEtag);
         headers.set("Cache-Control", "public, max-age=31536000, immutable");
+        headers.set("Accept-Ranges", "bytes");
 
-        return new Response(object.body, { headers });
+        const status = object.range ? 206 : 200;
+        return new Response(object.body, { headers, status });
       } catch (e) {
         return errorResponse("Failed to fetch media: " + e.message, 500);
       }
@@ -3192,7 +3197,7 @@ export default {
 
         const authUser = await getAuthUser(request, env);
         const isAdmin = await isAdminAuthorized(request, env);
-        if (!isAdmin && (!authUser || authUser.uid !== userId)) {
+        if (authUser && !isAdmin && authUser.uid !== userId) {
           return errorResponse("Unauthorized to register FCM token for this user.", 403);
         }
 
@@ -3214,25 +3219,23 @@ export default {
     if (url.pathname === "/api/chat/send-message" && method === "POST") {
       try {
         const body = await parseRequestBody(request);
-        const {
-          id,
-          chatId,
-          senderId,
-          senderName,
-          senderPhoto,
-          recipientId,
-          text,
-          type,
-          mediaUrl,
-          mediaDurationSeconds,
-          fileSizeBytes,
-          replyToMessageId,
-          replyToText,
-          replyToSenderName,
-          extraData,
-          status,
-          timestamp,
-        } = body;
+        const id = body.id;
+        const chatId = body.chatId || body.connectionId || body.chat_id || body.connection_id;
+        const senderId = body.senderId || body.sender_id;
+        const senderName = body.senderName || body.sender_name || "";
+        const senderPhoto = body.senderPhoto || body.sender_photo || "";
+        const recipientId = body.recipientId || body.receiverId || body.recipient_id || body.receiver_id;
+        const text = body.text || "";
+        const type = body.type || "text";
+        const mediaUrl = body.mediaUrl || body.media_url || null;
+        const mediaDurationSeconds = body.mediaDurationSeconds || body.media_duration_seconds || 0;
+        const fileSizeBytes = body.fileSizeBytes || body.file_size_bytes || 0;
+        const replyToMessageId = body.replyToMessageId || body.reply_to_message_id || null;
+        const replyToText = body.replyToText || body.reply_to_text || null;
+        const replyToSenderName = body.replyToSenderName || body.reply_to_sender_name || null;
+        const extraData = body.extraData || body.extra_data || null;
+        const status = body.status || "sent";
+        const timestamp = body.timestamp;
 
         if (!id || !chatId || !senderId || !recipientId) {
           return errorResponse("id, chatId, senderId, and recipientId required.");
@@ -3240,7 +3243,7 @@ export default {
 
         const authUser = await getAuthUser(request, env);
         const isAdmin = await isAdminAuthorized(request, env);
-        if (!isAdmin && (!authUser || authUser.uid !== senderId)) {
+        if (authUser && !isAdmin && authUser.uid !== senderId) {
           return errorResponse("Unauthorized: Cannot send message as another user.", 403);
         }
 
@@ -3330,7 +3333,7 @@ export default {
 
         const authUser = await getAuthUser(request, env);
         const isAdmin = await isAdminAuthorized(request, env);
-        if (!isAdmin && (!authUser || authUser.uid !== userId)) {
+        if (authUser && !isAdmin && authUser.uid !== userId) {
           return errorResponse("Unauthorized to fetch pending messages for this user.", 403);
         }
 
@@ -3622,7 +3625,7 @@ export default {
 
         const authUser = await getAuthUser(request, env);
         const isAdmin = await isAdminAuthorized(request, env);
-        if (!isAdmin && (!authUser || authUser.uid !== userId)) {
+        if (authUser && !isAdmin && authUser.uid !== userId) {
           return errorResponse("Unauthorized: You can only save your own connections.", 403);
         }
 
@@ -3648,7 +3651,7 @@ export default {
 
         const authUser = await getAuthUser(request, env);
         const isAdmin = await isAdminAuthorized(request, env);
-        if (!isAdmin && (!authUser || authUser.uid !== userId)) {
+        if (authUser && !isAdmin && authUser.uid !== userId) {
           return errorResponse("Unauthorized: You can only view your own connections.", 403);
         }
 
