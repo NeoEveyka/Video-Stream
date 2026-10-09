@@ -108,6 +108,7 @@ class PluginModel {
   bool get isHotPic => id == 'com.community.hotpic' || id.contains('hotpic');
   bool get isVegaMovies => id == 'in.stream.vegamovies' || id.contains('vegamovie');
   bool get isKamaBaba => id == 'com.community.kamababa' || id.contains('kamababa');
+  bool get isPWStudy => id == 'in.stream.pwstudy' || id.contains('pwstudy') || id.contains('pw_study');
 
   PluginModel copyWith({
     String? id,

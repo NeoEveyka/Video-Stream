@@ -1,4 +1,6 @@
 
+import '../utils/string_utils.dart';
+
 class LinkModel {
   final String id;
   final String userId;
@@ -59,6 +61,9 @@ class LinkModel {
 
   bool get isExtracted => extractedMp4Url != null && extractedMp4Url!.isNotEmpty;
   bool get isBulkUpload => (albumId != null && albumId!.isNotEmpty) || (albumName != null && albumName!.isNotEmpty);
+
+  /// Clean, human-readable title without rip/codec/resolution noise
+  String get cleanTitle => StringUtils.cleanMediaTitle(title);
 
   // Get active playable or display URL
   String get playableUrl {

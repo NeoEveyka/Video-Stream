@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../services/playback_settings_service.dart';
+import '../../utils/string_utils.dart';
 
 enum FullScreenOrientationMode {
   sensor,
@@ -594,6 +595,20 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
         _resetMouseHideTimer();
       }
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant FullScreenVideoPlayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selectedAudioTrack != oldWidget.selectedAudioTrack) {
+      _activeAudioTrack = widget.selectedAudioTrack;
+    }
+    if (widget.selectedSubtitle != oldWidget.selectedSubtitle) {
+      _activeSubtitle = widget.selectedSubtitle;
+    }
+    if (widget.selectedQuality != oldWidget.selectedQuality) {
+      _activeQuality = widget.selectedQuality;
+    }
   }
 
   Future<void> _initSystemLevels() async {
@@ -2074,7 +2089,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                               const SizedBox(width: 4),
                               Expanded(
                                 child: Text(
-                                  widget.title.isNotEmpty ? widget.title : "Full Screen Player",
+                                  StringUtils.cleanMediaTitle(widget.title),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(

@@ -28,11 +28,13 @@ import '../providers/app_lock_provider.dart';
 import '../providers/in_app_mini_player_provider.dart';
 import '../providers/direct_call_provider.dart';
 import '../providers/direct_chat_provider.dart';
+import '../providers/plugin_provider.dart';
 import '../models/link_model.dart';
 import '../services/url_extractor_service.dart';
 import '../services/app_notification_service.dart';
 import '../services/app_update_service.dart';
 import '../widgets/app_update_dialog.dart';
+import '../widgets/glass_widgets.dart';
 import 'player/video_player_screen.dart';
 import 'player/play_by_url_screen.dart';
 
@@ -294,9 +296,11 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
       },
       child: Scaffold(
         backgroundColor: theme.backgroundColor,
-        body: isDesktop
-            ? _buildDesktopLayout(theme)
-            : _buildMobileLayout(theme, navBottom),
+        body: GlassBackground(
+          child: isDesktop
+              ? _buildDesktopLayout(theme)
+              : _buildMobileLayout(theme, navBottom),
+        ),
       ),
     );
   }
@@ -315,10 +319,10 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
           curve: Curves.easeOutCubic,
           width: _isSidebarCollapsed ? 76 : 255,
           decoration: BoxDecoration(
-            color: theme.cardBgColor.withValues(alpha: 0.96),
+            color: theme.cardBgColor.withValues(alpha: 0.82),
             border: Border(
               right: BorderSide(
-                color: theme.glassBorderColor.withValues(alpha: 0.7),
+                color: AppColors.glassBorderHighlight,
                 width: 1.2,
               ),
             ),
@@ -519,13 +523,15 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                 label: "Watch Party",
                 activeColor: const Color(0xFF6C5CE7),
               ),
-              _buildSidebarItem(
-                index: 10,
-                icon: Icons.school_outlined,
-                activeIcon: Icons.school_rounded,
-                label: "PW Study Courses",
-                activeColor: const Color(0xFF818CF8),
-              ),
+              if (context.watch<PluginProvider>().isPluginActive('in.stream.pwstudy') ||
+                  context.watch<PluginProvider>().activePlugins.any((p) => p.isPWStudy))
+                _buildSidebarItem(
+                  index: 10,
+                  icon: Icons.school_outlined,
+                  activeIcon: Icons.school_rounded,
+                  label: "PW Study Courses",
+                  activeColor: const Color(0xFF818CF8),
+                ),
 
               const SizedBox(height: 12),
               _buildSidebarCategoryHeader("LIBRARY"),
@@ -834,10 +840,10 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
       height: 66,
       padding: const EdgeInsets.symmetric(horizontal: 24),
       decoration: BoxDecoration(
-        color: theme.backgroundColor.withValues(alpha: 0.95),
+        color: theme.backgroundColor.withValues(alpha: 0.82),
         border: Border(
           bottom: BorderSide(
-            color: theme.glassBorderColor.withValues(alpha: 0.5),
+            color: AppColors.glassBorderHighlight,
             width: 1.0,
           ),
         ),
@@ -1038,17 +1044,30 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(32),
             child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+              filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                 decoration: BoxDecoration(
                   color: AppColors.navBarBg,
                   borderRadius: BorderRadius.circular(32),
                   border: Border.all(
-                    color: AppColors.glassBorder,
+                    color: AppColors.glassBorderHighlight,
                     width: 1.2,
                   ),
-                  boxShadow: AppColors.glassShadow,
+                  gradient: AppColors.glassDockGradient,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.35),
+                      blurRadius: 20,
+                      spreadRadius: 2,
+                      offset: const Offset(0, 8),
+                    ),
+                    BoxShadow(
+                      color: AppColors.primaryLight.withValues(alpha: 0.12),
+                      blurRadius: 14,
+                      offset: const Offset(0, -1),
+                    ),
+                  ],
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -1189,8 +1208,17 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
               : Colors.transparent,
           borderRadius: BorderRadius.circular(22),
           border: isSelected
-              ? Border.all(color: activeColor.withValues(alpha: 0.4), width: 1.2)
+              ? Border.all(color: activeColor.withValues(alpha: 0.45), width: 1.2)
               : Border.all(color: Colors.transparent),
+          boxShadow: isSelected
+              ? [
+                  BoxShadow(
+                    color: activeColor.withValues(alpha: 0.25),
+                    blurRadius: 10,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,

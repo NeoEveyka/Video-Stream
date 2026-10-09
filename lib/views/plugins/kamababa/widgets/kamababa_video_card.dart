@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:share_plus/share_plus.dart';
 import '../../../../models/kamababa_model.dart';
 import '../../../../services/kamababa_service.dart';
+import '../../../../services/deep_link_service.dart';
 import '../../../../utils/constants.dart';
 import '../kamababa_detail_screen.dart';
 
@@ -389,11 +389,11 @@ class _KamaBabaVideoCardState extends State<KamaBabaVideoCard> {
                 title: const Text("Share Video", style: TextStyle(color: Colors.white)),
                 onTap: () {
                   Navigator.pop(ctx);
-                  SharePlus.instance.share(
-                    ShareParams(
-                      text: "${widget.video.title}\n${widget.video.url}",
-                      subject: widget.video.title,
-                    ),
+                  DeepLinkService.shareMediaWithThumbnail(
+                    title: widget.video.title,
+                    url: widget.video.url,
+                    thumbnailUrl: widget.video.posterUrl,
+                    category: 'KamaBaba',
                   );
                 },
               ),

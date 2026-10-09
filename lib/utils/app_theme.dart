@@ -184,30 +184,46 @@ class AppTheme {
         ),
       ),
       cardTheme: CardThemeData(
-        color: const Color(0xFF17181F),
-        elevation: 2,
-        shadowColor: const Color(0x66000000),
+        color: const Color(0xCC17181F),
+        elevation: 0,
+        shadowColor: const Color(0x40000000),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppConstants.borderRadius),
-          side: const BorderSide(color: Color(0xFF2B2D38), width: 1),
+          side: const BorderSide(color: Color(0x28FFFFFF), width: 1),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: const Color(0xF214151E),
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: const BorderSide(color: Color(0x33FFFFFF), width: 1),
+        ),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: Color(0xF214151E),
+        modalBackgroundColor: Color(0xF214151E),
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: const Color(0xFF1E2028),
+        fillColor: const Color(0x801E2028),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         hintStyle: const TextStyle(color: Color(0xFF6B7280), fontSize: 13),
         labelStyle: const TextStyle(color: Color(0xFF9CA3AF), fontSize: 13),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: Color(0xFF2B2D38)),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0x28FFFFFF)),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: Color(0xFF2B2D38)),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0x28FFFFFF)),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
           borderSide: const BorderSide(color: Color(0xFFE49EC6), width: 1.5),
         ),
       ),

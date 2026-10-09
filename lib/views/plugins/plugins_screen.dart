@@ -10,6 +10,7 @@ import 'plugin_catalog_screen.dart';
 import 'hotpic/hotpic_explorer_screen.dart';
 import 'vegamovies/vegamovies_explorer_screen.dart';
 import 'kamababa/kamababa_explorer_screen.dart';
+import '../study/study_home_screen.dart';
 
 class PluginsScreen extends StatefulWidget {
   const PluginsScreen({super.key});
@@ -607,6 +608,27 @@ class _PluginsScreenState extends State<PluginsScreen>
                               ),
                               const SizedBox(width: 5),
                             ],
+                            if (plugin.isPWStudy) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                                  ),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: const Text(
+                                  "STUDY",
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 0.5,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                            ],
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                               decoration: BoxDecoration(
@@ -821,6 +843,35 @@ class _PluginsScreenState extends State<PluginsScreen>
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFFFF6D00),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                        elevation: 2,
+                      ),
+                    )
+                  else if (plugin.isPWStudy)
+                    ElevatedButton.icon(
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        if (!isEnabled) {
+                          prov.togglePlugin(plugin.id, true);
+                        }
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const StudyHomeScreen(),
+                          ),
+                        );
+                      },
+                      icon: const Icon(
+                        Icons.school_rounded,
+                        size: 16,
+                      ),
+                      label: Text(
+                        isEnabled ? "Open PW Study" : "Turn ON & Open",
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF6366F1),
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                         textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),

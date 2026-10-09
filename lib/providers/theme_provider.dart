@@ -57,44 +57,44 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   static const List<ThemePreset> themes = [
     ThemePreset(
-      name: "Obsidian Mauve (Default)",
-      background: Color(0xFF0F1014),
-      surface: Color(0xFF17181F),
-      cardBg: Color(0xFF17181F),
-      glassBorder: Color(0xFF2B2D38),
-      desc: "Luxury dark obsidian with subtle mauve undertone & sleek slate cards",
+      name: "Liquid Obsidian Glass (Default)",
+      background: Color(0xFF0C0D12),
+      surface: Color(0xFF14151E),
+      cardBg: Color(0xFF161822),
+      glassBorder: Color(0x2EFFFFFF),
+      desc: "Luxury frosted obsidian glass with luminous edge highlights & crystal sheen",
     ),
     ThemePreset(
-      name: "OLED Pitch Black",
+      name: "OLED Frosted Glass",
       background: Color(0xFF000000),
-      surface: Color(0xFF101012),
-      cardBg: Color(0xFF141417),
-      glassBorder: Color(0xFF222226),
-      desc: "Pure black for OLED battery saving & deep contrast",
+      surface: Color(0xFF0E0E12),
+      cardBg: Color(0xFF121217),
+      glassBorder: Color(0x28FFFFFF),
+      desc: "Pure OLED black with translucent floating glass accents & deep contrast",
     ),
     ThemePreset(
-      name: "Midnight Blue",
-      background: Color(0xFF0A0F1D),
-      surface: Color(0xFF121B2F),
-      cardBg: Color(0xFF15213A),
-      glassBorder: Color(0xFF213254),
-      desc: "Deep space blue palette with subtle ambient glow",
+      name: "Midnight Cobalt Glass",
+      background: Color(0xFF080C18),
+      surface: Color(0xFF0F172C),
+      cardBg: Color(0xFF121D36),
+      glassBorder: Color(0x3838BDF8),
+      desc: "Deep celestial blue frosted glass with neon ambient aura",
     ),
     ThemePreset(
-      name: "Cyberpunk Purple",
-      background: Color(0xFF0E071A),
-      surface: Color(0xFF1A0E2E),
-      cardBg: Color(0xFF21133A),
-      glassBorder: Color(0xFF3B1E5E),
-      desc: "Futuristic deep violet glow with neon vibrancy",
+      name: "Cyberpunk Aurora Glass",
+      background: Color(0xFF0B0616),
+      surface: Color(0xFF160B2A),
+      cardBg: Color(0xFF1D0E38),
+      glassBorder: Color(0x3EA855F7),
+      desc: "Futuristic violet glow glass with vibrant neon edges",
     ),
     ThemePreset(
-      name: "Royal Cream & Blue (Light)",
-      background: Color(0xFFF6F4F0),
+      name: "Luminescent Pearl Glass (Light)",
+      background: Color(0xFFF4F6FB),
       surface: Color(0xFFFFFFFF),
       cardBg: Color(0xFFFFFFFF),
-      glassBorder: Color(0xFFE5DFD3),
-      desc: "Royal Blue & Warm Light Cream luxury brand theme",
+      glassBorder: Color(0x240A1128),
+      desc: "Ultra-clean frosted pearl glass with royal blue reflections",
     ),
   ];
 
@@ -138,7 +138,9 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
   static Color currentSurfaceLight = const Color(0xFF22242D);
   static Color currentCardBg = const Color(0xFF17181F);
   static Color currentGlassBorder = const Color(0xFF2B2D38);
+  static Color currentGlassBorderHighlight = const Color(0x40FFFFFF);
   static Color currentGlassSurface = const Color(0x1AFFFFFF);
+  static Color currentGlassSurfaceSubtle = const Color(0x0DFFFFFF);
   static Color currentShadowColor = const Color(0x66000000);
   static Color currentNavBarBg = const Color(0xEE17181F);
 
@@ -167,16 +169,22 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
         : (Color.lerp(themePreset.surface, Colors.white, 0.08) ?? const Color(0xFF22242D));
     currentCardBg = themePreset.cardBg;
     currentGlassBorder = themePreset.glassBorder;
-    // Light mode: subtle cream/navy glass. Dark mode: soft luminous glow.
+    currentGlassBorderHighlight = isLight
+        ? Colors.white.withValues(alpha: 0.90)
+        : Colors.white.withValues(alpha: 0.25);
+    // Translucent frosted glass surfaces with subtle luminous alpha
     currentGlassSurface = isLight
-        ? Colors.black.withValues(alpha: 0.03)
-        : Colors.white.withValues(alpha: 0.06);
+        ? Colors.white.withValues(alpha: 0.72)
+        : Colors.white.withValues(alpha: 0.08);
+    currentGlassSurfaceSubtle = isLight
+        ? Colors.white.withValues(alpha: 0.45)
+        : Colors.white.withValues(alpha: 0.04);
     currentShadowColor = isLight
         ? const Color(0x140A1128)
         : const Color(0x66000000);
     currentNavBarBg = isLight
         ? const Color(0xF2FAF5EE)  // Frosted Light Cream nav bar
-        : themePreset.surface.withValues(alpha: 0.94);
+        : themePreset.surface.withValues(alpha: 0.88);
 
     currentPrimary = accent.primary;
     // Light mode: use rich primary

@@ -10,6 +10,7 @@ import '../../services/duplicate_detector_service.dart';
 import '../../services/recent_stream_service.dart';
 import '../../services/url_extractor_service.dart';
 import '../../utils/constants.dart';
+import '../../utils/string_utils.dart';
 import '../../widgets/duplicate_video_dialog.dart';
 import '../../widgets/fast_network_image.dart';
 import 'video_player_screen.dart';
@@ -93,7 +94,7 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
             ? 'https://img.youtube.com/vi/$ytId/hqdefault.jpg'
             : '');
 
-    final cleanTitle = (title != null && title.isNotEmpty) ? title : _cleanUrlForTitle(url);
+    final cleanTitle = (title != null && title.isNotEmpty) ? StringUtils.cleanMediaTitle(title) : _cleanUrlForTitle(url);
     final cat = (category != null && category.isNotEmpty)
         ? category
         : (ytId != null ? 'YouTube' : 'Web Stream');
@@ -115,7 +116,7 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
       UrlExtractorService.extractMediaUrl(url).then((extraction) {
         if (!mounted) return;
         final enrichedTitle = (extraction.title != null && extraction.title!.isNotEmpty)
-            ? extraction.title!
+            ? StringUtils.cleanMediaTitle(extraction.title!)
             : cleanTitle;
         final enrichedThumb = (extraction.thumbnailUrl != null && extraction.thumbnailUrl!.isNotEmpty)
             ? extraction.thumbnailUrl!

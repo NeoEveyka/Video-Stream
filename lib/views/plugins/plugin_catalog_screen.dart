@@ -14,6 +14,9 @@ import '../../models/vegamovies_model.dart';
 import 'kamababa/kamababa_explorer_screen.dart';
 import 'kamababa/kamababa_detail_screen.dart';
 import '../../models/kamababa_model.dart';
+import '../study/study_home_screen.dart';
+import '../study/batch_detail_screen.dart';
+import '../../models/study_models.dart';
 
 class PluginCatalogScreen extends StatefulWidget {
   final PluginModel plugin;
@@ -340,6 +343,17 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
                 );
               },
             ),
+          if (widget.plugin.isPWStudy)
+            IconButton(
+              icon: const Icon(Icons.school_rounded, color: Color(0xFF818CF8)),
+              tooltip: "Open PW Study",
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const StudyHomeScreen()),
+                );
+              },
+            ),
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
             color: AppColors.textSecondary,
@@ -574,6 +588,23 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
               ),
             ),
           );
+        } else if (widget.plugin.isPWStudy) {
+          if (item.extra.containsKey('batch')) {
+            final batch = StudyBatch.fromJson(Map<String, dynamic>.from(item.extra['batch']));
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => BatchDetailScreen(batch: batch),
+              ),
+            );
+          } else {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const StudyHomeScreen(),
+              ),
+            );
+          }
         } else {
           _showItemActionSheet(item);
         }

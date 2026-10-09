@@ -3,7 +3,7 @@ import '../providers/theme_provider.dart';
 
 class AppConstants {
   static const String appName = "HeyEV";
-  static const String appVersion = "1.2.8";
+  static const String appVersion = "1.2.9";
 
   // ── GitHub Public Releases & In-App Auto-Update ────────────────────────
   static const String githubOwner = "NeoEveyka";
@@ -112,6 +112,8 @@ class AppColors {
   // Floating Bar & Glassmorphism Surfaces
   static Color get navBarBg => ThemeProvider.currentNavBarBg;
   static Color get glassSurface => ThemeProvider.currentGlassSurface;
+  static Color get glassSurfaceSubtle => ThemeProvider.currentGlassSurfaceSubtle;
+  static Color get glassBorderHighlight => ThemeProvider.currentGlassBorderHighlight;
 
   // Dynamic Accent Palette
   static Color get primary => ThemeProvider.currentPrimary;
@@ -138,7 +140,46 @@ class AppColors {
   static Color get textSecondary => ThemeProvider.currentTextSecondary;
   static Color get textMuted => ThemeProvider.currentTextMuted;
 
-  // Dynamic Gradients
+  // Dynamic Glassmorphism Gradients
+  static LinearGradient get glassCardGradient => LinearGradient(
+    colors: ThemeProvider.isCurrentLight
+        ? [
+            Colors.white.withValues(alpha: 0.90),
+            Colors.white.withValues(alpha: 0.65),
+          ]
+        : [
+            Colors.white.withValues(alpha: 0.08),
+            Colors.white.withValues(alpha: 0.02),
+          ],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+
+  static LinearGradient get glassSheenGradient => LinearGradient(
+    colors: [
+      Colors.white.withValues(alpha: ThemeProvider.isCurrentLight ? 0.35 : 0.15),
+      Colors.white.withValues(alpha: ThemeProvider.isCurrentLight ? 0.08 : 0.02),
+      Colors.transparent,
+    ],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    stops: const [0.0, 0.45, 1.0],
+  );
+
+  static LinearGradient get glassDockGradient => LinearGradient(
+    colors: ThemeProvider.isCurrentLight
+        ? [
+            const Color(0xFFFFFFFF).withValues(alpha: 0.88),
+            const Color(0xFFFAF5EE).withValues(alpha: 0.82),
+          ]
+        : [
+            cardBg.withValues(alpha: 0.88),
+            surface.withValues(alpha: 0.78),
+          ],
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+  );
+
   static LinearGradient get primaryGradient => LinearGradient(
     colors: ThemeProvider.isCurrentLight
         ? [const Color(0xFF0047AB), const Color(0xFF1D6AE5)]

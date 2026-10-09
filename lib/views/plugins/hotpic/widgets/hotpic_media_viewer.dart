@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:share_plus/share_plus.dart';
+import 'package:provider/provider.dart';
 import '../../../../models/hotpic_model.dart';
+import '../../../../models/link_model.dart';
+import '../../../../providers/auth_provider.dart';
+import '../../../../providers/link_provider.dart';
 import '../../../../widgets/fast_network_image.dart';
 import '../../../../widgets/in_app_notification.dart';
 import '../../../../services/deep_link_service.dart';
+import '../../../../utils/string_utils.dart';
 
 /// Fullscreen systematic image gallery viewer with pinch-to-zoom and swipe
 class HotPicMediaViewer extends StatefulWidget {
@@ -62,17 +66,11 @@ class _HotPicMediaViewerState extends State<HotPicMediaViewer> {
   void _shareCurrent() {
     if (_currentIndex < 0 || _currentIndex >= widget.items.length) return;
     final item = widget.items[_currentIndex];
-    final message = DeepLinkService.createShareMessage(
+    DeepLinkService.shareMediaWithThumbnail(
       title: item.title.isNotEmpty ? item.title : widget.albumTitle,
       url: item.contentUrl,
       thumbnailUrl: item.thumbnailUrl,
       category: 'Gallery',
-    );
-    SharePlus.instance.share(
-      ShareParams(
-        text: message,
-        subject: item.title,
-      ),
     );
   }
 
@@ -92,6 +90,41 @@ class _HotPicMediaViewerState extends State<HotPicMediaViewer> {
       message: "Direct App link copied to clipboard.",
       type: NotificationType.info,
     );
+  }
+
+  Future<void> _saveCurrentPrivate() async {
+    if (_currentIndex < 0 || _currentIndex >= widget.items.length) return;
+    final item = widget.items[_currentIndex];
+    final authProv = context.read<AuthProvider>();
+    final linkProv = context.read<LinkProvider>();
+    final user = authProv.userModel;
+
+    final cleanTitle = StringUtils.cleanMediaTitle(
+      item.title.isNotEmpty ? item.title : "${widget.albumTitle} • Photo ${_currentIndex + 1}",
+    );
+
+    final link = LinkModel(
+      id: 'hp_single_${item.id}_${DateTime.now().millisecondsSinceEpoch}',
+      userId: user.uid,
+      userName: user.displayName.isNotEmpty ? user.displayName : 'Me',
+      title: cleanTitle,
+      originalUrl: item.contentUrl.isNotEmpty ? item.contentUrl : item.thumbnailUrl,
+      thumbnailUrl: item.thumbnailUrl,
+      category: 'HotPic / ${widget.albumTitle}',
+      createdAt: DateTime.now(),
+      isPublic: false,
+      isImage: true,
+    );
+
+    await linkProv.addLink(link);
+    if (mounted) {
+      InAppNotification.show(
+        context,
+        title: "Saved Private 🔒",
+        message: "'$cleanTitle' saved to your private library.",
+        type: NotificationType.success,
+      );
+    }
   }
 
   @override
@@ -207,6 +240,11 @@ class _HotPicMediaViewerState extends State<HotPicMediaViewer> {
                           ),
                         ],
                       ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.bookmark_add_outlined, color: Colors.amberAccent, size: 21),
+                      tooltip: "Save to Private Library",
+                      onPressed: _saveCurrentPrivate,
                     ),
                     IconButton(
                       icon: const Icon(Icons.copy_rounded, color: Colors.white, size: 20),

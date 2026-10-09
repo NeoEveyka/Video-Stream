@@ -15,6 +15,7 @@ import 'domain_resolver_service.dart';
 import 'hotpic_service.dart';
 import 'vegamovies_service.dart';
 import 'kamababa_service.dart';
+import 'study_course_service.dart';
 
 /// Central Core Service for Dynamic Community Plugins & Extensible Git Repositories
 class PluginService {
@@ -328,6 +329,40 @@ class PluginService {
     },
   );
 
+  static const PluginModel pwStudyOfficialPlugin = PluginModel(
+    id: 'in.stream.pwstudy',
+    name: 'PW Study Courses & Batches',
+    version: '1.0.0',
+    description: 'Explore and stream PhysicsWallah live batches, subjects, video lectures, notes & study materials with 24h study key.',
+    author: 'PW Community',
+    type: PluginType.websiteScraper,
+    iconUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/assets/pw_study.png',
+    downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/pwstudy_provider.json',
+    sourceUrl: 'https://pwthor.live',
+    supportedDomains: [
+      'pwthor.live',
+      'physicswallah.live',
+      'pw.live',
+      'penpencil.co',
+      'proxy.streamvideo.co.in'
+    ],
+    isEnabled: true,
+    isInstalled: false,
+    config: {
+      'baseUrl': 'https://pwthor.live',
+      'categories': [
+        'All',
+        'JEE',
+        'NEET',
+        'Class 12',
+        'Class 11',
+        'Class 10',
+        'Foundation',
+        'Upskilling',
+      ],
+    },
+  );
+
   Future<void> _saveInstalledPlugins() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -461,6 +496,17 @@ class PluginService {
       final isInst = installedIndex != -1;
       final installed = isInst ? _installedPlugins[installedIndex] : null;
       map['com.community.kamababa'] = kamababaOfficialPlugin.copyWith(
+        isInstalled: isInst,
+        isEnabled: installed?.isEnabled ?? true,
+      );
+    }
+
+    // Ensure official PW Study plugin is always present in catalog/store (default uninstalled)
+    if (!map.containsKey('in.stream.pwstudy')) {
+      final installedIndex = _installedPlugins.indexWhere((ip) => ip.id == 'in.stream.pwstudy' || ip.id.contains('pwstudy'));
+      final isInst = installedIndex != -1;
+      final installed = isInst ? _installedPlugins[installedIndex] : null;
+      map['in.stream.pwstudy'] = pwStudyOfficialPlugin.copyWith(
         isInstalled: isInst,
         isEnabled: installed?.isEnabled ?? true,
       );
@@ -1018,6 +1064,32 @@ class PluginService {
       return items;
     }
 
+    // 2e. PW Study Courses & Batches Scraper Engine
+    if (plugin.isPWStudy || plugin.id == 'in.stream.pwstudy') {
+      try {
+        final batches = await StudyCourseService.instance.fetchBatches(
+          category: category,
+        );
+        for (final b in batches) {
+          items.add(PluginMediaItem(
+            id: 'pw_${b.id}',
+            pluginId: plugin.id,
+            title: b.title,
+            originalUrl: b.id,
+            thumbnailUrl: b.thumbnail,
+            description: b.description.isNotEmpty ? b.description : 'PW Live Batch • ${b.category}',
+            category: b.category.isNotEmpty ? b.category : 'PW Study',
+            extra: {
+              'batch': b.toJson(),
+            },
+          ));
+        }
+      } catch (e) {
+        debugPrint("PW Study plugin fetch error: $e");
+      }
+      return items;
+    }
+
     // 3. Generic Declarative Catalog Engine (JSON API or HTML Webpage Scraper)
     final catalogEndpoint = cfg['catalogEndpoint']?.toString();
     if (catalogEndpoint != null && catalogEndpoint.isNotEmpty) {
@@ -1249,6 +1321,32 @@ class PluginService {
         }
       } catch (e) {
         debugPrint("KamaBaba plugin search error: $e");
+      }
+      return items;
+    }
+
+    // 2e. PW Study Search Engine
+    if (plugin.isPWStudy || plugin.id == 'in.stream.pwstudy') {
+      try {
+        final batches = await StudyCourseService.instance.fetchBatches(
+          query: cleanQ,
+        );
+        for (final b in batches) {
+          items.add(PluginMediaItem(
+            id: 'pw_${b.id}',
+            pluginId: plugin.id,
+            title: b.title,
+            originalUrl: b.id,
+            thumbnailUrl: b.thumbnail,
+            description: b.description.isNotEmpty ? b.description : 'PW Live Batch • ${b.category}',
+            category: b.category.isNotEmpty ? b.category : 'PW Study',
+            extra: {
+              'batch': b.toJson(),
+            },
+          ));
+        }
+      } catch (e) {
+        debugPrint("PW Study plugin search error: $e");
       }
       return items;
     }

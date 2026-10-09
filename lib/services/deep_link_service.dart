@@ -1,11 +1,16 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 import '../main.dart' show appNavigatorKey;
 import '../models/link_model.dart';
 import '../providers/auth_provider.dart';
 import '../utils/constants.dart';
+import '../utils/string_utils.dart';
 import '../views/player/video_player_screen.dart';
 import '../views/watch_party/watch_party_room_screen.dart';
 import '../providers/watch_party_provider.dart';
@@ -29,24 +34,24 @@ class DeepLinkService {
     String? shareType,
   }) {
     final cleanUrl = url.trim();
-    final cleanTitle = title.trim();
+    final cleanTitle = StringUtils.cleanMediaTitle(title);
     final cleanThumb = thumbnailUrl?.trim() ?? '';
     final cleanCat = category?.trim() ?? '';
 
     final queryParams = <String, String>{
-      'url': cleanUrl,
-      'title': cleanTitle,
-      if (cleanThumb.isNotEmpty) 'thumb': cleanThumb,
-      if (cleanCat.isNotEmpty) 'cat': cleanCat,
+      'v': cleanUrl,
+      't': cleanTitle,
+      if (cleanThumb.isNotEmpty) 'th': cleanThumb,
+      if (cleanCat.isNotEmpty && cleanCat.toLowerCase() != 'other') 'c': cleanCat,
       if (linkId != null && linkId.isNotEmpty) 'id': linkId,
-      if (shareType != null && shareType.isNotEmpty) 'type': shareType,
+      if (shareType != null && shareType.isNotEmpty && shareType != 'video') 'type': shareType,
     };
 
     final uri = Uri.parse('$baseShareHost/watch').replace(queryParameters: queryParams);
     return uri.toString();
   }
 
-  /// 2. Create formatted Share Text with Title & App Link
+  /// 2. Create formatted Share Text with Clean Title & App Link
   static String createShareMessage({
     required String title,
     required String url,
@@ -54,23 +59,80 @@ class DeepLinkService {
     String? category,
     String? shareType,
   }) {
+    final cleanTitle = StringUtils.cleanMediaTitle(title);
     final shareUrl = createVideoShareUrl(
       url: url,
-      title: title,
+      title: cleanTitle,
       thumbnailUrl: thumbnailUrl,
       category: category,
       shareType: shareType,
     );
 
-    return "🎬 $title\n▶️ Open in HeyEV: $shareUrl";
+    return "🎬 $cleanTitle\n▶️ Open in HeyEV: $shareUrl";
   }
 
-  /// 3. Create a Watch Party Room Share URL
+  /// 3. Share media with downloaded thumbnail attachment for WhatsApp & other apps
+  static Future<void> shareMediaWithThumbnail({
+    required String title,
+    required String url,
+    String? thumbnailUrl,
+    String? category,
+    String? shareType,
+    String? linkId,
+  }) async {
+    final cleanTitle = StringUtils.cleanMediaTitle(title);
+    final message = createShareMessage(
+      title: cleanTitle,
+      url: url,
+      thumbnailUrl: thumbnailUrl,
+      category: category,
+      shareType: shareType,
+    );
+
+    String? localThumbPath;
+    if (thumbnailUrl != null && thumbnailUrl.trim().isNotEmpty) {
+      try {
+        final uri = Uri.tryParse(thumbnailUrl.trim());
+        if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
+          final response = await http.get(uri).timeout(const Duration(seconds: 4));
+          if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
+            final tempDir = await getTemporaryDirectory();
+            final isPng = thumbnailUrl.toLowerCase().contains('.png');
+            final ext = isPng ? 'png' : 'jpg';
+            final file = File('${tempDir.path}/share_thumb_${DateTime.now().millisecondsSinceEpoch}.$ext');
+            await file.writeAsBytes(response.bodyBytes);
+            localThumbPath = file.path;
+          }
+        }
+      } catch (e) {
+        debugPrint("DeepLinkService: Thumbnail download error: $e");
+      }
+    }
+
+    if (localThumbPath != null && File(localThumbPath).existsSync()) {
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(localThumbPath)],
+          text: message,
+          subject: cleanTitle,
+        ),
+      );
+    } else {
+      await SharePlus.instance.share(
+        ShareParams(
+          text: message,
+          subject: cleanTitle,
+        ),
+      );
+    }
+  }
+
+  /// 4. Create a Watch Party Room Share URL
   static String createRoomShareUrl(String roomCode) {
     return "$baseShareHost/room?code=$roomCode";
   }
 
-  /// 4. Initialize Deep Link Listening (both cold start and live streams)
+  /// 5. Initialize Deep Link Listening (both cold start and live streams)
   static void init() {
     if (_isInitialized) return;
     _isInitialized = true;
@@ -96,26 +158,33 @@ class DeepLinkService {
     });
   }
 
-  /// 5. Handle any incoming deep link URI (heyev:// or https://...)
+  /// 6. Handle any incoming deep link URI (heyev:// or https://...)
   static void handleUri(Uri uri) {
     try {
       debugPrint("DeepLinkService handling URI: $uri");
 
       // Extract parameters from query or path
-      String? url = uri.queryParameters['url'] ??
+      String? url = uri.queryParameters['v'] ??
+          uri.queryParameters['url'] ??
           uri.queryParameters['stream'] ??
-          uri.queryParameters['v'] ??
           uri.queryParameters['link'];
 
-      final title = uri.queryParameters['title'] ??
+      final rawTitle = uri.queryParameters['t'] ??
+          uri.queryParameters['title'] ??
           uri.queryParameters['name'] ??
           'Shared Video';
-      final thumb = uri.queryParameters['thumb'] ??
+      final cleanTitle = StringUtils.cleanMediaTitle(rawTitle);
+
+      final thumb = uri.queryParameters['th'] ??
+          uri.queryParameters['thumb'] ??
           uri.queryParameters['thumbnail'] ??
           '';
-      final category = uri.queryParameters['cat'] ??
+
+      final category = uri.queryParameters['c'] ??
+          uri.queryParameters['cat'] ??
           uri.queryParameters['category'] ??
           'Shared Stream';
+
       final roomCode = uri.queryParameters['code'] ??
           uri.queryParameters['room'] ??
           uri.queryParameters['roomCode'];
@@ -191,7 +260,7 @@ class DeepLinkService {
           userId: authUser.uid.isNotEmpty ? authUser.uid : 'guest',
           userName: authUser.displayName.isNotEmpty ? authUser.displayName : 'Shared User',
           userAvatar: authUser.photoUrl,
-          title: title,
+          title: cleanTitle,
           originalUrl: url,
           thumbnailUrl: thumb,
           category: category,
@@ -203,7 +272,7 @@ class DeepLinkService {
         RecentStreamService.addOrUpdateStreamItem(
           RecentStreamItem(
             url: url,
-            title: title,
+            title: cleanTitle,
             thumbnailUrl: thumb,
             category: category,
             timestamp: DateTime.now(),
@@ -223,7 +292,7 @@ class DeepLinkService {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    "Playing shared video: $title",
+                    "Playing: $cleanTitle",
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.bold),

@@ -13,6 +13,7 @@ import 'backend_extractor_service.dart';
 import 'domain_resolver_service.dart';
 import 'extractors/models/extraction_result.dart';
 import 'plugin_service.dart';
+import '../utils/string_utils.dart';
 
 /// Central Service for HotPic.cc Album & Media Scraping, Systematic Extraction & Stream Resolution
 class HotPicService {
@@ -990,7 +991,7 @@ class HotPicService {
 
   // ── 4. IMPORT ALBUM DIRECTLY INTO IN-APP USER ALBUM ────────────────────────
 
-  /// Imports an entire HotPic album directly into the user's In-App Album Library
+  /// Imports an entire HotPic album directly into the user's In-App Private Album Library
   Future<bool> importAlbumIntoApp(
     BuildContext context,
     HotPicAlbumDetail detail, {
@@ -1002,15 +1003,16 @@ class HotPicService {
       final linkProv = context.read<LinkProvider>();
       final user = authProv.userModel;
 
+      final cleanAlbumTitle = StringUtils.cleanMediaTitle(detail.album.title);
       AlbumModel destinationAlbum;
 
       if (targetAlbum != null) {
         destinationAlbum = targetAlbum;
       } else {
-        // Create new album
+        // Create new strictly PRIVATE album
         final created = await albumProv.createAlbum(
-          title: detail.album.title,
-          description: "Imported from HotPic (${detail.items.length} items)",
+          title: cleanAlbumTitle,
+          description: "Private HotPic Collection • ${detail.items.length} items",
           userId: user.uid,
           userName: user.displayName.isNotEmpty ? user.displayName : 'Me',
           userAvatar: user.photoUrl,
@@ -1022,19 +1024,38 @@ class HotPicService {
 
       // Convert items into LinkModel entries
       int addedCount = 0;
+      int videoIndex = 0;
+      int photoIndex = 0;
+
       for (final item in detail.items) {
+        String itemTitle;
+        if (item.title.trim().isNotEmpty) {
+          itemTitle = StringUtils.cleanMediaTitle(item.title);
+        } else if (item.isVideo) {
+          videoIndex++;
+          itemTitle = detail.videoCount > 1
+              ? "$cleanAlbumTitle • Video $videoIndex"
+              : cleanAlbumTitle;
+        } else {
+          photoIndex++;
+          itemTitle = detail.imageCount > 1
+              ? "$cleanAlbumTitle • Photo $photoIndex"
+              : cleanAlbumTitle;
+        }
+
         final newLink = LinkModel(
           id: 'hp_${detail.album.id}_${item.id}_${DateTime.now().millisecondsSinceEpoch}',
           userId: user.uid,
           userName: detail.album.uploader.isNotEmpty ? detail.album.uploader : 'HotPic',
-          title: item.title.isNotEmpty ? item.title : detail.album.title,
-          originalUrl: detail.album.url,
+          title: itemTitle,
+          originalUrl: item.contentUrl.isNotEmpty ? item.contentUrl : detail.album.url,
           extractedMp4Url: item.isVideo ? item.contentUrl : null,
-          thumbnailUrl: item.thumbnailUrl,
-          category: item.isVideo ? '18+ / Adult' : 'Albums',
+          thumbnailUrl: item.thumbnailUrl.isNotEmpty ? item.thumbnailUrl : detail.album.coverUrl,
+          category: 'HotPic / $cleanAlbumTitle',
           albumId: destinationAlbum.id,
           albumName: destinationAlbum.title,
           createdAt: DateTime.now(),
+          isPublic: false, // Strictly Private
           isImage: !item.isVideo,
         );
 
@@ -1045,8 +1066,8 @@ class HotPicService {
       if (context.mounted) {
         InAppNotification.show(
           context,
-          title: "Import Complete! 🎉",
-          message: "Added $addedCount media items to '${destinationAlbum.title}'",
+          title: "Saved to Private Albums 🔒",
+          message: "Added $addedCount items to private album '$cleanAlbumTitle'",
           type: NotificationType.success,
         );
       }
@@ -1056,7 +1077,7 @@ class HotPicService {
       if (context.mounted) {
         InAppNotification.show(
           context,
-          title: "Import Error",
+          title: "Save Failed",
           message: e.toString(),
           type: NotificationType.error,
         );

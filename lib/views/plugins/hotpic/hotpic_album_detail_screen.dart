@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:share_plus/share_plus.dart';
 import '../../../models/hotpic_model.dart';
 import '../../../models/link_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../services/hotpic_service.dart';
 import '../../../utils/constants.dart';
+import '../../../services/deep_link_service.dart';
 import '../../../widgets/fast_network_image.dart';
 import '../../../widgets/in_app_notification.dart';
 import '../../player/video_player_screen.dart';
@@ -175,11 +175,12 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
   void _shareAlbum() {
     final url = _detail?.album.url ?? widget.albumUrlOrId;
     final title = _detail?.album.title ?? widget.initialTitle ?? 'HotPic Album';
-    SharePlus.instance.share(
-      ShareParams(
-        text: "$title\n$url",
-        subject: title,
-      ),
+    final coverUrl = _detail?.album.coverUrl ?? widget.initialCoverUrl;
+    DeepLinkService.shareMediaWithThumbnail(
+      title: title,
+      url: url,
+      thumbnailUrl: coverUrl,
+      category: 'Album',
     );
   }
 
@@ -377,9 +378,9 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
                                   height: 16,
                                   child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                                 )
-                              : const Icon(Icons.download_rounded, size: 18),
+                              : const Icon(Icons.lock_outline_rounded, size: 18, color: Colors.amberAccent),
                           label: Text(
-                            _isImporting ? "Saving..." : "Save to My Albums",
+                            _isImporting ? "Saving Private..." : "Save to Private Albums",
                             style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
                           ),
                         ),

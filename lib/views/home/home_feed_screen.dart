@@ -780,12 +780,18 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
                 },
                 child: ClipRect(
                   child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                    filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
                     child: Container(
                       height: 62,
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                       decoration: BoxDecoration(
-                        color: theme.backgroundColor.withValues(alpha: 0.94),
+                        color: theme.backgroundColor.withValues(alpha: 0.82),
+                        border: Border(
+                          bottom: BorderSide(
+                            color: AppColors.glassBorderHighlight,
+                            width: 1.0,
+                          ),
+                        ),
                       ),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -1597,6 +1603,10 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
         ? linkProvider.uploadedLinks.length
         : linkProvider.extractedVideos.length;
 
+    final pluginProv = context.watch<PluginProvider>();
+    final isPWStudyActive = pluginProv.isPluginActive('in.stream.pwstudy') ||
+        pluginProv.activePlugins.any((p) => p.isPWStudy);
+
     // 1. Primary 2 Default Feature Cards (HD Movies & Direct Chats)
     final hdMoviesCard = _BigFeatureCard(
       title: "HD Movies",
@@ -1738,7 +1748,7 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
     final allDesktopFeatures = [
       hdMoviesCard,
       directChatsCard,
-      pwCoursesCard,
+      if (isPWStudyActive) pwCoursesCard,
       albumsCard,
       recentAddedCard,
       watchPartyCard,
@@ -1830,27 +1840,45 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
             secondChild: Column(
               children: [
                 const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(child: pwCoursesCard),
-                    const SizedBox(width: 10),
-                    Expanded(child: albumsCard),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(child: recentAddedCard),
-                    const SizedBox(width: 10),
-                    Expanded(child: watchPartyCard),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(child: liveTvCard),
-                  ],
-                ),
+                if (isPWStudyActive) ...[
+                  Row(
+                    children: [
+                      Expanded(child: pwCoursesCard),
+                      const SizedBox(width: 10),
+                      Expanded(child: albumsCard),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(child: recentAddedCard),
+                      const SizedBox(width: 10),
+                      Expanded(child: watchPartyCard),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(child: liveTvCard),
+                    ],
+                  ),
+                ] else ...[
+                  Row(
+                    children: [
+                      Expanded(child: albumsCard),
+                      const SizedBox(width: 10),
+                      Expanded(child: recentAddedCard),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(child: watchPartyCard),
+                      const SizedBox(width: 10),
+                      Expanded(child: liveTvCard),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 10),
                 // Collapse icon button at bottom when expanded
                 Center(
@@ -2078,6 +2106,8 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
         pluginProv.activePlugins.any((p) => p.isHotPic);
     final isKamaBabaActive = pluginProv.isPluginActive('com.community.kamababa') ||
         pluginProv.activePlugins.any((p) => p.isKamaBaba);
+    final isPWStudyActive = pluginProv.isPluginActive('in.stream.pwstudy') ||
+        pluginProv.activePlugins.any((p) => p.isPWStudy);
 
     return Container(
       height: 114,
@@ -2166,22 +2196,23 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
               },
             ),
 
-          // 5. PW Study Story Avatar (STUDY Badge)
-          _StoryAvatar(
-            title: "PW Study",
-            icon: Icons.school_rounded,
-            badgeText: "STUDY",
-            badgeGradientColors: const [Color(0xFF6366F1), Color(0xFF8B5CF6)],
-            gradientColors: const [Color(0xFF6366F1), Color(0xFF8B5CF6)],
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const StudyHomeScreen(),
-                ),
-              );
-            },
-          ),
+          // 5. PW Study Story Avatar (STUDY Badge) - Only visible when PW Study plugin is installed & active
+          if (isPWStudyActive)
+            _StoryAvatar(
+              title: "PW Study",
+              icon: Icons.school_rounded,
+              badgeText: "STUDY",
+              badgeGradientColors: const [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+              gradientColors: const [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const StudyHomeScreen(),
+                  ),
+                );
+              },
+            ),
 
           // 6. Top 5 HD Movies (HD Badge)
           if (_isLoading && _featuredMovies.isEmpty)

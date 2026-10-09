@@ -19,6 +19,7 @@ import 'package:ffmpeg_kit_flutter_new_min_gpl/ffprobe_kit.dart';
 import '../../models/link_model.dart';
 import '../../utils/constants.dart';
 import '../../utils/responsive_util.dart';
+import '../../utils/string_utils.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/link_provider.dart';
 import '../../providers/album_provider.dart';
@@ -676,7 +677,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         child: FullScreenVideoPlayer(
           controller: controller,
           isPortrait: isPortrait,
-          title: _currentLink.title,
+          title: _formatDisplayTitle(_currentLink.title),
           qualities: _parsedQualities,
           selectedQuality: _selectedQuality,
           onQualityChanged: (label, url) {
@@ -5206,11 +5207,213 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
   }
 
-  // ── HLS Audio Track Fetching & Parsing ────────────────────────────────────
-  static String _formatLanguageName(String rawName, String langCode) {
-    final lang = langCode.toLowerCase().trim();
-    final nameLower = rawName.toLowerCase();
+  // ── High-Accuracy Language Dictionary & Watermark Filter ──────────────────
+  static final Map<String, String> _languageCodeMap = {
+    // 2-letter ISO 639-1
+    'hi': 'Hindi',
+    'en': 'English',
+    'te': 'Telugu',
+    'ta': 'Tamil',
+    'kn': 'Kannada',
+    'ml': 'Malayalam',
+    'bn': 'Bengali',
+    'mr': 'Marathi',
+    'gu': 'Gujarati',
+    'pa': 'Punjabi',
+    'ur': 'Urdu',
+    'or': 'Odia',
+    'as': 'Assamese',
+    'ne': 'Nepali',
+    'si': 'Sinhala',
+    'es': 'Spanish',
+    'fr': 'French',
+    'de': 'German',
+    'ru': 'Russian',
+    'ko': 'Korean',
+    'ja': 'Japanese',
+    'zh': 'Chinese',
+    'ar': 'Arabic',
+    'it': 'Italian',
+    'pt': 'Portuguese',
+    'th': 'Thai',
+    'vi': 'Vietnamese',
+    'id': 'Indonesian',
+    'tr': 'Turkish',
+    'fa': 'Persian',
+    'pl': 'Polish',
+    'uk': 'Ukrainian',
+    'nl': 'Dutch',
+    'sv': 'Swedish',
+    'da': 'Danish',
+    'fi': 'Finnish',
+    'no': 'Norwegian',
+    'cs': 'Czech',
+    'el': 'Greek',
+    'he': 'Hebrew',
+    'ro': 'Romanian',
+    'hu': 'Hungarian',
 
+    // 3-letter ISO 639-2
+    'hin': 'Hindi',
+    'eng': 'English',
+    'tel': 'Telugu',
+    'tam': 'Tamil',
+    'kan': 'Kannada',
+    'mal': 'Malayalam',
+    'ben': 'Bengali',
+    'ban': 'Bengali',
+    'mar': 'Marathi',
+    'guj': 'Gujarati',
+    'pan': 'Punjabi',
+    'pun': 'Punjabi',
+    'urd': 'Urdu',
+    'ori': 'Odia',
+    'asm': 'Assamese',
+    'bho': 'Bhojpuri',
+    'nep': 'Nepali',
+    'sin': 'Sinhala',
+    'spa': 'Spanish',
+    'fre': 'French',
+    'fra': 'French',
+    'ger': 'German',
+    'deu': 'German',
+    'rus': 'Russian',
+    'kor': 'Korean',
+    'jpn': 'Japanese',
+    'chi': 'Chinese',
+    'zho': 'Chinese',
+    'ara': 'Arabic',
+    'ita': 'Italian',
+    'por': 'Portuguese',
+    'tha': 'Thai',
+    'vie': 'Vietnamese',
+    'ind': 'Indonesian',
+    'tur': 'Turkish',
+    'fas': 'Persian',
+    'per': 'Persian',
+    'pol': 'Polish',
+    'ukr': 'Ukrainian',
+    'dut': 'Dutch',
+    'nld': 'Dutch',
+    'swe': 'Swedish',
+    'dan': 'Danish',
+    'fin': 'Finnish',
+    'nor': 'Norwegian',
+    'ces': 'Czech',
+    'cze': 'Czech',
+    'ell': 'Greek',
+    'gre': 'Greek',
+    'heb': 'Hebrew',
+    'ron': 'Romanian',
+    'rum': 'Romanian',
+    'hun': 'Hungarian',
+  };
+
+  static bool _isJunkTitle(String title) {
+    final t = title.trim().toLowerCase();
+    if (t.isEmpty || t == 'und' || t == 'null' || t == 'unknown') return true;
+
+    final realLanguages = [
+      'hindi', 'english', 'telugu', 'tamil', 'kannada', 'malayalam',
+      'bengali', 'marathi', 'gujarati', 'punjabi', 'urdu', 'korean',
+      'japanese', 'spanish', 'french', 'german', 'russian', 'bhojpuri'
+    ];
+    if (realLanguages.any((lang) => t.contains(lang))) {
+      return false;
+    }
+
+    final junkPatterns = [
+      r'hdhub4u', r'vegamovies', r'1tamilmv', r'cinevood', r'bolly4u', r'katmoviehd',
+      r'moviesmod', r'tamilblasters', r'pikashow', r'filmyzilla', r'extramovies',
+      r'mkvcinemas', r'skymovies', r'worldfree4u', r'desiremovies', r'yts', r'yify',
+      r'rarbg', r'psa', r'galaxyrg', r'pahe', r'uhdmovies', r'moviesdrive',
+      r'cinemalover', r'luxmovies', r'dotmovies', r'topmovies', r'\.ag\b', r'\.ms\b',
+      r'\.org\b', r'\.cc\b', r'\.to\b', r'\.click\b', r'\.top\b', r'\.in\b',
+      r'\.vip\b', r'\.site\b', r'\.me\b', r'\.co\b', r'\.net\b', r'\.com\b',
+      r'ds4k', r'web-dl', r'bluray', r'hevc', r'x264', r'x265', r'1080p', r'720p',
+      r'480p', r'2160p', r'4k'
+    ];
+
+    for (final pattern in junkPatterns) {
+      if (RegExp(pattern).hasMatch(t)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static List<String> _extractOrderedLanguagesFromMetadata(String text) {
+    if (text.isEmpty) return [];
+    final pattern = RegExp(
+      r'\b(Hindi|Telugu|Tamil|Kannada|Malayalam|Bengali|Bangla|Marathi|Gujarati|Punjabi|Urdu|Bhojpuri|English|Spanish|French|German|Russian|Korean|Japanese|Chinese|Arabic|Italian|Portuguese|Thai|Vietnamese|Indonesian|Turkish|Hin|Tel|Tam|Kan|Mal|Ben|Mar|Guj|Pan|Pun|Urd|Bho|Eng|Spa|Fra|Fre|Ger|Deu|Rus|Kor|Jap|Jpn|Chi|Zho|Ara|Ita|Por|Tha|Vie|Ind|Tur)\b',
+      caseSensitive: false,
+    );
+
+    final matches = pattern.allMatches(text).toList();
+    final List<String> orderedLanguages = [];
+
+    for (final m in matches) {
+      final token = m.group(0)!.toLowerCase();
+      String? langName;
+      if (_languageCodeMap.containsKey(token)) {
+        langName = _languageCodeMap[token];
+      } else {
+        if (token.contains('hin')) {
+          langName = 'Hindi';
+        } else if (token.contains('tel')) {
+          langName = 'Telugu';
+        } else if (token.contains('tam')) {
+          langName = 'Tamil';
+        } else if (token.contains('kan')) {
+          langName = 'Kannada';
+        } else if (token.contains('mal')) {
+          langName = 'Malayalam';
+        } else if (token.contains('ben') || token.contains('bangla')) {
+          langName = 'Bengali';
+        } else if (token.contains('mar')) {
+          langName = 'Marathi';
+        } else if (token.contains('guj')) {
+          langName = 'Gujarati';
+        } else if (token.contains('pan') || token.contains('pun')) {
+          langName = 'Punjabi';
+        } else if (token.contains('urd')) {
+          langName = 'Urdu';
+        } else if (token.contains('bho')) {
+          langName = 'Bhojpuri';
+        } else if (token.contains('eng')) {
+          langName = 'English';
+        } else if (token.contains('spa')) {
+          langName = 'Spanish';
+        } else if (token.contains('fre') || token.contains('fra')) {
+          langName = 'French';
+        } else if (token.contains('ger') || token.contains('deu')) {
+          langName = 'German';
+        } else if (token.contains('rus')) {
+          langName = 'Russian';
+        } else if (token.contains('kor')) {
+          langName = 'Korean';
+        } else if (token.contains('jap') || token.contains('jpn')) {
+          langName = 'Japanese';
+        } else if (token.contains('chi') || token.contains('zho')) {
+          langName = 'Chinese';
+        }
+      }
+
+      if (langName != null && !orderedLanguages.contains(langName)) {
+        orderedLanguages.add(langName);
+      }
+    }
+    return orderedLanguages;
+  }
+
+  // ── HLS Audio Track Fetching & Parsing ────────────────────────────────────
+  static String _formatLanguageName(String rawName, String langCode, {String? fallbackLanguage}) {
+    final lang = langCode.toLowerCase().trim();
+    if (_languageCodeMap.containsKey(lang)) {
+      return _languageCodeMap[lang]!;
+    }
+
+    final nameLower = rawName.toLowerCase();
     if (lang == 'hi' || nameLower.contains('hindi') || rawName.contains('à¤')) return 'Hindi';
     if (lang == 'en' || nameLower.contains('english')) return 'English';
     if (lang == 'te' || nameLower.contains('telugu') || rawName.contains('à°')) return 'Telugu';
@@ -5222,12 +5425,22 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (lang == 'gu' || nameLower.contains('gujarati') || rawName.contains('àª')) return 'Gujarati';
     if (lang == 'pa' || nameLower.contains('punjabi') || rawName.contains('à¨')) return 'Punjabi';
     if (lang == 'ur' || nameLower.contains('urdu')) return 'Urdu';
+    if (lang == 'ko' || nameLower.contains('korean')) return 'Korean';
+    if (lang == 'ja' || nameLower.contains('japanese')) return 'Japanese';
+    if (lang == 'es' || nameLower.contains('spanish')) return 'Spanish';
+    if (lang == 'fr' || nameLower.contains('french')) return 'French';
+    if (lang == 'de' || nameLower.contains('german')) return 'German';
+    if (lang == 'ru' || nameLower.contains('russian')) return 'Russian';
 
-    if (rawName.trim().isNotEmpty && !rawName.contains('à')) {
+    if (fallbackLanguage != null && fallbackLanguage.isNotEmpty) {
+      return fallbackLanguage;
+    }
+
+    if (rawName.trim().isNotEmpty && !_isJunkTitle(rawName) && !rawName.contains('à')) {
       return rawName.trim();
     }
 
-    if (lang.isNotEmpty) {
+    if (lang.isNotEmpty && lang != 'und' && lang != 'null') {
       return lang.toUpperCase();
     }
     return 'Audio Track';
@@ -5243,7 +5456,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       void updateFromMpv(mk.Tracks tracks) {
         final audioTracks = tracks.audio;
         if (audioTracks.isNotEmpty) {
+          final combinedMeta = "${_currentLink.title} ${_currentHdMediaItem?.cleanTitle ?? ''} ${_currentLink.originalUrl} $url";
+          final inferredLanguages = _extractOrderedLanguagesFromMetadata(combinedMeta);
+
           final List<HlsAudioTrack> mediaKitAudioTracks = [];
+          int nonAutoIndex = 0;
+
           for (final at in audioTracks) {
             if (at.id == 'no') continue;
             if (at.id == 'auto') {
@@ -5270,9 +5488,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               channelLabel = ' (Stereo)';
             } else if (chStr == '8') {
               channelLabel = ' (7.1 Atmos)';
+            } else if (chStr == '1') {
+              channelLabel = ' (Mono)';
             }
 
-            String langFormatted = _formatLanguageName(rawTitle.isNotEmpty ? rawTitle : rawLang, rawLang);
+            final fallbackLang = nonAutoIndex < inferredLanguages.length ? inferredLanguages[nonAutoIndex] : null;
+            String langFormatted = _formatLanguageName(rawTitle, rawLang, fallbackLanguage: fallbackLang);
             if (langFormatted == 'Audio Track') {
               langFormatted = 'Audio Track ${at.id}';
             }
@@ -5281,12 +5502,34 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             mediaKitAudioTracks.add(HlsAudioTrack(
               rawName: at.id,
               displayName: fullLabel,
-              language: rawLang,
+              language: rawLang.isNotEmpty ? rawLang : (fallbackLang ?? ''),
               uri: url,
-              isDefault: at.isDefault ?? false,
-              trackIndex: int.tryParse(at.id),
+              isDefault: at.isDefault ?? (nonAutoIndex == 0),
+              trackIndex: int.tryParse(at.id) ?? (nonAutoIndex + 1),
               codec: codec,
             ));
+            nonAutoIndex++;
+          }
+
+          // Ensure strictly unique display names across all tracks
+          final nameCounts = <String, int>{};
+          for (final t in mediaKitAudioTracks) {
+            nameCounts[t.displayName] = (nameCounts[t.displayName] ?? 0) + 1;
+          }
+          for (int i = 0; i < mediaKitAudioTracks.length; i++) {
+            final t = mediaKitAudioTracks[i];
+            if ((nameCounts[t.displayName] ?? 0) > 1 && t.rawName != 'auto') {
+              final uniqueLabel = "${t.displayName} (Track ${t.rawName})";
+              mediaKitAudioTracks[i] = HlsAudioTrack(
+                rawName: t.rawName,
+                displayName: uniqueLabel,
+                language: t.language,
+                uri: t.uri,
+                isDefault: t.isDefault,
+                trackIndex: t.trackIndex,
+                codec: t.codec,
+              );
+            }
           }
 
           if (mediaKitAudioTracks.isNotEmpty && mounted) {
@@ -5356,6 +5599,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             final audioStreams = streams.where((s) => s.getType() == 'audio').toList();
 
             if (audioStreams.isNotEmpty) {
+              final inferredLanguages = _extractOrderedLanguagesFromMetadata(combinedMeta);
               final List<HlsAudioTrack> probedTracks = [];
               for (int i = 0; i < audioStreams.length; i++) {
                 final s = audioStreams[i];
@@ -5371,9 +5615,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   channelLabel = ' (Stereo)';
                 } else if (channels == '8') {
                   channelLabel = ' (7.1 Atmos)';
+                } else if (channels == '1') {
+                  channelLabel = ' (Mono)';
                 }
 
-                String langFormatted = _formatLanguageName(rawTitle.isNotEmpty ? rawTitle : rawLang, rawLang);
+                final fallbackLang = i < inferredLanguages.length ? inferredLanguages[i] : null;
+                String langFormatted = _formatLanguageName(rawTitle, rawLang, fallbackLanguage: fallbackLang);
                 if (langFormatted == 'Audio Track') {
                   langFormatted = 'Audio Track ${i + 1}';
                 }
@@ -5382,7 +5629,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 probedTracks.add(HlsAudioTrack(
                   rawName: rawTitle.isNotEmpty ? rawTitle : "Track ${i + 1}",
                   displayName: fullLabel,
-                  language: rawLang,
+                  language: rawLang.isNotEmpty ? rawLang : (fallbackLang ?? ''),
                   uri: url,
                   isDefault: i == 0,
                   trackIndex: s.getIndex() ?? (i + 1),
@@ -5412,10 +5659,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         for (final track in _parsedAudioTracks) {
           if (track.displayName.toLowerCase().contains(prefLang) ||
               track.language.toLowerCase() == prefLang ||
-              (prefLang.contains("hindi") && (track.displayName.toLowerCase().contains("hindi") || track.language == "hi")) ||
-              (prefLang.contains("telugu") && (track.displayName.toLowerCase().contains("telugu") || track.language == "te")) ||
-              (prefLang.contains("tamil") && (track.displayName.toLowerCase().contains("tamil") || track.language == "ta")) ||
-              (prefLang.contains("english") && (track.displayName.toLowerCase().contains("english") || track.language == "en"))) {
+              (prefLang.contains("hindi") && (track.displayName.toLowerCase().contains("hindi") || track.language == "hi" || track.language == "hin")) ||
+              (prefLang.contains("telugu") && (track.displayName.toLowerCase().contains("telugu") || track.language == "te" || track.language == "tel")) ||
+              (prefLang.contains("tamil") && (track.displayName.toLowerCase().contains("tamil") || track.language == "ta" || track.language == "tam")) ||
+              (prefLang.contains("english") && (track.displayName.toLowerCase().contains("english") || track.language == "en" || track.language == "eng"))) {
             _changeAudioTrack(track);
             break;
           }
@@ -5570,19 +5817,41 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         targetTrack = mk.AudioTrack.auto();
       } else {
         final currentAudioTracks = mpvPlayer.state.tracks.audio;
-        targetTrack = currentAudioTracks.firstWhere(
-          (t) =>
-              t.id == selectedTrack.rawName ||
-              (t.language != null && t.language!.isNotEmpty && t.language == selectedTrack.language) ||
-              (t.title != null && t.title!.isNotEmpty && (t.title == selectedTrack.rawName || t.title == selectedTrack.displayName)),
-          orElse: () {
-            final parsedIdx = selectedTrack.trackIndex;
-            if (parsedIdx != null && parsedIdx >= 0 && parsedIdx < currentAudioTracks.length) {
-              return currentAudioTracks[parsedIdx];
+        final nonAuto = currentAudioTracks.where((t) => t.id != 'auto' && t.id != 'no').toList();
+
+        // 1. First priority: Exact match by MPV track ID
+        for (final t in currentAudioTracks) {
+          if (t.id == selectedTrack.rawName) {
+            targetTrack = t;
+            break;
+          }
+        }
+
+        // 2. Second priority: Match by index
+        if (targetTrack == null) {
+          final parsedIdx = selectedTrack.trackIndex;
+          if (parsedIdx != null) {
+            final matchIdx = parsedIdx - 1;
+            if (matchIdx >= 0 && matchIdx < nonAuto.length) {
+              targetTrack = nonAuto[matchIdx];
+            } else if (parsedIdx >= 0 && parsedIdx < nonAuto.length) {
+              targetTrack = nonAuto[parsedIdx];
             }
-            return mk.AudioTrack(selectedTrack.rawName, selectedTrack.displayName, selectedTrack.language);
-          },
-        );
+          }
+        }
+
+        // 3. Third priority: Match by language or title
+        if (targetTrack == null) {
+          for (final t in currentAudioTracks) {
+            if ((t.language != null && t.language!.isNotEmpty && t.language == selectedTrack.language) ||
+                (t.title != null && t.title!.isNotEmpty && (t.title == selectedTrack.rawName || t.title == selectedTrack.displayName))) {
+              targetTrack = t;
+              break;
+            }
+          }
+        }
+
+        targetTrack ??= mk.AudioTrack(selectedTrack.rawName, selectedTrack.displayName, selectedTrack.language);
       }
 
       await mpvPlayer.setAudioTrack(targetTrack);
@@ -6913,7 +7182,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     children: [
                       // 1. Full Selectable Title
                       SelectableText(
-                        _currentLink.title.isNotEmpty ? _currentLink.title : "Streaming Video",
+                        _formatDisplayTitle(_currentLink.title),
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 16.5,
@@ -7527,20 +7796,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   label: _selectedSubtitle == "Off" ? "Subtitles (CC)" : "CC: $_selectedSubtitle",
                   onTap: () => _showSubtitleSelector(context),
                 ),
-                const SizedBox(width: 8),
-                _buildActionButton(
-                  icon: PlaybackSettingsService.autoPlayNext
-                      ? Icons.autorenew_rounded
-                      : Icons.playlist_remove_rounded,
-                  label: PlaybackSettingsService.autoPlayNext ? "Auto Next: ON" : "Auto Next: OFF",
-                  color: PlaybackSettingsService.autoPlayNext ? AppColors.primary : null,
-                  onTap: () {
-                    final newVal = !PlaybackSettingsService.autoPlayNext;
-                    PlaybackSettingsService.setAutoPlayNext(newVal);
-                    setState(() {});
-                    _showInPlayerToast(newVal ? "Auto Next Play: ON ⚡" : "Auto Next Play: OFF");
-                  },
-                ),
+
                 const SizedBox(width: 8),
                 if (_currentLink.userId == userId)
                   _buildActionButton(
@@ -7627,7 +7883,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           text: _currentLink.description.trim().isNotEmpty
                               ? _currentLink.description.trim()
                               : (_currentLink.title.isNotEmpty
-                                  ? _currentLink.title
+                                  ? _formatDisplayTitle(_currentLink.title)
                                   : "Tap to view description and source link"),
                         ),
                         TextSpan(
@@ -7867,7 +8123,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     );
   }
 
-  /// 🏷️ YouTube-style Horizontal Filter Chips
+  /// 🏷️ YouTube-style Horizontal Filter Chips with Right-aligned Compact Autoplay Toggle
   Widget _buildYouTubeFilterPillsBar({
     required bool isHotPic,
     required bool isKamaBaba,
@@ -7883,62 +8139,162 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
     filters.addAll(['Recently Added', 'Popular']);
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      physics: const BouncingScrollPhysics(),
-      child: Row(
-        children: filters.map((pill) {
-          final isSelected = _activeRecommendationFilter == pill;
-          return Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: InkWell(
-              onTap: () {
-                setState(() {
-                  _activeRecommendationFilter = pill;
-                });
-              },
-              borderRadius: BorderRadius.circular(8),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? Colors.white
-                      : Colors.white.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: isSelected
-                        ? Colors.white
-                        : Colors.white.withValues(alpha: 0.12),
-                    width: 1,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (pill == 'KamaBaba' || pill == 'HotPic') ...[
-                      Icon(
-                        Icons.local_fire_department_rounded,
-                        size: 13,
-                        color: isSelected ? const Color(0xFFFF3D00) : const Color(0xFFFF6D00),
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            child: Row(
+              children: filters.map((pill) {
+                final isSelected = _activeRecommendationFilter == pill;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: InkWell(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() {
+                        _activeRecommendationFilter = pill;
+                      });
+                    },
+                    borderRadius: BorderRadius.circular(8),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6.5),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? Colors.white
+                            : Colors.white.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: isSelected
+                              ? Colors.white
+                              : Colors.white.withValues(alpha: 0.12),
+                          width: 1,
+                        ),
                       ),
-                      const SizedBox(width: 4),
-                    ],
-                    Text(
-                      pill,
-                      style: TextStyle(
-                        color: isSelected ? const Color(0xFF0F0F0F) : const Color(0xFFF1F1F1),
-                        fontSize: 12.5,
-                        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                        letterSpacing: 0.1,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (pill == 'KamaBaba' || pill == 'HotPic') ...[
+                            Icon(
+                              Icons.local_fire_department_rounded,
+                              size: 13,
+                              color: isSelected ? const Color(0xFFFF3D00) : const Color(0xFFFF6D00),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Text(
+                            pill,
+                            style: TextStyle(
+                              color: isSelected ? const Color(0xFF0F0F0F) : const Color(0xFFF1F1F1),
+                              fontSize: 12,
+                              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                              letterSpacing: 0.1,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ],
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        _buildAutoPlayNextCompactToggle(),
+      ],
+    );
+  }
+
+  /// ⚡ Compact & Responsive Autoplay Next Toggle Switch for Recommendation Header
+  Widget _buildAutoPlayNextCompactToggle() {
+    final isAutoPlay = PlaybackSettingsService.autoPlayNext;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          final newVal = !isAutoPlay;
+          PlaybackSettingsService.setAutoPlayNext(newVal);
+          setState(() {});
+          _showInPlayerToast(newVal ? "Autoplay Next: ON ⚡" : "Autoplay Next: OFF");
+        },
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4.5),
+          decoration: BoxDecoration(
+            color: isAutoPlay
+                ? AppColors.primary.withValues(alpha: 0.18)
+                : Colors.white.withValues(alpha: 0.05),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: isAutoPlay
+                  ? AppColors.primary.withValues(alpha: 0.55)
+                  : Colors.white.withValues(alpha: 0.12),
+              width: 1,
+            ),
+            boxShadow: isAutoPlay
+                ? [
+                    BoxShadow(
+                      color: AppColors.primary.withValues(alpha: 0.25),
+                      blurRadius: 6,
+                      offset: const Offset(0, 1),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                "Autoplay",
+                style: TextStyle(
+                  color: isAutoPlay ? AppColors.primaryLight : AppColors.textSecondary,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.1,
                 ),
               ),
-            ),
-          );
-        }).toList(),
+              const SizedBox(width: 5),
+              // Mini Custom Animated Switch Capsule
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                width: 24,
+                height: 14,
+                padding: const EdgeInsets.all(1.5),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  color: isAutoPlay
+                      ? AppColors.primary
+                      : Colors.white.withValues(alpha: 0.22),
+                ),
+                child: AnimatedAlign(
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeInOutCubic,
+                  alignment: isAutoPlay ? Alignment.centerRight : Alignment.centerLeft,
+                  child: Container(
+                    width: 11,
+                    height: 11,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.white,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.35),
+                          blurRadius: 2,
+                          offset: const Offset(0, 0.8),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -8654,26 +9010,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     return "Stream Hub";
   }
 
-  /// Format video title cleanly to hide raw file names (e.g. 0-video-2026-...mp4)
+  /// Format video title cleanly to hide raw file names (e.g. torrent tags, codecs, rips, specs)
   String _formatDisplayTitle(String rawTitle) {
     if (rawTitle.isEmpty) return "Streaming Video";
     String title = rawTitle.trim();
 
-    if (RegExp(r'^\d+[-_]video[-_].*\.mp4$', caseSensitive: false).hasMatch(title) ||
-        (title.endsWith('.mp4') && title.contains('-video-'))) {
-      if (_currentLink.category.isNotEmpty && _currentLink.category.toLowerCase().contains('hotpic')) {
-        final albumName = _currentLink.category.replaceAll(RegExp(r'^HotPic\s*\/\s*', caseSensitive: false), '').trim();
-        final partMatch = RegExp(r'^(\d+)[-_]video').firstMatch(title);
-        final partNum = partMatch != null ? (int.tryParse(partMatch.group(1)!) ?? 0) + 1 : 1;
-        if (albumName.isNotEmpty && albumName.toLowerCase() != 'hotpic') {
-          return "$albumName • Part $partNum";
-        }
+    if (_currentLink.category.isNotEmpty && _currentLink.category.toLowerCase().contains('hotpic')) {
+      final albumName = _currentLink.category.replaceAll(RegExp(r'^HotPic\s*\/\s*', caseSensitive: false), '').trim();
+      final partMatch = RegExp(r'^(\d+)[-_]video', caseSensitive: false).firstMatch(title);
+      final partNum = partMatch != null ? (int.tryParse(partMatch.group(1)!) ?? 0) + 1 : 1;
+      if (albumName.isNotEmpty && albumName.toLowerCase() != 'hotpic') {
+        return "$albumName • Part $partNum";
       }
-      final clean = title.replaceAll(RegExp(r'\.mp4$', caseSensitive: false), '').replaceAll('-', ' ').replaceAll('_', ' ');
-      return clean;
     }
 
-    return title.replaceAll(RegExp(r'\.mp4$', caseSensitive: false), '');
+    return StringUtils.cleanMediaTitle(title);
   }
 
   /// Sanitizes thumbnail URL and converts video mp4 covers to webp thumbnails
@@ -8760,6 +9111,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               ),
             ),
             const Spacer(),
+            _buildAutoPlayNextCompactToggle(),
+            const SizedBox(width: 8),
             if (_isLoadingHdDetails)
               const SizedBox(
                 width: 14,
@@ -9097,6 +9450,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 fontWeight: FontWeight.bold,
               ),
             ),
+            const Spacer(),
+            _buildAutoPlayNextCompactToggle(),
           ],
         ),
         const SizedBox(height: 10),
@@ -9684,70 +10039,6 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                       child: Row(
                         children: [
                           const Spacer(),
-
-                          // AUTO NEXT PLAY TOGGLE PILL
-                          Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              onTap: () {
-                                _startHideTimer();
-                                widget.onToggleAutoPlayNext?.call();
-                              },
-                              borderRadius: BorderRadius.circular(20),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
-                                decoration: BoxDecoration(
-                                  color: widget.isAutoPlayNext
-                                      ? AppColors.primary.withValues(alpha: 0.22)
-                                      : Colors.black.withValues(alpha: 0.45),
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(
-                                    color: widget.isAutoPlayNext
-                                        ? AppColors.primary
-                                        : Colors.white24,
-                                    width: 1.2,
-                                  ),
-                                  boxShadow: widget.isAutoPlayNext
-                                      ? [
-                                          BoxShadow(
-                                            color: AppColors.primary.withValues(alpha: 0.35),
-                                            blurRadius: 8,
-                                            offset: const Offset(0, 1),
-                                          ),
-                                        ]
-                                      : null,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      widget.isAutoPlayNext
-                                          ? Icons.autorenew_rounded
-                                          : Icons.playlist_remove_rounded,
-                                      size: 14,
-                                      color: widget.isAutoPlayNext
-                                          ? AppColors.primaryLight
-                                          : Colors.white70,
-                                    ),
-                                    const SizedBox(width: 4.5),
-                                    Text(
-                                      widget.isAutoPlayNext ? "AUTO NEXT" : "AUTO OFF",
-                                      style: TextStyle(
-                                        color: widget.isAutoPlayNext
-                                            ? AppColors.primaryLight
-                                            : Colors.white70,
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 0.4,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-
-                          const SizedBox(width: 6),
 
                           // OPTIONS / SETTINGS BUTTON
                           if (widget.onOptionsPressed != null)

@@ -2,7 +2,6 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../../../models/album_model.dart';
 import '../../../models/channel_model.dart';
@@ -11,6 +10,7 @@ import '../../../models/link_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/direct_chat_provider.dart';
 import '../../../utils/responsive_util.dart';
+import '../../../utils/string_utils.dart';
 import '../../../widgets/fast_network_image.dart';
 import '../../../widgets/in_app_notification.dart';
 import '../../../services/deep_link_service.dart';
@@ -309,19 +309,13 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
   }
 
   void _shareViaOtherApps() {
-    final message = DeepLinkService.createShareMessage(
+    DeepLinkService.shareMediaWithThumbnail(
       title: widget.title,
       url: widget.url,
       thumbnailUrl: widget.thumbnailUrl,
       category: widget.category,
       shareType: widget.shareType,
-    );
-
-    SharePlus.instance.share(
-      ShareParams(
-        text: message,
-        subject: widget.title,
-      ),
+      linkId: widget.extraMeta?['linkId']?.toString(),
     );
   }
 
@@ -639,7 +633,7 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  widget.title,
+                  StringUtils.cleanMediaTitle(widget.title),
                   style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.bold,
