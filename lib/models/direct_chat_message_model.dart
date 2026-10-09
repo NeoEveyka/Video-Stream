@@ -33,6 +33,8 @@ class DirectChatMessageModel {
   final int? fileSizeBytes;
   final MessageDeliveryStatus status;
   final DateTime timestamp;
+  final DateTime? deliveredAt; // Exact timestamp when message was delivered to recipient
+  final DateTime? readAt; // Exact timestamp when message was seen/read by recipient
 
   // Quoted Reply Fields
   final String? replyToMessageId;
@@ -64,6 +66,8 @@ class DirectChatMessageModel {
     this.fileSizeBytes,
     this.status = MessageDeliveryStatus.sent,
     required this.timestamp,
+    this.deliveredAt,
+    this.readAt,
     this.replyToMessageId,
     this.replyToText,
     this.replyToSenderName,
@@ -117,6 +121,8 @@ class DirectChatMessageModel {
       'status': status.name,
       'timestamp': timestamp.millisecondsSinceEpoch,
       'createdAt': timestamp.millisecondsSinceEpoch,
+      'deliveredAt': deliveredAt?.millisecondsSinceEpoch,
+      'readAt': readAt?.millisecondsSinceEpoch,
       'replyToMessageId': replyToMessageId,
       'replyToText': replyToText,
       'replyToSenderName': replyToSenderName,
@@ -233,20 +239,33 @@ class DirectChatMessageModel {
     }
 
     final rawText = extractText();
+    final rawSender = map['senderId']?.toString() ?? map['sender_id']?.toString() ?? '';
     final rawReceiver = map['receiverId']?.toString() ??
         map['recipientId']?.toString() ??
         map['recipient_id']?.toString() ??
         map['receiver_id']?.toString() ??
         '';
 
+    var resolvedChatId = map['chatId']?.toString() ??
+        map['chat_id']?.toString() ??
+        map['connectionId']?.toString() ??
+        map['connection_id']?.toString() ??
+        '';
+    if (resolvedChatId.isEmpty && rawSender.isNotEmpty && rawReceiver.isNotEmpty) {
+      final parts = [rawSender, rawReceiver]..sort();
+      resolvedChatId = "${parts[0]}_${parts[1]}";
+    } else if (resolvedChatId.contains('_')) {
+      final parts = resolvedChatId.split('_');
+      if (parts.length == 2 && parts[0].isNotEmpty && parts[1].isNotEmpty) {
+        final sorted = [parts[0], parts[1]]..sort();
+        resolvedChatId = "${sorted[0]}_${sorted[1]}";
+      }
+    }
+
     return DirectChatMessageModel(
       id: id,
-      chatId: map['chatId']?.toString() ??
-          map['chat_id']?.toString() ??
-          map['connectionId']?.toString() ??
-          map['connection_id']?.toString() ??
-          '',
-      senderId: map['senderId']?.toString() ?? map['sender_id']?.toString() ?? '',
+      chatId: resolvedChatId,
+      senderId: rawSender,
       senderName: map['senderName']?.toString() ?? map['sender_name']?.toString() ?? '',
       senderPhoto: map['senderPhoto']?.toString() ?? map['sender_photo']?.toString() ?? '',
       receiverId: rawReceiver,
@@ -277,6 +296,22 @@ class DirectChatMessageModel {
             map['created_at'],
         id,
       ),
+      deliveredAt: map['deliveredAt'] != null
+          ? parseTime(map['deliveredAt'])
+          : (map['delivered_at'] != null
+              ? parseTime(map['delivered_at'])
+              : (map['deliveredTime'] != null
+                  ? parseTime(map['deliveredTime'])
+                  : null)),
+      readAt: map['readAt'] != null
+          ? parseTime(map['readAt'])
+          : (map['read_at'] != null
+              ? parseTime(map['read_at'])
+              : (map['readTime'] != null
+                  ? parseTime(map['readTime'])
+                  : (map['seenAt'] != null
+                      ? parseTime(map['seenAt'])
+                      : null))),
       replyToMessageId: map['replyToMessageId']?.toString() ??
           map['reply_to_message_id']?.toString() ??
           map['replyToId']?.toString(),
@@ -320,6 +355,8 @@ class DirectChatMessageModel {
     int? fileSizeBytes,
     MessageDeliveryStatus? status,
     DateTime? timestamp,
+    DateTime? deliveredAt,
+    DateTime? readAt,
     String? replyToMessageId,
     String? replyToText,
     String? replyToSenderName,
@@ -343,6 +380,8 @@ class DirectChatMessageModel {
       fileSizeBytes: fileSizeBytes ?? this.fileSizeBytes,
       status: status ?? this.status,
       timestamp: timestamp ?? this.timestamp,
+      deliveredAt: deliveredAt ?? this.deliveredAt,
+      readAt: readAt ?? this.readAt,
       replyToMessageId: replyToMessageId ?? this.replyToMessageId,
       replyToText: replyToText ?? this.replyToText,
       replyToSenderName: replyToSenderName ?? this.replyToSenderName,

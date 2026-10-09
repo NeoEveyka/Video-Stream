@@ -163,6 +163,16 @@ class GoRelayService {
     });
   }
 
+  /// Reconnect to Go Realtime Server immediately (resets backoff and connects without delay)
+  void reconnectImmediately() {
+    if (_isDisposed || _currentUser == null) return;
+    _reconnectTimer?.cancel();
+    _reconnectBackoffSeconds = 5;
+    if (!isConnected && !_isConnecting) {
+      _establishSocketConnection();
+    }
+  }
+
   void _onMessageReceived(dynamic data) {
     try {
       final rawStr = data is String ? data : utf8.decode(data as List<int>);
@@ -214,6 +224,12 @@ class GoRelayService {
                 }
                 if (m['receiverId'] == null || m['receiverId'].toString().isEmpty) {
                   m['receiverId'] = m['recipient_id'] ?? m['receiver_id'] ?? m['recipientId'] ?? '';
+                }
+                if (m['mediaUrl'] == null || m['mediaUrl'].toString().isEmpty) {
+                  m['mediaUrl'] = m['media_url'] ?? m['url'] ?? '';
+                }
+                if (m['type'] == null || m['type'].toString().isEmpty) {
+                  m['type'] = m['messageType'] ?? m['message_type'] ?? 'text';
                 }
 
                 return DirectChatMessageModel.fromMap(m, m['id']?.toString() ?? '');

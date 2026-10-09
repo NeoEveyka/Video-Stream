@@ -26,6 +26,7 @@ import '../../live_tv/live_tv_player_screen.dart';
 import '../../../providers/album_provider.dart';
 import '../../../providers/direct_call_provider.dart';
 import '../sub_screens/direct_call_screen.dart';
+import 'chat_message_info_sheet.dart';
 
 class ChatMessageBubbleWidget extends StatefulWidget {
   final DirectChatMessageModel message;
@@ -196,6 +197,13 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
       key: Key("swipe_${message.id}"),
       enabled: !message.isDeleted,
       onReply: widget.onReply,
+      onInfo: () {
+        ChatMessageInfoSheet.show(
+          context: context,
+          message: message,
+          isMe: isMe,
+        );
+      },
       child: GestureDetector(
         onLongPress: () {
           ChatReactionBarWidget.show(
@@ -205,6 +213,13 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
             onReact: widget.onReact,
             onReply: widget.onReply,
             onDelete: widget.onDelete,
+            onInfo: () {
+              ChatMessageInfoSheet.show(
+                context: context,
+                message: message,
+                isMe: isMe,
+              );
+            },
           );
         },
         child: Padding(
@@ -2258,19 +2273,20 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
   }
 }
 
-/// A Telegram/WhatsApp style clamped rubber-band swipe-to-reply wrapper.
-/// Restricts maximum horizontal drag distance with spring physics,
-/// prevents messages from dragging off-screen, triggers haptic feedback,
-/// and presents an animated reply icon indicator.
+/// A Telegram/WhatsApp style bidirectional rubber-band swipe gesture wrapper.
+/// - Drag RIGHT: Triggers Reply action with animated curved reply indicator and haptics.
+/// - Drag LEFT: Triggers Message Info / Seen Timestamps Sheet with animated info indicator and haptics.
 class SwipeToReplyWrapper extends StatefulWidget {
   final Widget child;
   final VoidCallback onReply;
+  final VoidCallback? onInfo;
   final bool enabled;
 
   const SwipeToReplyWrapper({
     super.key,
     required this.child,
     required this.onReply,
+    this.onInfo,
     this.enabled = true,
   });
 
@@ -2284,17 +2300,21 @@ class _SwipeToReplyWrapperState extends State<SwipeToReplyWrapper>
   late Animation<double> _springAnim;
 
   double _dragOffset = 0.0;
-  bool _hasTriggeredHaptic = false;
+  bool _hasTriggeredHapticRight = false;
+  bool _hasTriggeredHapticLeft = false;
 
-  static const double _maxAllowedDrag = 68.0;
-  static const double _triggerThreshold = 38.0;
+  static const double _maxAllowedDragRight = 72.0;
+  static const double _triggerThresholdRight = 36.0;
+
+  static const double _maxAllowedDragLeft = -72.0;
+  static const double _triggerThresholdLeft = -36.0;
 
   @override
   void initState() {
     super.initState();
     _springController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 220),
+      duration: const Duration(milliseconds: 240),
     );
     _springAnim = Tween<double>(begin: 0.0, end: 0.0).animate(
       CurvedAnimation(parent: _springController, curve: Curves.easeOutCubic),
@@ -2314,7 +2334,8 @@ class _SwipeToReplyWrapperState extends State<SwipeToReplyWrapper>
   void _onHorizontalDragStart(DragStartDetails details) {
     if (!widget.enabled) return;
     _springController.stop();
-    _hasTriggeredHaptic = false;
+    _hasTriggeredHapticRight = false;
+    _hasTriggeredHapticLeft = false;
   }
 
   void _onHorizontalDragUpdate(DragUpdateDetails details) {
@@ -2322,28 +2343,44 @@ class _SwipeToReplyWrapperState extends State<SwipeToReplyWrapper>
     final delta = details.primaryDelta ?? 0.0;
     final newOffset = _dragOffset + delta;
 
-    if (newOffset <= 0) {
-      if (_dragOffset != 0) {
-        setState(() => _dragOffset = 0.0);
-      }
-      return;
-    }
-
-    // Apply smooth rubber band resistance
     double clamped;
-    if (newOffset <= _triggerThreshold) {
-      clamped = newOffset;
-    } else {
-      final excess = newOffset - _triggerThreshold;
-      clamped = _triggerThreshold +
-          (excess * 0.35).clamp(0.0, _maxAllowedDrag - _triggerThreshold);
-    }
+    if (newOffset >= 0) {
+      // ➡️ Swiping Right -> Reply Action
+      if (newOffset <= _triggerThresholdRight) {
+        clamped = newOffset;
+      } else {
+        final excess = newOffset - _triggerThresholdRight;
+        clamped = _triggerThresholdRight +
+            (excess * 0.35).clamp(0.0, _maxAllowedDragRight - _triggerThresholdRight);
+      }
 
-    if (clamped >= _triggerThreshold && !_hasTriggeredHaptic) {
-      HapticFeedback.lightImpact();
-      _hasTriggeredHaptic = true;
-    } else if (clamped < _triggerThreshold && _hasTriggeredHaptic) {
-      _hasTriggeredHaptic = false;
+      if (clamped >= _triggerThresholdRight && !_hasTriggeredHapticRight) {
+        HapticFeedback.mediumImpact();
+        _hasTriggeredHapticRight = true;
+      } else if (clamped < _triggerThresholdRight && _hasTriggeredHapticRight) {
+        _hasTriggeredHapticRight = false;
+      }
+    } else {
+      // ⬅️ Swiping Left -> Message Info & Timestamps Action
+      if (widget.onInfo == null) {
+        if (_dragOffset != 0) setState(() => _dragOffset = 0);
+        return;
+      }
+
+      if (newOffset >= _triggerThresholdLeft) {
+        clamped = newOffset;
+      } else {
+        final excess = newOffset - _triggerThresholdLeft;
+        clamped = _triggerThresholdLeft +
+            (excess * 0.35).clamp(_maxAllowedDragLeft - _triggerThresholdLeft, 0.0);
+      }
+
+      if (clamped <= _triggerThresholdLeft && !_hasTriggeredHapticLeft) {
+        HapticFeedback.mediumImpact();
+        _hasTriggeredHapticLeft = true;
+      } else if (clamped > _triggerThresholdLeft && _hasTriggeredHapticLeft) {
+        _hasTriggeredHapticLeft = false;
+      }
     }
 
     setState(() {
@@ -2353,8 +2390,10 @@ class _SwipeToReplyWrapperState extends State<SwipeToReplyWrapper>
 
   void _onHorizontalDragEnd(DragEndDetails details) {
     if (!widget.enabled) return;
-    if (_dragOffset >= _triggerThreshold) {
+    if (_dragOffset >= _triggerThresholdRight) {
       widget.onReply();
+    } else if (_dragOffset <= _triggerThresholdLeft && widget.onInfo != null) {
+      widget.onInfo!();
     }
     _animateBack();
   }
@@ -2369,15 +2408,19 @@ class _SwipeToReplyWrapperState extends State<SwipeToReplyWrapper>
       CurvedAnimation(parent: _springController, curve: Curves.easeOutCubic),
     );
     _springController.forward(from: 0.0);
-    _hasTriggeredHaptic = false;
+    _hasTriggeredHapticRight = false;
+    _hasTriggeredHapticLeft = false;
   }
 
   @override
   Widget build(BuildContext context) {
     if (!widget.enabled) return widget.child;
 
-    final progress = (_dragOffset / _triggerThreshold).clamp(0.0, 1.0);
-    final isTriggered = _dragOffset >= _triggerThreshold;
+    final progressRight = (_dragOffset / _triggerThresholdRight).clamp(0.0, 1.0);
+    final isTriggeredRight = _dragOffset >= _triggerThresholdRight;
+
+    final progressLeft = (_dragOffset / _triggerThresholdLeft).clamp(0.0, 1.0);
+    final isTriggeredLeft = _dragOffset <= _triggerThresholdLeft;
 
     return GestureDetector(
       onHorizontalDragStart: _onHorizontalDragStart,
@@ -2387,44 +2430,82 @@ class _SwipeToReplyWrapperState extends State<SwipeToReplyWrapper>
       behavior: HitTestBehavior.translucent,
       child: Stack(
         clipBehavior: Clip.none,
-        alignment: Alignment.centerLeft,
+        alignment: Alignment.center,
         children: [
-          // Reply Icon Indicator on the Left
-          if (_dragOffset > 2)
+          // 1. Reply Icon Indicator on the Left (Swiping Right)
+          if (_dragOffset > 1)
             Positioned(
-              left: 12,
+              left: 10,
               child: Opacity(
-                opacity: progress,
+                opacity: progressRight,
                 child: Transform.scale(
-                  scale: 0.5 + (0.5 * progress),
+                  scale: 0.55 + (0.45 * progressRight),
                   child: Container(
-                    width: 34,
-                    height: 34,
+                    width: 36,
+                    height: 36,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: isTriggered
+                      color: isTriggeredRight
                           ? AppColors.primaryLight
-                          : AppColors.primaryLight.withValues(alpha: 0.2),
-                      boxShadow: isTriggered
+                          : AppColors.primaryLight.withValues(alpha: 0.22),
+                      boxShadow: isTriggeredRight
                           ? [
                               BoxShadow(
                                 color: AppColors.primaryLight
-                                    .withValues(alpha: 0.45),
-                                blurRadius: 10,
-                                spreadRadius: 1.5,
+                                    .withValues(alpha: 0.5),
+                                blurRadius: 12,
+                                spreadRadius: 2,
                               )
                             ]
                           : null,
                     ),
                     child: Icon(
                       Icons.reply_rounded,
-                      size: 18,
-                      color: isTriggered ? Colors.black : AppColors.primaryLight,
+                      size: 20,
+                      color: isTriggeredRight ? Colors.black : AppColors.primaryLight,
                     ),
                   ),
                 ),
               ),
             ),
+
+          // 2. Message Info / Timestamps Indicator on the Right (Swiping Left)
+          if (_dragOffset < -1 && widget.onInfo != null)
+            Positioned(
+              right: 10,
+              child: Opacity(
+                opacity: progressLeft,
+                child: Transform.scale(
+                  scale: 0.55 + (0.45 * progressLeft),
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: isTriggeredLeft
+                          ? const Color(0xFF38BDF8)
+                          : const Color(0xFF38BDF8).withValues(alpha: 0.22),
+                      boxShadow: isTriggeredLeft
+                          ? [
+                              BoxShadow(
+                                color: const Color(0xFF38BDF8)
+                                    .withValues(alpha: 0.5),
+                                blurRadius: 12,
+                                spreadRadius: 2,
+                              )
+                            ]
+                          : null,
+                    ),
+                    child: Icon(
+                      Icons.info_outline_rounded,
+                      size: 20,
+                      color: isTriggeredLeft ? Colors.black : const Color(0xFF38BDF8),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
           // Clamped animated sliding message bubble
           Transform.translate(
             offset: Offset(_dragOffset, 0),

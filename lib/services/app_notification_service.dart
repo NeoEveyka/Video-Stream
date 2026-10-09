@@ -362,13 +362,6 @@ class AppNotificationService {
 
         final msgId = data['id']?.toString() ?? data['messageId']?.toString() ?? '';
 
-        // ── Deduplication: Skip if we already processed this message ID ────────
-        // Persistent check works across background isolate, main isolate, and WebSocket
-        if (msgId.isNotEmpty && await isDuplicateMessagePersistent(msgId)) {
-          debugPrint("🔁 [Dedupe] Skipping duplicate FCM message: $msgId");
-          return;
-        }
-
         if (msgId.isNotEmpty) {
           // 🚀 1. Instant delivery acknowledgment to Cloudflare D1 (Converts single tick -> double tick for sender)
           unawaited(CloudflareDbService.instance.markMessagesDelivered([msgId]));

@@ -54,6 +54,14 @@ class DirectChatService {
     if (myUid.isNotEmpty) {
       unawaited(broadcastPresence(myUid, isForeground));
     }
+    if (isForeground) {
+      _relay.reconnectImmediately();
+      unawaited(syncPendingOutboxMessages());
+      unawaited(syncPendingMessagesFromCloud());
+      if (myUid.isNotEmpty) {
+        unawaited(probeAllPeersPresence(myUid));
+      }
+    }
   }
 
   /// Updates whether the active chat screen is currently scrolled to bottom / viewing newest messages
@@ -422,10 +430,15 @@ class DirectChatService {
 
         // ── Handle Read Receipts (Double Green Tick) ──────────────────────
         if (event == 'message_read' || statusMap['status'] == 'read') {
+          final now = DateTime.now();
           for (int i = 0; i < messages.length; i++) {
             if (messages[i].senderId == myUid &&
                 messages[i].status != MessageDeliveryStatus.read) {
-              messages[i] = messages[i].copyWith(status: MessageDeliveryStatus.read);
+              messages[i] = messages[i].copyWith(
+                status: MessageDeliveryStatus.read,
+                readAt: now,
+                deliveredAt: messages[i].deliveredAt ?? now,
+              );
               changed = true;
             }
           }
@@ -436,12 +449,16 @@ class DirectChatService {
             (event == 'message_delivered' &&
                 statusMap['status'] != 'queued_offline' &&
                 statusMap['status'] != 'sent')) {
+          final now = DateTime.now();
           if (msgId.isNotEmpty) {
             final idx = messages.indexWhere((m) => m.id == msgId);
             if (idx >= 0 &&
                 (messages[idx].status == MessageDeliveryStatus.sending ||
                     messages[idx].status == MessageDeliveryStatus.sent)) {
-              messages[idx] = messages[idx].copyWith(status: MessageDeliveryStatus.delivered);
+              messages[idx] = messages[idx].copyWith(
+                status: MessageDeliveryStatus.delivered,
+                deliveredAt: now,
+              );
               changed = true;
             }
           } else {
@@ -450,7 +467,10 @@ class DirectChatService {
               if (messages[i].senderId == myUid &&
                   (messages[i].status == MessageDeliveryStatus.sending ||
                       messages[i].status == MessageDeliveryStatus.sent)) {
-                messages[i] = messages[i].copyWith(status: MessageDeliveryStatus.delivered);
+                messages[i] = messages[i].copyWith(
+                  status: MessageDeliveryStatus.delivered,
+                  deliveredAt: now,
+                );
                 changed = true;
               }
             }
@@ -533,9 +553,18 @@ class DirectChatService {
     DirectChatMessageModel msg, {
     bool isOfflineSync = false,
   }) async {
-    final chatId = msg.chatId;
+    var chatId = msg.chatId;
     final myUid = _relay.currentUser?.uid ?? '';
     final isFromOther = msg.senderId != myUid;
+
+    if (chatId.isEmpty && msg.senderId.isNotEmpty && msg.receiverId.isNotEmpty) {
+      chatId = DirectConnectionModel.getCanonicalId(msg.senderId, msg.receiverId);
+    } else if (chatId.contains('_')) {
+      final parts = chatId.split('_');
+      if (parts.length == 2 && parts[0].isNotEmpty && parts[1].isNotEmpty) {
+        chatId = DirectConnectionModel.getCanonicalId(parts[0], parts[1]);
+      }
+    }
 
     // If sender is blocked by current user, ignore/drop message completely
     if (isFromOther && myUid.isNotEmpty) {
@@ -556,6 +585,7 @@ class DirectChatService {
     final decryptedText =
         ChatEncryptionService.decryptText(msg.text, chatId);
     final displayMsg = msg.copyWith(
+      chatId: chatId,
       text: decryptedText,
       status: (isFromOther && isViewing)
           ? MessageDeliveryStatus.read
@@ -590,28 +620,30 @@ class DirectChatService {
       }
     }
 
-    // 4. Send delivery receipt and (if actively viewed) read receipt back to sender over Go WebSocket
+    // 4. Send delivery receipt and (if actively viewed) read receipt back to sender over Go WebSocket & Cloudflare D1
     if (isFromOther) {
       _relay.sendMessageStatus('message_delivered', {
         'id': msg.id,
-        'chatId': msg.chatId,
-        'connectionId': msg.chatId,
+        'chatId': chatId,
+        'connectionId': chatId,
         'status': 'delivered',
       }, targetId: msg.senderId);
+
+      unawaited(CloudflareDbService.instance.markMessagesDelivered([msg.id]));
 
       if (isViewing) {
         _relay.sendMessageStatus('message_read', {
           'id': msg.id,
-          'chatId': msg.chatId,
-          'connectionId': msg.chatId,
+          'chatId': chatId,
+          'connectionId': chatId,
           'readBy': myUid,
           'status': 'read',
         }, targetId: msg.senderId);
       }
     }
 
-    // 5. Trigger notification ONLY for live real-time messages when user is not viewing chat
-    if (isFromOther && !isViewing && !isOfflineSync) {
+    // 5. Trigger notification for incoming message when user is not viewing chat
+    if (isFromOther && !isViewing) {
       final senderName = msg.senderName.isNotEmpty ? msg.senderName : 'Friend';
       final displayBody = displayMsg.text.isNotEmpty ? displayMsg.text : 'Sent a message';
       unawaited(AppNotificationService.showMessageNotification(
@@ -784,9 +816,27 @@ class DirectChatService {
               normalized['recipientId'] ?? '';
         }
 
+        // 5. Map 'mediaUrl' and 'type' aliases
+        if (normalized['mediaUrl'] == null || normalized['mediaUrl'].toString().isEmpty) {
+          normalized['mediaUrl'] = normalized['media_url'] ?? normalized['url'] ?? '';
+        }
+        if (normalized['type'] == null || normalized['type'].toString().isEmpty) {
+          normalized['type'] = normalized['messageType'] ?? normalized['message_type'] ?? 'text';
+        }
+
+        final msgId = normalized['id']?.toString() ?? '';
         final msg = DirectChatMessageModel.fromMap(
-            normalized, normalized['id']?.toString() ?? '');
+            normalized, msgId);
         await _handleIncomingMessage(msg, isOfflineSync: true);
+      }
+
+      // Explicitly mark all retrieved messages as delivered in Cloudflare D1
+      final idsToMark = rawList
+          .map((r) => r['id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty)
+          .toList();
+      if (idsToMark.isNotEmpty) {
+        unawaited(CloudflareDbService.instance.markMessagesDelivered(idsToMark));
       }
     } catch (e) {
       debugPrint("syncPendingMessagesFromCloud error: $e");
@@ -819,6 +869,7 @@ class DirectChatService {
       if (statuses.isEmpty) return;
 
       bool changed = false;
+      final now = DateTime.now();
       for (int i = 0; i < messages.length; i++) {
         final mId = messages[i].id;
         if (statuses.containsKey(mId)) {
@@ -826,13 +877,18 @@ class DirectChatService {
           if (st == 'delivered' &&
               messages[i].status != MessageDeliveryStatus.delivered &&
               messages[i].status != MessageDeliveryStatus.read) {
-            messages[i] =
-                messages[i].copyWith(status: MessageDeliveryStatus.delivered);
+            messages[i] = messages[i].copyWith(
+              status: MessageDeliveryStatus.delivered,
+              deliveredAt: messages[i].deliveredAt ?? now,
+            );
             changed = true;
           } else if (st == 'read' &&
               messages[i].status != MessageDeliveryStatus.read) {
-            messages[i] =
-                messages[i].copyWith(status: MessageDeliveryStatus.read);
+            messages[i] = messages[i].copyWith(
+              status: MessageDeliveryStatus.read,
+              readAt: messages[i].readAt ?? now,
+              deliveredAt: messages[i].deliveredAt ?? now,
+            );
             changed = true;
           }
         }
@@ -1708,6 +1764,35 @@ class DirectChatService {
       );
       _relay.sendChatMessage(outgoingWireMsg);
 
+      // Persist to Cloudflare D1 Database & Trigger FCM Push Notification
+      final cloudMsgPayload = {
+        'id': outgoingWireMsg.id,
+        'chatId': outgoingWireMsg.chatId,
+        'senderId': outgoingWireMsg.senderId,
+        'senderName': outgoingWireMsg.senderName,
+        'senderPhoto': outgoingWireMsg.senderPhoto,
+        'recipientId': outgoingWireMsg.recipientId,
+        'text': outgoingWireMsg.text,
+        'previewText': finalizedMsg.type == DirectMessageType.image
+            ? '📷 Photo'
+            : (finalizedMsg.type == DirectMessageType.video
+                ? '🎥 Video'
+                : (finalizedMsg.type == DirectMessageType.audio
+                    ? '🎤 Voice message'
+                    : finalizedMsg.text)),
+        'type': outgoingWireMsg.type.name,
+        'mediaUrl': outgoingWireMsg.mediaUrl,
+        'mediaDurationSeconds': outgoingWireMsg.mediaDurationSeconds ?? 0,
+        'fileSizeBytes': outgoingWireMsg.fileSizeBytes ?? fileSizeBytes,
+        'replyToMessageId': outgoingWireMsg.replyToMessageId,
+        'replyToText': outgoingWireMsg.replyToText,
+        'replyToSenderName': outgoingWireMsg.replyToSenderName,
+        'extraData': outgoingWireMsg.extraData,
+        'status': 'sent',
+        'timestamp': outgoingWireMsg.createdAt.millisecondsSinceEpoch,
+      };
+      unawaited(CloudflareDbService.instance.sendDirectMessageCloud(cloudMsgPayload));
+
       // Save to local cache
       await ChatLocalStorageService.cacheMessagesLocally(
         chatId: connectionId,
@@ -2228,16 +2313,11 @@ class DirectChatService {
       final sp = await SharedPreferences.getInstance();
       await sp.reload();
 
-      final relay = GoRelayService.instance;
-      UserModel? sender = relay.currentUser;
+      // Ensure Cloudflare Auth session and JWT are restored in background isolate
+      UserModel? sender = await CloudflareAuthService.instance.restoreSession();
 
-      // 1. Fallback: If app was backgrounded/cold, load user from local storage
-      if (sender == null) {
-        final cfUser = await CloudflareAuthService.instance.restoreSession();
-        if (cfUser != null) {
-          sender = cfUser;
-        }
-      }
+      final relay = GoRelayService.instance;
+      sender ??= relay.currentUser;
 
       if (sender == null) {
         final rawUser = sp.getString('cf_auth_user_data');
@@ -2343,7 +2423,7 @@ class DirectChatService {
         receiverId: receiverId,
         text: encryptedText,
         type: DirectMessageType.text,
-        status: MessageDeliveryStatus.sent,
+        status: MessageDeliveryStatus.sending,
         timestamp: DateTime.now(),
       );
 
@@ -2354,6 +2434,7 @@ class DirectChatService {
         'senderName': replyMsg.senderName,
         'senderPhoto': replyMsg.senderPhoto,
         'recipientId': receiverId,
+        'receiverId': receiverId,
         'text': replyMsg.text,
         'previewText': replyText,
         'type': replyMsg.type.name,
@@ -2403,14 +2484,17 @@ class DirectChatService {
         return false;
       }();
 
-      // Wait for the fastest transmission path without blocking
+      // Wait for transmission
       await Future.wait([
-        cloudFuture.timeout(const Duration(seconds: 4), onTimeout: () => false),
-        relayFuture.timeout(const Duration(seconds: 2), onTimeout: () => false),
+        cloudFuture.timeout(const Duration(seconds: 5), onTimeout: () => false),
+        relayFuture.timeout(const Duration(seconds: 3), onTimeout: () => false),
       ]);
 
+      final isDelivered = cloudSent || relaySent;
+      final finalStatus = isDelivered ? MessageDeliveryStatus.sent : MessageDeliveryStatus.sending;
+
       // 4. Persist locally with cleartext so it is immediately visible in chat screen
-      final localClearMsg = replyMsg.copyWith(text: replyText);
+      final localClearMsg = replyMsg.copyWith(text: replyText, status: finalStatus);
       try {
         final existingMsgs = await ChatLocalStorageService.loadLocalCachedMessages(canonicalChatId);
         if (!existingMsgs.any((m) => m.id == localClearMsg.id)) {
@@ -2459,8 +2543,8 @@ class DirectChatService {
         unawaited(instance._updateConnectionWithLastMessage(canonicalChatId, localClearMsg));
       } catch (_) {}
 
-      debugPrint("✅ Quick Reply dispatched: cloudSent=$cloudSent, relaySent=$relaySent text: $replyText");
-      return cloudSent || relaySent || true;
+      debugPrint("✅ Quick Reply dispatched: cloudSent=$cloudSent, relaySent=$relaySent, isDelivered=$isDelivered text: $replyText");
+      return isDelivered;
     } catch (e) {
       debugPrint("❌ sendQuickReplyFromNotification error: $e");
       return false;
@@ -2553,6 +2637,13 @@ class DirectChatService {
         for (int i = 0; i < messages.length; i++) {
           final msg = messages[i];
           if (msg.senderId == myUid && msg.status == MessageDeliveryStatus.sending) {
+            final isMedia = msg.type == DirectMessageType.image ||
+                msg.type == DirectMessageType.video ||
+                msg.type == DirectMessageType.audio;
+            if (isMedia && (msg.mediaUrl == null || msg.mediaUrl!.isEmpty)) {
+              // Still actively uploading to R2 in background pipeline; finalizeMediaMessage will send when ready
+              continue;
+            }
             try {
               final encryptedText = ChatEncryptionService.encryptText(msg.text, chatId);
               final outgoingWireMsg = msg.copyWith(

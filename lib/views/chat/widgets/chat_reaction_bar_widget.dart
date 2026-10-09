@@ -13,6 +13,7 @@ class ChatReactionBarWidget {
     required Function(String emoji) onReact,
     required VoidCallback onReply,
     required VoidCallback onDelete,
+    VoidCallback? onInfo,
   }) {
     showModalBottomSheet(
       context: context,
@@ -77,7 +78,19 @@ class ChatReactionBarWidget {
                     },
                   ),
 
-                  // 2. Copy Text
+                  // 2. Info / Seen Timestamps
+                  if (onInfo != null && !message.isDeleted)
+                    _buildActionButton(
+                      icon: Icons.info_outline_rounded,
+                      label: "Info",
+                      color: const Color(0xFF38BDF8),
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        onInfo();
+                      },
+                    ),
+
+                  // 3. Copy Text
                   if (message.type == DirectMessageType.text && !message.isDeleted)
                     _buildActionButton(
                       icon: Icons.copy_rounded,
@@ -95,7 +108,7 @@ class ChatReactionBarWidget {
                       },
                     ),
 
-                  // 3. Delete (Available for all messages if not already deleted)
+                  // 4. Delete (Available for all messages if not already deleted)
                   if (!message.isDeleted)
                     _buildActionButton(
                       icon: Icons.delete_outline_rounded,
