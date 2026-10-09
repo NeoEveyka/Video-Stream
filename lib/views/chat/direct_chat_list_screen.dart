@@ -403,52 +403,64 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
         child: Container(color: AppColors.glassBorder, height: 1),
       ),
       centerTitle: false,
-      titleSpacing: 8,
+      titleSpacing: 16,
       automaticallyImplyLeading: false,
-      leading: IconButton(
-        icon: Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary, size: 22),
-        tooltip: "Back to Home",
-        onPressed: () {
-          if (Navigator.of(context).canPop()) {
-            Navigator.of(context).pop();
-          }
-        },
-      ),
       title: Row(
         children: [
           Container(
-            padding: const EdgeInsets.all(7),
+            padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
                 colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
               ),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF6366F1).withValues(alpha: 0.35),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
             ),
-            child: const Icon(Icons.forum_rounded, color: Colors.white, size: 18),
+            child: const Icon(Icons.forum_rounded, color: Colors.white, size: 20),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 "Chats & Calls",
                 style: TextStyle(
                   color: AppColors.textPrimary,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 19,
                   letterSpacing: -0.3,
                 ),
               ),
+              const SizedBox(height: 2),
               Row(
                 children: [
-                  Icon(Icons.lock_rounded, color: Color(0xFF10B981), size: 10),
-                  SizedBox(width: 3),
-                  Text(
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF10B981),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.lock_rounded, color: Color(0xFF10B981), size: 10),
+                  const SizedBox(width: 2.5),
+                  const Text(
                     "End-to-End Encrypted",
                     style: TextStyle(
                       color: Color(0xFF10B981),
-                      fontSize: 10,
+                      fontSize: 10.5,
                       fontWeight: FontWeight.w600,
+                      letterSpacing: 0.1,
                     ),
                   ),
                 ],
@@ -468,7 +480,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                 foregroundColor: AppColors.primaryLight,
                 padding: const EdgeInsets.all(8),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(12),
                   side: BorderSide(color: AppColors.glassBorder),
                 ),
               ),
@@ -580,7 +592,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
             ),
           ],
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 12),
       ],
     );
   }
@@ -667,42 +679,46 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
     required bool isDesktop,
   }) {
     return Container(
-      height: 94,
-      margin: const EdgeInsets.fromLTRB(0, 4, 0, 6),
+      height: 98,
+      margin: const EdgeInsets.fromLTRB(0, 4, 0, 8),
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
         physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         itemCount: 1 + connectedFriends.length,
         itemBuilder: (context, index) {
           if (index == 0) {
-            // First item: User's Profile Story / Add Friend Story Capsule
+            // First item: User's Profile / Add Friend Story Capsule
             final user = auth.userModel;
             final userPhoto = user.photoUrl;
             final userName = user.displayName.isNotEmpty ? user.displayName : "You";
 
             return Padding(
-              padding: const EdgeInsets.only(right: 12),
+              padding: const EdgeInsets.only(right: 14),
               child: InkWell(
-                onTap: () => _openQrModal(initialTabIndex: 1),
-                borderRadius: BorderRadius.circular(18),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  _openQrModal(initialTabIndex: 1);
+                },
+                borderRadius: BorderRadius.circular(20),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Stack(
+                      clipBehavior: Clip.none,
                       children: [
                         Container(
                           padding: const EdgeInsets.all(2.5),
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             border: Border.all(
-                              color: AppColors.primary.withValues(alpha: 0.6),
-                              width: 1.8,
+                              color: const Color(0xFF6366F1).withValues(alpha: 0.6),
+                              width: 2,
                             ),
                           ),
                           child: CircleAvatar(
-                            radius: 25,
-                            backgroundColor: AppColors.primary,
+                            radius: 26,
+                            backgroundColor: AppColors.surfaceLight,
                             backgroundImage: userPhoto.isNotEmpty
                                 ? CachedNetworkImageProvider(userPhoto)
                                 : null,
@@ -710,7 +726,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                                 ? Text(
                                     userName[0].toUpperCase(),
                                     style: const TextStyle(
-                                      color: Colors.white,
+                                      color: Color(0xFF818CF8),
                                       fontWeight: FontWeight.bold,
                                       fontSize: 16,
                                     ),
@@ -722,18 +738,18 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                           bottom: 0,
                           right: 0,
                           child: Container(
-                            width: 19,
-                            height: 19,
+                            width: 20,
+                            height: 20,
                             decoration: BoxDecoration(
                               gradient: const LinearGradient(
                                 colors: [Color(0xFF6366F1), Color(0xFF4F46E5)],
                               ),
                               shape: BoxShape.circle,
-                              border: Border.all(color: AppColors.surface, width: 2),
+                              border: Border.all(color: AppColors.background, width: 2),
                               boxShadow: [
                                 BoxShadow(
-                                  color: const Color(0xFF6366F1).withValues(alpha: 0.4),
-                                  blurRadius: 4,
+                                  color: const Color(0xFF6366F1).withValues(alpha: 0.5),
+                                  blurRadius: 6,
                                 ),
                               ],
                             ),
@@ -742,15 +758,15 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                         ),
                       ],
                     ),
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 6),
                     SizedBox(
-                      width: 62,
+                      width: 64,
                       child: Text(
                         "Add Friend",
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: AppColors.textPrimary,
-                          fontSize: 11,
+                          fontSize: 11.5,
                           fontWeight: FontWeight.w600,
                         ),
                         maxLines: 1,
@@ -770,9 +786,10 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
           final unread = conn.getUnreadCount(myUid);
 
           return Padding(
-            padding: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.only(right: 14),
             child: InkWell(
               onTap: () {
+                HapticFeedback.selectionClick();
                 if (isDesktop) {
                   setState(() => _selectedConnection = conn);
                   context.read<DirectChatProvider>().markConversationAsRead(conn.connectionId);
@@ -784,11 +801,12 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                   );
                 }
               },
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(20),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Stack(
+                    clipBehavior: Clip.none,
                     children: [
                       Container(
                         padding: const EdgeInsets.all(2.5),
@@ -797,7 +815,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                           gradient: LinearGradient(
                             colors: isOnline
                                 ? [const Color(0xFF10B981), const Color(0xFF06B6D4)]
-                                : [AppColors.primary, AppColors.glassBorder],
+                                : [AppColors.primary.withValues(alpha: 0.5), AppColors.glassBorder],
                           ),
                           boxShadow: isOnline
                               ? [
@@ -810,7 +828,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                               : null,
                         ),
                         child: CircleAvatar(
-                          radius: 25,
+                          radius: 26,
                           backgroundColor: AppColors.primary,
                           backgroundImage: photo.isNotEmpty
                               ? CachedNetworkImageProvider(photo)
@@ -838,7 +856,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                               color: const Color(0xFF10B981),
                               shape: BoxShape.circle,
                               border: Border.all(
-                                color: AppColors.cardBg,
+                                color: AppColors.background,
                                 width: 2.2,
                               ),
                             ),
@@ -846,16 +864,23 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                         ),
                       if (unread > 0)
                         Positioned(
-                          top: 0,
-                          right: 0,
+                          top: -1,
+                          right: -1,
                           child: Container(
-                            padding: const EdgeInsets.all(4),
-                            decoration: const BoxDecoration(
-                              color: Color(0xFFEF4444),
-                              shape: BoxShape.circle,
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEF4444),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: AppColors.background, width: 1.5),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFFEF4444).withValues(alpha: 0.5),
+                                  blurRadius: 4,
+                                ),
+                              ],
                             ),
                             child: Text(
-                              unread.toString(),
+                              unread > 9 ? "9+" : unread.toString(),
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 9,
@@ -866,15 +891,15 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                         ),
                     ],
                   ),
-                  const SizedBox(height: 5),
+                  const SizedBox(height: 6),
                   SizedBox(
-                    width: 62,
+                    width: 64,
                     child: Text(
                       name,
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: isOnline ? AppColors.textPrimary : AppColors.textSecondary,
-                        fontSize: 11,
+                        fontSize: 11.5,
                         fontWeight: isOnline ? FontWeight.bold : FontWeight.w500,
                       ),
                       maxLines: 1,
@@ -893,7 +918,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
   /// Banner when there are incoming requests
   Widget _buildIncomingRequestsNoticeBanner(int count) {
     return Container(
-      margin: const EdgeInsets.fromLTRB(14, 4, 14, 6),
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: AppColors.surface,
@@ -912,7 +937,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
       child: Row(
         children: [
           Container(
-            padding: const EdgeInsets.all(7),
+            padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
               color: AppColors.primaryLight.withValues(alpha: 0.15),
               shape: BoxShape.circle,
@@ -920,7 +945,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
             child: Icon(Icons.person_add_rounded,
                 color: AppColors.primaryLight, size: 18),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -946,7 +971,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF6366F1),
               foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               minimumSize: Size.zero,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
@@ -968,16 +993,16 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
   /// Search Bar
   Widget _buildSearchBar() {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: Container(
-        height: 42,
+        height: 44,
         decoration: BoxDecoration(
           color: AppColors.surfaceLight,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: AppColors.glassBorder),
           boxShadow: [
             BoxShadow(
-              color: AppColors.shadowColor,
+              color: AppColors.shadowColor.withValues(alpha: 0.4),
               blurRadius: 6,
               offset: const Offset(0, 2),
             ),
@@ -986,27 +1011,163 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
         child: TextField(
           controller: _searchController,
           onChanged: (val) => setState(() => _searchQuery = val),
-          style: TextStyle(color: AppColors.textPrimary, fontSize: 13),
+          style: TextStyle(color: AppColors.textPrimary, fontSize: 13.5),
           decoration: InputDecoration(
-            hintText: "Search chats...",
-            hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 12.5),
+            hintText: "Search chats & friends...",
+            hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 13),
             prefixIcon: Icon(Icons.search_rounded,
-                color: AppColors.textMuted, size: 18),
+                color: AppColors.textMuted, size: 20),
             suffixIcon: _searchQuery.isNotEmpty
                 ? IconButton(
                     icon: Icon(Icons.clear_rounded,
                         color: AppColors.textMuted, size: 16),
                     onPressed: () {
+                      HapticFeedback.selectionClick();
                       _searchController.clear();
                       setState(() => _searchQuery = '');
                     },
                   )
                 : null,
             border: InputBorder.none,
-            contentPadding: const EdgeInsets.symmetric(vertical: 10),
+            contentPadding: const EdgeInsets.symmetric(vertical: 12),
           ),
         ),
       ),
+    );
+  }
+
+  /// Helper to render message subtitle with smart media & typing detection
+  Widget _buildLastMessageSubtitle(DirectConnectionModel conn, String myUid) {
+    if (conn.isBlockedByMe(myUid)) {
+      return const Row(
+        children: [
+          Icon(Icons.block_rounded, color: Color(0xFFEF4444), size: 12),
+          SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              "You blocked this contact",
+              style: TextStyle(
+                color: Color(0xFFEF4444),
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      );
+    }
+    if (conn.isBlockedByOther(myUid)) {
+      return Text(
+        "Contact unavailable",
+        style: TextStyle(
+          color: AppColors.textMuted,
+          fontSize: 12.5,
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
+    }
+    if (conn.isOtherUserTyping(myUid)) {
+      return const Row(
+        children: [
+          Text(
+            "typing...",
+            style: TextStyle(
+              color: Color(0xFF10B981),
+              fontSize: 12.5,
+              fontWeight: FontWeight.bold,
+              fontStyle: FontStyle.italic,
+            ),
+          ),
+          SizedBox(width: 5),
+          SizedBox(
+            width: 10,
+            height: 10,
+            child: CircularProgressIndicator(
+              strokeWidth: 1.5,
+              color: Color(0xFF10B981),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final lastMsg = conn.lastMessage.trim();
+    final lastType = conn.lastMessageType.toLowerCase();
+    final unread = conn.getUnreadCount(myUid);
+    final isOnline = conn.isOtherUserOnline(myUid);
+
+    IconData? mediaIcon;
+    String displayMsg = lastMsg;
+
+    if (lastType == 'image' ||
+        lastMsg.toLowerCase().endsWith('.png') ||
+        lastMsg.toLowerCase().endsWith('.jpg') ||
+        lastMsg.toLowerCase().endsWith('.jpeg') ||
+        lastMsg.toLowerCase().endsWith('.webp')) {
+      mediaIcon = Icons.photo_camera_rounded;
+      displayMsg = "Photo";
+    } else if (lastType == 'video' ||
+        lastMsg.toLowerCase().endsWith('.mp4') ||
+        lastMsg.toLowerCase().endsWith('.mkv') ||
+        lastMsg.toLowerCase().endsWith('.mov')) {
+      mediaIcon = Icons.videocam_rounded;
+      displayMsg = "Video";
+    } else if (lastType == 'audio' ||
+        lastType == 'voice' ||
+        lastMsg.toLowerCase().endsWith('.mp3') ||
+        lastMsg.toLowerCase().endsWith('.m4a') ||
+        lastMsg.toLowerCase().endsWith('.aac') ||
+        lastMsg.toLowerCase().endsWith('.wav')) {
+      mediaIcon = Icons.mic_rounded;
+      displayMsg = "Voice message";
+    } else if (lastType == 'call') {
+      mediaIcon = Icons.phone_in_talk_rounded;
+      displayMsg = lastMsg.isNotEmpty ? lastMsg : "Call";
+    } else if (lastType == 'file') {
+      mediaIcon = Icons.insert_drive_file_rounded;
+      displayMsg = "Document";
+    } else if (lastMsg.isEmpty) {
+      if (isOnline) {
+        return const Text(
+          "Online • Say Hi 👋",
+          style: TextStyle(
+            color: Color(0xFF10B981),
+            fontSize: 12.5,
+            fontWeight: FontWeight.w500,
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        );
+      }
+      displayMsg = "Tap to chat";
+    }
+
+    return Row(
+      children: [
+        if (mediaIcon != null) ...[
+          Icon(
+            mediaIcon,
+            size: 13.5,
+            color: unread > 0 ? const Color(0xFF818CF8) : AppColors.textMuted,
+          ),
+          const SizedBox(width: 4),
+        ],
+        Expanded(
+          child: Text(
+            displayMsg,
+            style: TextStyle(
+              color: unread > 0 ? AppColors.textPrimary : AppColors.textSecondary,
+              fontSize: 12.5,
+              fontWeight: unread > 0 ? FontWeight.w600 : FontWeight.normal,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
     );
   }
 
@@ -1023,11 +1184,10 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
     final otherUid = conn.getOtherUserId(myUid);
     final unread = conn.getUnreadCount(myUid);
     final isOnline = conn.isOtherUserOnline(myUid);
-    final isTyping = conn.isOtherUserTyping(myUid);
     final timeStr = _formatMessageTime(conn.lastMessageTime);
 
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       decoration: BoxDecoration(
         color: isSelected
             ? AppColors.primary.withValues(alpha: 0.16)
@@ -1037,13 +1197,13 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
           color: isSelected
               ? AppColors.primary
               : (unread > 0
-                  ? AppColors.primary.withValues(alpha: 0.4)
+                  ? const Color(0xFF6366F1).withValues(alpha: 0.4)
                   : AppColors.glassBorder),
           width: isSelected ? 1.5 : 1.0,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.shadowColor,
+            color: AppColors.shadowColor.withValues(alpha: 0.6),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -1054,6 +1214,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: () {
+            HapticFeedback.selectionClick();
             if (isDesktop) {
               setState(() => _selectedConnection = conn);
               chatProvider.markConversationAsRead(conn.connectionId);
@@ -1079,9 +1240,10 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                   child: Material(
                     type: MaterialType.transparency,
                     child: Stack(
+                      clipBehavior: Clip.none,
                       children: [
                         CircleAvatar(
-                          radius: 24,
+                          radius: 25,
                           backgroundColor: AppColors.primary,
                           backgroundImage: otherPhoto.isNotEmpty
                               ? CachedNetworkImageProvider(otherPhoto)
@@ -1118,7 +1280,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                     ),
                   ),
                 ),
-                const SizedBox(width: 13),
+                const SizedBox(width: 14),
 
                 // Name & Subtitle Preview + Right-aligned Time & Unread Badge
                 Expanded(
@@ -1136,7 +1298,12 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                                 Flexible(
                                   child: Text(
                                     otherName,
-                                    style: TextStyle(color: AppColors.textPrimary, fontSize: 15, fontWeight: FontWeight.bold),
+                                    style: TextStyle(
+                                      color: AppColors.textPrimary,
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w600,
+                                      letterSpacing: -0.2,
+                                    ),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -1182,7 +1349,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                               timeStr,
                               style: TextStyle(
                                 color: unread > 0
-                                    ? AppColors.primaryLight
+                                    ? const Color(0xFF818CF8)
                                     : AppColors.textMuted,
                                 fontSize: 11.5,
                                 fontWeight: unread > 0
@@ -1198,77 +1365,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                       Row(
                         children: [
                           Expanded(
-                            child: conn.isBlockedByMe(myUid)
-                                ? const Text(
-                                    "You blocked this contact",
-                                    style: TextStyle(
-                                      color: Color(0xFFEF4444),
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  )
-                                : conn.isBlockedByOther(myUid)
-                                    ? Text(
-                                        "Contact unavailable",
-                                        style: TextStyle(
-                                          color: AppColors.textMuted,
-                                          fontSize: 12.5,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      )
-                                    : isTyping
-                                        ? const Row(
-                                            children: [
-                                              Text(
-                                                "typing...",
-                                                style: TextStyle(
-                                                  color: Color(0xFF10B981),
-                                                  fontSize: 12.5,
-                                                  fontWeight: FontWeight.bold,
-                                                  fontStyle: FontStyle.italic,
-                                                ),
-                                              ),
-                                              SizedBox(width: 4),
-                                              SizedBox(
-                                                width: 10,
-                                                height: 10,
-                                                child: CircularProgressIndicator(
-                                                  strokeWidth: 1.5,
-                                                  color: Color(0xFF10B981),
-                                                ),
-                                              ),
-                                            ],
-                                          )
-                                        : isOnline && conn.lastMessage.isEmpty
-                                            ? const Text(
-                                                "Online • Say Hi 👋",
-                                                style: TextStyle(
-                                                  color: Color(0xFF10B981),
-                                                  fontSize: 12.5,
-                                                  fontWeight: FontWeight.w500,
-                                                ),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                              )
-                                            : Text(
-                                                conn.lastMessage.isNotEmpty
-                                                    ? conn.lastMessage
-                                                    : "Tap to chat",
-                                                style: TextStyle(
-                                                  color: unread > 0
-                                                      ? AppColors.textPrimary
-                                                      : AppColors.textSecondary,
-                                                  fontSize: 12.5,
-                                                  fontWeight: unread > 0
-                                                      ? FontWeight.w600
-                                                      : FontWeight.normal,
-                                                ),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
+                            child: _buildLastMessageSubtitle(conn, myUid),
                           ),
                           if (unread > 0)
                             Container(
@@ -1276,7 +1373,9 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 7, vertical: 2.5),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF6366F1),
+                                gradient: const LinearGradient(
+                                  colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                                ),
                                 borderRadius: BorderRadius.circular(10),
                                 boxShadow: [
                                   BoxShadow(
@@ -1287,7 +1386,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                                 ],
                               ),
                               child: Text(
-                                unread.toString(),
+                                unread > 99 ? "99+" : unread.toString(),
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 10.5,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/link_provider.dart';
 import '../../providers/theme_provider.dart';
@@ -325,12 +326,22 @@ class _ProfileScreenState extends State<ProfileScreen>
                                 ),
                                 child: authUser.photoUrl.isNotEmpty
                                     ? ClipOval(
-                                        child: Image.network(
-                                          authUser.photoUrl,
+                                        child: CachedNetworkImage(
+                                          imageUrl: authUser.photoUrl,
                                           fit: BoxFit.cover,
                                           width: 88,
                                           height: 88,
-                                          errorBuilder: (_, _, _) => _buildInitialAvatar(authUser),
+                                          placeholder: (context, url) => const Center(
+                                            child: SizedBox(
+                                              width: 24,
+                                              height: 24,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                          ),
+                                          errorWidget: (context, url, error) => _buildInitialAvatar(authUser),
                                         ),
                                       )
                                     : _buildInitialAvatar(authUser),

@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/constants.dart';
+import 'cloudflare_auth_service.dart';
 import 'cloudflare_db_service.dart';
 import 'image_compression_service.dart';
 
@@ -116,12 +117,12 @@ class R2StorageService {
     required String fileName,
     String folder = 'albums',
   }) async {
-    // 1. Automatic Image Compression to WebP
+    // 1. Automatic Image Compression to WebP (only if not already compressed)
     Uint8List uploadBytes = bytes;
     String cleanExt = fileName.toLowerCase();
-    if (cleanExt.endsWith('.jpg') || cleanExt.endsWith('.jpeg') || cleanExt.endsWith('.png') || cleanExt.endsWith('.webp')) {
+    if (bytes.length > 300 * 1024 && (cleanExt.endsWith('.jpg') || cleanExt.endsWith('.jpeg') || cleanExt.endsWith('.png'))) {
       try {
-        final compressed = await ImageCompressionService.processImageForChat(rawBytes: bytes);
+        final compressed = await ImageCompressionService.processImageForChat(rawBytes: bytes, targetQuality: 85, maxDimension: 800);
         if (compressed.webpBytes.isNotEmpty) {
           uploadBytes = compressed.webpBytes;
           if (!fileName.toLowerCase().endsWith('.webp')) {
@@ -138,17 +139,21 @@ class R2StorageService {
       final uploadUri = Uri.parse(
         '${AppConstants.cfWorkerHost}/api/upload?filename=${Uri.encodeComponent(fileName)}&folder=$folder',
       );
+      final token = CloudflareAuthService.instance.jwtToken;
       final response = await http.post(
         uploadUri,
-        headers: {'Content-Type': _guessContentType(fileName)},
+        headers: {
+          'Content-Type': _guessContentType(fileName),
+          if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+        },
         body: uploadBytes,
-      );
+      ).timeout(const Duration(seconds: 35));
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         final data = jsonDecode(response.body);
         if (data['success'] == true && data['url'] != null) {
           debugPrint('R2 Upload Success (Native Worker): ${data['url']} (${(uploadBytes.length / 1024).toStringAsFixed(1)} KB)');
-          return data['url'];
+          return data['url'] as String;
         }
       }
     } catch (e) {

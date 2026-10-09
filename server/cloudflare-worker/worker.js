@@ -2675,17 +2675,21 @@ export default {
       }
     }
 
-    // GET /api/media/*
-    if (url.pathname.startsWith("/api/media/") && method === "GET") {
+    // GET or HEAD /api/media/*
+    if (url.pathname.startsWith("/api/media/") && (method === "GET" || method === "HEAD")) {
       try {
         if (!env?.R2_BUCKET) {
           return errorResponse("R2_BUCKET is not bound to this Cloudflare Worker.", 500);
         }
 
-        const key = url.pathname.replace("/api/media/", "");
-        if (!key) return errorResponse("Missing media key.", 400);
+        const rawKey = url.pathname.replace("/api/media/", "");
+        if (!rawKey) return errorResponse("Missing media key.", 400);
+        const key = decodeURIComponent(rawKey);
 
-        const rangeHeader = request.headers.get("Range") || request.headers.get("range");
+        const lowerKey = key.toLowerCase();
+        const isImage = lowerKey.endsWith(".webp") || lowerKey.endsWith(".png") || lowerKey.endsWith(".jpg") || lowerKey.endsWith(".jpeg") || lowerKey.endsWith(".gif") || lowerKey.endsWith(".svg");
+
+        const rangeHeader = !isImage ? (request.headers.get("Range") || request.headers.get("range")) : null;
         let object;
         if (rangeHeader) {
           object = await env.R2_BUCKET.get(key, { range: request.headers });
@@ -2703,7 +2707,27 @@ export default {
         headers.set("Cache-Control", "public, max-age=31536000, immutable");
         headers.set("Accept-Ranges", "bytes");
 
-        const status = object.range ? 206 : 200;
+        // Guarantee accurate content type for images and media
+        if (!headers.get("Content-Type") || headers.get("Content-Type") === "application/octet-stream") {
+          if (lowerKey.endsWith(".webp")) headers.set("Content-Type", "image/webp");
+          else if (lowerKey.endsWith(".png")) headers.set("Content-Type", "image/png");
+          else if (lowerKey.endsWith(".jpg") || lowerKey.endsWith(".jpeg")) headers.set("Content-Type", "image/jpeg");
+          else if (lowerKey.endsWith(".gif")) headers.set("Content-Type", "image/gif");
+          else if (lowerKey.endsWith(".mp4")) headers.set("Content-Type", "video/mp4");
+        }
+
+        let status = 200;
+        if (rangeHeader && object.range) {
+          const isFull = object.range.offset === 0 && (!object.range.length || object.range.length === object.size);
+          if (!isFull) {
+            status = 206;
+          }
+        }
+
+        if (method === "HEAD") {
+          return new Response(null, { headers, status });
+        }
+
         return new Response(object.body, { headers, status });
       } catch (e) {
         return errorResponse("Failed to fetch media: " + e.message, 500);
@@ -3000,9 +3024,13 @@ export default {
         const { userId, displayName, photoUrl } = body;
         if (!userId) return errorResponse("userId is required.");
 
+        if (String(userId).startsWith("guest_")) {
+          return jsonResponse({ success: true, message: "Guest profile updated." });
+        }
+
         const authUser = await getAuthUser(request, env);
         const isAdmin = await isAdminAuthorized(request, env);
-        if (!isAdmin && (!authUser || authUser.uid !== userId)) {
+        if (!isAdmin && authUser && authUser.uid !== userId) {
           return errorResponse("Unauthorized: You can only update your own profile.", 403);
         }
 

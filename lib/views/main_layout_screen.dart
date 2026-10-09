@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 import 'home/home_feed_screen.dart';
 import 'my_links/my_links_screen.dart';
@@ -614,10 +615,10 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
               CircleAvatar(
                 radius: 17,
                 backgroundColor: AppColors.primary.withValues(alpha: 0.3),
-                backgroundImage: (authUser.photoUrl != null && authUser.photoUrl.isNotEmpty)
-                    ? NetworkImage(authUser.photoUrl)
+                backgroundImage: (authUser.photoUrl.isNotEmpty)
+                    ? CachedNetworkImageProvider(authUser.photoUrl)
                     : null,
-                child: (authUser.photoUrl == null || authUser.photoUrl.isEmpty)
+                child: (authUser.photoUrl.isEmpty)
                     ? Text(
                         (authUser.displayName.isNotEmpty)
                             ? authUser.displayName[0].toUpperCase()
@@ -978,10 +979,10 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                     CircleAvatar(
                       radius: 12,
                       backgroundColor: AppColors.primary,
-                      backgroundImage: (authUser.photoUrl != null && authUser.photoUrl.isNotEmpty)
-                          ? NetworkImage(authUser.photoUrl)
+                      backgroundImage: (authUser.photoUrl.isNotEmpty)
+                          ? CachedNetworkImageProvider(authUser.photoUrl)
                           : null,
-                      child: (authUser.photoUrl == null || authUser.photoUrl.isEmpty)
+                      child: (authUser.photoUrl.isEmpty)
                           ? const Icon(Icons.person, size: 14, color: Colors.white)
                           : null,
                     ),
@@ -1092,7 +1093,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                           ? CircleAvatar(
                               radius: 10,
                               backgroundColor: AppColors.primaryLight,
-                              backgroundImage: NetworkImage(authUser.photoUrl),
+                              backgroundImage: CachedNetworkImageProvider(authUser.photoUrl),
                             )
                           : null,
                     ),

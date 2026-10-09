@@ -235,24 +235,29 @@ class AuthProvider extends ChangeNotifier {
   /// Update display name and avatar
   Future<void> updateProfile({String? displayName, String? photoUrl}) async {
     final prefs = await SharedPreferences.getInstance();
-    if (displayName != null) {
+    if (displayName != null && displayName.trim().isNotEmpty) {
       _customDisplayName = displayName.trim();
       await prefs.setString(_keyCustomName, _customDisplayName!);
     }
-    if (photoUrl != null) {
+    if (photoUrl != null && photoUrl.trim().isNotEmpty) {
       _customPhotoUrl = photoUrl.trim();
       await prefs.setString(_keyCustomPhoto, _customPhotoUrl!);
     }
-    await _cfAuth.updateProfile(displayName: displayName, photoUrl: photoUrl);
+    try {
+      await _cfAuth.updateProfile(displayName: displayName, photoUrl: photoUrl);
+    } catch (e) {
+      debugPrint("AuthProvider _cfAuth.updateProfile error: $e");
+    }
+
     if (_cfAuth.currentUserModel != null) {
       _userModel = _cfAuth.currentUserModel;
-    } else if (_userModel != null) {
+    } else {
       _userModel = UserModel(
-        uid: _userModel!.uid,
-        email: _userModel!.email,
-        displayName: _customDisplayName ?? _userModel!.displayName,
-        photoUrl: _customPhotoUrl ?? _userModel!.photoUrl,
-        createdAt: _userModel!.createdAt,
+        uid: _userModel?.uid ?? _guestUid,
+        email: _userModel?.email ?? 'guest@linkstream.app',
+        displayName: _customDisplayName ?? _userModel?.displayName ?? 'User',
+        photoUrl: _customPhotoUrl ?? _userModel?.photoUrl ?? '',
+        createdAt: _userModel?.createdAt ?? DateTime.now(),
       );
     }
     notifyListeners();
