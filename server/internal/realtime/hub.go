@@ -404,7 +404,7 @@ func (h *Hub) handlePartyEvent(msg *WebSocketMessage) {
 	case EventPartySyncAction:
 		h.syncPartyAction(roomID, msg)
 	case EventPartyChatMessage:
-		h.broadcastToRoom(roomID, msg, "")
+		h.broadcastToRoom(roomID, msg, msg.SenderID)
 	case EventPartyMeshSignal:
 		// WebRTC mesh signaling between participants in the room
 		if msg.TargetID != "" {

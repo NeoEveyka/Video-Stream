@@ -29,7 +29,11 @@ function getGmailSender(env) {
 }
 
 function getGmailAppPass(env) {
-  return env?.GMAIL_APP_PASS || "hnvuaqsecqucaxgt";
+  const envPass = env?.GMAIL_APP_PASS?.replace(/\s+/g, "");
+  if (envPass && envPass.length >= 16) {
+    return envPass;
+  }
+  return "hnvuaqsecqucaxgt";
 }
 
 function getResendApiKey(env) {
@@ -414,6 +418,7 @@ async function sendOtpEmail(toEmail, otpCode, type = "verification", env) {
   `;
 
   // 1. Try Direct Gmail SMTP First
+  let smtpErrMsg = null;
   try {
     const smtpResult = await sendGmailSmtp({
       to: cleanEmail,
@@ -423,10 +428,12 @@ async function sendOtpEmail(toEmail, otpCode, type = "verification", env) {
     });
     return { success: true, provider: "gmail_smtp", sender: gmailSender, otp: otpCode, info: smtpResult };
   } catch (smtpErr) {
+    smtpErrMsg = smtpErr?.message || String(smtpErr);
     console.error("Direct Gmail SMTP error, trying fallback:", smtpErr);
   }
 
   // 2. Fallback: Resend API
+  let resendErrMsg = null;
   try {
     const resendKey = getResendApiKey(env);
     const resendRes = await fetch("https://api.resend.com/emails", {
@@ -445,17 +452,22 @@ async function sendOtpEmail(toEmail, otpCode, type = "verification", env) {
 
     if (resendRes.ok) {
       return { success: true, sender: gmailSender, otp: otpCode, provider: "resend" };
+    } else {
+      resendErrMsg = await resendRes.text();
     }
   } catch (emailErr) {
+    resendErrMsg = emailErr?.message || String(emailErr);
     console.error("Resend fallback failed:", emailErr);
   }
 
-  return { success: true, simulated: true };
+  throw new Error(`Email delivery failed (SMTP: ${smtpErrMsg || "unknown error"})`);
 }
 
 async function sendAccountCreatedEmail(toEmail, displayName, env) {
   const cleanEmail = (toEmail || "").trim().toLowerCase();
   const name = displayName?.trim() || cleanEmail.split('@')[0];
+
+  const gmailSender = getGmailSender(env);
 
   const html = `
     <!DOCTYPE html>
@@ -466,7 +478,7 @@ async function sendAccountCreatedEmail(toEmail, displayName, env) {
         <div style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); padding: 26px; text-align: center;">
           <div style="display: inline-block; background: rgba(255,255,255,0.2); width: 48px; height: 48px; border-radius: 50%; line-height: 48px; font-size: 24px; margin-bottom: 8px;">🎉</div>
           <h1 style="margin: 0; color: #ffffff; font-size: 22px; font-weight: 800; letter-spacing: 0.5px;">Account Created Successfully!</h1>
-          <p style="margin: 4px 0 0 0; color: #d1fae5; font-size: 13px;">Welcome to HeyEV • Sent from ${GMAIL_SENDER}</p>
+          <p style="margin: 4px 0 0 0; color: #d1fae5; font-size: 13px;">Welcome to HeyEV • Sent from ${gmailSender}</p>
         </div>
         <div style="padding: 28px 24px;">
           <h2 style="margin: 0 0 10px 0; color: #ffffff; font-size: 18px;">Hello ${name},</h2>
@@ -2884,8 +2896,8 @@ export default {
     if (url.pathname === "/api/auth/send-otp" && method === "POST") {
       try {
         const clientIp = getClientIP(request);
-        if (!checkRateLimit(`otp_send_${clientIp}`, 5, 60000)) {
-          return errorResponse("Too many OTP requests. Please wait before requesting another.", 429);
+        if (!checkRateLimit(`otp_send_${clientIp}`, 10, 60000)) {
+          return errorResponse("Too many OTP requests. Please wait a minute before requesting another.", 429);
         }
 
         const body = await parseRequestBody(request);
@@ -2894,6 +2906,32 @@ export default {
         if (!email) return errorResponse("Email is required.");
 
         const cleanEmail = email.trim().toLowerCase();
+
+        // Systematic Verification: If registering, ensure email is not already taken
+        if (type === "verification") {
+          let exists = false;
+          if (env?.DB) {
+            const row = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(cleanEmail).first();
+            exists = !!row;
+          } else {
+            exists = memoryDB.users.has(cleanEmail);
+          }
+          if (exists) {
+            return errorResponse("An account with this email already exists. Please Sign In.", 409);
+          }
+        } else if (type === "forgot_password") {
+          let exists = false;
+          if (env?.DB) {
+            const row = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(cleanEmail).first();
+            exists = !!row;
+          } else {
+            exists = memoryDB.users.has(cleanEmail);
+          }
+          if (!exists) {
+            return errorResponse("No registered account found with this email. Please check your email address.", 404);
+          }
+        }
+
         const otpCode = Math.floor(100000 + Math.random() * 900000).toString(); // 6 digits
         const expiresAt = Date.now() + 10 * 60 * 1000; // 10 mins
 

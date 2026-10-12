@@ -81,7 +81,7 @@ func TestExtractorsMatching(t *testing.T) {
 		{"https://xvideos.party/video-slug", "kvs"},
 		{"https://fapnado.com/videos/123/test", "kvs"},
 		{"https://mykamababa.com/milf-video", "desitube"},
-		{"https://kamababa.cam/desi-pussy", "desitube"},
+		{"https://www.mykamababa.com/hardcore-fucking-in-indian-xxx-video/", "desitube"},
 		{"https://desiuncut.net/video-slug", "desitube"},
 	}
 
