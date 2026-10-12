@@ -45,6 +45,7 @@ func NewRouter(cfg *config.Config) *Router {
 		sites.NewDesiTubeExtractor(),
 		sites.NewVKExtractor(),
 		sites.NewHotPicExtractor(),
+		sites.NewVegaMoviesExtractor(),
 	}
 
 	dMap := make(map[string]SiteExtractor)

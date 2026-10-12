@@ -42,9 +42,7 @@ func (e *DesiTubeExtractor) Name() string {
 func (e *DesiTubeExtractor) Domains() []string {
 	return []string{
 		"mykamababa.com",
-		"kamababa.cam",
-		"kamababa.com",
-		"kamababa1.com",
+		"www.mykamababa.com",
 		"desiuncut.net",
 		"xpapa.xyz",
 	}

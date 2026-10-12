@@ -14,6 +14,22 @@ type SubtitleTrack struct {
 	Label    string `json:"label,omitempty"`
 }
 
+// VegaEpisode represents a structured television or web-series episode
+type VegaEpisode struct {
+	SeasonNumber  string `json:"season_number"`
+	EpisodeNumber string `json:"episode_number"`
+	Title         string `json:"title"`
+	FileToken     string `json:"file_token"`
+	PlayableURL   string `json:"playable_url,omitempty"`
+}
+
+// VegaSeason represents a television or web-series season with its episodes
+type VegaSeason struct {
+	SeasonNumber string        `json:"season_number"`
+	Title        string        `json:"title"`
+	Episodes     []VegaEpisode `json:"episodes"`
+}
+
 // ExtractResponse represents the standardized extraction output
 type ExtractResponse struct {
 	Success        bool              `json:"success"`
@@ -31,4 +47,5 @@ type ExtractResponse struct {
 	NeedsProxy     bool              `json:"needs_proxy,omitempty"`
 	Message        string            `json:"message,omitempty"`
 	Error          string            `json:"error,omitempty"`
+	Seasons        []VegaSeason      `json:"seasons,omitempty"`
 }
