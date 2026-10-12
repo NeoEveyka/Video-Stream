@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -27,7 +28,9 @@ class PlaybackSettingsService {
   static bool showMiniPlayer = false;
   static bool autoScrapeMp4 = true;
   static bool hardwareAccel = true;
-  static bool autoPlayNext = true;
+  static final ValueNotifier<bool> autoPlayNextNotifier = ValueNotifier<bool>(true);
+  static bool get autoPlayNext => autoPlayNextNotifier.value;
+  static set autoPlayNext(bool val) => autoPlayNextNotifier.value = val;
   static bool muteOnStart = false;
   static bool smooth4kMode = true;
   static double preferredPlaybackSpeed = 1.0;

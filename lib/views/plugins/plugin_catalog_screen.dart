@@ -12,8 +12,8 @@ import 'hotpic/hotpic_album_detail_screen.dart';
 import 'vegamovies/vegamovies_detail_screen.dart';
 import '../../models/vegamovies_model.dart';
 import 'kamababa/kamababa_explorer_screen.dart';
-import 'kamababa/kamababa_detail_screen.dart';
 import '../../models/kamababa_model.dart';
+import '../../services/kamababa_service.dart';
 import '../study/study_home_screen.dart';
 import '../study/batch_detail_screen.dart';
 import '../../models/study_models.dart';
@@ -574,19 +574,17 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
             ),
           );
         } else if (widget.plugin.isKamaBaba) {
-          Navigator.push(
+          final kbVideo = KamaBabaVideoItem(
+            id: item.id.replaceFirst('kb_', ''),
+            title: item.title,
+            url: item.originalUrl,
+            posterUrl: item.thumbnailUrl,
+            directStreamUrl: (item.streamUrl != null && item.streamUrl!.isNotEmpty) ? item.streamUrl! : '',
+            categories: item.category.isNotEmpty ? [item.category] : const [],
+          );
+          KamaBabaService.instance.playVideo(
             context,
-            MaterialPageRoute(
-              builder: (_) => KamaBabaDetailScreen(
-                video: KamaBabaVideoItem(
-                  id: item.id.replaceFirst('kb_', ''),
-                  title: item.title,
-                  url: item.originalUrl,
-                  posterUrl: item.thumbnailUrl,
-                  categories: item.category.isNotEmpty ? [item.category] : const [],
-                ),
-              ),
-            ),
+            video: kbVideo,
           );
         } else if (widget.plugin.isPWStudy) {
           if (item.extra.containsKey('batch')) {

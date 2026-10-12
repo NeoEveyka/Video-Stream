@@ -38,6 +38,10 @@ import '../study/study_home_screen.dart';
 import '../plugins/plugins_screen.dart';
 import '../plugins/hotpic/hotpic_explorer_screen.dart';
 import '../plugins/kamababa/kamababa_explorer_screen.dart';
+import '../plugins/vegamovies/vegamovies_explorer_screen.dart';
+import '../plugins/vegamovies/vegamovies_detail_screen.dart';
+import '../../services/vegamovies_service.dart';
+import '../../models/vegamovies_model.dart';
 import 'history_screen.dart';
 
 class HomeFeedScreen extends StatefulWidget {
@@ -2070,6 +2074,9 @@ class _InstagramStoryBar extends StatefulWidget {
 class _InstagramStoryBarState extends State<_InstagramStoryBar> {
   List<HdMediaItem> _featuredMovies = [];
   bool _isLoading = true;
+  List<VegaMovieItem> _vegaFeaturedMovies = [];
+  bool _isLoadingVega = false;
+  bool _hasFetchedVega = false;
 
   @override
   void initState() {
@@ -2081,6 +2088,15 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
   void didUpdateWidget(covariant _InstagramStoryBar oldWidget) {
     super.didUpdateWidget(oldWidget);
     _loadFeaturedMovies();
+  }
+
+  String _cleanStoryTitle(String title) {
+    var t = title.replaceAll(RegExp(r'^Download\s+', caseSensitive: false), '').trim();
+    final match = RegExp(r'^(.*?\(\d{4}\))').firstMatch(t);
+    if (match != null) {
+      return match.group(1)!.trim();
+    }
+    return t;
   }
 
   Future<void> _loadFeaturedMovies() async {
@@ -2099,6 +2115,28 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
     }
   }
 
+  Future<void> _loadVegaMovies() async {
+    if (_isLoadingVega) return;
+    _isLoadingVega = true;
+    try {
+      final movies = await VegaMoviesService.instance.fetchMovies(page: 1);
+      if (mounted) {
+        setState(() {
+          _vegaFeaturedMovies = movies.take(5).toList();
+          _isLoadingVega = false;
+          _hasFetchedVega = true;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isLoadingVega = false;
+          _hasFetchedVega = true;
+        });
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final pluginProv = context.watch<PluginProvider>();
@@ -2108,6 +2146,15 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
         pluginProv.activePlugins.any((p) => p.isKamaBaba);
     final isPWStudyActive = pluginProv.isPluginActive('in.stream.pwstudy') ||
         pluginProv.activePlugins.any((p) => p.isPWStudy);
+    final isVegaMoviesActive = pluginProv.isPluginActive('in.stream.vegamovies') ||
+        pluginProv.activePlugins.any((p) => p.isVegaMovies) ||
+        pluginProv.installedPlugins.any((p) => p.isVegaMovies && p.isEnabled);
+
+    if (isVegaMoviesActive && !_hasFetchedVega && !_isLoadingVega) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadVegaMovies();
+      });
+    }
 
     return Container(
       height: 114,
@@ -2152,7 +2199,29 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
             },
           ),
 
-          // 3. HotPic Story Avatar (18+ Badge)
+          // 3. VegaMovies Story Avatar (VEGA Badge) - Shown when VegaMovies is installed & active
+          if (isVegaMoviesActive)
+            _StoryAvatar(
+              title: "VegaMovies",
+              icon: Icons.movie_creation_rounded,
+              badgeText: "VEGA",
+              badgeGradientColors: const [Color(0xFFE50914), Color(0xFFFF3366)],
+              gradientColors: const [
+                Color(0xFFE50914),
+                Color(0xFFFF3366),
+                Color(0xFFFF8C00),
+              ],
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const VegaMoviesExplorerScreen(),
+                  ),
+                );
+              },
+            ),
+
+          // 4. HotPic Story Avatar (18+ Badge)
           if (isHotPicActive)
             _StoryAvatar(
               title: "HotPic",
@@ -2174,7 +2243,7 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
               },
             ),
 
-          // 4. KamaBaba Story Avatar (18+ Badge)
+          // 5. KamaBaba Story Avatar (18+ Badge)
           if (isKamaBabaActive)
             _StoryAvatar(
               title: "KamaBaba",
@@ -2196,7 +2265,7 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
               },
             ),
 
-          // 5. PW Study Story Avatar (STUDY Badge) - Only visible when PW Study plugin is installed & active
+          // 6. PW Study Story Avatar (STUDY Badge) - Only visible when PW Study plugin is installed & active
           if (isPWStudyActive)
             _StoryAvatar(
               title: "PW Study",
@@ -2214,7 +2283,35 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
               },
             ),
 
-          // 6. Top 5 HD Movies (HD Badge)
+          // 7. Top VegaMovies Stories (VEGA Badge) - Shown when VegaMovies is installed & active
+          if (isVegaMoviesActive && _vegaFeaturedMovies.isNotEmpty)
+            ..._vegaFeaturedMovies.map((movie) {
+              return _StoryAvatar(
+                title: _cleanStoryTitle(movie.title),
+                imageUrl: VegaMoviesService.getDisplayPosterUrl(movie.posterUrl),
+                isMovie: true,
+                badgeText: "VEGA",
+                badgeGradientColors: const [
+                  Color(0xFFE50914),
+                  Color(0xFFFF3366),
+                ],
+                gradientColors: const [
+                  Color(0xFFE50914),
+                  Color(0xFFFF3366),
+                  Color(0xFFFF8C00),
+                ],
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => VegaMovieDetailScreen(movie: movie),
+                    ),
+                  );
+                },
+              );
+            }),
+
+          // 8. Top 5 HD Movies (HD Badge)
           if (_isLoading && _featuredMovies.isEmpty)
             ...List.generate(
               5,

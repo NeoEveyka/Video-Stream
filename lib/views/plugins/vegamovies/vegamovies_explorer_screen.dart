@@ -31,6 +31,12 @@ class _VegaMoviesExplorerScreenState extends State<VegaMoviesExplorerScreen> {
     '300MB Movies',
     'Action',
     'Adventure',
+    'Comedy',
+    'Horror',
+    'Thriller',
+    'Drama',
+    'Sci-Fi',
+    'Animation',
   ];
 
   List<VegaMovieItem> _movies = [];
@@ -204,8 +210,8 @@ class _VegaMoviesExplorerScreenState extends State<VegaMoviesExplorerScreen> {
           IconButton(
             icon: const Icon(Icons.open_in_browser_rounded),
             color: AppColors.textSecondary,
-            tooltip: "Open vegamoviess.io in Browser",
-            onPressed: () => VegaMoviesService.instance.openExternalUrl('https://vegamoviess.io'),
+            tooltip: "Open vegamoviess.build in Browser",
+            onPressed: () => VegaMoviesService.instance.openExternalUrl('https://vegamoviess.build'),
           ),
           const SizedBox(width: 4),
         ],
@@ -403,7 +409,7 @@ class _VegaMoviesExplorerScreenState extends State<VegaMoviesExplorerScreen> {
                 fit: StackFit.expand,
                 children: [
                   Image.network(
-                    movie.posterUrl,
+                    VegaMoviesService.getDisplayPosterUrl(movie.posterUrl),
                     fit: BoxFit.cover,
                     errorBuilder: (_, _, _) => Container(
                       color: AppColors.surfaceLight,

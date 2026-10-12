@@ -7,37 +7,47 @@ class AppTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.light,
-      scaffoldBackgroundColor: const Color(0xFFF6F4F0),
+      scaffoldBackgroundColor: const Color(0xFFF6F8FA),
       primaryColor: const Color(0xFF0047AB),
       colorScheme: const ColorScheme.light(
         primary: Color(0xFF0047AB),
         secondary: Color(0xFF2563EB),
         surface: Color(0xFFFFFFFF),
+        surfaceContainerLowest: Color(0xFFF6F8FA),
+        surfaceContainerLow: Color(0xFFF8FAFC),
+        surfaceContainer: Color(0xFFF1F5F9),
+        surfaceContainerHigh: Color(0xFFE2E8F0),
+        surfaceContainerHighest: Color(0xFFCBD5E1),
+        outline: Color(0xFFE2E8F0),
         error: Color(0xFFEF4444),
       ),
       textTheme: GoogleFonts.interTextTheme(ThemeData.light().textTheme).copyWith(
         displayLarge: GoogleFonts.outfit(
-          color: const Color(0xFF0A1128),
+          color: const Color(0xFF0F172A),
           fontWeight: FontWeight.bold,
           fontSize: 26,
         ),
         titleLarge: GoogleFonts.outfit(
-          color: const Color(0xFF0A1128),
+          color: const Color(0xFF0F172A),
           fontWeight: FontWeight.w600,
           fontSize: 18,
         ),
         titleMedium: GoogleFonts.inter(
-          color: const Color(0xFF0A1128),
+          color: const Color(0xFF0F172A),
           fontWeight: FontWeight.w500,
           fontSize: 15,
         ),
         bodyLarge: GoogleFonts.inter(
-          color: const Color(0xFF0A1128),
+          color: const Color(0xFF0F172A),
           fontSize: 14,
         ),
         bodyMedium: GoogleFonts.inter(
-          color: const Color(0xFF334155),
+          color: const Color(0xFF475569),
           fontSize: 12,
+        ),
+        bodySmall: GoogleFonts.inter(
+          color: const Color(0xFF64748B),
+          fontSize: 11,
         ),
       ),
       appBarTheme: AppBarTheme(
@@ -47,42 +57,58 @@ class AppTheme {
         centerTitle: false,
         toolbarHeight: 50,
         titleTextStyle: GoogleFonts.outfit(
-          color: const Color(0xFF0A1128),
+          color: const Color(0xFF0F172A),
           fontSize: 17,
           fontWeight: FontWeight.bold,
           letterSpacing: 0.2,
         ),
         iconTheme: const IconThemeData(
-          color: Color(0xFF0A1128),
+          color: Color(0xFF0F172A),
           size: 18,
         ),
         actionsIconTheme: const IconThemeData(
-          color: Color(0xFF0A1128),
+          color: Color(0xFF0F172A),
           size: 18,
         ),
       ),
       cardTheme: CardThemeData(
         color: const Color(0xFFFFFFFF),
         elevation: 1,
-        shadowColor: const Color(0x140A1128),
+        shadowColor: const Color(0x0C0F172A),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppConstants.borderRadius),
-          side: const BorderSide(color: Color(0xFFE5DFD3), width: 1),
+          side: const BorderSide(color: Color(0xFFE2E8F0), width: 1),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: const Color(0xFFFFFFFF),
+        elevation: 8,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: const BorderSide(color: Color(0xFFE2E8F0), width: 1),
+        ),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: Color(0xFFFFFFFF),
+        modalBackgroundColor: Color(0xFFFFFFFF),
+        elevation: 12,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: const Color(0xFFF2ECE1),
+        fillColor: const Color(0xFFEDF2F7),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         hintStyle: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
-        labelStyle: const TextStyle(color: Color(0xFF334155), fontSize: 13),
+        labelStyle: const TextStyle(color: Color(0xFF475569), fontSize: 13),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: Color(0xFFE5DFD3)),
+          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: Color(0xFFE5DFD3)),
+          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
@@ -90,7 +116,7 @@ class AppTheme {
         ),
       ),
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(
-        backgroundColor: Color(0xFFFAF5EE),
+        backgroundColor: Color(0xFFFFFFFF),
         selectedItemColor: Color(0xFF0047AB),
         unselectedItemColor: Color(0xFF64748B),
         type: BottomNavigationBarType.fixed,

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
@@ -67,6 +68,7 @@ void _handleNotificationPayload(String payload) async {
     if (type == 'chat') {
       final connectionId = data['connectionId'] as String?;
       if (connectionId != null && connectionId.isNotEmpty) {
+        unawaited(AppNotificationService.clearChatNotification(connectionId));
         final navContext = appNavigatorKey.currentContext;
         if (navContext != null) {
           final chatProvider = navContext.read<DirectChatProvider>();

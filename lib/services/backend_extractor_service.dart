@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import '../models/vegamovies_model.dart';
 import '../utils/constants.dart';
 import 'extractors/models/extraction_result.dart';
 
@@ -132,6 +133,15 @@ class BackendExtractorService {
               );
             }
 
+            List<VegaSeason>? seasons;
+            if (data['seasons'] is List) {
+              try {
+                seasons = (data['seasons'] as List)
+                    .map((s) => VegaSeason.fromJson(Map<String, dynamic>.from(s as Map)))
+                    .toList();
+              } catch (_) {}
+            }
+
             return ExtractionResult(
               success: true,
               extractedMp4Url: playableUrl,
@@ -143,6 +153,7 @@ class BackendExtractorService {
               subtitles: subtitles,
               headers: headers,
               needsProxy: needsProxy,
+              seasons: seasons,
               message: data['message']?.toString() ?? "Extracted via Go Engine",
             );
           } else {

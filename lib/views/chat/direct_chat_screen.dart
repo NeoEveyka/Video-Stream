@@ -1192,6 +1192,59 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                       Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          if (chatProvider.isUploadingMedia)
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 8),
+                              decoration: const BoxDecoration(
+                                color: Color(0xFF1E1E2C),
+                                border: Border(
+                                  bottom: BorderSide(
+                                    color: Colors.white10,
+                                    width: 0.5,
+                                  ),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      value: chatProvider.uploadProgress > 0
+                                          ? chatProvider.uploadProgress
+                                          : null,
+                                      valueColor:
+                                          AlwaysStoppedAnimation<Color>(
+                                              AppColors.accent),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      chatProvider.uploadStatusText.isNotEmpty
+                                          ? chatProvider.uploadStatusText
+                                          : 'Uploading media...',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.white70,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                  if (chatProvider.uploadProgress > 0)
+                                    Text(
+                                      '${(chatProvider.uploadProgress * 100).toInt()}%',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.white54,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
                           ChatInputBarWidget(
                             controller: _textController,
                             isEmojiPickerOpen: _showEmojiPicker,

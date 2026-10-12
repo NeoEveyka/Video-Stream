@@ -184,7 +184,7 @@ class _VegaMovieDetailScreenState extends State<VegaMovieDetailScreen> {
                   // Blurred Background Poster
                   if (movie.posterUrl.isNotEmpty)
                     Image.network(
-                      movie.posterUrl,
+                      VegaMoviesService.getDisplayPosterUrl(movie.posterUrl),
                       fit: BoxFit.cover,
                       errorBuilder: (_, _, _) => Container(color: AppColors.surface),
                     ),
@@ -239,7 +239,7 @@ class _VegaMovieDetailScreenState extends State<VegaMovieDetailScreen> {
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(12),
                             child: Image.network(
-                              movie.posterUrl,
+                              VegaMoviesService.getDisplayPosterUrl(movie.posterUrl),
                               fit: BoxFit.cover,
                               errorBuilder: (_, _, _) => Container(
                                 color: AppColors.surfaceLight,
@@ -479,6 +479,34 @@ class _VegaMovieDetailScreenState extends State<VegaMovieDetailScreen> {
                               },
                             ),
                           ),
+                          const SizedBox(height: 24),
+                        ],
+
+                        // ── Seasons & Episodes (for Web Series / TV Shows) ──
+                        if (detail != null && detail.seasons.isNotEmpty) ...[
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  gradient: AppColors.primaryGradient,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: const Icon(Icons.video_library_rounded, color: Colors.white, size: 18),
+                              ),
+                              const SizedBox(width: 10),
+                              Text(
+                                "Seasons & Episodes",
+                                style: TextStyle(
+                                  color: AppColors.textPrimary,
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          ...detail.seasons.map((s) => _buildSeasonCard(s, theme)),
                           const SizedBox(height: 24),
                         ],
 
@@ -771,6 +799,126 @@ class _VegaMovieDetailScreenState extends State<VegaMovieDetailScreen> {
           color: Colors.white,
           fontSize: 10.5,
           fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSeasonCard(VegaSeason season, ThemeProvider theme) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: theme.cardBgColor,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.glassBorder),
+      ),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          initiallyExpanded: true,
+          iconColor: AppColors.primaryLight,
+          collapsedIconColor: AppColors.textMuted,
+          title: Row(
+            children: [
+              Text(
+                season.title,
+                style: TextStyle(
+                  color: AppColors.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  "${season.episodes.length} Episodes",
+                  style: TextStyle(
+                    color: AppColors.primaryLight,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+              child: Column(
+                children: season.episodes.map((ep) {
+                  return Container(
+                    margin: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceLight,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.glassBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withValues(alpha: 0.2),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Center(
+                            child: Text(
+                              ep.episodeNumber,
+                              style: TextStyle(
+                                color: AppColors.primaryLight,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            ep.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: AppColors.textPrimary,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton(
+                          icon: const Icon(Icons.download_rounded, size: 18),
+                          color: AppColors.success,
+                          tooltip: "Download Episode",
+                          onPressed: () => VegaMoviesService.instance.openExternalUrl(ep.playableUrl),
+                        ),
+                        ElevatedButton.icon(
+                          onPressed: () => _playStream(ep.playableUrl, ep.title),
+                          icon: const Icon(Icons.play_arrow_rounded, size: 14),
+                          label: const Text("Play", style: TextStyle(fontSize: 12)),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+          ],
         ),
       ),
     );

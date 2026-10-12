@@ -27,6 +27,7 @@ import '../../../providers/album_provider.dart';
 import '../../../providers/direct_call_provider.dart';
 import '../sub_screens/direct_call_screen.dart';
 import 'chat_message_info_sheet.dart';
+import '../../../providers/direct_chat_provider.dart';
 
 class ChatMessageBubbleWidget extends StatefulWidget {
   final DirectChatMessageModel message;
@@ -524,6 +525,12 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
           Icons.done_all_rounded,
           color: Color(0xFFFF8A00), // Vibrant Orange Seen Double Tick
           size: 14.0,
+        );
+      case MessageDeliveryStatus.failed:
+        return const Icon(
+          Icons.error_outline_rounded,
+          color: Colors.redAccent,
+          size: 13.0,
         );
     }
   }
@@ -1269,6 +1276,62 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                     child: CircularProgressIndicator(
                       strokeWidth: 2.5,
                       valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    // ⚡ WhatsApp / Telegram Style In-Bubble Failed / Retry Overlay
+    if (message.status == MessageDeliveryStatus.failed) {
+      return Stack(
+        fit: height != null ? StackFit.loose : StackFit.passthrough,
+        alignment: Alignment.center,
+        children: [
+          baseImage,
+          Positioned.fill(
+            child: Container(
+              color: Colors.black.withValues(alpha: 0.45),
+              child: Center(
+                child: GestureDetector(
+                  onTap: () {
+                    context.read<DirectChatProvider>().retryMediaUpload(
+                          connectionId: message.chatId,
+                          messageId: message.id,
+                        );
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: Colors.redAccent.withValues(alpha: 0.9),
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.35),
+                          blurRadius: 6,
+                        ),
+                      ],
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.refresh_rounded,
+                            color: Colors.white, size: 16),
+                        SizedBox(width: 4),
+                        Text(
+                          'Retry',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),

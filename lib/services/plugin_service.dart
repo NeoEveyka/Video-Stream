@@ -255,8 +255,9 @@ class PluginService {
     type: PluginType.moviesScraper,
     iconUrl: 'https://vegamoviess.io/templates/vegamovies/images/v-l-200x197.png',
     downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/vegamovies_provider.json',
-    sourceUrl: 'https://vegamoviess.io',
+    sourceUrl: 'https://vegamoviess.build',
     supportedDomains: [
+      'vegamoviess.build',
       'vegamoviess.io',
       'vegamovies.yt',
       'vegamovies.im',
@@ -269,9 +270,9 @@ class PluginService {
     isEnabled: true,
     isInstalled: false,
     config: {
-      'baseUrl': 'https://vegamoviess.io',
-      'catalogEndpoint': 'https://vegamoviess.io/page/{page}/',
-      'searchEndpoint': 'https://vegamoviess.io/index.php?do=search&subaction=search&story={query}',
+      'baseUrl': 'https://vegamoviess.build',
+      'catalogEndpoint': 'https://vegamoviess.build/page/{page}/',
+      'searchEndpoint': 'https://vegamoviess.build/index.php?do=search&subaction=search&story={query}',
       'categories': [
         'All',
         'Bollywood',
@@ -290,41 +291,45 @@ class PluginService {
   static const PluginModel kamababaOfficialPlugin = PluginModel(
     id: 'com.community.kamababa',
     name: 'KamaBaba Desi Streams & MMS',
-    version: '1.0.0',
-    description: 'Stream latest Desi MMS, Viral Videos, JAV, Hardcore and trending adult clips directly in HD.',
+    version: '1.1.0',
+    description: 'Stream latest Desi MMS, Viral Videos, Hardcore and trending adult clips directly in HD.',
     author: 'KamaBaba Community',
     type: PluginType.websiteScraper,
-    iconUrl: 'https://kamababa15.com/wp-content/uploads/2025/04/kamababa_logo.png',
+    iconUrl: 'https://www.mykamababa.com/wp-content/uploads/2020/07/kamababa_logo_50px.png',
     downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/kamababa_provider.json',
-    sourceUrl: 'https://kamababa15.com',
+    sourceUrl: 'https://www.mykamababa.com',
     supportedDomains: [
-      'kamababa15.com',
-      'kamababa.cam',
-      'kamababa.com',
-      'kamababa.net',
-      'kamababa.org',
+      'mykamababa.com',
+      'www.mykamababa.com',
     ],
     isEnabled: true,
     isInstalled: false,
     config: {
-      'baseUrl': 'https://kamababa15.com',
-      'catalogEndpoint': 'https://kamababa15.com/page/{page}/?filter={filter}',
-      'searchEndpoint': 'https://kamababa15.com/page/{page}/?s={query}',
+      'baseUrl': 'https://www.mykamababa.com',
+      'catalogEndpoint': 'https://www.mykamababa.com/page/{page}/?filter={filter}',
+      'searchEndpoint': 'https://www.mykamababa.com/page/{page}/?s={query}',
       'categories': [
         'All',
         'Desi',
-        'Viral MMS',
-        'MILF',
-        'Family',
-        'MOM',
+        'Bhabhi',
+        'Aunty',
+        'Bangla XXX',
         'Hardcore',
-        'JAV',
-        'Nepali Girl',
-        'Nude Girls',
+        'HD Sex',
+        'Actress',
+        'Indian Sex',
+        'Hindi Sexy Videos',
+        'Anal',
+        'Blowjob',
+        'Maid',
+        'Lesbian',
         'Outdoor',
-        'Pakistani',
-        'StepDaddy',
-        'Tamil XXX',
+        'Nude Girls',
+        'Bathroom',
+        'Gay',
+        'Groupsex',
+        'Desi Hidden Sex',
+        'Indian',
       ],
     },
   );
@@ -1039,9 +1044,15 @@ class PluginService {
     // 2d. KamaBaba Desi Streams & MMS Scraper Engine
     if (plugin.isKamaBaba || plugin.id == 'com.community.kamababa') {
       try {
-        final categorySlug = (category.isNotEmpty && category.toLowerCase() != 'all')
-            ? category.toLowerCase().replaceAll(' ', '-')
-            : null;
+        String? categorySlug;
+        if (category.isNotEmpty && category.toLowerCase() != 'all') {
+          final matched = KamaBabaService.defaultCategories
+              .where((c) =>
+                  c.title.toLowerCase() == category.toLowerCase() ||
+                  c.slug.toLowerCase() == category.toLowerCase())
+              .firstOrNull;
+          categorySlug = matched?.slug ?? category.toLowerCase().replaceAll(' ', '-');
+        }
         final videos = await KamaBabaService.instance.fetchVideos(
           page: page,
           categorySlug: categorySlug,

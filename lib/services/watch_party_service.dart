@@ -165,18 +165,33 @@ class WatchPartyService {
         case 'party_chat_message':
           if (payload is Map) {
             final m = Map<String, dynamic>.from(payload);
-            final msg = WatchPartyMessageModel(
-              id: m['id'] ?? "${DateTime.now().millisecondsSinceEpoch}",
-              senderId: m['senderId'] ?? senderId,
-              senderName: m['senderName'] ?? 'Member',
-              senderPhoto: m['senderPhoto'] ?? '',
-              text: m['text'] ?? '',
-              type: MessageType.chat,
-              timestamp: DateTime.now(),
-            );
+            final msgId = m['id'] as String? ?? "${DateTime.now().millisecondsSinceEpoch}";
+            final senderUid = m['senderId'] as String? ?? senderId;
+            final text = m['text'] as String? ?? '';
+            final msgType = m['type'] == 'reaction' ? MessageType.reaction : MessageType.chat;
+
             final current = _messages.putIfAbsent(roomId, () => []);
-            current.add(msg);
-            _getMessagesController(roomId).add(List.from(current));
+
+            // Strict deduplication: ignore if already added (optimistic local or duplicate echo)
+            final isDuplicate = current.any((existing) =>
+                existing.id == msgId ||
+                (existing.senderId == senderUid &&
+                 existing.text == text &&
+                 DateTime.now().difference(existing.timestamp).inSeconds.abs() < 2));
+
+            if (!isDuplicate) {
+              final msg = WatchPartyMessageModel(
+                id: msgId,
+                senderId: senderUid,
+                senderName: m['senderName'] ?? 'Member',
+                senderPhoto: m['senderPhoto'] ?? '',
+                text: text,
+                type: msgType,
+                timestamp: DateTime.now(),
+              );
+              current.add(msg);
+              _getMessagesController(roomId).add(List.from(current));
+            }
           }
           break;
 
@@ -442,7 +457,7 @@ class WatchPartyService {
     required String text,
     MessageType type = MessageType.chat,
   }) async {
-    final msgId = "msg_${DateTime.now().millisecondsSinceEpoch}";
+    final msgId = "msg_${DateTime.now().millisecondsSinceEpoch}_${Random().nextInt(999999)}";
     final msg = WatchPartyMessageModel(
       id: msgId,
       senderId: sender.uid,
@@ -454,8 +469,10 @@ class WatchPartyService {
     );
 
     final current = _messages.putIfAbsent(roomId, () => []);
-    current.add(msg);
-    _getMessagesController(roomId).add(List.from(current));
+    if (!current.any((e) => e.id == msgId)) {
+      current.add(msg);
+      _getMessagesController(roomId).add(List.from(current));
+    }
 
     _relay.sendPartyEvent('party_chat_message', roomId, {
       'id': msgId,
@@ -463,6 +480,7 @@ class WatchPartyService {
       'senderName': sender.displayName,
       'senderPhoto': sender.photoUrl,
       'text': text,
+      'type': type == MessageType.reaction ? 'reaction' : 'chat',
     });
   }
 

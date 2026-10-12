@@ -578,7 +578,7 @@ class _WatchPartyLobbyMediaPickerSheetState extends State<WatchPartyLobbyMediaPi
                   ),
                 ),
                 Text(
-                  'Select History, HD Movie, Album or Extension',
+                  'Select History, HD Movie, Album or Plugin',
                   style: TextStyle(
                     color: Color(0xFF94A3B8),
                     fontSize: 11,
@@ -697,8 +697,8 @@ class _WatchPartyLobbyMediaPickerSheetState extends State<WatchPartyLobbyMediaPi
             text: 'Albums',
           ),
           Tab(
-            icon: Icon(Icons.extension_rounded, size: 15),
-            text: 'Extensions',
+            icon: Icon(Icons.power_rounded, size: 15),
+            text: 'Plugins',
           ),
         ],
       ),
@@ -1093,11 +1093,11 @@ class _WatchPartyLobbyMediaPickerSheetState extends State<WatchPartyLobbyMediaPi
     );
   }
 
-  // ── 5. EXTENSIONS / PLUGINS TAB ───────────────────────────────────────────
+  // ── 5. PLUGINS TAB ────────────────────────────────────────────────────────
   Widget _buildPluginsTab(ScrollController scrollCtrl) {
     final pluginProv = context.watch<PluginProvider>();
 
-    // If viewing items inside an extension
+    // If viewing items inside an installed plugin
     if (_selectedPlugin != null) {
       return Column(
         children: [
@@ -1124,7 +1124,7 @@ class _WatchPartyLobbyMediaPickerSheetState extends State<WatchPartyLobbyMediaPi
                         Icon(Icons.arrow_back_rounded, color: Colors.white, size: 14),
                         SizedBox(width: 4),
                         Text(
-                          'Back to Extensions',
+                          'Back to Plugins',
                           style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
                         ),
                       ],
@@ -1156,8 +1156,8 @@ class _WatchPartyLobbyMediaPickerSheetState extends State<WatchPartyLobbyMediaPi
                   )
                 : (_pluginItems == null || _pluginItems!.isEmpty)
                     ? _buildEmptyState(
-                        icon: Icons.extension_off_rounded,
-                        title: 'No Streams from Extension',
+                        icon: Icons.power_off_rounded,
+                        title: 'No Streams from Plugin',
                         subtitle: 'No items currently available from this plugin source.',
                       )
                     : ListView.separated(
@@ -1174,7 +1174,7 @@ class _WatchPartyLobbyMediaPickerSheetState extends State<WatchPartyLobbyMediaPi
                                 : item.originalUrl,
                             badge: _selectedPlugin!.name,
                             badgeColor: const Color(0xFF8B5CF6),
-                            icon: Icons.extension_rounded,
+                            icon: Icons.power_rounded,
                             thumbnailUrl: item.thumbnailUrl,
                             onTap: () {
                               final url = item.hasStream ? item.streamUrl! : item.originalUrl;
@@ -1188,7 +1188,7 @@ class _WatchPartyLobbyMediaPickerSheetState extends State<WatchPartyLobbyMediaPi
       );
     }
 
-    final plugins = pluginProv.activePlugins;
+    final plugins = pluginProv.installedPlugins.where((p) => p.isEnabled).toList();
     final filtered = plugins.where((p) {
       if (_searchQuery.isEmpty) return true;
       return p.name.toLowerCase().contains(_searchQuery) ||
@@ -1197,9 +1197,9 @@ class _WatchPartyLobbyMediaPickerSheetState extends State<WatchPartyLobbyMediaPi
 
     if (filtered.isEmpty) {
       return _buildEmptyState(
-        icon: Icons.extension_outlined,
-        title: 'No Active Extensions',
-        subtitle: 'Install or activate community scraper plugins to stream from extensions.',
+        icon: Icons.power_off_rounded,
+        title: 'No Installed Plugins',
+        subtitle: 'Install or enable plugins from the Plugin Catalog to stream content in Watch Party.',
       );
     }
 
@@ -1239,10 +1239,10 @@ class _WatchPartyLobbyMediaPickerSheetState extends State<WatchPartyLobbyMediaPi
                           child: Image.network(
                             plugin.iconUrl,
                             fit: BoxFit.cover,
-                            errorBuilder: (context, error, stackTrace) => const Icon(Icons.extension_rounded, color: Colors.white, size: 22),
+                            errorBuilder: (context, error, stackTrace) => const Icon(Icons.power_rounded, color: Colors.white, size: 22),
                           ),
                         )
-                      : const Icon(Icons.extension_rounded, color: Colors.white, size: 22),
+                      : const Icon(Icons.power_rounded, color: Colors.white, size: 22),
                 ),
                 const SizedBox(width: 12),
                 Expanded(

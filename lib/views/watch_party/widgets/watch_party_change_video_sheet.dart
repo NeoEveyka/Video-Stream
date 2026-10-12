@@ -3,10 +3,13 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../../models/album_model.dart';
 import '../../../models/link_model.dart';
+import '../../../models/plugin_model.dart';
 import '../../../providers/album_provider.dart';
 import '../../../providers/link_provider.dart';
+import '../../../providers/plugin_provider.dart';
 import '../../../providers/watch_party_provider.dart';
 import '../../../services/cloudflare_db_service.dart';
+import '../../../services/plugin_service.dart';
 import '../../../utils/constants.dart';
 
 void showWatchPartyChangeVideoSheet(BuildContext context, WatchPartyProvider partyProvider) {
@@ -43,10 +46,15 @@ class _WatchPartyChangeVideoSheetState extends State<WatchPartyChangeVideoSheet>
   List<LinkModel>? _albumLinks;
   bool _isLoadingAlbumLinks = false;
 
+  // Plugin drill-down state
+  PluginModel? _selectedPlugin;
+  List<PluginMediaItem>? _pluginItems;
+  bool _isLoadingPluginItems = false;
+
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
+    _tabController = TabController(length: 6, vsync: this);
     _searchController.addListener(() {
       setState(() {
         _searchQuery = _searchController.text.trim().toLowerCase();
@@ -155,6 +163,96 @@ class _WatchPartyChangeVideoSheetState extends State<WatchPartyChangeVideoSheet>
     }
   }
 
+  // ── PLUGIN DRILL-DOWN & ACTIONS ──────────────────────────────────────────────
+  Future<void> _openPlugin(PluginModel plugin) async {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _selectedPlugin = plugin;
+      _isLoadingPluginItems = true;
+      _pluginItems = null;
+    });
+
+    try {
+      final items = await PluginService.instance.fetchCatalog(plugin, page: 1);
+      if (mounted && _selectedPlugin?.id == plugin.id) {
+        setState(() {
+          _pluginItems = items;
+          _isLoadingPluginItems = false;
+        });
+      }
+    } catch (e) {
+      debugPrint("Plugin fetch error in change video sheet: $e");
+      if (mounted && _selectedPlugin?.id == plugin.id) {
+        setState(() {
+          _pluginItems = [];
+          _isLoadingPluginItems = false;
+        });
+      }
+    }
+  }
+
+  void _selectAndPlayPluginItem(PluginMediaItem item) {
+    HapticFeedback.mediumImpact();
+    Navigator.of(context).pop();
+
+    final targetUrl = item.hasStream ? item.streamUrl! : item.originalUrl;
+
+    widget.partyProvider.changeVideo(
+      targetUrl,
+      customTitle: item.title.isNotEmpty ? item.title : 'Movie Stream',
+    );
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(Icons.play_circle_fill_rounded, color: Colors.greenAccent, size: 18),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Playing "${item.title}" for all members 🎬',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+        backgroundColor: const Color(0xFF1E293B),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  void _addPluginItemToQueue(PluginMediaItem item) {
+    HapticFeedback.lightImpact();
+    final targetUrl = item.hasStream ? item.streamUrl! : item.originalUrl;
+    widget.partyProvider.addToQueue(
+      targetUrl,
+      item.title.isNotEmpty ? item.title : 'Movie Stream',
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(Icons.playlist_add_check_rounded, color: Colors.cyanAccent, size: 18),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Added "${item.title}" to Party Queue 📑',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+        backgroundColor: const Color(0xFF1E293B),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
   Future<void> _playCustomUrl() async {
     final url = _urlController.text.trim();
     if (url.isEmpty) {
@@ -218,6 +316,7 @@ class _WatchPartyChangeVideoSheetState extends State<WatchPartyChangeVideoSheet>
   Widget build(BuildContext context) {
     final linkProvider = context.watch<LinkProvider>();
     final albumProvider = context.watch<AlbumProvider>();
+    final pluginProvider = context.watch<PluginProvider>();
     final sheetHeight = MediaQuery.of(context).size.height * 0.85;
 
     return Container(
@@ -275,7 +374,7 @@ class _WatchPartyChangeVideoSheetState extends State<WatchPartyChangeVideoSheet>
                         ),
                       ),
                       Text(
-                        'Pick from Public, Saved, Album, or Paste URL',
+                        'Pick from Public, Saved, Album, Plugins, or Paste URL',
                         style: TextStyle(
                           color: Colors.white60,
                           fontSize: 11,
@@ -381,6 +480,16 @@ class _WatchPartyChangeVideoSheetState extends State<WatchPartyChangeVideoSheet>
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      Icon(Icons.power_rounded, size: 13),
+                      SizedBox(width: 4),
+                      Text("Plugins"),
+                    ],
+                  ),
+                ),
+                const Tab(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                       Icon(Icons.link_rounded, size: 13),
                       SizedBox(width: 4),
                       Text("Custom"),
@@ -439,10 +548,13 @@ class _WatchPartyChangeVideoSheetState extends State<WatchPartyChangeVideoSheet>
                 // 3. Album View (Browse Albums & Pick Album Videos)
                 _buildAlbumTab(albumProvider),
 
-                // 4. Custom Paste Link Tab
+                // 4. Installed Plugins Tab
+                _buildPluginsTab(pluginProvider),
+
+                // 5. Custom Paste Link Tab
                 _buildCustomLinkTab(),
 
-                // 5. Up Next Queue Tab
+                // 6. Up Next Queue Tab
                 _buildQueueTab(widget.partyProvider),
               ],
             ),
@@ -903,6 +1015,420 @@ class _WatchPartyChangeVideoSheetState extends State<WatchPartyChangeVideoSheet>
         ),
       ),
       child: const Icon(Icons.movie_rounded, color: Colors.white24, size: 24),
+    );
+  }
+
+  Widget _buildPluginsTab(PluginProvider pluginProvider) {
+    if (_selectedPlugin != null) {
+      // Viewing items inside the selected plugin
+      final items = _pluginItems ?? [];
+
+      return Column(
+        children: [
+          // Sub-header to go back
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFF141D2F),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.white12),
+            ),
+            child: Row(
+              children: [
+                InkWell(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() {
+                      _selectedPlugin = null;
+                      _pluginItems = null;
+                    });
+                  },
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.arrow_back_rounded, color: Colors.white, size: 14),
+                        SizedBox(width: 4),
+                        Text("Plugins", style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _selectedPlugin!.name,
+                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Stream items or loader
+          Expanded(
+            child: _isLoadingPluginItems
+                ? const Center(
+                    child: CircularProgressIndicator(color: Color(0xFF8B5CF6), strokeWidth: 2),
+                  )
+                : items.isEmpty
+                    ? const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.power_off_rounded, color: Colors.white24, size: 48),
+                              SizedBox(height: 12),
+                              Text(
+                                "No streams available from this plugin",
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: Colors.white60, fontSize: 13),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(16, 6, 16, 20),
+                        itemCount: items.length,
+                        itemBuilder: (context, index) {
+                          final item = items[index];
+                          return _buildPluginItemCard(item);
+                        },
+                      ),
+          ),
+        ],
+      );
+    }
+
+    final installed = pluginProvider.installedPlugins.where((p) => p.isEnabled).toList();
+    final plugins = installed.where((p) {
+      if (_searchQuery.isEmpty) return true;
+      return p.name.toLowerCase().contains(_searchQuery) ||
+          p.description.toLowerCase().contains(_searchQuery);
+    }).toList();
+
+    if (plugins.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.power_off_rounded, color: Colors.white24, size: 48),
+              SizedBox(height: 12),
+              Text(
+                "No installed plugins found",
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white60, fontSize: 13, fontWeight: FontWeight.bold),
+              ),
+              SizedBox(height: 4),
+              Text(
+                "Install or activate plugins from the Plugin Catalog to stream them in Party.",
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white38, fontSize: 11),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 20),
+      itemCount: plugins.length,
+      itemBuilder: (context, index) {
+        final plugin = plugins[index];
+        return _buildPluginCard(plugin);
+      },
+    );
+  }
+
+  Widget _buildPluginCard(PluginModel plugin) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFF141D2F),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white10),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _openPlugin(plugin),
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Row(
+            children: [
+              // Plugin icon
+              Container(
+                width: 50,
+                height: 50,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF8B5CF6), Color(0xFF3B82F6)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                ),
+                child: plugin.iconUrl.isNotEmpty
+                    ? ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.network(
+                          plugin.iconUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (ctx, err, stack) => const Icon(Icons.power_rounded, color: Colors.white, size: 22),
+                        ),
+                      )
+                    : const Icon(Icons.power_rounded, color: Colors.white, size: 22),
+              ),
+              const SizedBox(width: 12),
+
+              // Plugin Title & Details
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            plugin.name,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: const Text(
+                            'Active',
+                            style: TextStyle(color: Color(0xFF34D399), fontSize: 9.5, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      plugin.description.isNotEmpty ? plugin.description : plugin.author,
+                      style: const TextStyle(color: Colors.white54, fontSize: 11),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(width: 8),
+
+              // Browse Button
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF8B5CF6).withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFF8B5CF6).withValues(alpha: 0.3)),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Browse',
+                      style: TextStyle(
+                        color: Color(0xFFA78BFA),
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    SizedBox(width: 3),
+                    Icon(Icons.arrow_forward_ios_rounded, color: Color(0xFFA78BFA), size: 10),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPluginItemCard(PluginMediaItem item) {
+    final hasThumb = item.thumbnailUrl.isNotEmpty;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFF141D2F),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white10),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _selectAndPlayPluginItem(item),
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              // Thumbnail
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  width: 90,
+                  height: 56,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (hasThumb)
+                        Image.network(
+                          item.thumbnailUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => _buildThumbPlaceholder(),
+                        )
+                      else
+                        _buildThumbPlaceholder(),
+
+                      Center(
+                        child: Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.6),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.play_arrow_rounded,
+                            color: Colors.white,
+                            size: 16,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(width: 12),
+
+              // Title & Category
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      item.title.isNotEmpty ? item.title : 'Untitled Stream',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF8B5CF6).withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            _selectedPlugin?.name ?? 'Plugin',
+                            style: const TextStyle(
+                              color: Color(0xFFA78BFA),
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (item.category.isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              item.category,
+                              style: const TextStyle(color: Colors.white38, fontSize: 9.5),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(width: 8),
+
+              // Add to Queue Icon Button
+              IconButton(
+                icon: const Icon(Icons.playlist_add_rounded, color: Colors.cyanAccent, size: 20),
+                tooltip: "Add to Queue",
+                onPressed: () => _addPluginItemToQueue(item),
+              ),
+
+              // Direct "Play in Party" Button
+              InkWell(
+                onTap: () => _selectAndPlayPluginItem(item),
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF8B5CF6), Color(0xFF3B82F6)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(10),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF8B5CF6).withValues(alpha: 0.35),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.play_arrow_rounded, color: Colors.white, size: 14),
+                      SizedBox(width: 2),
+                      Text(
+                        'Play',
+                        style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

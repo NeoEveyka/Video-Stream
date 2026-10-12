@@ -829,10 +829,10 @@ class WatchPartyProvider extends ChangeNotifier {
     _messageSubscription?.cancel();
     _messageSubscription = _partyService.streamMessages(roomId).listen((newMessages) {
       if (newMessages.isNotEmpty && _messages.isNotEmpty) {
-        final lastOldId = _messages.last.id;
-        final newItems = newMessages.where((m) => m.id != lastOldId).toList();
+        final existingIds = _messages.map((m) => m.id).toSet();
+        final newItems = newMessages.where((m) => !existingIds.contains(m.id)).toList();
         for (var m in newItems) {
-          if (m.type == MessageType.reaction) {
+          if (m.type == MessageType.reaction && m.senderId != _currentUser?.uid) {
             triggerReactionBurst(m.text);
           }
         }

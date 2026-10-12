@@ -169,8 +169,8 @@ class AppColors {
   static LinearGradient get glassDockGradient => LinearGradient(
     colors: ThemeProvider.isCurrentLight
         ? [
-            const Color(0xFFFFFFFF).withValues(alpha: 0.88),
-            const Color(0xFFFAF5EE).withValues(alpha: 0.82),
+            const Color(0xF8FFFFFF),
+            const Color(0xEEEDF2F7),
           ]
         : [
             cardBg.withValues(alpha: 0.88),
@@ -182,7 +182,7 @@ class AppColors {
 
   static LinearGradient get primaryGradient => LinearGradient(
     colors: ThemeProvider.isCurrentLight
-        ? [const Color(0xFF0047AB), const Color(0xFF1D6AE5)]
+        ? [ThemeProvider.currentPrimary, Color.lerp(ThemeProvider.currentPrimary, const Color(0xFF2563EB), 0.3) ?? ThemeProvider.currentPrimary]
         : [ThemeProvider.currentPrimary, ThemeProvider.currentPrimaryLight],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
@@ -190,7 +190,7 @@ class AppColors {
 
   static LinearGradient get cardGradient => LinearGradient(
     colors: ThemeProvider.isCurrentLight
-        ? [Colors.white, const Color(0xFFFAF6EE)]
+        ? [const Color(0xFFFFFFFF), const Color(0xFFF8FAFC)]
         : [const Color(0xFF191A22), const Color(0xFF13141A)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
@@ -198,7 +198,7 @@ class AppColors {
 
   static LinearGradient get activeTabGradient => LinearGradient(
     colors: ThemeProvider.isCurrentLight
-        ? [const Color(0xFF0047AB), const Color(0xFF1D6AE5)]
+        ? [ThemeProvider.currentPrimary, Color.lerp(ThemeProvider.currentPrimary, const Color(0xFF2563EB), 0.3) ?? ThemeProvider.currentPrimary]
         : [ThemeProvider.currentPrimary, ThemeProvider.currentPrimaryLight],
     begin: Alignment.centerLeft,
     end: Alignment.centerRight,

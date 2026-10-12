@@ -66,12 +66,18 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
     });
   }
 
+  bool _isSending = false;
+
   void _handleSend() {
     final text = _textController.text.trim();
-    if (text.isEmpty) return;
-    widget.provider.sendChatMessage(text);
+    if (text.isEmpty || _isSending) return;
+    _isSending = true;
     _textController.clear();
+    widget.provider.sendChatMessage(text);
     _scrollToBottom();
+    Future.delayed(const Duration(milliseconds: 300), () {
+      if (mounted) _isSending = false;
+    });
   }
 
   String _formatTime(DateTime time) {

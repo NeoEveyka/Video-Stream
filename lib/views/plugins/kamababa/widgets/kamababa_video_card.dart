@@ -66,7 +66,7 @@ class _KamaBabaVideoCardState extends State<KamaBabaVideoCard> {
           child: Material(
             color: Colors.transparent,
             child: InkWell(
-              onTap: () => _openDetail(context),
+              onTap: () => _playVideo(context),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
@@ -294,6 +294,16 @@ class _KamaBabaVideoCardState extends State<KamaBabaVideoCard> {
             ),
         ],
       ),
+    );
+  }
+
+  void _playVideo(BuildContext context) {
+    HapticFeedback.selectionClick();
+    KamaBabaService.instance.playVideo(
+      context,
+      video: widget.video,
+      playlist: widget.playlist,
+      playlistIndex: widget.playlistIndex,
     );
   }
 

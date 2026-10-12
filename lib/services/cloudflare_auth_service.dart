@@ -70,7 +70,7 @@ class CloudflareAuthService {
     });
 
     try {
-      final res = await http.post(uri, headers: _headers, body: body).timeout(const Duration(seconds: 12));
+      final res = await http.post(uri, headers: _headers, body: body).timeout(const Duration(seconds: 20));
       final json = jsonDecode(res.body) as Map<String, dynamic>;
 
       if (res.statusCode >= 200 && res.statusCode < 300 && json['success'] == true) {
@@ -106,7 +106,7 @@ class CloudflareAuthService {
     });
 
     try {
-      final res = await http.post(uri, headers: _headers, body: body).timeout(const Duration(seconds: 12));
+      final res = await http.post(uri, headers: _headers, body: body).timeout(const Duration(seconds: 20));
       final json = jsonDecode(res.body) as Map<String, dynamic>;
 
       if (res.statusCode >= 200 && res.statusCode < 300 && json['success'] == true) {
@@ -142,7 +142,7 @@ class CloudflareAuthService {
     });
 
     try {
-      final res = await http.post(uri, headers: _headers, body: body).timeout(const Duration(seconds: 12));
+      final res = await http.post(uri, headers: _headers, body: body).timeout(const Duration(seconds: 20));
       final json = jsonDecode(res.body) as Map<String, dynamic>;
 
       if (res.statusCode >= 200 && res.statusCode < 300 && json['success'] == true) {
@@ -168,7 +168,7 @@ class CloudflareAuthService {
     });
 
     try {
-      final res = await http.post(uri, headers: _headers, body: body).timeout(const Duration(seconds: 10));
+      final res = await http.post(uri, headers: _headers, body: body).timeout(const Duration(seconds: 15));
       final json = jsonDecode(res.body) as Map<String, dynamic>;
 
       if (res.statusCode >= 200 && res.statusCode < 300 && json['success'] == true) {
@@ -196,7 +196,7 @@ class CloudflareAuthService {
     });
 
     try {
-      final res = await http.post(uri, headers: _headers, body: body).timeout(const Duration(seconds: 12));
+      final res = await http.post(uri, headers: _headers, body: body).timeout(const Duration(seconds: 20));
       final json = jsonDecode(res.body) as Map<String, dynamic>;
 
       if (res.statusCode >= 200 && res.statusCode < 300 && json['success'] == true) {

@@ -19,12 +19,12 @@ class KamaBabaService {
   KamaBabaService._internal();
 
   static const String pluginId = 'com.community.kamababa';
-  static const String defaultBaseUrl = 'https://kamababa15.com';
+  static const String defaultBaseUrl = 'https://www.mykamababa.com';
 
   static const Map<String, String> requestHeaders = {
     'User-Agent':
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-    'Referer': 'https://kamababa15.com/',
+    'Referer': 'https://www.mykamababa.com/',
     'Accept':
         'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
     'Accept-Language': 'en-US,en;q=0.9',
@@ -57,14 +57,18 @@ class KamaBabaService {
       }
     } else if (categorySlug != null && categorySlug.isNotEmpty) {
       final cleanSlug = categorySlug.replaceAll('/category/', '').replaceAll('/', '').trim();
+      final filterParam = filter.toLowerCase().trim();
+      final filterSuffix = (filterParam.isNotEmpty && filterParam != 'latest') ? '?filter=$filterParam' : '';
       endpointUrl = page == 1
-          ? '$defaultBaseUrl/category/$cleanSlug/'
-          : '$defaultBaseUrl/category/$cleanSlug/page/$page/';
+          ? '$defaultBaseUrl/category/$cleanSlug/$filterSuffix'
+          : '$defaultBaseUrl/category/$cleanSlug/page/$page/$filterSuffix';
     } else if (tagSlug != null && tagSlug.isNotEmpty) {
       final cleanTag = tagSlug.replaceAll('/tag/', '').replaceAll('/', '').trim();
+      final filterParam = filter.toLowerCase().trim();
+      final filterSuffix = (filterParam.isNotEmpty && filterParam != 'latest') ? '?filter=$filterParam' : '';
       endpointUrl = page == 1
-          ? '$defaultBaseUrl/tag/$cleanTag/'
-          : '$defaultBaseUrl/tag/$cleanTag/page/$page/';
+          ? '$defaultBaseUrl/tag/$cleanTag/$filterSuffix'
+          : '$defaultBaseUrl/tag/$cleanTag/page/$page/$filterSuffix';
     } else {
       final filterParam = filter.toLowerCase().trim();
       final effectiveFilter = filterParam.isEmpty ? 'latest' : filterParam;
@@ -119,18 +123,91 @@ class KamaBabaService {
   }
 
   /// Fetches recommended videos for in-app video player recommendations
-  Future<List<LinkModel>> fetchRecommendedVideos({int limit = 20}) async {
-    try {
-      final items = await fetchVideos(page: 1, filter: 'most-viewed');
-      if (items.isEmpty) {
-        final latestItems = await fetchVideos(page: 1, filter: 'latest');
-        return latestItems.take(limit).map((v) => v.toLinkModel('kamababa')).toList();
+  Future<List<LinkModel>> fetchRecommendedVideos({
+    int limit = 20,
+    String? pageUrl,
+    String? category,
+  }) async {
+    final List<KamaBabaVideoItem> recItems = [];
+    final Set<String> seenUrls = {};
+
+    // 1. If pageUrl is available, try fetching related videos directly from the video's detail page
+    if (pageUrl != null && pageUrl.isNotEmpty) {
+      try {
+        final detail = await fetchVideoDetailByUrl(pageUrl);
+        if (detail != null && detail.relatedVideos.isNotEmpty) {
+          for (final v in detail.relatedVideos) {
+            if (v.url != pageUrl && !seenUrls.contains(v.url)) {
+              seenUrls.add(v.url);
+              recItems.add(v);
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint("KamaBabaService fetchRecommendedVideos detail error: $e");
       }
-      return items.take(limit).map((v) => v.toLinkModel('kamababa')).toList();
-    } catch (e) {
-      debugPrint("KamaBabaService fetchRecommendedVideos error: $e");
-      return [];
     }
+
+    // 2. If category is available, fetch category videos
+    if (recItems.length < limit && category != null && category.isNotEmpty && category.toLowerCase() != 'all') {
+      try {
+        final matchedCat = defaultCategories.where((c) =>
+            c.title.toLowerCase() == category.toLowerCase() ||
+            c.slug.toLowerCase() == category.toLowerCase()).firstOrNull;
+        final catSlug = matchedCat?.slug ?? category.toLowerCase().replaceAll(' ', '-');
+        final catVideos = await fetchVideos(page: 1, categorySlug: catSlug, filter: 'most-viewed');
+        for (final v in catVideos) {
+          if (v.url != pageUrl && !seenUrls.contains(v.url)) {
+            seenUrls.add(v.url);
+            recItems.add(v);
+            if (recItems.length >= limit) break;
+          }
+        }
+      } catch (e) {
+        debugPrint("KamaBabaService fetchRecommendedVideos cat error: $e");
+      }
+    }
+
+    // 3. Fallback to most-viewed videos
+    if (recItems.length < limit) {
+      try {
+        final popularItems = await fetchVideos(page: 1, filter: 'most-viewed');
+        for (final v in popularItems) {
+          if (v.url != pageUrl && !seenUrls.contains(v.url)) {
+            seenUrls.add(v.url);
+            recItems.add(v);
+            if (recItems.length >= limit) break;
+          }
+        }
+      } catch (e) {
+        debugPrint("KamaBabaService fetchRecommendedVideos popular error: $e");
+      }
+    }
+
+    // 4. Fallback to latest videos
+    if (recItems.length < limit) {
+      try {
+        final latestItems = await fetchVideos(page: 1, filter: 'latest');
+        for (final v in latestItems) {
+          if (v.url != pageUrl && !seenUrls.contains(v.url)) {
+            seenUrls.add(v.url);
+            recItems.add(v);
+            if (recItems.length >= limit) break;
+          }
+        }
+      } catch (e) {
+        debugPrint("KamaBabaService fetchRecommendedVideos latest error: $e");
+      }
+    }
+
+    return recItems
+        .take(limit)
+        .map((v) => v.toLinkModel(
+              'kamababa',
+              streamUrl: v.directStreamUrl.isNotEmpty ? v.directStreamUrl : null,
+              description: v.duration.isNotEmpty ? "${v.duration} • ${v.views} views" : null,
+            ))
+        .toList();
   }
 
   // ── 3. PARSE HTML VIDEO CARDS ─────────────────────────────────────────────
@@ -238,6 +315,13 @@ class KamaBabaService {
         id = videoUrl.hashCode.abs().toString();
       }
 
+      // 5. Direct Stream / Trailer from data-trailer
+      final trailer = article.attributes['data-trailer']?.trim() ?? '';
+      String directStream = '';
+      if (trailer.isNotEmpty && (trailer.contains('.mp4') || trailer.contains('.m3u8'))) {
+        directStream = trailer;
+      }
+
       // 6. Categories & Tags from article classes
       final List<String> categories = [];
       final List<String> tags = [];
@@ -260,6 +344,7 @@ class KamaBabaService {
         rating: rating,
         categories: categories,
         tags: tags,
+        directStreamUrl: directStream,
       ));
     }
 
@@ -305,15 +390,21 @@ class KamaBabaService {
 
       // 1. Direct Content URL from Schema / OpenGraph meta
       if (streamUrl.isEmpty) {
-        final contentUrlMeta = document.querySelector('meta[itemprop="contentURL"]');
+        final contentUrlMeta = document.querySelector('meta[itemprop="contentUrl"]') ??
+            document.querySelector('meta[itemprop="contentURL"]') ??
+            document.querySelector('meta[property="og:video"]') ??
+            document.querySelector('meta[property="og:video:url"]');
         if (contentUrlMeta != null) {
-          streamUrl = contentUrlMeta.attributes['content']?.trim() ?? '';
+          final cand = contentUrlMeta.attributes['content']?.trim() ?? '';
+          if (cand.isNotEmpty && !cand.contains('/embed/')) {
+            streamUrl = cand;
+          }
         }
       }
 
       // 2. Direct Source inside Video Tag
       if (streamUrl.isEmpty) {
-        final sourceElem = document.querySelector('video source[src]');
+        final sourceElem = document.querySelector('video source[src]') ?? document.querySelector('video[src]');
         if (sourceElem != null) {
           streamUrl = sourceElem.attributes['src']?.trim() ?? '';
         }
@@ -343,12 +434,18 @@ class KamaBabaService {
         }
       }
 
-      // Regex fallback for MP4 URL in HTML
+      // 4. Regex fallback for MP4 / m3u8 URL in HTML (cdn.mykamababa.com or wp-content/uploads)
       if (streamUrl.isEmpty) {
-        final mp4Match = RegExp(r"""https?:\/\/[^"'\s]+\/wp-content\/uploads\/[^"'\s]+\.mp4""").firstMatch(htmlBody);
+        final mp4Match = RegExp(r"""https?:\/\/(?:cdn\.mykamababa\.com|[^\s"'/]+\.mykamababa\.com)[^"'\s]+\.(?:mp4|m3u8)""").firstMatch(htmlBody) ??
+            RegExp(r"""https?:\/\/[^"'\s]+\/wp-content\/uploads\/[^"'\s]+\.(?:mp4|m3u8)""").firstMatch(htmlBody);
         if (mp4Match != null) {
           streamUrl = mp4Match.group(0) ?? '';
         }
+      }
+
+      // 5. Fallback to initialVideo directStreamUrl if available
+      if (streamUrl.isEmpty && initialVideo != null && initialVideo.directStreamUrl.isNotEmpty) {
+        streamUrl = initialVideo.directStreamUrl;
       }
 
       // Proxy stream through Go server if required
@@ -523,18 +620,25 @@ class KamaBabaService {
 
   static const List<KamaBabaCategory> defaultCategories = [
     KamaBabaCategory(slug: 'desi', title: 'Desi', url: '$defaultBaseUrl/category/desi/'),
-    KamaBabaCategory(slug: 'viral-mms', title: 'Viral MMS', url: '$defaultBaseUrl/category/viral-mms/'),
-    KamaBabaCategory(slug: 'milf', title: 'MILF', url: '$defaultBaseUrl/category/milf/'),
-    KamaBabaCategory(slug: 'family', title: 'Family', url: '$defaultBaseUrl/category/family/'),
-    KamaBabaCategory(slug: 'mom', title: 'MOM', url: '$defaultBaseUrl/category/mom/'),
+    KamaBabaCategory(slug: 'bhabhi', title: 'Bhabhi', url: '$defaultBaseUrl/category/bhabhi/'),
+    KamaBabaCategory(slug: 'aunty', title: 'Aunty', url: '$defaultBaseUrl/category/aunty/'),
+    KamaBabaCategory(slug: 'bangla-sex', title: 'Bangla XXX', url: '$defaultBaseUrl/category/bangla-sex/'),
     KamaBabaCategory(slug: 'hardcore', title: 'Hardcore', url: '$defaultBaseUrl/category/hardcore/'),
-    KamaBabaCategory(slug: 'jav', title: 'JAV', url: '$defaultBaseUrl/category/jav/'),
-    KamaBabaCategory(slug: 'nepali-girl', title: 'Nepali Girl', url: '$defaultBaseUrl/category/nepali-girl/'),
-    KamaBabaCategory(slug: 'nude-girls', title: 'Nude Girls', url: '$defaultBaseUrl/category/nude-girls/'),
+    KamaBabaCategory(slug: 'hd-sex', title: 'HD Sex', url: '$defaultBaseUrl/category/hd-sex/'),
+    KamaBabaCategory(slug: 'actress', title: 'Actress', url: '$defaultBaseUrl/category/actress/'),
+    KamaBabaCategory(slug: 'indian-sex', title: 'Indian Sex', url: '$defaultBaseUrl/category/indian-sex/'),
+    KamaBabaCategory(slug: 'hindi-sexy-videos', title: 'Hindi Sexy Videos', url: '$defaultBaseUrl/category/hindi-sexy-videos/'),
+    KamaBabaCategory(slug: 'anal', title: 'Anal', url: '$defaultBaseUrl/category/anal/'),
+    KamaBabaCategory(slug: 'blowjob', title: 'Blowjob', url: '$defaultBaseUrl/category/blowjob/'),
+    KamaBabaCategory(slug: 'maid', title: 'Maid', url: '$defaultBaseUrl/category/maid/'),
+    KamaBabaCategory(slug: 'lesbian', title: 'Lesbian', url: '$defaultBaseUrl/category/lesbian/'),
     KamaBabaCategory(slug: 'outdoor', title: 'Outdoor', url: '$defaultBaseUrl/category/outdoor/'),
-    KamaBabaCategory(slug: 'pakistani-porn', title: 'Pakistani', url: '$defaultBaseUrl/category/pakistani-porn/'),
-    KamaBabaCategory(slug: 'stepdaddy', title: 'StepDaddy', url: '$defaultBaseUrl/category/stepdaddy/'),
-    KamaBabaCategory(slug: 'tamil-xxx-videos', title: 'Tamil XXX', url: '$defaultBaseUrl/category/tamil-xxx-videos/'),
+    KamaBabaCategory(slug: 'nude-girls', title: 'Nude Girls', url: '$defaultBaseUrl/category/nude-girls/'),
+    KamaBabaCategory(slug: 'bathroom', title: 'Bathroom', url: '$defaultBaseUrl/category/bathroom/'),
+    KamaBabaCategory(slug: 'gay', title: 'Gay', url: '$defaultBaseUrl/category/gay/'),
+    KamaBabaCategory(slug: 'groupsex', title: 'Groupsex', url: '$defaultBaseUrl/category/groupsex/'),
+    KamaBabaCategory(slug: 'desi-hidden-sex', title: 'Desi Hidden Sex', url: '$defaultBaseUrl/category/desi-hidden-sex/'),
+    KamaBabaCategory(slug: 'indian', title: 'Indian', url: '$defaultBaseUrl/category/indian/'),
   ];
 
   // ── 6. PLAYBACK & SAVE TO DATABASE ─────────────────────────────────────────
@@ -704,9 +808,15 @@ class KamaBabaService {
   }
 
   static String _cleanTitle(String raw) {
-    var t = raw.replaceAll('&#8211;', '-').replaceAll('&amp;', '&').replaceAll('&#039;', "'").replaceAll('&quot;', '"');
+    var t = raw
+        .replaceAll('&#8211;', '-')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&#039;', "'")
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#8217;', "'");
     t = t.replaceAll(RegExp(r'\s*-\s*bitcoin', caseSensitive: false), '');
     t = t.replaceAll(RegExp(r'\s*-\s*KamaBaba', caseSensitive: false), '');
+    t = t.replaceAll(RegExp(r'\s*-\s*mykamababa(?:\.com)?', caseSensitive: false), '');
     return t.trim();
   }
 }

@@ -38,18 +38,25 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
   final List<Map<String, String>> _quickCategories = [
     {'name': 'All', 'slug': ''},
     {'name': 'Desi', 'slug': 'desi'},
-    {'name': 'Viral MMS', 'slug': 'viral-mms'},
-    {'name': 'MILF', 'slug': 'milf'},
-    {'name': 'Family', 'slug': 'family'},
-    {'name': 'MOM', 'slug': 'mom'},
+    {'name': 'Bhabhi', 'slug': 'bhabhi'},
+    {'name': 'Aunty', 'slug': 'aunty'},
+    {'name': 'Bangla XXX', 'slug': 'bangla-sex'},
     {'name': 'Hardcore', 'slug': 'hardcore'},
-    {'name': 'JAV', 'slug': 'jav'},
-    {'name': 'Nepali Girl', 'slug': 'nepali-girl'},
-    {'name': 'Nude Girls', 'slug': 'nude-girls'},
+    {'name': 'HD Sex', 'slug': 'hd-sex'},
+    {'name': 'Actress', 'slug': 'actress'},
+    {'name': 'Indian Sex', 'slug': 'indian-sex'},
+    {'name': 'Hindi Sexy', 'slug': 'hindi-sexy-videos'},
+    {'name': 'Anal', 'slug': 'anal'},
+    {'name': 'Blowjob', 'slug': 'blowjob'},
+    {'name': 'Maid', 'slug': 'maid'},
+    {'name': 'Lesbian', 'slug': 'lesbian'},
     {'name': 'Outdoor', 'slug': 'outdoor'},
-    {'name': 'Pakistani', 'slug': 'pakistani-porn'},
-    {'name': 'StepDaddy', 'slug': 'stepdaddy'},
-    {'name': 'Tamil XXX', 'slug': 'tamil-xxx-videos'},
+    {'name': 'Nude Girls', 'slug': 'nude-girls'},
+    {'name': 'Bathroom', 'slug': 'bathroom'},
+    {'name': 'Gay', 'slug': 'gay'},
+    {'name': 'Groupsex', 'slug': 'groupsex'},
+    {'name': 'Desi Hidden', 'slug': 'desi-hidden-sex'},
+    {'name': 'Indian', 'slug': 'indian'},
   ];
 
   List<KamaBabaVideoItem> _videos = [];
@@ -253,8 +260,8 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
           ),
           IconButton(
             icon: Icon(Icons.open_in_browser_rounded, color: isDark ? Colors.white70 : Colors.black87),
-            tooltip: "Open kamababa.cam in Browser",
-            onPressed: () => KamaBabaService.instance.openExternalUrl('https://kamababa.cam/'),
+            tooltip: "Open mykamababa.com in Browser",
+            onPressed: () => KamaBabaService.instance.openExternalUrl('https://www.mykamababa.com/'),
           ),
         ],
       ),
@@ -580,6 +587,9 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
 
   void _showAllCategoriesSheet(BuildContext context, bool isDark) {
     HapticFeedback.lightImpact();
+    final allCats = _categories.isNotEmpty ? _categories : KamaBabaService.defaultCategories;
+    String catFilter = '';
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -587,121 +597,163 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) => DraggableScrollableSheet(
-        initialChildSize: 0.75,
-        minChildSize: 0.4,
-        maxChildSize: 0.92,
-        expand: false,
-        builder: (_, scrollController) => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: isDark ? Colors.white24 : Colors.black26,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final displayCats = catFilter.isEmpty
+              ? allCats
+              : allCats
+                  .where((c) =>
+                      c.title.toLowerCase().contains(catFilter) ||
+                      c.slug.toLowerCase().contains(catFilter))
+                  .toList();
+
+          return DraggableScrollableSheet(
+            initialChildSize: 0.8,
+            minChildSize: 0.45,
+            maxChildSize: 0.94,
+            expand: false,
+            builder: (_, scrollController) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.category_rounded, color: brandPrimary, size: 22),
-                  const SizedBox(width: 8),
-                  Text(
-                    "All Categories",
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.white : Colors.black87,
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: isDark ? Colors.white24 : Colors.black26,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
                     ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      const Icon(Icons.category_rounded, color: brandPrimary, size: 22),
+                      const SizedBox(width: 8),
+                      Text(
+                        "All Categories (${displayCats.length})",
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? Colors.white : Colors.black87,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  // Category Search Field
+                  TextField(
+                    onChanged: (val) {
+                      setSheetState(() => catFilter = val.trim().toLowerCase());
+                    },
+                    style: TextStyle(color: isDark ? Colors.white : Colors.black87, fontSize: 13.5),
+                    decoration: InputDecoration(
+                      hintText: "Search categories...",
+                      hintStyle: TextStyle(color: isDark ? Colors.white38 : Colors.black38, fontSize: 13),
+                      prefixIcon: const Icon(Icons.search_rounded, color: brandPrimary, size: 18),
+                      filled: true,
+                      fillColor: isDark ? cardDark : Colors.grey.shade100,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 14),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Expanded(
+                    child: displayCats.isEmpty
+                        ? Center(
+                            child: Text(
+                              "No category found matching \"$catFilter\"",
+                              style: TextStyle(
+                                color: isDark ? Colors.white54 : Colors.black45,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                          )
+                        : GridView.builder(
+                            controller: scrollController,
+                            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 2,
+                              crossAxisSpacing: 12,
+                              mainAxisSpacing: 12,
+                              childAspectRatio: 1.4,
+                            ),
+                            itemCount: displayCats.length,
+                            itemBuilder: (ctx, idx) {
+                              final cat = displayCats[idx];
+                              return InkWell(
+                                borderRadius: BorderRadius.circular(AppConstants.borderRadius),
+                                onTap: () {
+                                  Navigator.pop(ctx);
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => KamaBabaCategoryVideosScreen(
+                                        title: cat.title,
+                                        categorySlug: cat.slug,
+                                      ),
+                                    ),
+                                  );
+                                },
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(AppConstants.borderRadius),
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      if (cat.thumbnailUrl.isNotEmpty)
+                                        CachedNetworkImage(
+                                          imageUrl: cat.thumbnailUrl,
+                                          fit: BoxFit.cover,
+                                          errorWidget: (context, url, error) => Container(color: cardDark),
+                                        )
+                                      else
+                                        Container(color: cardDark),
+
+                                      // Overlay
+                                      Container(
+                                        decoration: BoxDecoration(
+                                          gradient: LinearGradient(
+                                            begin: Alignment.topCenter,
+                                            end: Alignment.bottomCenter,
+                                            colors: [
+                                              Colors.black.withValues(alpha: 0.2),
+                                              Colors.black.withValues(alpha: 0.75),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+
+                                      // Title
+                                      Center(
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(8),
+                                          child: Text(
+                                            cat.title,
+                                            textAlign: TextAlign.center,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
-              Expanded(
-                child: GridView.builder(
-                  controller: scrollController,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                    childAspectRatio: 1.4,
-                  ),
-                  itemCount: _categories.length,
-                  itemBuilder: (ctx, idx) {
-                    final cat = _categories[idx];
-                    return InkWell(
-                      borderRadius: BorderRadius.circular(AppConstants.borderRadius),
-                      onTap: () {
-                        Navigator.pop(ctx);
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => KamaBabaCategoryVideosScreen(
-                              title: cat.title,
-                              categorySlug: cat.slug,
-                            ),
-                          ),
-                        );
-                      },
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(AppConstants.borderRadius),
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            if (cat.thumbnailUrl.isNotEmpty)
-                              CachedNetworkImage(
-                                imageUrl: cat.thumbnailUrl,
-                                fit: BoxFit.cover,
-                                errorWidget: (context, url, error) => Container(color: cardDark),
-                              )
-                            else
-                              Container(color: cardDark),
-
-                            // Overlay
-                            Container(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    Colors.black.withValues(alpha: 0.2),
-                                    Colors.black.withValues(alpha: 0.75),
-                                  ],
-                                ),
-                              ),
-                            ),
-
-                            // Title
-                            Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(8),
-                                child: Text(
-                                  cat.title,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }

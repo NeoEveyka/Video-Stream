@@ -7,6 +7,8 @@ import '../../../models/link_model.dart';
 import '../../../widgets/video_thumbnail_widget.dart';
 import '../../../services/global_playback_manager.dart';
 import '../../player/video_player_screen.dart';
+import 'package:provider/provider.dart';
+import '../../../providers/direct_chat_provider.dart';
 
 /// WhatsApp / Telegram Style Inline Video Player for Chat Bubbles
 /// Plays video smoothly right inside the chat bubble without leaving the screen!
@@ -79,7 +81,10 @@ class _ChatInlineVideoPlayerState extends State<ChatInlineVideoPlayer> {
   }
 
   Future<void> _initAndTogglePlay() async {
-    if (widget.message.status == MessageDeliveryStatus.sending) return;
+    if (widget.message.status == MessageDeliveryStatus.sending ||
+        widget.message.status == MessageDeliveryStatus.failed) {
+      return;
+    }
 
     if (_controller == null) {
       setState(() {
@@ -179,10 +184,11 @@ class _ChatInlineVideoPlayerState extends State<ChatInlineVideoPlayer> {
         File(message.localFilePath!).existsSync();
     final hasCloud = message.mediaUrl != null && message.mediaUrl!.isNotEmpty;
     final isSending = message.status == MessageDeliveryStatus.sending;
+    final isFailed = message.status == MessageDeliveryStatus.failed;
     final playablePath =
         hasLocal ? message.localFilePath! : (message.mediaUrl ?? '');
 
-    if (!hasLocal && !hasCloud && !isSending) {
+    if (!hasLocal && !hasCloud && !isSending && !isFailed) {
       return Container(
         height: 120,
         alignment: Alignment.center,
@@ -269,6 +275,54 @@ class _ChatInlineVideoPlayerState extends State<ChatInlineVideoPlayer> {
                           strokeWidth: 2.5,
                           valueColor:
                               AlwaysStoppedAnimation<Color>(Colors.white),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+            // 3b. FAILED STATE OVERLAY
+            if (isFailed)
+              Positioned.fill(
+                child: Container(
+                  color: Colors.black.withValues(alpha: 0.55),
+                  child: Center(
+                    child: GestureDetector(
+                      onTap: () {
+                        context.read<DirectChatProvider>().retryMediaUpload(
+                              connectionId: message.chatId,
+                              messageId: message.id,
+                            );
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: Colors.redAccent.withValues(alpha: 0.9),
+                          borderRadius: BorderRadius.circular(20),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.35),
+                              blurRadius: 6,
+                            ),
+                          ],
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.refresh_rounded,
+                                color: Colors.white, size: 16),
+                            SizedBox(width: 4),
+                            Text(
+                              'Retry Upload',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),

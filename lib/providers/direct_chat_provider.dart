@@ -72,14 +72,21 @@ class DirectChatProvider extends ChangeNotifier {
   bool _isLoading = false;
   bool get isLoading => _isLoading;
 
-  final bool _isUploadingMedia = false;
+  bool _isUploadingMedia = false;
   bool get isUploadingMedia => _isUploadingMedia;
 
-  final double _uploadProgress = 0.0;
+  double _uploadProgress = 0.0;
   double get uploadProgress => _uploadProgress;
 
-  final String _uploadStatusText = '';
+  String _uploadStatusText = '';
   String get uploadStatusText => _uploadStatusText;
+
+  void _setUploadState({required bool isUploading, double progress = 0.0, String statusText = ''}) {
+    _isUploadingMedia = isUploading;
+    _uploadProgress = progress;
+    _uploadStatusText = statusText;
+    notifyListeners();
+  }
 
   StreamSubscription? _connectionsSubscription;
   StreamSubscription? _messagesSubscription;
@@ -801,6 +808,12 @@ class DirectChatProvider extends ChangeNotifier {
         },
       );
 
+      _setUploadState(
+        isUploading: true,
+        progress: 0.15,
+        statusText: 'Compressing image...',
+      );
+
       // 🚀 2. Background Compression & Cloudflare R2 Upload (Non-blocking)
       unawaited(() async {
         try {
@@ -820,21 +833,37 @@ class DirectChatProvider extends ChangeNotifier {
             type: DirectMessageType.image,
           );
 
+          _setUploadState(
+            isUploading: true,
+            progress: 0.50,
+            statusText: 'Uploading image...',
+          );
+
           final r2Result = await ChatR2StorageService.uploadChatMedia(
             bytes: bytes,
             fileName: "img_${DateTime.now().millisecondsSinceEpoch}.jpg",
             expiryDays: 30,
           );
 
+          // 🛡️ Ensure media was uploaded successfully before sending
           if (!r2Result.success || r2Result.url == null || r2Result.url!.isEmpty) {
-            debugPrint("Background image upload failed: ${r2Result.error}");
+            debugPrint("❌ Background image upload failed: ${r2Result.error}");
+            _setUploadState(isUploading: false);
+            await _chatService.markMessageFailed(connectionId, optimisticMsg.id);
             return;
           }
+
+          _setUploadState(
+            isUploading: true,
+            progress: 0.90,
+            statusText: 'Finalizing...',
+          );
 
           final finalWidth = compressed.width > 0 ? compressed.width : (imgWidth ?? 800);
           final finalHeight = compressed.height > 0 ? compressed.height : (imgHeight ?? 600);
           final finalRatio = (finalWidth > 0 && finalHeight > 0) ? (finalWidth / finalHeight) : 1.25;
 
+          // 🚀 3. ONLY SEND TO PEER AFTER CONFIRMED UPLOAD
           await _chatService.finalizeMediaMessage(
             connectionId: connectionId,
             messageId: optimisticMsg.id,
@@ -852,14 +881,19 @@ class DirectChatProvider extends ChangeNotifier {
               'compressedSize': compressed.compressedSizeBytes,
             },
           );
+
+          _setUploadState(isUploading: false, progress: 1.0, statusText: '');
         } catch (e) {
           debugPrint("Background image processing/upload error: $e");
+          _setUploadState(isUploading: false);
+          await _chatService.markMessageFailed(connectionId, optimisticMsg.id);
         }
       }());
 
       return true;
     } catch (e) {
       debugPrint("Send image error: $e");
+      _setUploadState(isUploading: false);
       return false;
     }
   }
@@ -928,7 +962,8 @@ class DirectChatProvider extends ChangeNotifier {
           );
 
           if (!r2Result.success || r2Result.url == null || r2Result.url!.isEmpty) {
-            debugPrint("Background sticker upload failed: ${r2Result.error}");
+            debugPrint("❌ Background sticker upload failed: ${r2Result.error}");
+            await _chatService.markMessageFailed(connectionId, optimisticMsg.id);
             return;
           }
 
@@ -949,6 +984,7 @@ class DirectChatProvider extends ChangeNotifier {
           );
         } catch (e) {
           debugPrint("Background sticker processing/upload error: $e");
+          await _chatService.markMessageFailed(connectionId, optimisticMsg.id);
         }
       }());
 
@@ -1143,7 +1179,8 @@ class DirectChatProvider extends ChangeNotifier {
               );
 
               if (!r2Result.success || r2Result.url == null || r2Result.url!.isEmpty) {
-                debugPrint("Album video upload failed: ${r2Result.error}");
+                debugPrint("❌ Album video upload failed: ${r2Result.error}");
+                await _chatService.markMessageFailed(connectionId, msgId);
                 continue;
               }
 
@@ -1209,7 +1246,8 @@ class DirectChatProvider extends ChangeNotifier {
               );
 
               if (!r2Result.success || r2Result.url == null || r2Result.url!.isEmpty) {
-                debugPrint("Album image upload failed: ${r2Result.error}");
+                debugPrint("❌ Album image upload failed: ${r2Result.error}");
+                await _chatService.markMessageFailed(connectionId, msgId);
                 continue;
               }
 
@@ -1237,6 +1275,8 @@ class DirectChatProvider extends ChangeNotifier {
             }
           } catch (itemErr) {
             debugPrint("Album item compression/upload error: $itemErr");
+            final msgId = item['msgId'] as String;
+            await _chatService.markMessageFailed(connectionId, msgId);
           }
         }
       }());
@@ -1284,6 +1324,12 @@ class DirectChatProvider extends ChangeNotifier {
         replyToSenderName: reply?.senderName,
       );
 
+      _setUploadState(
+        isUploading: true,
+        progress: 0.15,
+        statusText: 'Compressing video...',
+      );
+
       // 🚀 2. Background Video Compression & Upload
       unawaited(() async {
         try {
@@ -1302,15 +1348,30 @@ class DirectChatProvider extends ChangeNotifier {
             type: DirectMessageType.video,
           );
 
+          _setUploadState(
+            isUploading: true,
+            progress: 0.55,
+            statusText: 'Uploading video...',
+          );
+
           final r2Result = await ChatR2StorageService.uploadChatMedia(
             bytes: videoBytes,
             fileName: "vid_${DateTime.now().millisecondsSinceEpoch}.mp4",
           );
 
+          // 🛡️ Ensure media was uploaded successfully before sending
           if (!r2Result.success || r2Result.url == null || r2Result.url!.isEmpty) {
-            debugPrint("Background video upload failed: ${r2Result.error}");
+            debugPrint("❌ Background video upload failed: ${r2Result.error}");
+            _setUploadState(isUploading: false);
+            await _chatService.markMessageFailed(connectionId, optimisticMsg.id);
             return;
           }
+
+          _setUploadState(
+            isUploading: true,
+            progress: 0.90,
+            statusText: 'Finalizing...',
+          );
 
           Uint8List? thumbBytes = compResult.thumbnailBytes;
           if (thumbBytes == null) {
@@ -1341,6 +1402,7 @@ class DirectChatProvider extends ChangeNotifier {
             }
           }
 
+          // 🚀 3. ONLY SEND TO PEER AFTER CONFIRMED UPLOAD
           await _chatService.finalizeMediaMessage(
             connectionId: connectionId,
             messageId: optimisticMsg.id,
@@ -1354,14 +1416,19 @@ class DirectChatProvider extends ChangeNotifier {
                 'thumb': microThumb,
             },
           );
+
+          _setUploadState(isUploading: false, progress: 1.0, statusText: '');
         } catch (vidErr) {
           debugPrint("Background video process error: $vidErr");
+          _setUploadState(isUploading: false);
+          await _chatService.markMessageFailed(connectionId, optimisticMsg.id);
         }
       }());
 
       return null;
     } catch (e) {
       debugPrint("Send video error: $e");
+      _setUploadState(isUploading: false);
       return e.toString();
     }
   }
@@ -1411,6 +1478,12 @@ class DirectChatProvider extends ChangeNotifier {
             fileName: "aud_${DateTime.now().millisecondsSinceEpoch}.m4a",
           );
 
+          if (!r2Result.success || r2Result.url == null || r2Result.url!.isEmpty) {
+            debugPrint("❌ Audio upload failed: ${r2Result.error}");
+            await _chatService.markMessageFailed(connectionId, optimisticMsg.id);
+            return;
+          }
+
           await _chatService.finalizeMediaMessage(
             connectionId: connectionId,
             messageId: optimisticMsg.id,
@@ -1424,6 +1497,7 @@ class DirectChatProvider extends ChangeNotifier {
           );
         } catch (audErr) {
           debugPrint("Background audio upload error: $audErr");
+          await _chatService.markMessageFailed(connectionId, optimisticMsg.id);
         }
       }());
 
@@ -1431,6 +1505,166 @@ class DirectChatProvider extends ChangeNotifier {
     } catch (e) {
       debugPrint("sendAudioMessage error: $e");
       return false;
+    }
+  }
+
+  /// 🔄 Retry uploading and sending a failed media message
+  Future<void> retryMediaUpload({
+    required String connectionId,
+    required String messageId,
+  }) async {
+    final messages = _activeMessages;
+    final idx = messages.indexWhere((m) => m.id == messageId);
+    if (idx < 0) return;
+    final msg = messages[idx];
+    if (msg.localFilePath == null || !File(msg.localFilePath!).existsSync()) {
+      debugPrint("Cannot retry: local file does not exist at ${msg.localFilePath}");
+      return;
+    }
+
+    // Reset status to sending
+    final retryingMsg = msg.copyWith(status: MessageDeliveryStatus.sending);
+    await _chatService.updateOptimisticMessage(connectionId, retryingMsg);
+
+    if (msg.type == DirectMessageType.image) {
+      final file = File(msg.localFilePath!);
+      _setUploadState(
+        isUploading: true,
+        progress: 0.20,
+        statusText: 'Retrying image upload...',
+      );
+
+      unawaited(() async {
+        try {
+          final rawBytes = await file.readAsBytes();
+          final compressed = await ImageCompressionService.processImageForChat(
+            rawBytes: rawBytes,
+            targetQuality: 80,
+          );
+          final bytes = compressed.webpBytes;
+
+          _setUploadState(
+            isUploading: true,
+            progress: 0.60,
+            statusText: 'Uploading image...',
+          );
+
+          final r2Result = await ChatR2StorageService.uploadChatMedia(
+            bytes: bytes,
+            fileName: "img_${DateTime.now().millisecondsSinceEpoch}.jpg",
+            expiryDays: 30,
+          );
+
+          if (!r2Result.success || r2Result.url == null || r2Result.url!.isEmpty) {
+            _setUploadState(isUploading: false);
+            await _chatService.markMessageFailed(connectionId, messageId);
+            return;
+          }
+
+          final finalWidth = compressed.width > 0 ? compressed.width : 800;
+          final finalHeight = compressed.height > 0 ? compressed.height : 600;
+          final finalRatio = (finalWidth > 0 && finalHeight > 0) ? (finalWidth / finalHeight) : 1.25;
+
+          await _chatService.finalizeMediaMessage(
+            connectionId: connectionId,
+            messageId: messageId,
+            mediaUrl: r2Result.url,
+            localFilePath: msg.localFilePath!,
+            fileSizeBytes: bytes.length,
+            extraData: {
+              if (compressed.microThumbnailBase64.isNotEmpty)
+                'thumb': compressed.microThumbnailBase64,
+              'width': finalWidth,
+              'height': finalHeight,
+              'aspectRatio': finalRatio,
+              'originalSize': compressed.originalSizeBytes,
+              'compressedSize': compressed.compressedSizeBytes,
+            },
+          );
+
+          _setUploadState(isUploading: false, progress: 1.0, statusText: '');
+        } catch (e) {
+          debugPrint("Retry image error: $e");
+          _setUploadState(isUploading: false);
+          await _chatService.markMessageFailed(connectionId, messageId);
+        }
+      }());
+    } else if (msg.type == DirectMessageType.video) {
+      final rawFile = File(msg.localFilePath!);
+      _setUploadState(
+        isUploading: true,
+        progress: 0.20,
+        statusText: 'Retrying video upload...',
+      );
+
+      unawaited(() async {
+        try {
+          final compResult = await MediaCompressorService.compressVideo(
+            inputFile: rawFile,
+          );
+          final vidFile = compResult.compressedFile ?? rawFile;
+          final videoBytes = await vidFile.readAsBytes();
+
+          _setUploadState(
+            isUploading: true,
+            progress: 0.60,
+            statusText: 'Uploading video...',
+          );
+
+          final r2Result = await ChatR2StorageService.uploadChatMedia(
+            bytes: videoBytes,
+            fileName: "vid_${DateTime.now().millisecondsSinceEpoch}.mp4",
+          );
+
+          if (!r2Result.success || r2Result.url == null || r2Result.url!.isEmpty) {
+            _setUploadState(isUploading: false);
+            await _chatService.markMessageFailed(connectionId, messageId);
+            return;
+          }
+
+          Uint8List? thumbBytes = compResult.thumbnailBytes;
+          if (thumbBytes == null) {
+            final tPath = await VideoThumbnailService.instance.getThumbnail(rawFile.path);
+            if (tPath != null && File(tPath).existsSync()) {
+              thumbBytes = await File(tPath).readAsBytes();
+            }
+          }
+
+          String microThumb = '';
+          if (thumbBytes != null && thumbBytes.isNotEmpty) {
+            try {
+              final tiny = await FlutterImageCompress.compressWithList(
+                thumbBytes,
+                minWidth: 60,
+                minHeight: 60,
+                quality: 25,
+                format: CompressFormat.jpeg,
+              );
+              if (tiny.isNotEmpty && tiny.length < 15000) {
+                microThumb = base64Encode(tiny);
+              }
+            } catch (_) {}
+          }
+
+          await _chatService.finalizeMediaMessage(
+            connectionId: connectionId,
+            messageId: messageId,
+            mediaUrl: r2Result.url,
+            localFilePath: msg.localFilePath!,
+            fileSizeBytes: compResult.fileSizeBytes > 0 ? compResult.fileSizeBytes : videoBytes.length,
+            extraData: {
+              'durationSeconds': compResult.durationSeconds,
+              if (microThumb.isNotEmpty) 'thumb': microThumb,
+            },
+          );
+
+          _setUploadState(isUploading: false, progress: 1.0, statusText: '');
+        } catch (e) {
+          debugPrint("Retry video error: $e");
+          _setUploadState(isUploading: false);
+          await _chatService.markMessageFailed(connectionId, messageId);
+        }
+      }());
     }
   }
 

@@ -1,25 +1,31 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../models/album_model.dart';
 import '../../models/link_model.dart';
 import '../../providers/album_provider.dart';
+import '../../providers/link_provider.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/cloudflare_db_service.dart';
 import '../../utils/constants.dart';
 import '../../widgets/album_card.dart';
 import '../../widgets/link_card.dart';
+import '../../widgets/edit_profile_dialog.dart';
 import '../../utils/responsive_util.dart';
 
 class PublicProfileScreen extends StatefulWidget {
   final String userId;
   final String userName;
   final String userAvatar;
+  final List<LinkModel>? initialLinks;
 
   const PublicProfileScreen({
     super.key,
     required this.userId,
     required this.userName,
     required this.userAvatar,
+    this.initialLinks,
   });
 
   static void open(
@@ -27,6 +33,7 @@ class PublicProfileScreen extends StatefulWidget {
     required String userId,
     required String userName,
     required String userAvatar,
+    List<LinkModel>? initialLinks,
   }) {
     if (userId.isEmpty && userName.isEmpty) return;
     Navigator.push(
@@ -36,6 +43,7 @@ class PublicProfileScreen extends StatefulWidget {
           userId: userId,
           userName: userName,
           userAvatar: userAvatar,
+          initialLinks: initialLinks,
         ),
       ),
     );
@@ -48,17 +56,33 @@ class PublicProfileScreen extends StatefulWidget {
 class _PublicProfileScreenState extends State<PublicProfileScreen> {
   final CloudflareDbService _dbService = CloudflareDbService.instance;
   int _selectedTab = 0;
+  bool _hasUserSwitchedTab = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Default to All Media tab if opening with existing video links so content is instantly shown
+    if (widget.initialLinks != null && widget.initialLinks!.isNotEmpty) {
+      _selectedTab = 1;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = context.watch<ThemeProvider>();
     final albumProvider = context.watch<AlbumProvider>();
+    final linkProvider = context.watch<LinkProvider>();
+    final currentUserId = context.watch<AuthProvider>().userModel.uid;
+    final bool isMyProfile = widget.userId.isNotEmpty && widget.userId == currentUserId;
 
     // 1. Get user's public albums (deduplicated by album ID)
     final Map<String, AlbumModel> albumMap = {};
     for (final a in [...albumProvider.rootPublicAlbums, ...albumProvider.userAlbums]) {
       final matchesUser = (widget.userId.isNotEmpty && a.userId == widget.userId) ||
-          (widget.userName.isNotEmpty && a.userName.toLowerCase() == widget.userName.toLowerCase());
+          (widget.userName.isNotEmpty &&
+              widget.userName.toLowerCase() != "anonymous" &&
+              widget.userName.toLowerCase() != "creator" &&
+              a.userName.toLowerCase() == widget.userName.toLowerCase());
       if (matchesUser && (a.isPublic || a.isPaid)) {
         albumMap[a.id] = a;
       }
@@ -83,12 +107,57 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
           ),
         ),
         centerTitle: true,
+        actions: [
+          if (isMyProfile)
+            IconButton(
+              icon: Icon(Icons.edit_outlined, color: AppColors.textPrimary),
+              tooltip: "Edit Profile",
+              onPressed: () => showEditProfileDialog(context),
+            ),
+          IconButton(
+            icon: Icon(Icons.share_outlined, color: AppColors.textPrimary),
+            tooltip: "Share Profile",
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: "Check out ${widget.userName}'s profile!"));
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text("Profile link copied for ${widget.userName}"),
+                  behavior: SnackBarBehavior.floating,
+                  backgroundColor: AppColors.surface,
+                ),
+              );
+            },
+          ),
+        ],
       ),
       body: StreamBuilder<List<LinkModel>>(
-        stream: _dbService.getUserUploadedLinksStream(widget.userId),
+        stream: widget.userId.isNotEmpty
+            ? _dbService.getUserUploadedLinksStream(widget.userId)
+            : Stream.value([]),
         builder: (context, snapshot) {
           final List<LinkModel> uploadedLinks = snapshot.data ?? [];
           final Map<String, LinkModel> linkMap = {};
+
+          // Priority 1: Direct initial links passed from current player/playlist
+          if (widget.initialLinks != null) {
+            for (final l in widget.initialLinks!) {
+              linkMap[l.id] = l;
+            }
+          }
+
+          // Priority 2: In-memory cached public & uploaded links matching this creator
+          for (final l in [...linkProvider.publicLinks, ...linkProvider.uploadedLinks]) {
+            final matchesUser = (widget.userId.isNotEmpty && l.userId == widget.userId) ||
+                (widget.userName.isNotEmpty &&
+                    widget.userName.toLowerCase() != "anonymous" &&
+                    widget.userName.toLowerCase() != "creator" &&
+                    l.userName.toLowerCase() == widget.userName.toLowerCase());
+            if (matchesUser) {
+              linkMap[l.id] = l;
+            }
+          }
+
+          // Priority 3: Server streamed fresh links
           for (final l in uploadedLinks) {
             if (l.isPublic) {
               linkMap[l.id] = l;
@@ -99,6 +168,12 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
           final int videoCount = userPublicLinks.where((l) => !l.isImage).length;
           final int photoCount = userPublicLinks.where((l) => l.isImage).length;
           final int albumCount = userPublicAlbums.length;
+
+          // Smart auto-tab: If user hasn't tapped tabs yet, and no albums exist but media does, show All Media!
+          int activeTab = _selectedTab;
+          if (!_hasUserSwitchedTab && albumCount == 0 && userPublicLinks.isNotEmpty && activeTab == 0) {
+            activeTab = 1;
+          }
 
           return CustomScrollView(
             physics: const BouncingScrollPhysics(),
@@ -236,13 +311,13 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                         physics: const BouncingScrollPhysics(),
                         child: Row(
                           children: [
-                            _tabButton(0, "Collections ($albumCount)", Icons.folder_copy_rounded),
+                            _tabButton(0, "Collections ($albumCount)", Icons.folder_copy_rounded, activeTab),
                             const SizedBox(width: 8),
-                            _tabButton(1, "All Media (${userPublicLinks.length})", Icons.grid_view_rounded),
+                            _tabButton(1, "All Media (${userPublicLinks.length})", Icons.grid_view_rounded, activeTab),
                             const SizedBox(width: 8),
-                            _tabButton(2, "Videos ($videoCount)", Icons.movie_creation_rounded),
+                            _tabButton(2, "Videos ($videoCount)", Icons.movie_creation_rounded, activeTab),
                             const SizedBox(width: 8),
-                            _tabButton(3, "Photos ($photoCount)", Icons.photo_library_rounded),
+                            _tabButton(3, "Photos ($photoCount)", Icons.photo_library_rounded, activeTab),
                           ],
                         ),
                       ),
@@ -252,7 +327,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
               ),
 
               // ── Tab Content Grid ──────────────────────────────────────────
-              if (_selectedTab == 0)
+              if (activeTab == 0)
                 userPublicAlbums.isEmpty
                     ? SliverFillRemaining(
                         hasScrollBody: false,
@@ -280,9 +355,9 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                 Builder(
                   builder: (context) {
                     List<LinkModel> filteredMedia = userPublicLinks;
-                    if (_selectedTab == 2) {
+                    if (activeTab == 2) {
                       filteredMedia = userPublicLinks.where((l) => !l.isImage).toList();
-                    } else if (_selectedTab == 3) {
+                    } else if (activeTab == 3) {
                       filteredMedia = userPublicLinks.where((l) => l.isImage).toList();
                     }
 
@@ -309,7 +384,12 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                           delegate: SliverChildBuilderDelegate(
                             (context, index) {
                               final link = filteredMedia[index];
-                              return LinkCard(link: link, inGrid: true);
+                              return LinkCard(
+                                link: link,
+                                inGrid: true,
+                                playlist: filteredMedia,
+                                playlistIndex: index,
+                              );
                             },
                             childCount: filteredMedia.length,
                           ),
@@ -325,7 +405,12 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                             final link = filteredMedia[index];
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 12),
-                              child: LinkCard(link: link),
+                              child: LinkCard(
+                                link: link,
+                                inGrid: false,
+                                playlist: filteredMedia,
+                                playlistIndex: index,
+                              ),
                             );
                           },
                           childCount: filteredMedia.length,
@@ -381,10 +466,13 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
     );
   }
 
-  Widget _tabButton(int index, String label, IconData icon) {
-    final isSelected = _selectedTab == index;
+  Widget _tabButton(int index, String label, IconData icon, int activeTab) {
+    final isSelected = activeTab == index;
     return GestureDetector(
-      onTap: () => setState(() => _selectedTab = index),
+      onTap: () => setState(() {
+        _hasUserSwitchedTab = true;
+        _selectedTab = index;
+      }),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/link_model.dart';
@@ -92,6 +93,8 @@ class WatchHistoryService {
 
   // Synchronous in-memory RAM cache
   static final Map<String, WatchEntry> _memoryCache = {};
+  static List<WatchEntry>? _cachedEntriesList;
+  static Timer? _debounceTimer;
   static bool _isLoaded = false;
 
   static void _updateCache(WatchEntry entry) {
@@ -121,7 +124,19 @@ class WatchHistoryService {
     return null;
   }
 
-  /// Save exact video watch position and total duration in milliseconds
+  /// Immediately flush any pending debounced entries to SharedPreferences disk storage
+  static Future<void> flushPending() async {
+    _debounceTimer?.cancel();
+    _debounceTimer = null;
+    if (_cachedEntriesList == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final trimmed = _cachedEntriesList!.take(_maxEntries).toList();
+      await prefs.setString(_key, jsonEncode(trimmed.map((e) => e.toJson()).toList()));
+    } catch (_) {}
+  }
+
+  /// Save exact video watch position and total duration in milliseconds (lightning-fast RAM first)
   static Future<void> savePosition(
     String linkId,
     int positionMs, {
@@ -159,25 +174,25 @@ class WatchHistoryService {
       isTemp: isTemp,
       isPublic: finalIsPublic,
     );
+
+    // 1. Instant RAM Map update (O(1) - Zero UI lag)
     _updateCache(quickEntry);
 
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_key);
-    final List<WatchEntry> entries = raw != null
-        ? (jsonDecode(raw) as List)
-            .map((e) => WatchEntry.fromJson(e as Map<String, dynamic>))
-            .toList()
-        : [];
-
-    entries.removeWhere((e) =>
+    // 2. RAM List update
+    if (_cachedEntriesList == null) {
+      await loadAll();
+    }
+    _cachedEntriesList ??= [];
+    _cachedEntriesList!.removeWhere((e) =>
         (effectiveId.isNotEmpty && e.linkId == effectiveId) ||
         (finalUrl.isNotEmpty && e.originalUrl == finalUrl));
+    _cachedEntriesList!.insert(0, quickEntry);
 
-    entries.insert(0, quickEntry);
-    _updateCache(quickEntry);
-
-    final trimmed = entries.take(_maxEntries).toList();
-    await prefs.setString(_key, jsonEncode(trimmed.map((e) => e.toJson()).toList()));
+    // 3. Debounced disk flush (saves every 5s or on flushPending, avoids UI thread stalls)
+    _debounceTimer?.cancel();
+    _debounceTimer = Timer(const Duration(seconds: 5), () {
+      flushPending();
+    });
   }
 
   /// Get last saved watch position in milliseconds
@@ -263,6 +278,7 @@ class WatchHistoryService {
     for (final item in list) {
       _updateCache(item);
     }
+    _cachedEntriesList = list;
     _isLoaded = true;
     return list;
   }

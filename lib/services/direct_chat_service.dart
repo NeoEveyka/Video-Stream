@@ -645,7 +645,31 @@ class DirectChatService {
     // 5. Trigger notification for incoming message when user is not viewing chat
     if (isFromOther && !isViewing) {
       final senderName = msg.senderName.isNotEmpty ? msg.senderName : 'Friend';
-      final displayBody = displayMsg.text.isNotEmpty ? displayMsg.text : 'Sent a message';
+      var displayBody = displayMsg.text.isNotEmpty ? displayMsg.text : '';
+      if (displayBody.isEmpty) {
+        switch (msg.type) {
+          case DirectMessageType.image:
+            displayBody = '📷 Photo';
+            break;
+          case DirectMessageType.video:
+            displayBody = '🎥 Video';
+            break;
+          case DirectMessageType.audio:
+            displayBody = '🎤 Audio';
+            break;
+          case DirectMessageType.linkShare:
+            displayBody = '🔗 Link';
+            break;
+          case DirectMessageType.watchPartyInvite:
+            displayBody = '🍿 Watch Party';
+            break;
+          case DirectMessageType.callLog:
+            displayBody = '📞 Call';
+            break;
+          default:
+            displayBody = 'Sent a message';
+        }
+      }
       unawaited(AppNotificationService.showMessageNotification(
         connectionId: chatId,
         messageId: msg.id,
@@ -655,6 +679,8 @@ class DirectChatService {
         senderPhoto: msg.senderPhoto,
         originalTimestamp: msg.createdAt,
       ));
+    } else if (isViewing) {
+      unawaited(AppNotificationService.clearChatNotification(chatId));
     }
 
     // 6. Update connection preview, unread counts, and ensure connection exists in conversation list
@@ -1727,6 +1753,13 @@ class DirectChatService {
     DateTime? expiresAt,
     Map<String, dynamic>? extraData,
   }) async {
+    // 🛡️ CRITICAL GUARD: Media MUST only be sent if upload to R2 was successful and mediaUrl is non-empty!
+    if (mediaUrl == null || mediaUrl.trim().isEmpty) {
+      debugPrint("❌ finalizeMediaMessage: mediaUrl is null or empty. Upload not complete! Marking message failed.");
+      await markMessageFailed(connectionId, messageId);
+      return;
+    }
+
     final messages = _chatMemoryCache[connectionId] ?? await _getOrLoadMessages(connectionId);
     final idx = messages.indexWhere((m) => m.id == messageId);
     if (idx < 0) return;
@@ -1800,6 +1833,46 @@ class DirectChatService {
       );
     } catch (e) {
       debugPrint("Finalize media message transmission error: $e");
+    }
+  }
+
+  /// Mark an optimistic media message as failed if upload or processing fails
+  Future<void> markMessageFailed(String connectionId, String messageId) async {
+    final messages = _chatMemoryCache[connectionId] ?? await _getOrLoadMessages(connectionId);
+    final idx = messages.indexWhere((m) => m.id == messageId);
+    if (idx < 0) return;
+
+    final existing = messages[idx];
+    final failedMsg = existing.copyWith(
+      status: MessageDeliveryStatus.failed,
+    );
+
+    messages[idx] = failedMsg;
+    _chatMemoryCache[connectionId] = messages;
+    _getChatController(connectionId).add(List.from(messages));
+    _updateConnectionWithLastMessage(connectionId, failedMsg);
+
+    // Save failed status to local cache so user sees it persistently
+    await ChatLocalStorageService.cacheMessagesLocally(
+      chatId: connectionId,
+      messages: messages,
+    );
+  }
+
+  /// Update an existing optimistic message (e.g. on retry or state reset)
+  Future<void> updateOptimisticMessage(String connectionId, DirectChatMessageModel updatedMsg) async {
+    final messages = _chatMemoryCache[connectionId] ?? await _getOrLoadMessages(connectionId);
+    final idx = messages.indexWhere((m) => m.id == updatedMsg.id);
+    if (idx >= 0) {
+      messages[idx] = updatedMsg;
+      _chatMemoryCache[connectionId] = messages;
+      _getChatController(connectionId).add(List.from(messages));
+      _updateConnectionWithLastMessage(connectionId, updatedMsg);
+
+      await ChatLocalStorageService.cacheMessagesLocally(
+        chatId: connectionId,
+        messages: messages,
+      );
     }
   }
 
@@ -2111,6 +2184,9 @@ class DirectChatService {
     if (currentUserId.isNotEmpty && hadUnread) {
       unawaited(_backupConnectionsToCloud(currentUserId));
     }
+
+    // Clear any active notifications and conversation history for this chat
+    unawaited(AppNotificationService.clearChatNotification(targetConnId));
 
     return true;
   }
@@ -2532,12 +2608,14 @@ class DirectChatService {
         }
 
         // Update in-memory singleton cache and controller if active
-        if (instance._chatMemoryCache.containsKey(canonicalChatId)) {
-          final memList = instance._chatMemoryCache[canonicalChatId] ?? [];
-          if (!memList.any((m) => m.id == localClearMsg.id)) {
-            memList.add(localClearMsg);
-            instance._chatMemoryCache[canonicalChatId] = memList;
-            instance._getChatController(canonicalChatId).add(List.from(memList));
+        for (final k in [canonicalChatId, connectionId]) {
+          if (k.isNotEmpty && instance._chatMemoryCache.containsKey(k)) {
+            final memList = instance._chatMemoryCache[k] ?? [];
+            if (!memList.any((m) => m.id == localClearMsg.id)) {
+              memList.add(localClearMsg);
+              instance._chatMemoryCache[k] = memList;
+              instance._getChatController(k).add(List.from(memList));
+            }
           }
         }
         unawaited(instance._updateConnectionWithLastMessage(canonicalChatId, localClearMsg));

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -95,6 +96,19 @@ class RecentStreamService {
 
   // In-memory cache for ultra fast reads
   static List<RecentStreamItem>? _cachedItems;
+  static Timer? _persistDebounceTimer;
+
+  /// Immediately flush any pending debounced items to SharedPreferences
+  static Future<void> flushPending() async {
+    _persistDebounceTimer?.cancel();
+    _persistDebounceTimer = null;
+    if (_cachedItems == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final strList = _cachedItems!.map((i) => jsonEncode(i.toJson())).toList();
+      await prefs.setStringList(_key, strList);
+    } catch (_) {}
+  }
 
   /// Load all recent stream items from phone storage (most recent first)
   static Future<List<RecentStreamItem>> getRecentStreamItems() async {
@@ -161,7 +175,7 @@ class RecentStreamService {
     }
   }
 
-  /// Update playback position & total duration for a stream URL
+  /// Update playback position & total duration for a stream URL (zero UI lag, RAM first + debounced disk write)
   static Future<void> updatePlaybackPosition(
     String url,
     int positionMs,
@@ -184,7 +198,12 @@ class RecentStreamService {
         );
         items[idx] = updated;
         _cachedItems = items;
-        await _persistItems(items);
+
+        // Debounce disk serialization by 5s to keep UI 100% stutter-free
+        _persistDebounceTimer?.cancel();
+        _persistDebounceTimer = Timer(const Duration(seconds: 5), () {
+          flushPending();
+        });
       }
     } catch (e) {
       debugPrint("RecentStreamService updatePlaybackPosition error: $e");

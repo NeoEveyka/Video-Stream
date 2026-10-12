@@ -15,6 +15,7 @@ enum MessageDeliveryStatus {
   sent,
   delivered,
   read,
+  failed,
 }
 
 class DirectChatMessageModel {
@@ -206,6 +207,8 @@ class DirectChatMessageModel {
           return MessageDeliveryStatus.delivered;
         case 'read':
           return MessageDeliveryStatus.read;
+        case 'failed':
+          return MessageDeliveryStatus.failed;
         default:
           return MessageDeliveryStatus.sent;
       }

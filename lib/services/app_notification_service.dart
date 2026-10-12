@@ -14,8 +14,51 @@ import '../services/direct_call_service.dart';
 import '../services/direct_chat_service.dart';
 import '../services/go_relay_service.dart';
 import '../services/cloudflare_db_service.dart';
+import '../services/chat_encryption_service.dart';
 import '../models/direct_chat_message_model.dart';
 import '../models/direct_connection_model.dart';
+
+/// Internal data model for persistent notification conversation history (WhatsApp style bundling)
+class _NotificationHistoryItem {
+  final String text;
+  final int timestamp;
+  final bool isMe;
+  final String? messageId;
+  final String? senderName;
+  final String? status; // 'sending', 'sent', 'failed'
+
+  _NotificationHistoryItem({
+    required this.text,
+    required this.timestamp,
+    required this.isMe,
+    this.messageId,
+    this.senderName,
+    this.status,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'text': text,
+        'ts': timestamp,
+        'me': isMe,
+        if (messageId != null) 'id': messageId,
+        if (senderName != null) 'name': senderName,
+        if (status != null) 'st': status,
+      };
+
+  factory _NotificationHistoryItem.fromJson(Map<String, dynamic> json) {
+    return _NotificationHistoryItem(
+      text: json['text']?.toString() ?? '',
+      timestamp: json['ts'] is int
+          ? json['ts'] as int
+          : (int.tryParse(json['ts']?.toString() ?? '') ??
+              DateTime.now().millisecondsSinceEpoch),
+      isMe: json['me'] == true,
+      messageId: json['id']?.toString(),
+      senderName: json['name']?.toString(),
+      status: json['st']?.toString(),
+    );
+  }
+}
 
 /// Top-level background entrypoint for Android notification actions (Reply, Mark Read, Call)
 @pragma('vm:entry-point')
@@ -342,10 +385,30 @@ class AppNotificationService {
             data['sender_id']?.toString() ??
             data['fromId']?.toString() ??
             '';
-        final messageText = data['text']?.toString() ??
-            data['body']?.toString() ??
-            message.notification?.body ??
-            'Sent a message';
+        String messageText = data['previewText']?.toString() ?? '';
+        if (messageText.isEmpty) {
+          final rawText = data['text']?.toString() ??
+              data['body']?.toString() ??
+              message.notification?.body ??
+              '';
+          if (rawText.isNotEmpty && connectionId.isNotEmpty) {
+            messageText = ChatEncryptionService.decryptText(rawText, connectionId);
+          } else {
+            messageText = rawText;
+          }
+        }
+        if (messageText.isEmpty) {
+          final mType = data['type']?.toString() ?? data['messageType']?.toString() ?? '';
+          if (mType == 'image') {
+            messageText = '📷 Photo';
+          } else if (mType == 'video') {
+            messageText = '🎥 Video';
+          } else if (mType == 'audio') {
+            messageText = '🎤 Audio';
+          } else {
+            messageText = 'Sent a message';
+          }
+        }
         final senderPhoto = data['senderPhoto']?.toString();
 
         // Extract original timestamp from FCM data (sender's actual send time)
@@ -466,16 +529,18 @@ class AppNotificationService {
     try {
       final data = jsonDecode(payloadStr) as Map<String, dynamic>;
 
-      // ── 1. INLINE QUICK REPLY (Instant WhatsApp / Telegram Style) ─────────
+      // ── 1. INLINE QUICK REPLY (Systematic & Logical WhatsApp Style) ─────────
       final isInlineReply = (actionId == actionReplyId) ||
           (input != null && input.trim().isNotEmpty);
 
       if (isInlineReply) {
         if (input != null && input.trim().isNotEmpty) {
-          final connectionId = data['connectionId']?.toString() ??
+          final replyText = input.trim();
+          final rawConnectionId = data['connectionId']?.toString() ??
               data['chatId']?.toString() ??
               data['chat_id']?.toString() ??
               '';
+          final normChatId = normalizeChatId(rawConnectionId);
           final senderId = data['senderId']?.toString() ??
               data['sender_id']?.toString() ??
               data['targetUserId']?.toString() ??
@@ -483,42 +548,62 @@ class AppNotificationService {
           final senderName = data['senderName']?.toString() ??
               data['title']?.toString() ??
               'Friend';
-          final notificationId = response.id ?? (connectionId.hashCode.abs() % 100000);
+          final notificationId = response.id ?? getChatNotificationId(normChatId);
 
-          if (connectionId.isNotEmpty) {
+          if (normChatId.isNotEmpty) {
+            final replyMsgId = "reply_${DateTime.now().millisecondsSinceEpoch}";
             try {
-              // ⏳ WhatsApp Style: Show instant sending feedback on notification
-              await showSendingReplyNotification(
+              // 1. WhatsApp Style: Append reply to conversation history with 'sending' indicator
+              final history = await _loadNotificationHistory(normChatId);
+              history.add(_NotificationHistoryItem(
+                text: replyText,
+                timestamp: DateTime.now().millisecondsSinceEpoch,
+                isMe: true,
+                messageId: replyMsgId,
+                status: 'sending',
+              ));
+              await _saveNotificationHistory(normChatId, history);
+
+              // 2. Immediately re-render notification to display user's outgoing reply in thread
+              await _showConversationNotification(
                 notificationId: notificationId,
-                connectionId: connectionId,
+                connectionId: normChatId,
                 senderName: senderName,
-                replyText: input.trim(),
+                senderId: senderId,
+                history: history,
               );
 
-              // 🚀 1. Dispatch encrypted message over WebSocket + Cloudflare D1
+              // 3. Fast Dual Dispatch (WebSocket Relay + Cloudflare D1 Serverless)
               final success = await DirectChatService.sendQuickReplyFromNotification(
-                connectionId: connectionId,
-                replyText: input.trim(),
+                connectionId: normChatId,
+                replyText: replyText,
                 targetUserId: senderId,
               );
 
-              if (success) {
-                // ✨ 2. Instant sent checkmark feedback on notification & auto-dismiss
-                await showReplySentNotification(
-                  notificationId: notificationId,
-                  connectionId: connectionId,
-                  senderName: senderName,
-                  replyText: input.trim(),
+              // 4. Update reply status to 'sent' or 'failed'
+              final updatedHistory = await _loadNotificationHistory(normChatId);
+              final itemIdx = updatedHistory.indexWhere((i) => i.messageId == replyMsgId);
+              if (itemIdx >= 0) {
+                updatedHistory[itemIdx] = _NotificationHistoryItem(
+                  text: replyText,
+                  timestamp: updatedHistory[itemIdx].timestamp,
+                  isMe: true,
+                  messageId: replyMsgId,
+                  status: success ? 'sent' : 'failed',
                 );
-              } else {
-                debugPrint("❌ Quick reply returned false from service");
-                await _notificationsPlugin.cancel(notificationId);
+                await _saveNotificationHistory(normChatId, updatedHistory);
               }
+
+              // 5. Update notification with verified final state
+              await _showConversationNotification(
+                notificationId: notificationId,
+                connectionId: normChatId,
+                senderName: senderName,
+                senderId: senderId,
+                history: updatedHistory,
+              );
             } catch (e) {
               debugPrint("Quick reply dispatch error: $e");
-              try {
-                await _notificationsPlugin.cancel(notificationId);
-              } catch (_) {}
             }
           } else {
             debugPrint("⚠️ Inline reply skipped: connectionId is empty in payload");
@@ -533,12 +618,9 @@ class AppNotificationService {
         final connectionId = data['connectionId']?.toString() ?? '';
         if (connectionId.isNotEmpty) {
           await DirectChatService.markChatAsReadFromNotification(connectionId);
-        }
-        if (response.id != null) {
+          await clearChatNotification(connectionId);
+        } else if (response.id != null) {
           await _notificationsPlugin.cancel(response.id!);
-        } else {
-          final nId = connectionId.hashCode.abs() % 100000;
-          await _notificationsPlugin.cancel(nId);
         }
       }
       // ── 3. CALL ANSWER ACTION ──────────────────────────────────────────────
@@ -589,123 +671,177 @@ class AppNotificationService {
     await CloudMessagingFramework.syncDeviceToken(userId);
   }
 
-  /// ⏳ WhatsApp Style: Show sending loading progress state on notification when user sends reply
-  static Future<void> showSendingReplyNotification({
-    required int notificationId,
-    required String connectionId,
-    required String senderName,
-    required String replyText,
-  }) async {
-    if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
+  // ── WhatsApp Conversation History Management ──────────────────────────────
+  static String normalizeChatId(String connectionId) {
+    if (connectionId.isEmpty) return '';
+    final parts = connectionId.split('_');
+    if (parts.length == 2 && parts[0].isNotEmpty && parts[1].isNotEmpty) {
+      return DirectConnectionModel.getCanonicalId(parts[0], parts[1]);
+    }
+    return connectionId;
+  }
+
+  static int getChatNotificationId(String connectionId) {
+    final norm = normalizeChatId(connectionId);
+    return norm.hashCode.abs() % 100000;
+  }
+
+  static Future<List<_NotificationHistoryItem>> _loadNotificationHistory(String connectionId) async {
+    final norm = normalizeChatId(connectionId);
+    if (norm.isEmpty) return [];
     try {
-      final String displayTitle = senderName.isNotEmpty ? senderName : "EV";
-      final person = Person(
-        name: displayTitle,
-        key: connectionId,
-      );
-
-      final messagingStyleInfo = MessagingStyleInformation(
-        person,
-        conversationTitle: displayTitle,
-        groupConversation: false,
-        messages: [
-          Message(
-            "⏳ $replyText",
-            DateTime.now(),
-            null, // from current user
-          ),
-        ],
-      );
-
-      final androidDetails = AndroidNotificationDetails(
-        chatChannelId,
-        chatChannelName,
-        channelDescription: chatChannelDescription,
-        importance: Importance.low,
-        priority: Priority.low,
-        category: AndroidNotificationCategory.message,
-        styleInformation: messagingStyleInfo,
-        playSound: false,
-        enableVibration: false,
-        ongoing: false,
-        autoCancel: true,
-        icon: '@mipmap/launcher_icon',
-      );
-
-      await _notificationsPlugin.show(
-        notificationId,
-        displayTitle,
-        "Sending reply...",
-        NotificationDetails(android: androidDetails),
-      );
+      final sp = await SharedPreferences.getInstance();
+      await sp.reload();
+      final key = 'notif_conv_history_$norm';
+      final jsonStr = sp.getString(key);
+      if (jsonStr != null && jsonStr.isNotEmpty) {
+        final List<dynamic> list = jsonDecode(jsonStr);
+        return list
+            .map((item) => _NotificationHistoryItem.fromJson(Map<String, dynamic>.from(item)))
+            .where((item) => item.text.trim().isNotEmpty)
+            .toList();
+      }
     } catch (e) {
-      debugPrint("showSendingReplyNotification error: $e");
+      debugPrint("Error loading notification history: $e");
+    }
+    return [];
+  }
+
+  static Future<void> _saveNotificationHistory(String connectionId, List<_NotificationHistoryItem> items) async {
+    final norm = normalizeChatId(connectionId);
+    if (norm.isEmpty) return;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final key = 'notif_conv_history_$norm';
+      // Keep at most 20 recent messages for notification performance & Android binder size limit
+      final toSave = items.length > 20 ? items.sublist(items.length - 20) : items;
+      final jsonStr = jsonEncode(toSave.map((i) => i.toJson()).toList());
+      await sp.setString(key, jsonStr);
+    } catch (e) {
+      debugPrint("Error saving notification history: $e");
     }
   }
 
-  /// ✨ WhatsApp Style: Show sent confirmation checkmark state before auto-dismissing
-  static Future<void> showReplySentNotification({
+  /// Clear active notification and its conversation history for a specific chat
+  static Future<void> clearChatNotification(String connectionId) async {
+    if (connectionId.isEmpty) return;
+    try {
+      final norm = normalizeChatId(connectionId);
+      final notificationId = getChatNotificationId(norm);
+      await _notificationsPlugin.cancel(notificationId);
+
+      final sp = await SharedPreferences.getInstance();
+      await sp.remove('notif_conv_history_$norm');
+      if (connectionId != norm) {
+        await sp.remove('notif_conv_history_$connectionId');
+        await _notificationsPlugin.cancel(connectionId.hashCode.abs() % 100000);
+      }
+    } catch (_) {}
+  }
+
+  /// Render or update conversation notification with full message thread (WhatsApp style)
+  static Future<void> _showConversationNotification({
     required int notificationId,
     required String connectionId,
     required String senderName,
-    required String replyText,
+    required String senderId,
+    required List<_NotificationHistoryItem> history,
   }) async {
     if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
     try {
-      await init();
-      final String displayTitle = senderName.isNotEmpty ? senderName : "EV";
+      final String displayTitle = senderName.isNotEmpty ? senderName : "Friend";
       final person = Person(
         name: displayTitle,
-        key: connectionId,
+        key: senderId.isNotEmpty ? senderId : connectionId,
       );
+
+      final List<Message> messagingItems = history.map((item) {
+        final time = DateTime.fromMillisecondsSinceEpoch(item.timestamp);
+        if (item.isMe) {
+          final prefix = item.status == 'failed'
+              ? '⚠️ '
+              : (item.status == 'sending' ? '⏳ ' : '');
+          return Message(
+            '$prefix${item.text}',
+            time,
+            null, // null indicates local user in Android MessagingStyle
+          );
+        } else {
+          return Message(
+            item.text,
+            time,
+            person,
+          );
+        }
+      }).toList();
 
       final messagingStyleInfo = MessagingStyleInformation(
         person,
-        conversationTitle: displayTitle,
+        conversationTitle: null,
         groupConversation: false,
-        messages: [
-          Message(
-            "✓ $replyText",
-            DateTime.now(),
-            null, // from current user
-          ),
-        ],
+        messages: messagingItems,
       );
 
       final androidDetails = AndroidNotificationDetails(
         chatChannelId,
         chatChannelName,
         channelDescription: chatChannelDescription,
-        importance: Importance.low,
-        priority: Priority.low,
+        importance: Importance.high,
+        priority: Priority.high,
         category: AndroidNotificationCategory.message,
         styleInformation: messagingStyleInfo,
         playSound: false,
         enableVibration: false,
         ongoing: false,
         autoCancel: true,
+        groupKey: 'com.linkstream.chat_messages',
         icon: '@mipmap/launcher_icon',
+        actions: <AndroidNotificationAction>[
+          const AndroidNotificationAction(
+            actionReplyId,
+            'Reply',
+            icon: DrawableResourceAndroidBitmap('@mipmap/launcher_icon'),
+            inputs: <AndroidNotificationActionInput>[
+              AndroidNotificationActionInput(
+                label: 'Type a reply...',
+                allowFreeFormInput: true,
+              ),
+            ],
+            allowGeneratedReplies: true,
+            cancelNotification: false,
+            showsUserInterface: false,
+          ),
+          const AndroidNotificationAction(
+            actionMarkReadId,
+            'Mark as read',
+            cancelNotification: true,
+            showsUserInterface: false,
+          ),
+        ],
       );
 
-      await _notificationsPlugin.show(
-        notificationId,
-        displayTitle,
-        "Reply sent",
-        NotificationDetails(android: androidDetails),
-      );
-
-      // Auto dismiss after 1.0 second like WhatsApp
-      Future.delayed(const Duration(milliseconds: 1000), () async {
-        try {
-          await _notificationsPlugin.cancel(notificationId);
-        } catch (_) {}
+      final payload = jsonEncode({
+        'type': 'chat',
+        'connectionId': connectionId,
+        'chatId': connectionId,
+        'senderId': senderId,
+        'targetUserId': senderId,
+        'senderName': displayTitle,
       });
+
+      await _notificationsPlugin.show(
+        notificationId,
+        displayTitle,
+        history.isNotEmpty ? history.last.text : displayTitle,
+        NotificationDetails(android: androidDetails),
+        payload: payload,
+      );
     } catch (e) {
-      debugPrint("showReplySentNotification error: $e");
+      debugPrint("_showConversationNotification error: $e");
     }
   }
 
-  /// Show Phone System Notification for Incoming Chat Message with Inline Quick Reply
+  /// Show Phone System Notification for Incoming Chat Message with Inline Quick Reply (WhatsApp Style Threading)
   static Future<void> showMessageNotification({
     required String connectionId,
     String? messageId,
@@ -732,9 +868,10 @@ class AppNotificationService {
     }
 
     try {
-      final int notificationId = connectionId.hashCode.abs() % 100000;
+      final normChatId = normalizeChatId(connectionId);
+      final int notificationId = getChatNotificationId(normChatId);
       final String displayTitle =
-          senderName.isNotEmpty ? senderName : "EV Friend";
+          senderName.isNotEmpty ? senderName : "Friend";
       // Skip empty or whitespace-only messages (guard against ghost notifications)
       final trimmedBody = messageText.trim();
       if (trimmedBody.isEmpty) return;
@@ -756,24 +893,57 @@ class AppNotificationService {
 
       final person = Person(
         name: displayTitle,
-        key: resolvedSenderId.isNotEmpty ? resolvedSenderId : connectionId,
+        key: resolvedSenderId.isNotEmpty ? resolvedSenderId : normChatId,
       );
 
-      // Use original message send timestamp so notification shows correct time
-      // (e.g. sender sent at 9:45 AM while receiver was offline → shows 9:45 AM)
       final msgTime = originalTimestamp ?? DateTime.now();
+
+      // ── WhatsApp Multiple Message Bundling ────────────────────────────────
+      // Load accumulated message history for this conversation
+      final history = await _loadNotificationHistory(normChatId);
+
+      // Avoid duplicate insertion in conversation history
+      final isAlreadyPresent = messageId != null &&
+          messageId.isNotEmpty &&
+          history.any((item) => item.messageId == messageId);
+
+      if (!isAlreadyPresent) {
+        history.add(_NotificationHistoryItem(
+          text: displayBody,
+          timestamp: msgTime.millisecondsSinceEpoch,
+          isMe: false,
+          messageId: messageId,
+          senderName: displayTitle,
+        ));
+        await _saveNotificationHistory(normChatId, history);
+      }
+
+      // Convert stored history to Android MessagingStyle Messages
+      final List<Message> messagingItems = history.map((item) {
+        final time = DateTime.fromMillisecondsSinceEpoch(item.timestamp);
+        if (item.isMe) {
+          final prefix = item.status == 'failed'
+              ? '⚠️ '
+              : (item.status == 'sending' ? '⏳ ' : '');
+          return Message(
+            '$prefix${item.text}',
+            time,
+            null,
+          );
+        } else {
+          return Message(
+            item.text,
+            time,
+            person,
+          );
+        }
+      }).toList();
 
       final messagingStyleInfo = MessagingStyleInformation(
         person,
-        conversationTitle: displayTitle,
+        conversationTitle: null,
         groupConversation: false,
-        messages: [
-          Message(
-            displayBody,
-            msgTime,
-            person,
-          ),
-        ],
+        messages: messagingItems,
       );
 
       final androidDetails = AndroidNotificationDetails(
@@ -789,6 +959,7 @@ class AppNotificationService {
         autoCancel: true,
         showWhen: true,
         when: msgTime.millisecondsSinceEpoch,
+        groupKey: 'com.linkstream.chat_messages',
         icon: '@mipmap/launcher_icon',
         actions: <AndroidNotificationAction>[
           const AndroidNotificationAction(

@@ -31,6 +31,16 @@ class _KamaBabaCategoryVideosScreenState
   bool _isLoadingMore = false;
   int _currentPage = 1;
 
+  String _selectedFilter = 'latest';
+
+  final List<Map<String, String>> _filterOptions = [
+    {'id': 'latest', 'label': 'Newest', 'icon': '🔥'},
+    {'id': 'popular', 'label': 'Best', 'icon': '👍'},
+    {'id': 'most-viewed', 'label': 'Most Viewed', 'icon': '👁️'},
+    {'id': 'longest', 'label': 'Longest', 'icon': '⏱️'},
+    {'id': 'random', 'label': 'Random', 'icon': '🎲'},
+  ];
+
   static const Color brandPrimary = Color(0xFFFF6D00);
   static const Color bgDark = Color(0xFF0F0F18);
 
@@ -63,6 +73,7 @@ class _KamaBabaCategoryVideosScreenState
     try {
       final results = await KamaBabaService.instance.fetchVideos(
         page: _currentPage,
+        filter: _selectedFilter,
         categorySlug: widget.categorySlug,
         tagSlug: widget.tagSlug,
       );
@@ -86,6 +97,7 @@ class _KamaBabaCategoryVideosScreenState
     try {
       final results = await KamaBabaService.instance.fetchVideos(
         page: _currentPage,
+        filter: _selectedFilter,
         categorySlug: widget.categorySlug,
         tagSlug: widget.tagSlug,
       );
@@ -100,6 +112,60 @@ class _KamaBabaCategoryVideosScreenState
       debugPrint("Error loading more category videos: $e");
       if (mounted) setState(() => _isLoadingMore = false);
     }
+  }
+
+  Widget _buildFiltersBar(bool isDark) {
+    return Container(
+      height: 44,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      color: isDark ? const Color(0xFF141420) : Colors.white,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: _filterOptions.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (context, idx) {
+          final opt = _filterOptions[idx];
+          final isSelected = _selectedFilter == opt['id'];
+
+          return Center(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () {
+                setState(() {
+                  _selectedFilter = opt['id']!;
+                });
+                _fetchVideos(refresh: true);
+              },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? brandPrimary
+                      : (isDark ? Colors.white.withValues(alpha: 0.06) : Colors.grey.shade200),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(opt['icon']!, style: const TextStyle(fontSize: 12)),
+                    const SizedBox(width: 4),
+                    Text(
+                      opt['label']!,
+                      style: TextStyle(
+                        color: isSelected ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
+                        fontSize: 12,
+                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   @override
@@ -137,11 +203,15 @@ class _KamaBabaCategoryVideosScreenState
           ],
         ),
       ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: brandPrimary))
-          : _videos.isEmpty
-              ? _buildEmptyState(isDark)
-              : RefreshIndicator(
+      body: Column(
+        children: [
+          _buildFiltersBar(isDark),
+          Expanded(
+            child: _isLoading
+                ? const Center(child: CircularProgressIndicator(color: brandPrimary))
+                : _videos.isEmpty
+                    ? _buildEmptyState(isDark)
+                    : RefreshIndicator(
                   color: brandPrimary,
                   onRefresh: () => _fetchVideos(refresh: true),
                   child: Padding(
@@ -196,6 +266,9 @@ class _KamaBabaCategoryVideosScreenState
                     ),
                   ),
                 ),
+          ),
+        ],
+      ),
     );
   }
 

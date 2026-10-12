@@ -1,3 +1,5 @@
+import '../../../models/vegamovies_model.dart';
+
 class ExtractionResult {
   final bool success;
   final String? extractedMp4Url;
@@ -11,6 +13,7 @@ class ExtractionResult {
   final String message;
   final Map<String, String>? headers;
   final bool needsProxy;
+  final List<VegaSeason>? seasons;
 
   ExtractionResult({
     required this.success,
@@ -25,6 +28,7 @@ class ExtractionResult {
     this.message = '',
     this.headers,
     this.needsProxy = false,
+    this.seasons,
   });
 
   ExtractionResult copyWith({
@@ -40,6 +44,7 @@ class ExtractionResult {
     String? message,
     Map<String, String>? headers,
     bool? needsProxy,
+    List<VegaSeason>? seasons,
   }) {
     return ExtractionResult(
       success: success ?? this.success,
@@ -54,6 +59,7 @@ class ExtractionResult {
       message: message ?? this.message,
       headers: headers ?? this.headers,
       needsProxy: needsProxy ?? this.needsProxy,
+      seasons: seasons ?? this.seasons,
     );
   }
 
@@ -61,4 +67,5 @@ class ExtractionResult {
       extractedMp4Url != null && extractedMp4Url!.isNotEmpty;
   bool get hasQualities => qualities != null && qualities!.isNotEmpty;
   bool get hasSubtitles => subtitles != null && subtitles!.isNotEmpty;
+  bool get hasSeasons => seasons != null && seasons!.isNotEmpty;
 }

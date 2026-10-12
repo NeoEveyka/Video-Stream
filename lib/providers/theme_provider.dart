@@ -89,12 +89,12 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
       desc: "Futuristic violet glow glass with vibrant neon edges",
     ),
     ThemePreset(
-      name: "Luminescent Pearl Glass (Light)",
-      background: Color(0xFFF4F6FB),
+      name: "Clean Slate Glass (Light)",
+      background: Color(0xFFF6F8FA),
       surface: Color(0xFFFFFFFF),
       cardBg: Color(0xFFFFFFFF),
-      glassBorder: Color(0x240A1128),
-      desc: "Ultra-clean frosted pearl glass with royal blue reflections",
+      glassBorder: Color(0xFFE2E8F0),
+      desc: "Eye-comfort clean slate studio with anti-glare tone and crisp contrast",
     ),
   ];
 
@@ -165,25 +165,25 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
     currentBackground = themePreset.background;
     currentSurface = themePreset.surface;
     currentSurfaceLight = isLight
-        ? const Color(0xFFF0EAE0)  // Warm cream surface for chips/inputs
+        ? const Color(0xFFEDF2F7)  // Soft neutral cool slate for chips/inputs
         : (Color.lerp(themePreset.surface, Colors.white, 0.08) ?? const Color(0xFF22242D));
     currentCardBg = themePreset.cardBg;
     currentGlassBorder = themePreset.glassBorder;
     currentGlassBorderHighlight = isLight
-        ? Colors.white.withValues(alpha: 0.90)
+        ? const Color(0xFFE2E8F0)
         : Colors.white.withValues(alpha: 0.25);
     // Translucent frosted glass surfaces with subtle luminous alpha
     currentGlassSurface = isLight
-        ? Colors.white.withValues(alpha: 0.72)
+        ? Colors.white.withValues(alpha: 0.88)
         : Colors.white.withValues(alpha: 0.08);
     currentGlassSurfaceSubtle = isLight
-        ? Colors.white.withValues(alpha: 0.45)
+        ? const Color(0xFFF1F5F9).withValues(alpha: 0.70)
         : Colors.white.withValues(alpha: 0.04);
     currentShadowColor = isLight
-        ? const Color(0x140A1128)
+        ? const Color(0x0C0F172A)
         : const Color(0x66000000);
     currentNavBarBg = isLight
-        ? const Color(0xF2FAF5EE)  // Frosted Light Cream nav bar
+        ? const Color(0xF5FFFFFF)  // Frosted Clean White nav bar
         : themePreset.surface.withValues(alpha: 0.88);
 
     currentPrimary = accent.primary;
@@ -191,13 +191,13 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
     // Dark mode: use primaryLight (bright luminous accent on dark background)
     currentPrimaryLight = isLight ? accent.primary : accent.primaryLight;
     currentPrimaryAccent = isLight
-        ? const Color(0xFF003D99)
+        ? accent.primary
         : (Color.lerp(accent.primaryLight, Colors.white, 0.15) ?? accent.primaryLight);
     currentSecondary = isLight ? accent.primary : accent.primaryLight;
 
     // Proper high-contrast text for each mode
-    currentTextPrimary   = isLight ? const Color(0xFF0A1128) : const Color(0xFFF9FAFB);
-    currentTextSecondary = isLight ? const Color(0xFF334155) : const Color(0xFF9CA3AF);
+    currentTextPrimary   = isLight ? const Color(0xFF0F172A) : const Color(0xFFF9FAFB);
+    currentTextSecondary = isLight ? const Color(0xFF475569) : const Color(0xFF9CA3AF);
     currentTextMuted     = isLight ? const Color(0xFF64748B) : const Color(0xFF6B7280);
 
     currentCornerRadius = _cornerRadius;
@@ -373,11 +373,11 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
     final brightness = isLight ? Brightness.light : Brightness.dark;
 
     // Text colors
-    final Color primaryTxt   = isLight ? const Color(0xFF0A1128) : const Color(0xFFF9FAFB);
-    final Color secondaryTxt = isLight ? const Color(0xFF334155) : const Color(0xFF9CA3AF);
+    final Color primaryTxt   = isLight ? const Color(0xFF0F172A) : const Color(0xFFF9FAFB);
+    final Color secondaryTxt = isLight ? const Color(0xFF475569) : const Color(0xFF9CA3AF);
     final Color mutedTxt     = isLight ? const Color(0xFF64748B) : const Color(0xFF6B7280);
 
-    // Accent: in light mode keep primary (dark royal blue on cream), in dark use primaryLight (glows on dark)
+    // Accent: in light mode keep primary (rich tone), in dark use primaryLight (glows on dark)
     final Color accentMain  = accent.primary;
     final Color accentLight = isLight ? accent.primary : accent.primaryLight;
 
@@ -387,12 +387,12 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
     final Color cardColor      = themePreset.cardBg;
     final Color borderColor    = themePreset.glassBorder;
     // surfaceContainerLow / High — used by Material3 widgets (Drawer, Dialog, etc.)
-    final Color surfaceLow  = isLight ? const Color(0xFFFAF8F4) : const Color(0xFF13141A);
-    final Color surfaceHigh = isLight ? const Color(0xFFEDE7DC) : const Color(0xFF22242D);
+    final Color surfaceLow  = isLight ? const Color(0xFFF8FAFC) : const Color(0xFF13141A);
+    final Color surfaceHigh = isLight ? const Color(0xFFE2E8F0) : const Color(0xFF22242D);
 
-    // Input fill: slightly lighter than surface in dark, warm cream tint in light
+    // Input fill: soft neutral slate tint in light, dark surface in dark
     final Color inputFill = isLight
-        ? const Color(0xFFF2ECE1)
+        ? const Color(0xFFEDF2F7)
         : const Color(0xFF1E2028);
 
     final double r = _cornerRadius;
@@ -409,30 +409,30 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
         primary: accentMain,
         onPrimary: Colors.white,
         primaryContainer: isLight
-            ? const Color(0xFFDCE8FC)
+            ? const Color(0xFFE0E7FF)
             : Color.lerp(accentMain, Colors.black, 0.50)!,
-        onPrimaryContainer: isLight ? const Color(0xFF002D72) : accentLight,
+        onPrimaryContainer: isLight ? const Color(0xFF1E3A8A) : accentLight,
         secondary: accentLight,
         onSecondary: Colors.white,
         secondaryContainer: isLight
-            ? const Color(0xFFE8EFFD)
+            ? const Color(0xFFEEF2F6)
             : Color.lerp(accentLight, Colors.black, 0.50)!,
-        onSecondaryContainer: isLight ? const Color(0xFF002D72) : accentLight,
+        onSecondaryContainer: isLight ? const Color(0xFF1E293B) : accentLight,
         surface: surfaceColor,
         onSurface: primaryTxt,
         surfaceContainerLowest: scaffoldBg,
         surfaceContainerLow: surfaceLow,
-        surfaceContainer: isLight ? const Color(0xFFFAF6EE) : themePreset.surface,
+        surfaceContainer: isLight ? const Color(0xFFF1F5F9) : themePreset.surface,
         surfaceContainerHigh: surfaceHigh,
-        surfaceContainerHighest: isLight ? const Color(0xFFE2DACD) : surfaceHigh,
+        surfaceContainerHighest: isLight ? const Color(0xFFCBD5E1) : surfaceHigh,
         onSurfaceVariant: secondaryTxt,
         outline: borderColor,
         outlineVariant: isLight
-            ? const Color(0xFFDCD4C6)
+            ? const Color(0xFFE2E8F0)
             : Color.lerp(borderColor, Colors.white, 0.08)!,
         error: AppColors.danger,
         onError: Colors.white,
-        shadow: isLight ? const Color(0x140A1128) : Colors.black,
+        shadow: isLight ? const Color(0x0C0F172A) : Colors.black,
         scrim: Colors.black,
       ),
       // ── TextTheme ───────────────────────────────────────────────────────
@@ -470,7 +470,7 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
         color: cardColor,
         elevation: isLight ? 1 : 2,
         shadowColor: isLight
-            ? const Color(0x140A1128)
+            ? const Color(0x0C0F172A)
             : Colors.black.withValues(alpha: 0.30),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(r),
@@ -503,7 +503,7 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
       ),
       // ── Bottom Navigation Bar ────────────────────────────────────────────
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
-        backgroundColor: isLight ? const Color(0xFFFAF5EE) : surfaceColor,
+        backgroundColor: isLight ? const Color(0xFFFFFFFF) : surfaceColor,
         selectedItemColor: accentMain,
         unselectedItemColor: mutedTxt,
         type: BottomNavigationBarType.fixed,
@@ -511,7 +511,7 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
       ),
       // ── NavigationBar (Material3) ─────────────────────────────────────────
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: isLight ? const Color(0xFFFAF5EE) : surfaceColor,
+        backgroundColor: isLight ? const Color(0xFFFFFFFF) : surfaceColor,
         indicatorColor: accentMain.withValues(alpha: isLight ? 0.15 : 0.25),
         iconTheme: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
