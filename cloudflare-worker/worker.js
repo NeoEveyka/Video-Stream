@@ -3281,6 +3281,28 @@ export default {
       }
     }
 
+    // DELETE /api/chat/fcm-token (Unregister on user logout)
+    if (url.pathname === "/api/chat/fcm-token" && (method === "DELETE" || (method === "POST" && url.searchParams.get("action") === "delete"))) {
+      try {
+        const body = (method === "POST") ? await parseRequestBody(request) : {};
+        const userId = body.userId || url.searchParams.get("userId");
+        if (!userId) return errorResponse("userId required.");
+
+        const authUser = await getAuthUser(request, env);
+        const isAdmin = await isAdminAuthorized(request, env);
+        if (authUser && !isAdmin && authUser.uid !== userId) {
+          return errorResponse("Unauthorized to remove FCM token for this user.", 403);
+        }
+
+        if (env?.DB) {
+          await env.DB.prepare("DELETE FROM user_fcm_tokens WHERE user_id = ?").bind(userId).run();
+        }
+        return jsonResponse({ success: true, message: "FCM Token removed." });
+      } catch (e) {
+        return errorResponse("Delete FCM token failed: " + e.message, 500);
+      }
+    }
+
     // POST /api/chat/send-message (Persist in D1 & Dispatch FCM Push Notification)
     if (url.pathname === "/api/chat/send-message" && method === "POST") {
       try {
@@ -3375,6 +3397,8 @@ export default {
                 type: "chat",
                 connectionId: chatId,
                 senderId: senderId,
+                recipientId: recipientId,
+                receiverId: recipientId,
                 senderName: senderName || "Friend",
                 senderPhoto: senderPhoto || "",
                 text: displayBody,

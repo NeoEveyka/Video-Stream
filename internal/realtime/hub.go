@@ -98,6 +98,17 @@ func (h *Hub) Run() {
 			// Auto leave any party rooms only if user has no remaining active sessions
 			if userFullyDisconnected {
 				go h.handleUserDisconnectFromParty(client.UserID)
+				// Automatically broadcast offline status to all connected peers
+				go h.broadcastToAll(&WebSocketMessage{
+					Event:     EventUserPresence,
+					SenderID:  client.UserID,
+					Timestamp: time.Now().UnixMilli(),
+					Payload: map[string]interface{}{
+						"userId":   client.UserID,
+						"isOnline": false,
+						"lastSeen": time.Now().UnixMilli(),
+					},
+				}, client.UserID)
 			}
 
 		case msg := <-h.Broadcast:
