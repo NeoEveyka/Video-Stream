@@ -56,8 +56,15 @@ class _GaiaFlixExplorerScreenState extends State<GaiaFlixExplorerScreen>
   List<GaiaFlixItem> _topAnime = [];
   List<GaiaFlixItem> _topCartoons = [];
 
-  // Dedicated Tab Data & Search
-  List<GaiaFlixItem> _tabItems = [];
+  // Dedicated Category Items (pre-seeded from initial load & independently paginated)
+  List<GaiaFlixItem> _movieItems = [];
+  List<GaiaFlixItem> _seriesItems = [];
+  List<GaiaFlixItem> _animeItems = [];
+  List<GaiaFlixItem> _cartoonItems = [];
+
+  // Search Results
+  List<GaiaFlixItem> _searchResults = [];
+
   Map<String, List<GaiaFlixSportsEvent>> _sportsData = {
     'live': [],
     'upcoming': [],
@@ -66,7 +73,11 @@ class _GaiaFlixExplorerScreenState extends State<GaiaFlixExplorerScreen>
 
   bool _isLoading = true;
   bool _isLoadingMore = false;
-  int _currentPage = 1;
+  int _loadingCategoryIndex = -1;
+  int _moviePage = 1;
+  int _seriesPage = 1;
+  int _animePage = 1;
+  int _cartoonPage = 1;
   String _activeQuery = '';
 
   @override
@@ -74,7 +85,6 @@ class _GaiaFlixExplorerScreenState extends State<GaiaFlixExplorerScreen>
     super.initState();
     _tabController = TabController(length: _tabs.length, vsync: this);
     _tabController.addListener(_handleTabChange);
-    _scrollController.addListener(_onScroll);
     _loadAllCategoriesView();
   }
 
@@ -89,28 +99,37 @@ class _GaiaFlixExplorerScreenState extends State<GaiaFlixExplorerScreen>
   }
 
   void _handleTabChange() {
-    if (_tabController.indexIsChanging) return;
-    setState(() {
-      _currentPage = 1;
-      _selectedGenreId = null;
-      _tabItems = [];
-      _isLoading = true;
-    });
-
-    if (_tabController.index == 0) {
-      _loadAllCategoriesView();
-    } else {
-      _fetchCurrentTab();
+    if (!_tabController.indexIsChanging) {
+      _ensureCategoryLoaded(_tabController.index);
+      setState(() {});
     }
   }
 
-  void _onScroll() {
-    if (_tabController.index == 0 || _tabController.index == 5) return;
-    if (_scrollController.position.pixels >=
-        _scrollController.position.maxScrollExtent - 400) {
-      if (!_isLoading && !_isLoadingMore && _activeQuery.isEmpty) {
-        _loadMore();
+  void _onTabTapped(int index) {
+    _ensureCategoryLoaded(index);
+    setState(() {});
+  }
+
+  Future<void> _ensureCategoryLoaded(int index) async {
+    try {
+      if (index == 1 && _movieItems.isEmpty) {
+        final res = await GaiaFlixService.instance.fetchMovies(page: 1, genreId: _selectedGenreId);
+        if (mounted) setState(() => _movieItems = res);
+      } else if (index == 2 && _seriesItems.isEmpty) {
+        final res = await GaiaFlixService.instance.fetchSeries(page: 1);
+        if (mounted) setState(() => _seriesItems = res);
+      } else if (index == 3 && _animeItems.isEmpty) {
+        final res = await GaiaFlixService.instance.fetchAnime(page: 1);
+        if (mounted) setState(() => _animeItems = res);
+      } else if (index == 4 && _cartoonItems.isEmpty) {
+        final res = await GaiaFlixService.instance.fetchCartoons(page: 1);
+        if (mounted) setState(() => _cartoonItems = res);
+      } else if (index == 5 && (_sportsData['live']?.isEmpty ?? true)) {
+        final res = await GaiaFlixService.instance.fetchSportsCatalog();
+        if (mounted) setState(() => _sportsData = res);
       }
+    } catch (e) {
+      debugPrint("GaiaFlix ensure category loaded error: $e");
     }
   }
 
@@ -135,6 +154,13 @@ class _GaiaFlixExplorerScreenState extends State<GaiaFlixExplorerScreen>
           _topAnime = futures[3] as List<GaiaFlixItem>;
           _topCartoons = futures[4] as List<GaiaFlixItem>;
           _sportsData = futures[5] as Map<String, List<GaiaFlixSportsEvent>>;
+
+          // Pre-seed dedicated category tabs immediately so selecting any tab displays content with zero delay!
+          if (_movieItems.isEmpty) _movieItems = List.from(_popularMovies);
+          if (_seriesItems.isEmpty) _seriesItems = List.from(_popularSeries);
+          if (_animeItems.isEmpty) _animeItems = List.from(_topAnime);
+          if (_cartoonItems.isEmpty) _cartoonItems = List.from(_topCartoons);
+
           _isLoading = false;
         });
       }
@@ -144,139 +170,102 @@ class _GaiaFlixExplorerScreenState extends State<GaiaFlixExplorerScreen>
     }
   }
 
-  Future<void> _fetchCurrentTab() async {
-    setState(() => _isLoading = true);
-    final tabIndex = _tabController.index;
+  Future<void> _loadMoreForCategory(int categoryIndex) async {
+    if (_isLoadingMore || _activeQuery.isNotEmpty) return;
+    setState(() {
+      _isLoadingMore = true;
+      _loadingCategoryIndex = categoryIndex;
+    });
 
     try {
-      if (_activeQuery.isNotEmpty) {
-        final res = await GaiaFlixService.instance.searchCatalog(
-          _activeQuery,
-          page: _currentPage,
-        );
-        if (mounted) {
-          setState(() {
-            _tabItems = res;
-            _isLoading = false;
-          });
-        }
-        return;
-      }
-
-      if (tabIndex == 5) {
-        final sData = await GaiaFlixService.instance.fetchSportsCatalog();
-        if (mounted) {
-          setState(() {
-            _sportsData = sData;
-            _isLoading = false;
-          });
-        }
-      } else {
-        List<GaiaFlixItem> res = [];
-        switch (tabIndex) {
-          case 1:
-            res = await GaiaFlixService.instance.fetchMovies(
-              page: _currentPage,
-              genreId: _selectedGenreId,
-            );
-            break;
-          case 2:
-            res = await GaiaFlixService.instance.fetchSeries(
-              page: _currentPage,
-              genreId: _selectedGenreId,
-            );
-            break;
-          case 3:
-            res = await GaiaFlixService.instance.fetchAnime(
-              page: _currentPage,
-              genreId: _selectedGenreId,
-            );
-            break;
-          case 4:
-            res = await GaiaFlixService.instance.fetchCartoons(
-              page: _currentPage,
-              genreId: _selectedGenreId,
-            );
-            break;
-        }
-
-        if (mounted) {
-          setState(() {
-            _tabItems = res;
-            _isLoading = false;
-          });
-        }
-      }
-    } catch (e) {
-      debugPrint("GaiaFlix fetch error: $e");
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
-  Future<void> _loadMore() async {
-    if (_isLoadingMore) return;
-    setState(() => _isLoadingMore = true);
-    _currentPage++;
-    final tabIndex = _tabController.index;
-
-    try {
-      List<GaiaFlixItem> res = [];
-      switch (tabIndex) {
+      switch (categoryIndex) {
         case 1:
-          res = await GaiaFlixService.instance.fetchMovies(
-            page: _currentPage,
+          _moviePage++;
+          final res = await GaiaFlixService.instance.fetchMovies(
+            page: _moviePage,
             genreId: _selectedGenreId,
           );
+          if (mounted && res.isNotEmpty) {
+            setState(() => _movieItems.addAll(res));
+          }
           break;
         case 2:
-          res = await GaiaFlixService.instance.fetchSeries(
-            page: _currentPage,
-            genreId: _selectedGenreId,
-          );
+          _seriesPage++;
+          final res = await GaiaFlixService.instance.fetchSeries(page: _seriesPage);
+          if (mounted && res.isNotEmpty) {
+            setState(() => _seriesItems.addAll(res));
+          }
           break;
         case 3:
-          res = await GaiaFlixService.instance.fetchAnime(
-            page: _currentPage,
-            genreId: _selectedGenreId,
-          );
+          _animePage++;
+          final res = await GaiaFlixService.instance.fetchAnime(page: _animePage);
+          if (mounted && res.isNotEmpty) {
+            setState(() => _animeItems.addAll(res));
+          }
           break;
         case 4:
-          res = await GaiaFlixService.instance.fetchCartoons(
-            page: _currentPage,
-            genreId: _selectedGenreId,
-          );
+          _cartoonPage++;
+          final res = await GaiaFlixService.instance.fetchCartoons(page: _cartoonPage);
+          if (mounted && res.isNotEmpty) {
+            setState(() => _cartoonItems.addAll(res));
+          }
           break;
-      }
-
-      if (mounted) {
-        setState(() {
-          _tabItems.addAll(res);
-          _isLoadingMore = false;
-        });
       }
     } catch (e) {
       debugPrint("GaiaFlix load more error: $e");
-      if (mounted) setState(() => _isLoadingMore = false);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoadingMore = false;
+          _loadingCategoryIndex = -1;
+        });
+      }
+    }
+  }
+
+  Future<void> _filterByGenre(int? genreId) async {
+    setState(() {
+      _selectedGenreId = genreId;
+      _moviePage = 1;
+      _isLoading = true;
+    });
+    if (_tabController.index != 1) {
+      _tabController.animateTo(1);
+    }
+    try {
+      final res = await GaiaFlixService.instance.fetchMovies(
+        page: 1,
+        genreId: genreId,
+      );
+      if (mounted) {
+        setState(() {
+          _movieItems = res;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      debugPrint("Filter genre error: $e");
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
   void _onSearchChanged(String val) {
     _debounceTimer?.cancel();
-    _debounceTimer = Timer(const Duration(milliseconds: 350), () {
+    _debounceTimer = Timer(const Duration(milliseconds: 350), () async {
       final q = val.trim();
       if (_activeQuery != q) {
         setState(() {
           _activeQuery = q;
-          _currentPage = 1;
         });
         if (q.isNotEmpty) {
-          _fetchCurrentTab();
-        } else {
-          if (_tabController.index == 0) {
-            _loadAllCategoriesView();
-          } else {
-            _fetchCurrentTab();
-          }
+          try {
+            final res = await GaiaFlixService.instance.searchCatalog(q, page: 1);
+            if (mounted) {
+              setState(() {
+                _searchResults = res;
+              });
+            }
+          } catch (_) {}
         }
       }
     });
@@ -346,11 +335,10 @@ class _GaiaFlixExplorerScreenState extends State<GaiaFlixExplorerScreen>
             tooltip: "Refresh Catalog",
             icon: const Icon(Icons.refresh_rounded, color: Colors.white70),
             onPressed: () {
-              _currentPage = 1;
               if (_tabController.index == 0) {
                 _loadAllCategoriesView();
               } else {
-                _fetchCurrentTab();
+                _ensureCategoryLoaded(_tabController.index);
               }
             },
           ),
@@ -380,7 +368,6 @@ class _GaiaFlixExplorerScreenState extends State<GaiaFlixExplorerScreen>
                       hintText: "Search movies, series, anime, cartoons...",
                       hintStyle: TextStyle(
                         color: Colors.white.withValues(alpha: 0.4),
-                        fontSize: 13,
                       ),
                       prefixIcon: const Icon(
                         Icons.search_rounded,
@@ -406,6 +393,7 @@ class _GaiaFlixExplorerScreenState extends State<GaiaFlixExplorerScreen>
               // Categories TabBar
               TabBar(
                 controller: _tabController,
+                onTap: _onTabTapped,
                 isScrollable: true,
                 tabAlignment: TabAlignment.start,
                 indicatorColor: const Color(0xFFE50914),
@@ -447,20 +435,65 @@ class _GaiaFlixExplorerScreenState extends State<GaiaFlixExplorerScreen>
               color: const Color(0xFF6366F1),
               backgroundColor: const Color(0xFF161A23),
               onRefresh: () async {
-                _currentPage = 1;
-                if (_tabController.index == 0) {
+                if (_activeQuery.isNotEmpty) {
+                  final res = await GaiaFlixService.instance.searchCatalog(_activeQuery, page: 1);
+                  if (mounted) setState(() => _searchResults = res);
+                } else if (_tabController.index == 0) {
                   await _loadAllCategoriesView();
-                } else {
-                  await _fetchCurrentTab();
+                } else if (_tabController.index == 1) {
+                  _moviePage = 1;
+                  final res = await GaiaFlixService.instance.fetchMovies(page: 1, genreId: _selectedGenreId);
+                  if (mounted) setState(() => _movieItems = res);
+                } else if (_tabController.index == 2) {
+                  _seriesPage = 1;
+                  final res = await GaiaFlixService.instance.fetchSeries(page: 1);
+                  if (mounted) setState(() => _seriesItems = res);
+                } else if (_tabController.index == 3) {
+                  _animePage = 1;
+                  final res = await GaiaFlixService.instance.fetchAnime(page: 1);
+                  if (mounted) setState(() => _animeItems = res);
+                } else if (_tabController.index == 4) {
+                  _cartoonPage = 1;
+                  final res = await GaiaFlixService.instance.fetchCartoons(page: 1);
+                  if (mounted) setState(() => _cartoonItems = res);
+                } else if (_tabController.index == 5) {
+                  final res = await GaiaFlixService.instance.fetchSportsCatalog();
+                  if (mounted) setState(() => _sportsData = res);
                 }
               },
               child: _activeQuery.isNotEmpty
                   ? _buildSearchResultsGrid(isDesktop)
-                  : _tabController.index == 0
-                      ? _buildAllCategoriesShelvesView(isDesktop)
-                      : _tabController.index == 5
-                          ? _buildSportsView()
-                          : _buildDedicatedTabGrid(isDesktop),
+                  : TabBarView(
+                      controller: _tabController,
+                      children: [
+                        _buildAllCategoriesShelvesView(isDesktop),
+                        _buildDedicatedTabGrid(
+                          items: _movieItems,
+                          isDesktop: isDesktop,
+                          showGenreFilter: true,
+                          categoryIndex: 1,
+                        ),
+                        _buildDedicatedTabGrid(
+                          items: _seriesItems,
+                          isDesktop: isDesktop,
+                          showGenreFilter: false,
+                          categoryIndex: 2,
+                        ),
+                        _buildDedicatedTabGrid(
+                          items: _animeItems,
+                          isDesktop: isDesktop,
+                          showGenreFilter: false,
+                          categoryIndex: 3,
+                        ),
+                        _buildDedicatedTabGrid(
+                          items: _cartoonItems,
+                          isDesktop: isDesktop,
+                          showGenreFilter: false,
+                          categoryIndex: 4,
+                        ),
+                        _buildSportsView(),
+                      ],
+                    ),
             ),
     );
   }
@@ -575,9 +608,7 @@ class _GaiaFlixExplorerScreenState extends State<GaiaFlixExplorerScreen>
           return GestureDetector(
             onTap: () {
               HapticFeedback.selectionClick();
-              setState(() => _selectedGenreId = g['id']);
-              _tabController.animateTo(1); // Switch to movies with genre filter
-              _fetchCurrentTab();
+              _filterByGenre(g['id']);
             },
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -685,8 +716,13 @@ class _GaiaFlixExplorerScreenState extends State<GaiaFlixExplorerScreen>
   }
 
   /// Full 3-column Grid for Dedicated Tabs (Movies, Series, Anime, Cartoons)
-  Widget _buildDedicatedTabGrid(bool isDesktop) {
-    if (_tabItems.isEmpty) {
+  Widget _buildDedicatedTabGrid({
+    required List<GaiaFlixItem> items,
+    required bool isDesktop,
+    bool showGenreFilter = false,
+    required int categoryIndex,
+  }) {
+    if (items.isEmpty) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -694,6 +730,12 @@ class _GaiaFlixExplorerScreenState extends State<GaiaFlixExplorerScreen>
             Icon(Icons.movie_filter_outlined, size: 64, color: Colors.white.withValues(alpha: 0.3)),
             const SizedBox(height: 12),
             const Text("No titles found", style: TextStyle(color: Colors.white70, fontSize: 16)),
+            const SizedBox(height: 12),
+            ElevatedButton(
+              onPressed: () => _ensureCategoryLoaded(categoryIndex),
+              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF6366F1)),
+              child: const Text("Retry Loading", style: TextStyle(color: Colors.white)),
+            ),
           ],
         ),
       );
@@ -701,47 +743,56 @@ class _GaiaFlixExplorerScreenState extends State<GaiaFlixExplorerScreen>
 
     final crossAxisCount = isDesktop ? 6 : 3;
 
-    return CustomScrollView(
-      controller: _scrollController,
-      physics: const AlwaysScrollableScrollPhysics(),
-      slivers: [
-        // Genre row on top of movies
-        SliverToBoxAdapter(child: _buildGenreChipsRow()),
+    return NotificationListener<ScrollNotification>(
+      onNotification: (ScrollNotification scrollInfo) {
+        if (scrollInfo.metrics.pixels >= scrollInfo.metrics.maxScrollExtent - 400) {
+          if (!_isLoadingMore && _activeQuery.isEmpty) {
+            _loadMoreForCategory(categoryIndex);
+          }
+        }
+        return false;
+      },
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          if (showGenreFilter)
+            SliverToBoxAdapter(child: _buildGenreChipsRow()),
 
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 24),
-          sliver: SliverGrid(
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: crossAxisCount,
-              childAspectRatio: 0.58,
-              crossAxisSpacing: 10,
-              mainAxisSpacing: 12,
-            ),
-            delegate: SliverChildBuilderDelegate(
-              (context, index) => _buildMediaCard(_tabItems[index]),
-              childCount: _tabItems.length,
-            ),
-          ),
-        ),
-
-        if (_isLoadingMore)
-          const SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.symmetric(vertical: 20),
-              child: Center(
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF6366F1)),
-                ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 24),
+            sliver: SliverGrid(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: crossAxisCount,
+                childAspectRatio: 0.58,
+                crossAxisSpacing: 10,
+                mainAxisSpacing: 12,
+              ),
+              delegate: SliverChildBuilderDelegate(
+                (context, index) => _buildMediaCard(items[index]),
+                childCount: items.length,
               ),
             ),
           ),
-      ],
+
+          if (_isLoadingMore && _loadingCategoryIndex == categoryIndex)
+            const SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 20),
+                child: Center(
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF6366F1)),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
   Widget _buildSearchResultsGrid(bool isDesktop) {
-    if (_tabItems.isEmpty) {
+    if (_searchResults.isEmpty) {
       return Center(
         child: Text("No search results for '$_activeQuery'", style: const TextStyle(color: Colors.white70)),
       );
@@ -756,8 +807,8 @@ class _GaiaFlixExplorerScreenState extends State<GaiaFlixExplorerScreen>
         crossAxisSpacing: 10,
         mainAxisSpacing: 12,
       ),
-      itemCount: _tabItems.length,
-      itemBuilder: (context, index) => _buildMediaCard(_tabItems[index]),
+      itemCount: _searchResults.length,
+      itemBuilder: (context, index) => _buildMediaCard(_searchResults[index]),
     );
   }
 
@@ -1072,7 +1123,7 @@ class _GaiaFlixExplorerScreenState extends State<GaiaFlixExplorerScreen>
             ),
             const SizedBox(height: 8),
             ElevatedButton(
-              onPressed: _fetchCurrentTab,
+              onPressed: () => _ensureCategoryLoaded(5),
               child: const Text("Refresh BinTV Schedule"),
             ),
           ],

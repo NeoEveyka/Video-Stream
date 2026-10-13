@@ -184,6 +184,14 @@ class VideoPlayerScreen extends StatefulWidget {
         lower.contains('firebasestorage.googleapis.com')) {
       return true;
     }
+    if (lower.contains('media.bin') ||
+        lower.contains('/umbrella/media/') ||
+        lower.contains('/gaiaflix-hls') ||
+        lower.contains('rousav.tech') ||
+        lower.contains('/api/proxy?url=') ||
+        lower.contains('/proxy?url=')) {
+      return true;
+    }
     final pathOnly = lower.split('?').first.split('#').first;
     return pathOnly.endsWith('.mp4') ||
         pathOnly.endsWith('.m3u8') ||
@@ -193,6 +201,7 @@ class VideoPlayerScreen extends StatefulWidget {
         pathOnly.endsWith('.m4v') ||
         pathOnly.endsWith('.avi') ||
         pathOnly.endsWith('.mkv') ||
+        pathOnly.endsWith('.bin') ||
         pathOnly.endsWith('.ts') ||
         pathOnly.endsWith('.mpd');
   }
@@ -2009,8 +2018,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         cleanUrl.contains('filename=') && lowerUrl.contains('.mkv');
 
     VideoFormat? formatHint;
-    if (forceHls || lowerUrl.contains('.m3u8') || lowerUrl.contains('hls') || lowerUrl.contains('mpegurl')) {
+    if (forceHls || lowerUrl.contains('.m3u8') || lowerUrl.contains('hls') || lowerUrl.contains('mpegurl') || lowerUrl.contains('rousav.tech') || lowerUrl.contains('/gaiaflix-hls')) {
       formatHint = VideoFormat.hls;
+    } else if (lowerUrl.contains('media.bin') || lowerUrl.contains('/umbrella/media/') || lowerUrl.endsWith('.bin')) {
+      formatHint = VideoFormat.other;
     } else if (isMkv) {
       formatHint = VideoFormat.other;
     }
@@ -2053,6 +2064,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         } else if (cleanUrl.contains('eporner') || cleanUrl.contains('gvideo')) {
           referer = 'https://www.eporner.com/';
           origin = 'https://www.eporner.com';
+        } else if (cleanUrl.contains('gaiaflix') || origUrl.contains('gaiaflix') || cleanUrl.contains('rousav')) {
+          referer = 'https://gaiaflix.live/';
+          origin = 'https://gaiaflix.live';
         } else if (cleanUrl.contains('acek-cdn.com') || cleanUrl.contains('hdstream')) {
           referer = origUrl.contains('/file/')
               ? origUrl.replaceAll('/file/', '/embed/')
@@ -2830,7 +2844,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     // 1d. GaiaFlix Dedicated Fast-Path
     final isGaiaFlixLink = _currentLink.id.startsWith('gaia_') ||
         _currentLink.category.toLowerCase().contains('gaiaflix') ||
-        originalUrl.contains('gaiaflix.live');
+        originalUrl.contains('gaiaflix.live') ||
+        originalUrl.contains('vidstuck.xyz') ||
+        originalUrl.contains('vidnest.fun');
 
     if (isGaiaFlixLink) {
       final candidateStream = _currentLink.extractedMp4Url ?? originalUrl;
@@ -2839,6 +2855,53 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         setState(() => _statusMessage = "Buffering GaiaFlix HD stream...");
         final ok = await _tryPlay(candidateStream, startAtPosition: startPosition);
         if (ok) return;
+
+        // If direct playback blocked (e.g. 403 on raw media.bin or rousav HLS), route via proxy
+        if (mounted) {
+          setState(() => _statusMessage = "Routing GaiaFlix stream via High-Speed Proxy...");
+          final proxiedUrl = BackendExtractorService.getProxiedStreamUrl(candidateStream, referer: 'https://gaiaflix.live/');
+          final proxyOk = await _tryPlay(proxiedUrl, startAtPosition: startPosition);
+          if (proxyOk) {
+            _showInPlayerToast("⚡ Playing via High-Speed Stream Proxy!");
+            return;
+          }
+        }
+      }
+
+      // If candidateStream wasn't direct media or proxy failed, extract directly using Go backend
+      if (!mounted) return;
+      setState(() {
+        _isExtractingInBackground = true;
+        _statusMessage = "⚡ Extracting GaiaFlix HD stream via Go Engine...";
+      });
+
+      try {
+        final extRes = await BackendExtractorService.extract(originalUrl);
+        if (extRes.success && extRes.extractedMp4Url != null && extRes.extractedMp4Url!.isNotEmpty && mounted) {
+          setState(() => _isExtractingInBackground = false);
+          if (extRes.headers != null && extRes.headers!.isNotEmpty) {
+            _activeStreamHeaders = extRes.headers;
+          }
+          if (extRes.qualities != null && extRes.qualities!.isNotEmpty) {
+            _parsedQualities.addAll(extRes.qualities!);
+          }
+          final stream = extRes.extractedMp4Url!;
+          _healLinkWithWorkingUrl(stream);
+
+          setState(() => _statusMessage = "Buffering GaiaFlix HD stream...");
+          final ok = await _tryPlay(stream, startAtPosition: startPosition);
+          if (ok) return;
+
+          // If direct failed (CORS/Cloudflare block), route via proxy
+          final proxied = BackendExtractorService.getProxiedStreamUrl(stream, referer: 'https://gaiaflix.live/');
+          final proxyOk = await _tryPlay(proxied, startAtPosition: startPosition);
+          if (proxyOk) {
+            _showInPlayerToast("⚡ Playing via High-Speed Stream Proxy!");
+            return;
+          }
+        }
+      } catch (e) {
+        debugPrint("GaiaFlix Go extractor in player error: $e");
       }
     }
 

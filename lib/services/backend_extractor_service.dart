@@ -205,13 +205,18 @@ class BackendExtractorService {
         lower.contains('indiansexstories') ||
         lower.contains('xvideos') ||
         lower.contains('xhamster') ||
-        lower.contains('spankbang')) {
+        lower.contains('spankbang') ||
+        lower.contains('gaiaflix') ||
+        lower.contains('media.bin') ||
+        lower.contains('rousav')) {
       String defaultRef = referer ?? '';
       if (defaultRef.isEmpty) {
         if (lower.contains('phncdn.com') || lower.contains('pornhub.com')) {
           defaultRef = 'https://www.pornhub.com/';
         } else if (lower.contains('eporner')) {
           defaultRef = 'https://www.eporner.com/';
+        } else if (lower.contains('gaiaflix') || lower.contains('media.bin') || lower.contains('rousav')) {
+          defaultRef = 'https://gaiaflix.live/';
         }
       }
       String cfRes = "${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(cleanUrl)}";

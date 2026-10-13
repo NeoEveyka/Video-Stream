@@ -81,16 +81,16 @@ class GaiaFlixService {
     int? genreId,
   }) async {
     try {
+      if (genreId == null || genreId == 0) {
+        return await fetchPopularMovies(page: page);
+      }
       final params = <String, String>{
         'page': page.toString(),
         'sort_by': sortBy,
         'include_adult': 'false',
-        'without_genres': '16', // Filter out cartoons/anime
+        'with_genres': genreId.toString(),
         'language': 'en-US',
       };
-      if (genreId != null && genreId > 0) {
-        params['with_genres'] = genreId.toString();
-      }
 
       final data = await _tmdbGet('/discover/movie', params);
       final results = data['results'] as List? ?? [];
@@ -153,16 +153,16 @@ class GaiaFlixService {
     int? genreId,
   }) async {
     try {
+      if (genreId == null || genreId == 0) {
+        return await fetchPopularSeries(page: page);
+      }
       final params = <String, String>{
         'page': page.toString(),
         'sort_by': sortBy,
         'include_adult': 'false',
-        'without_genres': '16', // Filter out anime/cartoons
+        'with_genres': genreId.toString(),
         'language': 'en-US',
       };
-      if (genreId != null && genreId > 0) {
-        params['with_genres'] = genreId.toString();
-      }
 
       final data = await _tmdbGet('/discover/tv', params);
       final results = data['results'] as List? ?? [];

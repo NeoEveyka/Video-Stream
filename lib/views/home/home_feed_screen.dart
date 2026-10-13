@@ -14,6 +14,7 @@ import '../../providers/favourite_channels_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../providers/direct_chat_provider.dart';
 import '../../services/cloudflare_db_service.dart';
+import '../../services/watch_history_service.dart';
 import '../../utils/constants.dart';
 import '../../utils/responsive_util.dart';
 import '../../widgets/link_card.dart';
@@ -432,16 +433,16 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
                   ),
                   SliverToBoxAdapter(
                     child: SizedBox(
-                      height: 168,
+                      height: 220,
                       child: ListView.builder(
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.only(left: 14, right: 6),
                         itemCount: history.length,
                         itemBuilder: (context, index) => _HorizontalCard(
                           link: history[index],
-                          badge: "WATCH",
-                          badgeIcon: Icons.play_arrow_rounded,
-                          badgeColor: const Color(0xFF38BDF8),
+                          badge: "RECENT",
+                          badgeIcon: Icons.history_rounded,
+                          badgeColor: const Color(0xFF818CF8),
                           onTap: () => _openPlayer(context, history[index]),
                         ),
                       ),
@@ -1283,8 +1284,8 @@ class _SectionHeader extends StatelessWidget {
   }
 }
 
-// ── Horizontal Scroll Card Widget (History) ──────────────────────────
-class _HorizontalCard extends StatelessWidget {
+// ── Portrait Scroll Card Widget (Recently Viewed History) ────────────
+class _HorizontalCard extends StatefulWidget {
   final LinkModel link;
   final String badge;
   final IconData? badgeIcon;
@@ -1300,121 +1301,342 @@ class _HorizontalCard extends StatelessWidget {
   });
 
   @override
+  State<_HorizontalCard> createState() => _HorizontalCardState();
+}
+
+class _HorizontalCardState extends State<_HorizontalCard> {
+  bool _isHovered = false;
+
+  @override
   Widget build(BuildContext context) {
+    final link = widget.link;
     final hasThumb = link.thumbnailUrl.isNotEmpty;
 
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 156,
-        margin: const EdgeInsets.only(right: 12, bottom: 4),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          color: AppColors.cardBg,
-          border: Border.all(
-            color: AppColors.glassBorder,
-            width: 1.0,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.shadowColor,
-              blurRadius: 8,
-              offset: const Offset(0, 4),
+    // Retrieve cached watch progress from memory
+    final entry = WatchHistoryService.getCachedEntry(
+      link.id,
+      originalUrl: link.originalUrl,
+    );
+    final progressPct = entry?.watchProgressPercentage ?? 0.0;
+    final hasProgress = progressPct > 2.0 && progressPct < 96.0;
+
+    // Formatted duration string
+    String durationStr = '';
+    if (entry != null && entry.totalDurationMs > 0) {
+      final secs = (entry.totalDurationMs / 1000).round();
+      final m = secs ~/ 60;
+      final s = secs % 60;
+      final h = m ~/ 60;
+      final remM = m % 60;
+      durationStr = h > 0
+          ? '$h:${remM.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}'
+          : '$m:${s.toString().padLeft(2, '0')}';
+    } else if (link.duration != null && link.duration!.trim().isNotEmpty) {
+      durationStr = link.duration!.trim();
+    }
+
+    final displayTitle = link.cleanTitle.isNotEmpty ? link.cleanTitle : link.title;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() => _isHovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedScale(
+          scale: _isHovered ? 1.025 : 1.0,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          child: Container(
+            width: 136,
+            height: 206,
+            margin: const EdgeInsets.only(right: 12, bottom: 4),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              color: AppColors.cardBg,
+              border: Border.all(
+                color: _isHovered
+                    ? const Color(0xFF818CF8).withValues(alpha: 0.6)
+                    : AppColors.glassBorder,
+                width: 1.0,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: _isHovered
+                      ? const Color(0xFF818CF8).withValues(alpha: 0.22)
+                      : AppColors.shadowColor,
+                  blurRadius: _isHovered ? 14 : 8,
+                  offset: const Offset(0, 4),
+                ),
+              ],
             ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    hasThumb
-                        ? FastNetworkImage(
-                            imageUrl: link.thumbnailUrl,
-                            fit: BoxFit.cover,
-                            memCacheWidth: 400,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // 1. Portrait Thumbnail / Cover
+                  hasThumb
+                      ? FastNetworkImage(
+                          imageUrl: link.thumbnailUrl,
+                          fit: BoxFit.cover,
+                          memCacheWidth: 400,
+                        )
+                      : _PlaceholderThumb(
+                          color: widget.badgeColor,
+                          title: displayTitle,
+                        ),
+
+                  // 2. Multi-Stop Gradient Scrim (Cinematic Contrast)
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.black.withValues(alpha: 0.45),
+                            Colors.transparent,
+                            Colors.black.withValues(alpha: 0.65),
+                            Colors.black.withValues(alpha: 0.95),
+                          ],
+                          stops: const [0.0, 0.32, 0.65, 1.0],
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // 3. Top Badges
+                  // Top-Left: Status / Resume / History Pill
+                  Positioned(
+                    top: 7,
+                    left: 7,
+                    child: hasProgress
+                        ? Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 3),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFF818CF8), Color(0xFF6366F1)],
+                              ),
+                              borderRadius: BorderRadius.circular(6),
+                              boxShadow: const [
+                                BoxShadow(
+                                    color: Colors.black45,
+                                    blurRadius: 4,
+                                    offset: Offset(0, 1)),
+                              ],
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.play_arrow_rounded,
+                                    color: Colors.white, size: 10),
+                                SizedBox(width: 2),
+                                Text(
+                                  "RESUME",
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 8.5,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.4,
+                                  ),
+                                ),
+                              ],
+                            ),
                           )
-                        : _PlaceholderThumb(color: badgeColor),
-                    Positioned.fill(
-                      child: DecoratedBox(
+                        : Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: widget.badgeColor.withValues(alpha: 0.9),
+                              borderRadius: BorderRadius.circular(6),
+                              boxShadow: const [
+                                BoxShadow(
+                                    color: Colors.black45,
+                                    blurRadius: 4,
+                                    offset: Offset(0, 1)),
+                              ],
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  widget.badgeIcon ?? Icons.history_rounded,
+                                  color: Colors.white,
+                                  size: 10,
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  widget.badge,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 8.5,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.4,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                  ),
+
+                  // Top-Right: Duration / HD Tag
+                  if (durationStr.isNotEmpty || link.isExtracted)
+                    Positioned(
+                      top: 7,
+                      right: 7,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 5, vertical: 2.5),
                         decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.transparent,
-                              Colors.black.withValues(alpha: 0.75),
-                            ],
-                            stops: const [0.45, 1.0],
+                          color: Colors.black.withValues(alpha: 0.65),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.2),
+                            width: 0.6,
+                          ),
+                        ),
+                        child: Text(
+                          durationStr.isNotEmpty ? durationStr : "HD",
+                          style: TextStyle(
+                            color: durationStr.isNotEmpty
+                                ? Colors.white
+                                : const Color(0xFF38BDF8),
+                            fontSize: 8.5,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
                     ),
-                    Positioned(
-                      top: 6,
-                      left: 6,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
-                        decoration: BoxDecoration(
-                          color: badgeColor.withValues(alpha: 0.9),
-                          borderRadius: BorderRadius.circular(8),
+
+                  // 4. Center Frosted Play Icon
+                  Center(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      width: _isHovered ? 40 : 36,
+                      height: _isHovered ? 40 : 36,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: _isHovered
+                            ? const Color(0xFF818CF8).withValues(alpha: 0.9)
+                            : Colors.black.withValues(alpha: 0.5),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.4),
+                          width: 1.2,
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (badgeIcon != null) ...[
-                              Icon(badgeIcon, color: Colors.white, size: 10),
-                              const SizedBox(width: 3),
-                            ],
-                            Text(
-                              badge,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 8.5,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: 0.3,
-                              ),
-                            ),
-                          ],
-                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.4),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.play_arrow_rounded,
+                        color: Colors.white,
+                        size: 20,
                       ),
                     ),
-                    Center(
-                      child: Container(
-                        padding: const EdgeInsets.all(7),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.55),
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white.withValues(alpha: 0.3), width: 1),
-                        ),
-                        child: const Icon(
-                          Icons.play_arrow_rounded,
-                          color: Colors.white,
-                          size: 18,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-                child: Text(
-                  link.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: AppColors.textPrimary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
                   ),
-                ),
+
+                  // 5. Bottom Metadata Block (Title + Watch Progress / Category)
+                  Positioned(
+                    bottom: 8,
+                    left: 8,
+                    right: 8,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          displayTitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            height: 1.25,
+                            letterSpacing: 0.1,
+                            shadows: [
+                              Shadow(
+                                  color: Colors.black,
+                                  blurRadius: 4,
+                                  offset: Offset(0, 1)),
+                            ],
+                          ),
+                        ),
+                        if (hasProgress) ...[
+                          const SizedBox(height: 5),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(2),
+                            child: LinearProgressIndicator(
+                              value: (progressPct / 100.0).clamp(0.0, 1.0),
+                              minHeight: 3,
+                              backgroundColor: Colors.white24,
+                              valueColor: const AlwaysStoppedAnimation<Color>(
+                                  Color(0xFF818CF8)),
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                "${progressPct.toInt()}% watched",
+                                style: const TextStyle(
+                                  color: Color(0xFF818CF8),
+                                  fontSize: 8.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              if (durationStr.isNotEmpty)
+                                Text(
+                                  durationStr,
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.6),
+                                    fontSize: 8.5,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ] else ...[
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.play_circle_outline_rounded,
+                                size: 10,
+                                color: Colors.white.withValues(alpha: 0.6),
+                              ),
+                              const SizedBox(width: 3),
+                              Expanded(
+                                child: Text(
+                                  link.category.isNotEmpty &&
+                                          link.category != 'Other'
+                                      ? link.category
+                                      : 'Stream',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.65),
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -1425,19 +1647,61 @@ class _HorizontalCard extends StatelessWidget {
 // ── Placeholder Thumbnail ─────────────────────────────────────────────
 class _PlaceholderThumb extends StatelessWidget {
   final Color color;
-  const _PlaceholderThumb({required this.color});
+  final String? title;
+  const _PlaceholderThumb({required this.color, this.title});
 
   @override
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surfaceLight,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            const Color(0xFF1E1E2E),
+            color.withValues(alpha: 0.25),
+            const Color(0xFF0F0F1A),
+          ],
+        ),
       ),
       child: Center(
-        child: Icon(
-          Icons.video_library_rounded,
-          color: color.withValues(alpha: 0.4),
-          size: 30,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.15),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: color.withValues(alpha: 0.3),
+                  width: 1,
+                ),
+              ),
+              child: Icon(
+                Icons.movie_creation_outlined,
+                color: color,
+                size: 26,
+              ),
+            ),
+            if (title != null && title!.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Text(
+                  title!,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.7),
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );
