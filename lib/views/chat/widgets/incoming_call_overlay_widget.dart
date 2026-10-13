@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import '../../../models/call_session_model.dart';
 import '../../../providers/direct_call_provider.dart';
 import '../../../utils/constants.dart';
@@ -53,10 +54,16 @@ class IncomingCallOverlayWidget extends StatelessWidget {
               CircleAvatar(
                 radius: 22,
                 backgroundColor: AppColors.primary,
-                child: Text(
-                  callerName.isNotEmpty ? callerName[0].toUpperCase() : 'U',
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
-                ),
+                backgroundImage: incomingCall.callerPhoto.isNotEmpty
+                    ? CachedNetworkImageProvider(incomingCall.callerPhoto)
+                    : null,
+                onBackgroundImageError: (_, _) {},
+                child: incomingCall.callerPhoto.isEmpty
+                    ? Text(
+                        callerName.isNotEmpty ? callerName[0].toUpperCase() : 'U',
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                      )
+                    : null,
               ),
               const SizedBox(width: 12),
 

@@ -69,6 +69,7 @@ class DirectCallProvider extends ChangeNotifier {
     _stopIncomingVibration();
     _incomingCallSubscription?.cancel();
     _callSessionSubscription?.cancel();
+    _qualitySubscription?.cancel();
     _durationTimer?.cancel();
     _currentCall = null;
     _incomingCall = null;
@@ -87,10 +88,20 @@ class DirectCallProvider extends ChangeNotifier {
   bool get isFrontCamera => callService.isFrontCamera;
   String? get callEndReason => callService.callEndReason;
 
+  // 📊 Live Call Quality & Network Diagnostics
+  DirectCallQuality get callQuality => callService.callQuality;
+  int get roundTripTimeMs => callService.roundTripTimeMs;
+  double get packetLossPercentage => callService.packetLossPercentage;
+  StreamSubscription? _qualitySubscription;
+
   /// Initialize Call Listener for Current User
   Future<void> init(UserModel user) async {
     _currentUser = user;
     _listenToIncomingCalls();
+    _qualitySubscription?.cancel();
+    _qualitySubscription = callService.callQualityStream.listen((_) {
+      notifyListeners();
+    });
   }
 
   void _listenToIncomingCalls() {
@@ -350,6 +361,7 @@ class DirectCallProvider extends ChangeNotifier {
     _durationTimer?.cancel();
     _incomingCallSubscription?.cancel();
     _callSessionSubscription?.cancel();
+    _qualitySubscription?.cancel();
     // disposeCall() is async — fire-and-forget is acceptable here since
     // Flutter's ChangeNotifier dispose runs synchronously on widget teardown.
     callService.disposeCall();

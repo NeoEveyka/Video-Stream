@@ -65,20 +65,31 @@ class _DirectChatScreenState extends State<DirectChatScreen>
   final Map<String, GlobalKey> _messageKeys = {};
 
   GlobalKey _getMessageKey(String id) {
+    if (_messageKeys.length > 80) {
+      _messageKeys.clear();
+    }
     return _messageKeys.putIfAbsent(id, () => GlobalKey(debugLabel: 'msg_$id'));
   }
 
   DirectChatProvider? _chatProvider;
   AuthProvider? _authProvider;
 
-  List<DirectChatMessageModel>? _lastProcessedMessages;
+  int _lastMessagesHash = 0;
   List<_ChatDisplayGroup> _cachedReversedGroups = [];
 
   List<_ChatDisplayGroup> _getReversedDisplayGroups(List<DirectChatMessageModel> messages) {
-    if (identical(_lastProcessedMessages, messages) && _cachedReversedGroups.isNotEmpty) {
+    final currentHash = Object.hash(
+      messages.length,
+      messages.isEmpty ? 0 : messages.first.id,
+      messages.isEmpty ? 0 : messages.first.status,
+      messages.isEmpty ? 0 : messages.last.id,
+      messages.isEmpty ? 0 : messages.last.status,
+      messages.isEmpty ? 0 : messages.last.reactions.length,
+    );
+    if (_lastMessagesHash == currentHash && _cachedReversedGroups.isNotEmpty) {
       return _cachedReversedGroups;
     }
-    _lastProcessedMessages = messages;
+    _lastMessagesHash = currentHash;
 
     final List<_ChatDisplayGroup> displayGroups = [];
     int i = 0;
@@ -176,7 +187,6 @@ class _DirectChatScreenState extends State<DirectChatScreen>
           DirectChatService.instance.probePeerPresence(peerId);
         }
         DirectChatService.instance.syncPendingMessageStatuses(specificChatId: widget.connection.connectionId);
-        setState(() {});
       });
     });
   }
@@ -983,6 +993,8 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                             physics: const BouncingScrollPhysics(
                               parent: AlwaysScrollableScrollPhysics(),
                             ),
+                            // ignore: deprecated_member_use
+                            cacheExtent: 600.0,
                             addRepaintBoundaries: true,
                             addAutomaticKeepAlives: true,
                             padding: EdgeInsets.only(
@@ -1044,6 +1056,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                                       albumMessages: group.albumMessages,
                                       isMe: isMe,
                                       myUid: myUid,
+                                      fallbackSenderPhoto: !isMe ? otherPhoto : '',
                                       animateEntrance: isBrandNew,
                                       isHighlighted: isMsgHighlighted,
                                       onQuotedReplyTap: _scrollToAndHighlightMessage,

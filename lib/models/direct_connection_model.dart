@@ -102,12 +102,14 @@ class DirectConnectionModel {
 
   String getOtherUserName(String myId) {
     if (myId.isNotEmpty) {
-      if (myId == user1Id) return user1Name.isEmpty || user2Name.isNotEmpty ? user2Name : 'Friend';
+      if (myId == user1Id) return user2Name.isNotEmpty ? user2Name : 'Friend';
       if (myId == user2Id) return user1Name.isNotEmpty ? user1Name : 'Friend';
     }
     final otherId = getOtherUserId(myId);
-    if (otherId == user1Id) return user1Name.isNotEmpty ? user1Name : 'Friend';
-    if (otherId == user2Id) return user2Name.isNotEmpty ? user2Name : 'Friend';
+    if (otherId.isNotEmpty) {
+      if (otherId == user1Id && otherId != myId) return user1Name.isNotEmpty ? user1Name : 'Friend';
+      if (otherId == user2Id && otherId != myId) return user2Name.isNotEmpty ? user2Name : 'Friend';
+    }
     return user2Name.isNotEmpty ? user2Name : (user1Name.isNotEmpty ? user1Name : 'Friend');
   }
 
@@ -117,9 +119,11 @@ class DirectConnectionModel {
       if (myId == user2Id) return user1Photo;
     }
     final otherId = getOtherUserId(myId);
-    if (otherId == user1Id) return user1Photo;
-    if (otherId == user2Id) return user2Photo;
-    return user2Photo.isNotEmpty ? user2Photo : user1Photo;
+    if (otherId.isNotEmpty) {
+      if (otherId == user1Id && otherId != myId) return user1Photo;
+      if (otherId == user2Id && otherId != myId) return user2Photo;
+    }
+    return '';
   }
 
   int getUnreadCount(String myId) {

@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import '../../../models/watch_party_message_model.dart';
 import '../../../utils/constants.dart';
 
@@ -192,7 +193,8 @@ class _DanmakuBulletState extends State<_DanmakuBullet> with SingleTickerProvide
                   if (msg.senderPhoto.isNotEmpty) ...[
                     CircleAvatar(
                       radius: 8,
-                      backgroundImage: NetworkImage(msg.senderPhoto),
+                      backgroundImage: CachedNetworkImageProvider(msg.senderPhoto),
+                      onBackgroundImageError: (_, _) {},
                     ),
                     const SizedBox(width: 5),
                   ],

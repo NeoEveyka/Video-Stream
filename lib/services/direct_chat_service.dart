@@ -371,13 +371,13 @@ class DirectChatService {
             if (c.user1Id == targetUserId) {
               _connectionsCache[i] = c.copyWith(
                 user1Name: (newName != null && newName.isNotEmpty) ? newName : c.user1Name,
-                user1Photo: (newPhoto != null && newPhoto.isNotEmpty) ? newPhoto : c.user1Photo,
+                user1Photo: newPhoto ?? c.user1Photo,
               );
               changed = true;
             } else if (c.user2Id == targetUserId) {
               _connectionsCache[i] = c.copyWith(
                 user2Name: (newName != null && newName.isNotEmpty) ? newName : c.user2Name,
-                user2Photo: (newPhoto != null && newPhoto.isNotEmpty) ? newPhoto : c.user2Photo,
+                user2Photo: newPhoto ?? c.user2Photo,
               );
               changed = true;
             }
@@ -396,7 +396,7 @@ class DirectChatService {
               if (msgs[i].senderId == targetUserId) {
                 msgs[i] = msgs[i].copyWith(
                   senderName: (newName != null && newName.isNotEmpty) ? newName : msgs[i].senderName,
-                  senderPhoto: (newPhoto != null && newPhoto.isNotEmpty) ? newPhoto : msgs[i].senderPhoto,
+                  senderPhoto: newPhoto ?? msgs[i].senderPhoto,
                 );
                 msgChanged = true;
               }
@@ -555,6 +555,16 @@ class DirectChatService {
   }) async {
     var chatId = msg.chatId;
     final myUid = _relay.currentUser?.uid ?? '';
+    if (myUid.isEmpty) {
+      debugPrint("🚫 Ignored incoming message: No authenticated user in GoRelay.");
+      return;
+    }
+
+    if (msg.receiverId.isNotEmpty && msg.receiverId != myUid) {
+      debugPrint("🚫 Ignored incoming message: Targeted to ${msg.receiverId} but active user is $myUid.");
+      return;
+    }
+
     final isFromOther = msg.senderId != myUid;
 
     if (chatId.isEmpty && msg.senderId.isNotEmpty && msg.receiverId.isNotEmpty) {
@@ -937,9 +947,14 @@ class DirectChatService {
     if (_connectionsCache.isEmpty) {
       final loaded = await ChatLocalStorageService.loadLocalCachedConnections();
       _connectionsCache.clear();
-      // Typing is ephemeral — always start clean (never persist typing state to disk)
+      // Presence & Typing are ephemeral — always start clean & offline upon loading from disk!
       _connectionsCache.addAll(
-        loaded.map((c) => c.copyWith(user1Typing: false, user2Typing: false)).toList(),
+        loaded.map((c) => c.copyWith(
+          user1Online: false,
+          user2Online: false,
+          user1Typing: false,
+          user2Typing: false,
+        )).toList(),
       );
     }
   }
@@ -2791,15 +2806,33 @@ class DirectChatService {
       if (c.user1Id == userId) {
         _connectionsCache[i] = c.copyWith(
           user1Name: (newName != null && newName.isNotEmpty) ? newName : c.user1Name,
-          user1Photo: (newPhoto != null && newPhoto.isNotEmpty) ? newPhoto : c.user1Photo,
+          user1Photo: newPhoto ?? c.user1Photo,
         );
         changed = true;
       } else if (c.user2Id == userId) {
         _connectionsCache[i] = c.copyWith(
           user2Name: (newName != null && newName.isNotEmpty) ? newName : c.user2Name,
-          user2Photo: (newPhoto != null && newPhoto.isNotEmpty) ? newPhoto : c.user2Photo,
+          user2Photo: newPhoto ?? c.user2Photo,
         );
         changed = true;
+      }
+    }
+
+    // Also update in-memory message sender photos for this user
+    for (final entry in _chatMemoryCache.entries) {
+      bool msgChanged = false;
+      final msgs = entry.value;
+      for (int i = 0; i < msgs.length; i++) {
+        if (msgs[i].senderId == userId) {
+          msgs[i] = msgs[i].copyWith(
+            senderName: (newName != null && newName.isNotEmpty) ? newName : msgs[i].senderName,
+            senderPhoto: newPhoto ?? msgs[i].senderPhoto,
+          );
+          msgChanged = true;
+        }
+      }
+      if (msgChanged) {
+        _getChatController(entry.key).add(List.from(msgs));
       }
     }
 

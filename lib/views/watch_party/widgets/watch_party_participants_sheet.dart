@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import '../../../models/watch_party_participant_model.dart';
 import '../../../providers/watch_party_provider.dart';
@@ -323,8 +324,9 @@ class _WatchPartyParticipantsContentState extends State<_WatchPartyParticipantsC
                               radius: 18,
                               backgroundColor: member.isHost ? const Color(0xFFF59E0B) : AppColors.primary,
                               backgroundImage: member.photoUrl.isNotEmpty
-                                  ? NetworkImage(member.photoUrl)
+                                  ? CachedNetworkImageProvider(member.photoUrl)
                                   : null,
+                              onBackgroundImageError: (_, _) {},
                               child: member.photoUrl.isEmpty
                                   ? Text(
                                       member.displayName.isNotEmpty

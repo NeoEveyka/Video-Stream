@@ -41,12 +41,15 @@ class ChatMessageBubbleWidget extends StatefulWidget {
   final VoidCallback onDelete;
   final Function(String messageId)? onQuotedReplyTap;
 
+  final String fallbackSenderPhoto;
+
   const ChatMessageBubbleWidget({
     super.key,
     required this.message,
     this.albumMessages,
     required this.isMe,
     required this.myUid,
+    this.fallbackSenderPhoto = '',
     this.animateEntrance = false,
     this.isHighlighted = false,
     required this.onReact,
@@ -66,6 +69,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
   Animation<double>? _fadeAnim;
   Animation<double>? _scaleAnim;
   Animation<Offset>? _slideAnim;
+  Animation<double>? _sizeAnim;
 
   @override
   void initState() {
@@ -73,15 +77,20 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     if (widget.animateEntrance) {
       _animController = AnimationController(
         vsync: this,
-        duration: const Duration(milliseconds: 260),
+        duration: const Duration(milliseconds: 320),
+      );
+
+      _sizeAnim = CurvedAnimation(
+        parent: _animController!,
+        curve: Curves.easeOutCubic,
       );
 
       _fadeAnim = CurvedAnimation(
         parent: _animController!,
-        curve: Curves.easeOut,
+        curve: const Interval(0.0, 0.75, curve: Curves.easeOut),
       );
 
-      _scaleAnim = Tween<double>(begin: 0.86, end: 1.0).animate(
+      _scaleAnim = Tween<double>(begin: 0.88, end: 1.0).animate(
         CurvedAnimation(
           parent: _animController!,
           curve: Curves.easeOutBack,
@@ -89,7 +98,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
       );
 
       _slideAnim = Tween<Offset>(
-        begin: Offset(widget.isMe ? 0.03 : -0.03, 0.06),
+        begin: Offset(widget.isMe ? 0.04 : -0.04, 0.08),
         end: Offset.zero,
       ).animate(
         CurvedAnimation(
@@ -418,14 +427,17 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
       ),
     );
 
-    if (widget.animateEntrance && _fadeAnim != null && _slideAnim != null && _scaleAnim != null) {
-      return FadeTransition(
-        opacity: _fadeAnim!,
-        child: SlideTransition(
-          position: _slideAnim!,
-          child: ScaleTransition(
-            scale: _scaleAnim!,
-            child: bubble,
+    if (widget.animateEntrance && _fadeAnim != null && _slideAnim != null && _scaleAnim != null && _sizeAnim != null) {
+      return SizeTransition(
+        sizeFactor: _sizeAnim!,
+        child: FadeTransition(
+          opacity: _fadeAnim!,
+          child: SlideTransition(
+            position: _slideAnim!,
+            child: ScaleTransition(
+              scale: _scaleAnim!,
+              child: bubble,
+            ),
           ),
         ),
       );
@@ -434,7 +446,9 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
   }
 
   Widget _buildSenderMiniAvatar() {
-    final photo = widget.message.senderPhoto;
+    final photo = widget.message.senderPhoto.isNotEmpty
+        ? widget.message.senderPhoto
+        : widget.fallbackSenderPhoto;
     final name = widget.message.senderName;
     final initial = name.isNotEmpty ? name[0].toUpperCase() : 'U';
 
@@ -443,6 +457,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         radius: 14,
         backgroundColor: const Color(0xFF334155),
         backgroundImage: CachedNetworkImageProvider(photo),
+        onBackgroundImageError: (_, _) {},
       );
     }
 
@@ -496,43 +511,60 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         ? Colors.white.withValues(alpha: 0.90)
         : currentTheme.bubbleTextMe.withValues(alpha: 0.75);
 
+    Widget icon;
     switch (status) {
       case MessageDeliveryStatus.sending:
-        return Icon(
+        icon = Icon(
           Icons.access_time_rounded,
+          key: const ValueKey('tick_sending'),
           color: forceWhite
               ? Colors.white.withValues(alpha: 0.70)
               : currentTheme.bubbleTextMe.withValues(alpha: 0.60),
           size: 11.0,
         );
+        break;
       case MessageDeliveryStatus.sent:
-        // Single Checkmark for Sent
-        return Icon(
+        icon = Icon(
           Icons.check_rounded,
+          key: const ValueKey('tick_sent'),
           color: tickColor,
           size: 13.0,
         );
+        break;
       case MessageDeliveryStatus.delivered:
-        // Double Checkmark for Delivered
-        return Icon(
+        icon = Icon(
           Icons.done_all_rounded,
+          key: const ValueKey('tick_delivered'),
           color: tickColor,
           size: 14.0,
         );
+        break;
       case MessageDeliveryStatus.read:
-        // Orange Double Tick for Read / Seen
-        return const Icon(
+        icon = const Icon(
           Icons.done_all_rounded,
-          color: Color(0xFFFF8A00), // Vibrant Orange Seen Double Tick
+          key: ValueKey('tick_read'),
+          color: Color(0xFFFF8A00),
           size: 14.0,
         );
+        break;
       case MessageDeliveryStatus.failed:
-        return const Icon(
+        icon = const Icon(
           Icons.error_outline_rounded,
+          key: ValueKey('tick_failed'),
           color: Colors.redAccent,
           size: 13.0,
         );
+        break;
     }
+
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 220),
+      transitionBuilder: (child, anim) => ScaleTransition(
+        scale: anim,
+        child: FadeTransition(opacity: anim, child: child),
+      ),
+      child: icon,
+    );
   }
 
   Widget _buildQuotedReplyBox() {

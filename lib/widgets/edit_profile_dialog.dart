@@ -6,6 +6,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../providers/auth_provider.dart';
 import '../providers/link_provider.dart';
 import '../providers/album_provider.dart';
+import '../providers/direct_chat_provider.dart';
 import '../services/r2_storage_service.dart';
 import '../services/cloudflare_db_service.dart';
 import '../services/image_compression_service.dart';
@@ -130,6 +131,7 @@ class _EditProfileBottomSheetState extends State<EditProfileBottomSheet> {
         final auth = context.read<AuthProvider>();
         final linkProvider = context.read<LinkProvider>();
         final albumProvider = context.read<AlbumProvider>();
+        final directChatProvider = context.read<DirectChatProvider>();
 
         await auth.updateProfile(
           displayName: currentName.isNotEmpty ? currentName : null,
@@ -164,6 +166,7 @@ class _EditProfileBottomSheetState extends State<EditProfileBottomSheet> {
             newName: currentName.isNotEmpty ? currentName : null,
             newAvatar: url,
           );
+          directChatProvider.updateCurrentUser(auth.userModel);
         }
 
         if (mounted) {
@@ -206,6 +209,10 @@ class _EditProfileBottomSheetState extends State<EditProfileBottomSheet> {
 
     final currentName = _nameController.text.trim();
     final auth = context.read<AuthProvider>();
+    final linkProvider = context.read<LinkProvider>();
+    final albumProvider = context.read<AlbumProvider>();
+    final directChatProvider = context.read<DirectChatProvider>();
+
     await auth.updateProfile(
       displayName: currentName.isNotEmpty ? currentName : null,
       photoUrl: '',
@@ -214,12 +221,12 @@ class _EditProfileBottomSheetState extends State<EditProfileBottomSheet> {
 
     final userId = auth.userModel.uid;
     if (userId.isNotEmpty) {
-      context.read<LinkProvider>().updateUserProfileData(
+      linkProvider.updateUserProfileData(
         userId: userId,
         newName: currentName.isNotEmpty ? currentName : null,
         newAvatar: '',
       );
-      context.read<AlbumProvider>().updateUserProfileData(
+      albumProvider.updateUserProfileData(
         userId: userId,
         newName: currentName.isNotEmpty ? currentName : null,
         newAvatar: '',
@@ -234,6 +241,12 @@ class _EditProfileBottomSheetState extends State<EditProfileBottomSheet> {
         newName: currentName.isNotEmpty ? currentName : null,
         newPhoto: '',
       );
+      CloudflareDbService.instance.updateUserDataAcrossApp(
+        userId: userId,
+        newName: currentName.isNotEmpty ? currentName : null,
+        newAvatar: '',
+      );
+      directChatProvider.updateCurrentUser(auth.userModel);
     }
 
     if (mounted) {
@@ -264,6 +277,7 @@ class _EditProfileBottomSheetState extends State<EditProfileBottomSheet> {
     final auth = context.read<AuthProvider>();
     final linkProvider = context.read<LinkProvider>();
     final albumProvider = context.read<AlbumProvider>();
+    final directChatProvider = context.read<DirectChatProvider>();
 
     await auth.updateProfile(displayName: newName, photoUrl: _currentPhotoUrl);
     if (!mounted) return;
@@ -299,6 +313,8 @@ class _EditProfileBottomSheetState extends State<EditProfileBottomSheet> {
         newName: newName,
         newAvatar: _currentPhotoUrl,
       );
+
+      directChatProvider.updateCurrentUser(auth.userModel);
     }
 
     if (mounted) {
@@ -489,6 +505,7 @@ class _EditProfileBottomSheetState extends State<EditProfileBottomSheet> {
                               : (_currentPhotoUrl.isNotEmpty
                                   ? CachedNetworkImageProvider(_currentPhotoUrl)
                                   : null) as ImageProvider?,
+                          onBackgroundImageError: (error, stack) {},
                           child: _isUploading
                               ? Container(
                                   decoration: BoxDecoration(

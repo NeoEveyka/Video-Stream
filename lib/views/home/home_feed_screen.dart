@@ -42,6 +42,10 @@ import '../plugins/vegamovies/vegamovies_explorer_screen.dart';
 import '../plugins/vegamovies/vegamovies_detail_screen.dart';
 import '../../services/vegamovies_service.dart';
 import '../../models/vegamovies_model.dart';
+import '../plugins/gaiaflix/gaiaflix_explorer_screen.dart';
+import '../plugins/gaiaflix/gaiaflix_detail_screen.dart';
+import '../../services/gaiaflix_service.dart';
+import '../../models/gaiaflix_model.dart';
 import 'history_screen.dart';
 
 class HomeFeedScreen extends StatefulWidget {
@@ -2077,6 +2081,9 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
   List<VegaMovieItem> _vegaFeaturedMovies = [];
   bool _isLoadingVega = false;
   bool _hasFetchedVega = false;
+  List<GaiaFlixItem> _gaiaFeaturedMovies = [];
+  bool _isLoadingGaia = false;
+  bool _hasFetchedGaia = false;
 
   @override
   void initState() {
@@ -2137,6 +2144,28 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
     }
   }
 
+  Future<void> _loadGaiaMovies() async {
+    if (_isLoadingGaia) return;
+    _isLoadingGaia = true;
+    try {
+      final movies = await GaiaFlixService.instance.fetchTrending(page: 1);
+      if (mounted) {
+        setState(() {
+          _gaiaFeaturedMovies = movies.take(5).toList();
+          _isLoadingGaia = false;
+          _hasFetchedGaia = true;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isLoadingGaia = false;
+          _hasFetchedGaia = true;
+        });
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final pluginProv = context.watch<PluginProvider>();
@@ -2149,10 +2178,19 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
     final isVegaMoviesActive = pluginProv.isPluginActive('in.stream.vegamovies') ||
         pluginProv.activePlugins.any((p) => p.isVegaMovies) ||
         pluginProv.installedPlugins.any((p) => p.isVegaMovies && p.isEnabled);
+    final isGaiaFlixActive = pluginProv.isPluginActive('in.stream.gaiaflix') ||
+        pluginProv.activePlugins.any((p) => p.isGaiaFlix) ||
+        pluginProv.installedPlugins.any((p) => p.isGaiaFlix && p.isEnabled);
 
     if (isVegaMoviesActive && !_hasFetchedVega && !_isLoadingVega) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _loadVegaMovies();
+      });
+    }
+
+    if (isGaiaFlixActive && !_hasFetchedGaia && !_isLoadingGaia) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadGaiaMovies();
       });
     }
 
@@ -2216,6 +2254,28 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
                   context,
                   MaterialPageRoute(
                     builder: (_) => const VegaMoviesExplorerScreen(),
+                  ),
+                );
+              },
+            ),
+
+          // 3b. GaiaFlix Story Avatar (GAIA Badge) - Shown when GaiaFlix is installed & active
+          if (isGaiaFlixActive)
+            _StoryAvatar(
+              title: "GaiaFlix",
+              icon: Icons.movie_creation_rounded,
+              badgeText: "GAIA",
+              badgeGradientColors: const [Color(0xFF6366F1), Color(0xFFE50914)],
+              gradientColors: const [
+                Color(0xFF6366F1),
+                Color(0xFF8B5CF6),
+                Color(0xFFE50914),
+              ],
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const GaiaFlixExplorerScreen(),
                   ),
                 );
               },
@@ -2305,6 +2365,34 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
                     context,
                     MaterialPageRoute(
                       builder: (_) => VegaMovieDetailScreen(movie: movie),
+                    ),
+                  );
+                },
+              );
+            }),
+
+          // 7b. Top GaiaFlix Stories (GAIA Badge) - Shown when GaiaFlix is installed & active
+          if (isGaiaFlixActive && _gaiaFeaturedMovies.isNotEmpty)
+            ..._gaiaFeaturedMovies.map((item) {
+              return _StoryAvatar(
+                title: item.displayTitle,
+                imageUrl: item.posterUrl,
+                isMovie: true,
+                badgeText: "GAIA",
+                badgeGradientColors: const [
+                  Color(0xFF6366F1),
+                  Color(0xFFE50914),
+                ],
+                gradientColors: const [
+                  Color(0xFF6366F1),
+                  Color(0xFF8B5CF6),
+                  Color(0xFFE50914),
+                ],
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => GaiaFlixDetailScreen(item: item),
                     ),
                   );
                 },

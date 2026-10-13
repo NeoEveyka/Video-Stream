@@ -54,6 +54,11 @@ class GoRelayService {
     await _establishSocketConnection();
   }
 
+  /// Update active current user in Go Realtime Server
+  void updateCurrentUser(UserModel user) {
+    _currentUser = user;
+  }
+
   /// Disconnect socket
   void disconnect() {
     _isDisposed = true;
@@ -61,6 +66,7 @@ class GoRelayService {
     _heartbeatTimer?.cancel();
     _socket?.close();
     _socket = null;
+    _currentUser = null;
     isConnectedNotifier.value = false;
   }
 

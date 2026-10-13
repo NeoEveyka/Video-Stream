@@ -44,13 +44,7 @@ class AuthProvider extends ChangeNotifier {
 
   UserModel get userModel {
     if (_userModel != null) {
-      return UserModel(
-        uid: _userModel!.uid,
-        email: _userModel!.email,
-        displayName: _customDisplayName ?? _userModel!.displayName,
-        photoUrl: _customPhotoUrl ?? _userModel!.photoUrl,
-        createdAt: _userModel!.createdAt,
-      );
+      return _userModel!;
     }
     final defaultName = !kIsWeb && Platform.isWindows ? 'PC User' : 'Phone User';
     return UserModel(
@@ -95,6 +89,8 @@ class AuthProvider extends ChangeNotifier {
       if (restored != null) {
         _userModel = restored;
         _isGuest = false;
+        _customDisplayName = null;
+        _customPhotoUrl = null;
       }
     } catch (e) {
       debugPrint("AuthProvider prefs init error: $e");
@@ -118,10 +114,14 @@ class AuthProvider extends ChangeNotifier {
       final user = await _cfAuth.signInWithPassword(email: email, password: password);
       _userModel = user;
       _isGuest = false;
+      _customDisplayName = null;
+      _customPhotoUrl = null;
       _isLoading = false;
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_keyIsGuest, false);
+      await prefs.remove(_keyCustomName);
+      await prefs.remove(_keyCustomPhoto);
 
       GoRelayService.instance.connect(userModel);
       unawaited(AppNotificationService.syncFCMToken(userModel.uid));
@@ -149,10 +149,14 @@ class AuthProvider extends ChangeNotifier {
       );
       _userModel = user;
       _isGuest = false;
+      _customDisplayName = null;
+      _customPhotoUrl = null;
       _isLoading = false;
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_keyIsGuest, false);
+      await prefs.remove(_keyCustomName);
+      await prefs.remove(_keyCustomPhoto);
 
       GoRelayService.instance.connect(userModel);
       unawaited(AppNotificationService.syncFCMToken(userModel.uid));
@@ -235,31 +239,50 @@ class AuthProvider extends ChangeNotifier {
   /// Update display name and avatar
   Future<void> updateProfile({String? displayName, String? photoUrl}) async {
     final prefs = await SharedPreferences.getInstance();
-    if (displayName != null && displayName.trim().isNotEmpty) {
-      _customDisplayName = displayName.trim();
-      await prefs.setString(_keyCustomName, _customDisplayName!);
-    }
-    if (photoUrl != null && photoUrl.trim().isNotEmpty) {
-      _customPhotoUrl = photoUrl.trim();
-      await prefs.setString(_keyCustomPhoto, _customPhotoUrl!);
-    }
-    try {
-      await _cfAuth.updateProfile(displayName: displayName, photoUrl: photoUrl);
-    } catch (e) {
-      debugPrint("AuthProvider _cfAuth.updateProfile error: $e");
+    final cleanName = displayName?.trim();
+    final cleanPhoto = photoUrl?.trim();
+
+    if (_isGuest || _userModel == null) {
+      if (cleanName != null) {
+        _customDisplayName = cleanName.isNotEmpty ? cleanName : null;
+        if (_customDisplayName != null) {
+          await prefs.setString(_keyCustomName, _customDisplayName!);
+        } else {
+          await prefs.remove(_keyCustomName);
+        }
+      }
+      if (cleanPhoto != null) {
+        _customPhotoUrl = cleanPhoto.isNotEmpty ? cleanPhoto : null;
+        if (_customPhotoUrl != null) {
+          await prefs.setString(_keyCustomPhoto, _customPhotoUrl!);
+        } else {
+          await prefs.remove(_keyCustomPhoto);
+        }
+      }
+    } else {
+      // Authenticated user
+      final updatedName = (cleanName != null && cleanName.isNotEmpty)
+          ? cleanName
+          : _userModel!.displayName;
+      final updatedPhoto = cleanPhoto ?? _userModel!.photoUrl;
+
+      _userModel = _userModel!.copyWith(
+        displayName: updatedName,
+        photoUrl: updatedPhoto,
+      );
+
+      try {
+        await _cfAuth.updateProfile(displayName: updatedName, photoUrl: updatedPhoto);
+      } catch (e) {
+        debugPrint("AuthProvider _cfAuth.updateProfile error: $e");
+      }
+
+      if (_cfAuth.currentUserModel != null) {
+        _userModel = _cfAuth.currentUserModel;
+      }
     }
 
-    if (_cfAuth.currentUserModel != null) {
-      _userModel = _cfAuth.currentUserModel;
-    } else {
-      _userModel = UserModel(
-        uid: _userModel?.uid ?? _guestUid,
-        email: _userModel?.email ?? 'guest@linkstream.app',
-        displayName: _customDisplayName ?? _userModel?.displayName ?? 'User',
-        photoUrl: _customPhotoUrl ?? _userModel?.photoUrl ?? '',
-        createdAt: _userModel?.createdAt ?? DateTime.now(),
-      );
-    }
+    GoRelayService.instance.updateCurrentUser(userModel);
     notifyListeners();
   }
 
@@ -268,15 +291,31 @@ class AuthProvider extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
 
+    final oldUid = _userModel?.uid ?? _guestUid;
+
+    // 1. Broadcast offline presence to all peers and Go server BEFORE disconnecting
+    if (oldUid.isNotEmpty) {
+      try {
+        await DirectChatService.instance.broadcastPresence(oldUid, false);
+      } catch (_) {}
+      try {
+        await AppNotificationService.unregisterFCMToken(oldUid);
+      } catch (_) {}
+    }
+
     await _cfAuth.signOut();
     _isGuest = false;
     _userModel = null;
+    _customDisplayName = null;
+    _customPhotoUrl = null;
     GoRelayService.instance.disconnect();
     DirectChatService.instance.resetSession();
 
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_keyIsGuest, false);
+      await prefs.remove(_keyCustomName);
+      await prefs.remove(_keyCustomPhoto);
     } catch (_) {}
 
     _isLoading = false;
@@ -306,6 +345,15 @@ class AuthProvider extends ChangeNotifier {
           cDir.deleteSync(recursive: true);
         }
       } catch (_) {}
+
+      if (myUid.isNotEmpty) {
+        try {
+          await DirectChatService.instance.broadcastPresence(myUid, false);
+        } catch (_) {}
+        try {
+          await AppNotificationService.unregisterFCMToken(myUid);
+        } catch (_) {}
+      }
 
       // 3. Clear cloud session
       await _cfAuth.signOut();

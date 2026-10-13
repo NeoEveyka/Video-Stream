@@ -9,6 +9,7 @@ import '../../services/plugin_service.dart';
 import 'plugin_catalog_screen.dart';
 import 'hotpic/hotpic_explorer_screen.dart';
 import 'vegamovies/vegamovies_explorer_screen.dart';
+import 'gaiaflix/gaiaflix_explorer_screen.dart';
 import 'kamababa/kamababa_explorer_screen.dart';
 import '../study/study_home_screen.dart';
 
@@ -814,6 +815,35 @@ class _PluginsScreenState extends State<PluginsScreen>
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFFE50914),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                        elevation: 2,
+                      ),
+                    )
+                  else if (plugin.isGaiaFlix)
+                    ElevatedButton.icon(
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        if (!isEnabled) {
+                          prov.togglePlugin(plugin.id, true);
+                        }
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const GaiaFlixExplorerScreen(),
+                          ),
+                        );
+                      },
+                      icon: const Icon(
+                        Icons.movie_creation_rounded,
+                        size: 16,
+                      ),
+                      label: Text(
+                        isEnabled ? "Explore GaiaFlix" : "Turn ON & Explore",
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF6366F1),
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                         textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),

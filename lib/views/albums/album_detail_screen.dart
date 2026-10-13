@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import '../../models/album_model.dart';
 import '../../models/link_model.dart';
 import '../../models/coupon_model.dart';
@@ -3832,8 +3833,9 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
                                               radius: 9,
                                               backgroundColor: AppColors.primaryLight,
                                               backgroundImage: _currentAlbum.userAvatar.isNotEmpty
-                                                  ? NetworkImage(_currentAlbum.userAvatar)
+                                                  ? CachedNetworkImageProvider(_currentAlbum.userAvatar)
                                                   : null,
+                                              onBackgroundImageError: (_, _) {},
                                               child: _currentAlbum.userAvatar.isEmpty
                                                   ? Text(
                                                       _currentAlbum.userName.isNotEmpty

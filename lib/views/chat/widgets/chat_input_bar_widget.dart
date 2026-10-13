@@ -43,6 +43,7 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
     with TickerProviderStateMixin {
   bool _hasText = false;
   bool _isCurrentlyTyping = false;
+  bool _isSendPressed = false;
   Timer? _typingDebounceTimer;
   DateTime? _lastTypingSignalSentTime;
 
@@ -201,6 +202,7 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
   void _handleSend() {
     final text = widget.controller.text.trim();
     if (text.isNotEmpty) {
+      HapticFeedback.lightImpact();
       _typingDebounceTimer?.cancel();
       _isCurrentlyTyping = false;
       _lastTypingSignalSentTime = null;
@@ -669,19 +671,33 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
                   ? Tooltip(
                       key: const ValueKey("send_btn"),
                       message: "Send",
-                      child: InkWell(
+                      child: GestureDetector(
+                        onTapDown: (_) => setState(() => _isSendPressed = true),
+                        onTapUp: (_) => setState(() => _isSendPressed = false),
+                        onTapCancel: () => setState(() => _isSendPressed = false),
                         onTap: _handleSend,
-                        borderRadius: BorderRadius.circular(21),
-                        child: Container(
-                          width: 42,
-                          height: 42,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: theme.accentColor,
-                          ),
-                          child: const Center(
-                            child: Icon(Icons.send_rounded,
-                                color: Colors.white, size: 20),
+                        child: AnimatedScale(
+                          scale: _isSendPressed ? 0.88 : 1.0,
+                          duration: const Duration(milliseconds: 120),
+                          curve: Curves.easeOutBack,
+                          child: Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: theme.accentColor,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: theme.accentColor.withValues(alpha: 0.35),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ],
+                            ),
+                            child: const Center(
+                              child: Icon(Icons.send_rounded,
+                                  color: Colors.white, size: 20),
+                            ),
                           ),
                         ),
                       ),

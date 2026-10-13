@@ -1,6 +1,7 @@
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:provider/provider.dart';
@@ -1720,7 +1721,8 @@ class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
       child: CircleAvatar(
         radius: 34,
         backgroundColor: AppColors.primary.withValues(alpha: 0.8),
-        backgroundImage: photoUrl.isNotEmpty ? NetworkImage(photoUrl) : null,
+        backgroundImage: photoUrl.isNotEmpty ? CachedNetworkImageProvider(photoUrl) : null,
+        onBackgroundImageError: (_, _) {},
         child: photoUrl.isEmpty
             ? Text(
                 name.isNotEmpty ? name[0].toUpperCase() : 'U',

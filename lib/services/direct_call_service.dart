@@ -3,9 +3,18 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 import '../models/call_session_model.dart';
 import '../models/user_model.dart';
 import 'go_relay_service.dart';
+
+/// Direct Call Network Connection & Audio/Video Quality
+enum DirectCallQuality {
+  excellent,
+  good,
+  fair,
+  poor,
+}
 
 /// Direct 1-to-1 WebRTC Call Service powered by Go Server WebSocket Signaling
 /// Zero Firebase dependencies!
@@ -38,6 +47,17 @@ class DirectCallService {
   bool get isRemoteAudioMuted => _isRemoteAudioMuted;
   bool get isRemoteVideoOff => _isRemoteVideoOff;
   bool get isFrontCamera => _isFrontCamera;
+
+  // 📊 Live Connection Quality & Diagnostics
+  DirectCallQuality _callQuality = DirectCallQuality.excellent;
+  DirectCallQuality get callQuality => _callQuality;
+  int _roundTripTimeMs = 0;
+  int get roundTripTimeMs => _roundTripTimeMs;
+  double _packetLossPercentage = 0.0;
+  double get packetLossPercentage => _packetLossPercentage;
+  Timer? _statsTimer;
+  final _callQualityController = StreamController<DirectCallQuality>.broadcast();
+  Stream<DirectCallQuality> get callQualityStream => _callQualityController.stream;
 
   final List<RTCIceCandidate> _queuedCandidates = [];
   bool _hasRemoteDescription = false;
@@ -340,6 +360,57 @@ class DirectCallService {
     }
   }
 
+  void _startStatsMonitoring() {
+    _statsTimer?.cancel();
+    _statsTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+      if (_peerConnection == null || !_isConnected) return;
+      try {
+        final reports = await _peerConnection!.getStats();
+        int? rtt;
+        double? loss;
+        for (final report in reports) {
+          if (report.type == 'candidate-pair' && report.values['state'] == 'succeeded') {
+            final currentRtt = report.values['currentRoundTripTime'];
+            if (currentRtt != null) {
+              final rttVal = (double.tryParse(currentRtt.toString()) ?? 0.0) * 1000;
+              rtt = rttVal.toInt();
+            }
+          }
+          if (report.type == 'inbound-rtp' && report.values['kind'] == 'video') {
+            final packetsLost = double.tryParse(report.values['packetsLost']?.toString() ?? '0') ?? 0;
+            final packetsReceived = double.tryParse(report.values['packetsReceived']?.toString() ?? '0') ?? 0;
+            if (packetsReceived > 0) {
+              loss = (packetsLost / (packetsReceived + packetsLost)) * 100;
+            }
+          }
+        }
+        if (rtt != null) _roundTripTimeMs = rtt;
+        if (loss != null) _packetLossPercentage = loss;
+
+        DirectCallQuality quality = DirectCallQuality.excellent;
+        if (_roundTripTimeMs > 280 || _packetLossPercentage > 8.0) {
+          quality = DirectCallQuality.poor;
+        } else if (_roundTripTimeMs > 160 || _packetLossPercentage > 4.0) {
+          quality = DirectCallQuality.fair;
+        } else if (_roundTripTimeMs > 80 || _packetLossPercentage > 1.5) {
+          quality = DirectCallQuality.good;
+        } else {
+          quality = DirectCallQuality.excellent;
+        }
+
+        if (_callQuality != quality) {
+          _callQuality = quality;
+          _callQualityController.add(quality);
+        }
+      } catch (_) {}
+    });
+  }
+
+  void _stopStatsMonitoring() {
+    _statsTimer?.cancel();
+    _statsTimer = null;
+  }
+
   /// Initialize local audio and video media stream safely (Phone & PC Desktop Compatible)
   Future<void> initMedia({bool video = true, bool audio = true}) async {
     if (_localStream != null) return;
@@ -400,13 +471,10 @@ class DirectCallService {
         'video': wantVideo
             ? (isMobile
                 ? {
-                    'mandatory': {
-                      'minWidth': '1280',
-                      'minHeight': '720',
-                      'minFrameRate': '30',
-                      'maxFrameRate': '30',
-                    },
                     'facingMode': _isFrontCamera ? 'user' : 'environment',
+                    'width': {'ideal': 1280, 'min': 640},
+                    'height': {'ideal': 720, 'min': 480},
+                    'frameRate': {'ideal': 30, 'min': 24},
                     'optional': [
                       {'minAspectRatio': '1.7777777778'},
                     ],
@@ -578,6 +646,7 @@ class DirectCallService {
       }
       remoteRenderer.srcObject = _remoteStream;
       _isConnected = true;
+      _startStatsMonitoring();
       _ringingTimeoutTimer?.cancel();
       _activeCall = _activeCall?.copyWith(status: DirectCallStatus.connected);
       _callSessionController.add(_activeCall);
@@ -588,6 +657,7 @@ class DirectCallService {
       _remoteStream = stream;
       remoteRenderer.srcObject = stream;
       _isConnected = true;
+      _startStatsMonitoring();
       _ringingTimeoutTimer?.cancel();
       _activeCall = _activeCall?.copyWith(status: DirectCallStatus.connected);
       _callSessionController.add(_activeCall);
@@ -599,6 +669,7 @@ class DirectCallService {
       if (state == RTCIceConnectionState.RTCIceConnectionStateConnected ||
           state == RTCIceConnectionState.RTCIceConnectionStateCompleted) {
         _isConnected = true;
+        _startStatsMonitoring();
         _ringingTimeoutTimer?.cancel();
         _activeCall = _activeCall?.copyWith(status: DirectCallStatus.connected);
         _callSessionController.add(_activeCall);
@@ -704,6 +775,9 @@ class DirectCallService {
 
     _activeCall = callSession;
     _callSessionController.add(callSession);
+    try {
+      unawaited(WakelockPlus.enable().catchError((_) {}));
+    } catch (_) {}
 
     // Transmit offer over Go WebSocket
     _relay.sendCallSignal('call_offer', {
@@ -773,6 +847,7 @@ class DirectCallService {
       }
       remoteRenderer.srcObject = _remoteStream;
       _isConnected = true;
+      _startStatsMonitoring();
       _activeCall = _activeCall?.copyWith(status: DirectCallStatus.connected);
       _callSessionController.add(_activeCall);
       onConnectionChange?.call(true);
@@ -782,6 +857,7 @@ class DirectCallService {
       _remoteStream = stream;
       remoteRenderer.srcObject = stream;
       _isConnected = true;
+      _startStatsMonitoring();
       _activeCall = _activeCall?.copyWith(status: DirectCallStatus.connected);
       _callSessionController.add(_activeCall);
       onConnectionChange?.call(true);
@@ -792,6 +868,7 @@ class DirectCallService {
       if (state == RTCIceConnectionState.RTCIceConnectionStateConnected ||
           state == RTCIceConnectionState.RTCIceConnectionStateCompleted) {
         _isConnected = true;
+        _startStatsMonitoring();
         _activeCall = _activeCall?.copyWith(status: DirectCallStatus.connected);
         _callSessionController.add(_activeCall);
         onConnectionChange?.call(true);
@@ -802,6 +879,7 @@ class DirectCallService {
       debugPrint("📡 Callee connection state: $state");
       if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
         _isConnected = true;
+        _startStatsMonitoring();
         _activeCall = _activeCall?.copyWith(status: DirectCallStatus.connected);
         _callSessionController.add(_activeCall);
         onConnectionChange?.call(true);
@@ -897,6 +975,9 @@ class DirectCallService {
     _callSessionController.add(_activeCall);
     _incomingCallController.add(null);
     _syncMediaState();
+    try {
+      unawaited(WakelockPlus.enable().catchError((_) {}));
+    } catch (_) {}
   }
 
   void _addOrQueueCandidate(RTCIceCandidate candidate) async {
@@ -1023,6 +1104,11 @@ class DirectCallService {
         } catch (_) {}
       }
 
+      _stopStatsMonitoring();
+      try {
+        await WakelockPlus.disable();
+      } catch (_) {}
+
       await Future.microtask(() {});
     } catch (e) {
       debugPrint("CleanUp error: $e");
@@ -1080,13 +1166,10 @@ class DirectCallService {
           'audio': false,
           'video': isMobile
               ? {
-                  'mandatory': {
-                    'minWidth': '1280',
-                    'minHeight': '720',
-                    'minFrameRate': '30',
-                    'maxFrameRate': '30',
-                  },
                   'facingMode': _isFrontCamera ? 'user' : 'environment',
+                  'width': {'ideal': 1280, 'min': 640},
+                  'height': {'ideal': 720, 'min': 480},
+                  'frameRate': {'ideal': 30, 'min': 24},
                   'optional': [
                     {'minAspectRatio': '1.7777777778'},
                   ],

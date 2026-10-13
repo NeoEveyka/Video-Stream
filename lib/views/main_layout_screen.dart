@@ -624,6 +624,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                 backgroundImage: (authUser.photoUrl.isNotEmpty)
                     ? CachedNetworkImageProvider(authUser.photoUrl)
                     : null,
+                onBackgroundImageError: (_, _) {},
                 child: (authUser.photoUrl.isEmpty)
                     ? Text(
                         (authUser.displayName.isNotEmpty)
@@ -988,6 +989,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                       backgroundImage: (authUser.photoUrl.isNotEmpty)
                           ? CachedNetworkImageProvider(authUser.photoUrl)
                           : null,
+                      onBackgroundImageError: (_, _) {},
                       child: (authUser.photoUrl.isEmpty)
                           ? const Icon(Icons.person, size: 14, color: Colors.white)
                           : null,
@@ -1113,6 +1115,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                               radius: 10,
                               backgroundColor: AppColors.primaryLight,
                               backgroundImage: CachedNetworkImageProvider(authUser.photoUrl),
+                              onBackgroundImageError: (_, _) {},
                             )
                           : null,
                     ),

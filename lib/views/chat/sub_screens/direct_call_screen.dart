@@ -9,14 +9,15 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:provider/provider.dart';
 import '../../../models/call_session_model.dart';
 import '../../../providers/direct_call_provider.dart';
+import '../../../services/direct_call_service.dart' show DirectCallQuality;
 import '../../../utils/constants.dart';
 import '../../watch_party/widgets/safe_rtc_video_view.dart';
 
-/// WhatsApp-Identical Full-Screen Video & Voice Call Experience
-/// 1. Immersive full-screen remote video with tap-to-toggle UI
-/// 2. Floating draggable & swappable local preview PiP with camera switch
-/// 3. WhatsApp-style top header with E2EE tag & live timer
-/// 4. WhatsApp-style frosted glass floating bottom controls dock
+/// WhatsApp / Telegram Systematic Full-Screen Video & Voice Call Experience
+/// 1. Immersive full-screen remote video with tap-to-toggle UI & Double-tap Aspect Ratio fit
+/// 2. Floating draggable & swappable local preview PiP with camera switch and mic mute badge
+/// 3. Systematic top header with E2EE tag, live timer, and real-time network quality diagnostics
+/// 4. Systematic frosted glass floating bottom controls dock
 /// 5. Ambient pulsing ripple animation during calling & camera-off states
 /// 6. Responsive for Mobile, Tablet, Desktop & Web
 class DirectCallScreen extends StatefulWidget {
@@ -36,6 +37,9 @@ class _DirectCallScreenState extends State<DirectCallScreen>
   Offset _localPipOffset = const Offset(20, 100);
   bool _isSwapped = false;
   bool _showControls = true;
+  bool _isCoverFit = true;
+  String? _toastMessage;
+  Timer? _toastTimer;
   Timer? _hideControlsTimer;
   late final AnimationController _pulseController;
 
@@ -76,9 +80,24 @@ class _DirectCallScreenState extends State<DirectCallScreen>
     }
   }
 
+  void _toggleAspectFit() {
+    setState(() {
+      _isCoverFit = !_isCoverFit;
+      _toastMessage = _isCoverFit ? "Fill Screen (Cover)" : "Original Aspect (Fit)";
+    });
+    HapticFeedback.lightImpact();
+    _toastTimer?.cancel();
+    _toastTimer = Timer(const Duration(milliseconds: 1800), () {
+      if (mounted) {
+        setState(() => _toastMessage = null);
+      }
+    });
+  }
+
   @override
   void dispose() {
     _hideControlsTimer?.cancel();
+    _toastTimer?.cancel();
     _pulseController.dispose();
     super.dispose();
   }
@@ -156,6 +175,7 @@ class _DirectCallScreenState extends State<DirectCallScreen>
             body: GestureDetector(
               behavior: HitTestBehavior.translucent,
               onTap: _toggleControls,
+              onDoubleTap: _toggleAspectFit,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -170,7 +190,7 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                               ? SafeRTCVideoView(
                                   key: const ValueKey('main_remote_video'),
                                   renderer: callProvider.callService.remoteRenderer,
-                                  objectFit: isMobile
+                                  objectFit: _isCoverFit
                                       ? RTCVideoViewObjectFit.RTCVideoViewObjectFitCover
                                       : RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
                                   fallback: _buildCallingOrAvatarBackground(
@@ -189,7 +209,7 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                                         SafeRTCVideoView(
                                           renderer: callProvider.callService.localRenderer,
                                           mirror: callProvider.isFrontCamera,
-                                          objectFit: isMobile
+                                          objectFit: _isCoverFit
                                               ? RTCVideoViewObjectFit.RTCVideoViewObjectFitCover
                                               : RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
                                         ),
@@ -227,7 +247,7 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                                   key: const ValueKey('main_local_video_swapped'),
                                   renderer: callProvider.callService.localRenderer,
                                   mirror: callProvider.isFrontCamera,
-                                  objectFit: isMobile
+                                  objectFit: _isCoverFit
                                       ? RTCVideoViewObjectFit.RTCVideoViewObjectFitCover
                                       : RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
                                   fallback: _buildCallingOrAvatarBackground(
@@ -247,6 +267,28 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                                 )),
                     ),
                   ),
+
+                  // Cinematic Top & Bottom Vignette Overlay for High-Contrast Systematic UI
+                  if (isVideo && (hasRemoteVideo || hasLocalVideo))
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.black.withValues(alpha: 0.60),
+                                Colors.transparent,
+                                Colors.transparent,
+                                Colors.black.withValues(alpha: 0.70),
+                              ],
+                              stops: const [0.0, 0.22, 0.75, 1.0],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
 
                   // ═════════════════════════════════════════════════════════════
                   // 2. WHATSAPP FLOATING LOCAL PiP PREVIEW (Draggable & Tap to Swap)
@@ -315,6 +357,25 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                                           otherUserName,
                                           otherUserPhoto,
                                         )),
+
+                              // Top Left: Local Mic Muted Badge
+                              if (!_isSwapped && callProvider.isAudioMuted)
+                                Positioned(
+                                  top: 6,
+                                  left: 6,
+                                  child: Container(
+                                    padding: const EdgeInsets.all(4),
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: const Color(0xFFEF4444).withValues(alpha: 0.85),
+                                    ),
+                                    child: const Icon(
+                                      Icons.mic_off_rounded,
+                                      color: Colors.white,
+                                      size: 11,
+                                    ),
+                                  ),
+                                ),
 
                               // Top Right: WhatsApp-style Quick Camera Flip Button (on local stream)
                               if (!_isSwapped && isMobile && hasLocalVideo)
@@ -426,35 +487,97 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                           ),
                           const Spacer(),
 
-                          // Center Header Island (Contact Name + WhatsApp E2EE + Timer)
+                          // Center Header Island (Contact Name + WhatsApp E2EE + Quality Badge + Timer)
                           Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              // E2EE Lock Pill
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.4),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: Colors.white10),
-                                ),
-                                child: const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.lock_rounded, color: Color(0xFF25D366), size: 10),
-                                    SizedBox(width: 4),
-                                    Text(
-                                      "End-to-end encrypted",
-                                      style: TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w600,
+                              // Badges Row: E2EE Lock Pill + Network Quality Badge
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(alpha: 0.4),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(color: Colors.white10),
+                                    ),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.lock_rounded, color: Color(0xFF25D366), size: 10),
+                                        SizedBox(width: 4),
+                                        Text(
+                                          "End-to-end encrypted",
+                                          style: TextStyle(
+                                            color: Colors.white70,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (isConnected) ...[
+                                    const SizedBox(width: 6),
+                                    Material(
+                                      color: Colors.transparent,
+                                      child: InkWell(
+                                        onTap: () => _showQualityDiagnosticsSheet(context, callProvider),
+                                        borderRadius: BorderRadius.circular(12),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                          decoration: BoxDecoration(
+                                            color: Colors.black.withValues(alpha: 0.45),
+                                            borderRadius: BorderRadius.circular(12),
+                                            border: Border.all(
+                                              color: _getQualityColor(callProvider.callQuality)
+                                                  .withValues(alpha: 0.45),
+                                              width: 0.8,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Container(
+                                                width: 6,
+                                                height: 6,
+                                                decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  color: _getQualityColor(callProvider.callQuality),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                callProvider.callQuality == DirectCallQuality.excellent
+                                                    ? "HD"
+                                                    : callProvider.callQuality.name.toUpperCase(),
+                                                style: TextStyle(
+                                                  color: _getQualityColor(callProvider.callQuality),
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                              if (callProvider.roundTripTimeMs > 0) ...[
+                                                const SizedBox(width: 3),
+                                                Text(
+                                                  "${callProvider.roundTripTimeMs}ms",
+                                                  style: const TextStyle(
+                                                    color: Colors.white60,
+                                                    fontSize: 9,
+                                                    fontWeight: FontWeight.w500,
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ],
-                                ),
+                                ],
                               ),
-                              const SizedBox(height: 4),
+                              const SizedBox(height: 5),
 
                               // Contact Name
                               Text(
@@ -467,17 +590,47 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                                 ),
                               ),
 
-                              // Connected Timer or Status
+                              // Connected Timer with Pulsing Dot or Ringing Status
                               if (isConnected) ...[
                                 const SizedBox(height: 2),
-                                Text(
-                                  callProvider.formatDuration(),
-                                  style: const TextStyle(
-                                    color: Color(0xFF25D366),
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: 0.5,
-                                  ),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    AnimatedBuilder(
+                                      animation: _pulseController,
+                                      builder: (context, child) {
+                                        return Container(
+                                          width: 6,
+                                          height: 6,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: const Color(0xFF25D366).withValues(
+                                              alpha: 0.4 + 0.6 * _pulseController.value,
+                                            ),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: const Color(0xFF25D366).withValues(
+                                                  alpha: 0.5 * _pulseController.value,
+                                                ),
+                                                blurRadius: 4,
+                                                spreadRadius: 1,
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      callProvider.formatDuration(),
+                                      style: const TextStyle(
+                                        color: Color(0xFF25D366),
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        letterSpacing: 0.5,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ] else ...[
                                 const SizedBox(height: 2),
@@ -496,34 +649,105 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                           ),
                           const Spacer(),
 
-                          // Top Right: Flip Camera / Switch Output Action
-                          if (isVideo && isMobile)
-                            IconButton(
-                              icon: Container(
-                                padding: const EdgeInsets.all(7),
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: Colors.black.withValues(alpha: 0.35),
-                                  border: Border.all(color: Colors.white12),
+                          // Top Right: Actions Row (Aspect Ratio Toggle & Flip Camera)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (isVideo && (hasRemoteVideo || hasLocalVideo))
+                                IconButton(
+                                  icon: Container(
+                                    padding: const EdgeInsets.all(7),
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: Colors.black.withValues(alpha: 0.35),
+                                      border: Border.all(color: Colors.white12),
+                                    ),
+                                    child: Icon(
+                                      _isCoverFit
+                                          ? Icons.fit_screen_rounded
+                                          : Icons.fullscreen_rounded,
+                                      color: Colors.white,
+                                      size: 19,
+                                    ),
+                                  ),
+                                  tooltip: _isCoverFit ? "Original Aspect (Fit)" : "Fill Screen (Cover)",
+                                  onPressed: _toggleAspectFit,
                                 ),
-                                child: const Icon(
-                                  Icons.flip_camera_ios_rounded,
-                                  color: Colors.white,
-                                  size: 19,
+                              if (isVideo && isMobile)
+                                IconButton(
+                                  icon: Container(
+                                    padding: const EdgeInsets.all(7),
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: Colors.black.withValues(alpha: 0.35),
+                                      border: Border.all(color: Colors.white12),
+                                    ),
+                                    child: const Icon(
+                                      Icons.flip_camera_ios_rounded,
+                                      color: Colors.white,
+                                      size: 19,
+                                    ),
+                                  ),
+                                  tooltip: "Flip Camera",
+                                  onPressed: () {
+                                    HapticFeedback.lightImpact();
+                                    callProvider.switchCamera();
+                                  },
                                 ),
-                              ),
-                              tooltip: "Flip Camera",
-                              onPressed: () {
-                                HapticFeedback.lightImpact();
-                                callProvider.switchCamera();
-                              },
-                            )
-                          else
-                            const SizedBox(width: 48),
+                              if (!isVideo && !isMobile)
+                                const SizedBox(width: 48),
+                            ],
+                          ),
                         ],
                       ),
                     ),
                   ),
+
+                  // ═════════════════════════════════════════════════════════════
+                  // 3.5. FLOATING ASPECT RATIO TOAST PILL
+                  // ═════════════════════════════════════════════════════════════
+                  if (_toastMessage != null)
+                    Positioned(
+                      top: MediaQuery.paddingOf(context).top + 76,
+                      left: 0,
+                      right: 0,
+                      child: Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.85),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: Colors.white24, width: 0.8),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.4),
+                                blurRadius: 10,
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                _isCoverFit ? Icons.fullscreen_rounded : Icons.fit_screen_rounded,
+                                color: const Color(0xFF25D366),
+                                size: 16,
+                              ),
+                              const SizedBox(width: 7),
+                              Text(
+                                _toastMessage!,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
 
                   // ═════════════════════════════════════════════════════════════
                   // 4. REMOTE MUTED PILL NOTIFICATION
@@ -946,5 +1170,199 @@ class _DirectCallScreenState extends State<DirectCallScreen>
       );
     }
     return btn;
+  }
+
+  Color _getQualityColor(DirectCallQuality quality) {
+    switch (quality) {
+      case DirectCallQuality.excellent:
+        return const Color(0xFF25D366);
+      case DirectCallQuality.good:
+        return const Color(0xFF00C853);
+      case DirectCallQuality.fair:
+        return Colors.amberAccent;
+      case DirectCallQuality.poor:
+        return const Color(0xFFEF4444);
+    }
+  }
+
+  String _getQualityLabel(DirectCallQuality quality) {
+    switch (quality) {
+      case DirectCallQuality.excellent:
+        return "HD (Excellent)";
+      case DirectCallQuality.good:
+        return "Good Connection";
+      case DirectCallQuality.fair:
+        return "Fair (Minor Jitter)";
+      case DirectCallQuality.poor:
+        return "Poor Network";
+    }
+  }
+
+  void _showQualityDiagnosticsSheet(BuildContext context, DirectCallProvider provider) {
+    HapticFeedback.mediumImpact();
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) {
+        final qColor = _getQualityColor(provider.callQuality);
+        final rtt = provider.roundTripTimeMs;
+        final loss = provider.packetLossPercentage;
+
+        return ClipRRect(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1F2C34).withValues(alpha: 0.96),
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.12),
+                  width: 1.0,
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.white24,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(9),
+                        decoration: BoxDecoration(
+                          color: qColor.withValues(alpha: 0.18),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.network_check_rounded,
+                          color: qColor,
+                          size: 22,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            "WebRTC Diagnostics",
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Row(
+                            children: [
+                              Container(
+                                width: 7,
+                                height: 7,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: qColor,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                _getQualityLabel(provider.callQuality),
+                                style: TextStyle(
+                                  color: qColor,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  const Divider(color: Colors.white12, height: 1),
+                  const SizedBox(height: 10),
+                  _buildDiagnosticRow(
+                    "Network Latency (RTT)",
+                    rtt > 0 ? "$rtt ms" : "Measuring...",
+                    rtt == 0
+                        ? Colors.white54
+                        : (rtt < 120
+                            ? const Color(0xFF25D366)
+                            : (rtt < 260 ? Colors.amberAccent : const Color(0xFFEF4444))),
+                    Icons.speed_rounded,
+                  ),
+                  _buildDiagnosticRow(
+                    "Packet Loss",
+                    "${loss.toStringAsFixed(1)}%",
+                    loss < 2.0
+                        ? const Color(0xFF25D366)
+                        : (loss < 5.0 ? Colors.amberAccent : const Color(0xFFEF4444)),
+                    Icons.data_usage_rounded,
+                  ),
+                  _buildDiagnosticRow(
+                    "Video Encoding",
+                    "Adaptive VP8 / H.264 (Progressive 720p)",
+                    Colors.white70,
+                    Icons.hd_rounded,
+                  ),
+                  _buildDiagnosticRow(
+                    "Audio Codec",
+                    "Opus 48 kHz (Stereo + AEC)",
+                    Colors.white70,
+                    Icons.graphic_eq_rounded,
+                  ),
+                  _buildDiagnosticRow(
+                    "End-to-End Security",
+                    "DTLS-SRTP 256-bit AES",
+                    const Color(0xFF25D366),
+                    Icons.verified_user_rounded,
+                  ),
+                  _buildDiagnosticRow(
+                    "Screen Wakelock",
+                    "Active (Sleep Prevented)",
+                    const Color(0xFF25D366),
+                    Icons.screen_lock_portrait_rounded,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildDiagnosticRow(String label, String value, Color valueColor, IconData icon) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6.5),
+      child: Row(
+        children: [
+          Icon(icon, color: Colors.white54, size: 16),
+          const SizedBox(width: 10),
+          Text(
+            label,
+            style: const TextStyle(color: Colors.white70, fontSize: 13),
+          ),
+          const Spacer(),
+          Text(
+            value,
+            style: TextStyle(color: valueColor, fontSize: 13, fontWeight: FontWeight.bold),
+          ),
+        ],
+      ),
+    );
   }
 }

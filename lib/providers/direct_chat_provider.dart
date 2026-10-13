@@ -103,17 +103,26 @@ class DirectChatProvider extends ChangeNotifier {
     } catch (_) {}
 
     if (_currentUser?.uid == user.uid && _userConnectCode.isNotEmpty) {
+      _currentUser = user;
       if (_connectionsSubscription == null) {
         _listenToConnections();
       }
+      notifyListeners();
       return;
     }
     _currentUser = user;
     _userConnectCode = await _chatService.getOrGenerateUserConnectCode(user);
     _listenToConnections();
     _chatService.broadcastPresence(user.uid, true);
+    unawaited(_chatService.probeAllPeersPresence(user.uid));
     unawaited(_chatService.syncConnectionsWithCloud(user.uid));
     unawaited(_chatService.syncPendingMessagesFromCloud(user.uid));
+    notifyListeners();
+  }
+
+  /// Dynamically update current user's profile info across DirectChatProvider
+  void updateCurrentUser(UserModel user) {
+    _currentUser = user;
     notifyListeners();
   }
 
@@ -123,6 +132,10 @@ class DirectChatProvider extends ChangeNotifier {
     _connectionsSubscription = null;
     _messagesSubscription?.cancel();
     _messagesSubscription = null;
+    final oldUid = _currentUser?.uid;
+    if (oldUid != null && oldUid.isNotEmpty) {
+      unawaited(_chatService.broadcastPresence(oldUid, false));
+    }
     _currentUser = null;
     _userConnectCode = '';
     _connections = [];

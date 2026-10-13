@@ -503,6 +503,21 @@ class CloudflareDbService {
     }
   }
 
+  /// Remove User's FCM Token from Cloudflare D1 on Logout
+  Future<void> unregisterFcmToken(String userId) async {
+    if (userId.isEmpty) return;
+    final uri = Uri.parse("$_baseUrl/api/chat/fcm-token?action=delete&userId=$userId");
+    try {
+      await http.delete(
+        uri,
+        headers: _headers,
+        body: jsonEncode({'userId': userId}),
+      ).timeout(const Duration(seconds: 6));
+    } catch (e) {
+      debugPrint("CloudflareDbService unregisterFcmToken error: $e");
+    }
+  }
+
   /// Persist outgoing direct chat message to Cloudflare D1 & trigger FCM push notification
   Future<bool> sendDirectMessageCloud(Map<String, dynamic> msgMap) async {
     final uri = Uri.parse("$_baseUrl/api/chat/send-message");

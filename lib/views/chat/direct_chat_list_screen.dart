@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +9,7 @@ import '../../models/call_session_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/direct_chat_provider.dart';
 import '../../providers/direct_call_provider.dart';
+import '../../services/direct_chat_service.dart';
 import '../../utils/responsive_util.dart';
 import '../../utils/constants.dart';
 import 'direct_chat_screen.dart';
@@ -58,6 +60,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   DirectConnectionModel? _selectedConnection;
+  Timer? _presencePollTimer;
 
   @override
   void initState() {
@@ -67,10 +70,20 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
       context.read<DirectChatProvider>().init(auth.userModel);
       context.read<DirectCallProvider>().init(auth.userModel);
     });
+
+    _presencePollTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) {
+        final auth = context.read<AuthProvider>();
+        if (auth.isAuthenticated) {
+          DirectChatService.instance.probeAllPeersPresence(auth.userModel.uid);
+        }
+      }
+    });
   }
 
   @override
   void dispose() {
+    _presencePollTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -722,6 +735,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                             backgroundImage: userPhoto.isNotEmpty
                                 ? CachedNetworkImageProvider(userPhoto)
                                 : null,
+                            onBackgroundImageError: (_, _) {},
                             child: userPhoto.isEmpty
                                 ? Text(
                                     userName[0].toUpperCase(),
@@ -833,6 +847,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                           backgroundImage: photo.isNotEmpty
                               ? CachedNetworkImageProvider(photo)
                               : null,
+                          onBackgroundImageError: (_, _) {},
                           child: photo.isEmpty
                               ? Text(
                                   name.isNotEmpty ? name[0].toUpperCase() : '?',
@@ -1248,6 +1263,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                           backgroundImage: otherPhoto.isNotEmpty
                               ? CachedNetworkImageProvider(otherPhoto)
                               : null,
+                          onBackgroundImageError: (_, _) {},
                           child: otherPhoto.isEmpty
                               ? Text(
                                   otherName.isNotEmpty

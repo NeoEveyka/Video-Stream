@@ -11,6 +11,8 @@ import 'hotpic/hotpic_explorer_screen.dart';
 import 'hotpic/hotpic_album_detail_screen.dart';
 import 'vegamovies/vegamovies_detail_screen.dart';
 import '../../models/vegamovies_model.dart';
+import 'gaiaflix/gaiaflix_detail_screen.dart';
+import '../../models/gaiaflix_model.dart';
 import 'kamababa/kamababa_explorer_screen.dart';
 import '../../models/kamababa_model.dart';
 import '../../services/kamababa_service.dart';
@@ -569,6 +571,21 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
                   url: item.originalUrl,
                   posterUrl: item.thumbnailUrl,
                   category: item.category,
+                ),
+              ),
+            ),
+          );
+        } else if (widget.plugin.isGaiaFlix) {
+          final rawId = int.tryParse(item.id.replaceFirst('gaia_', '')) ?? 0;
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => GaiaFlixDetailScreen(
+                item: GaiaFlixItem(
+                  id: rawId,
+                  title: item.title,
+                  posterPath: item.thumbnailUrl,
+                  mediaType: item.category.toLowerCase().contains('series') ? 'tv' : 'movie',
                 ),
               ),
             ),

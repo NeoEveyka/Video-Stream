@@ -14,6 +14,7 @@ import '../views/player/video_player_screen.dart';
 import 'domain_resolver_service.dart';
 import 'hotpic_service.dart';
 import 'vegamovies_service.dart';
+import 'gaiaflix_service.dart';
 import 'kamababa_service.dart';
 import 'study_course_service.dart';
 
@@ -288,6 +289,38 @@ class PluginService {
     },
   );
 
+  static const PluginModel gaiaflixOfficialPlugin = PluginModel(
+    id: 'in.stream.gaiaflix',
+    name: 'GaiaFlix Movies & Sports',
+    version: '1.0.0',
+    description: 'Explore popular movies, television series, anime, cartoons and live sports on GaiaFlix.',
+    author: 'GaiaFlix Community',
+    type: PluginType.moviesScraper,
+    iconUrl: 'https://gaiaflix.live/assets/gaiaflix-favicon.png',
+    downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/gaiaflix_provider.json',
+    sourceUrl: 'https://gaiaflix.live',
+    supportedDomains: [
+      'gaiaflix.live',
+      'vidstuck.xyz',
+      'vidnest.fun',
+      'bintvjson.lovable.app',
+      'bintv-sources.pages.dev',
+    ],
+    isEnabled: true,
+    isInstalled: false,
+    config: {
+      'baseUrl': 'https://gaiaflix.live',
+      'categories': [
+        'Trending',
+        'Movies',
+        'Series',
+        'Anime',
+        'Cartoons',
+        'Sports',
+      ],
+    },
+  );
+
   static const PluginModel kamababaOfficialPlugin = PluginModel(
     id: 'com.community.kamababa',
     name: 'KamaBaba Desi Streams & MMS',
@@ -512,6 +545,17 @@ class PluginService {
       final isInst = installedIndex != -1;
       final installed = isInst ? _installedPlugins[installedIndex] : null;
       map['in.stream.pwstudy'] = pwStudyOfficialPlugin.copyWith(
+        isInstalled: isInst,
+        isEnabled: installed?.isEnabled ?? true,
+      );
+    }
+
+    // Ensure official GaiaFlix plugin is always present in catalog/store
+    if (!map.containsKey('in.stream.gaiaflix')) {
+      final installedIndex = _installedPlugins.indexWhere((ip) => ip.id == 'in.stream.gaiaflix' || ip.isGaiaFlix);
+      final isInst = installedIndex != -1;
+      final installed = isInst ? _installedPlugins[installedIndex] : null;
+      map['in.stream.gaiaflix'] = gaiaflixOfficialPlugin.copyWith(
         isInstalled: isInst,
         isEnabled: installed?.isEnabled ?? true,
       );
@@ -1041,6 +1085,40 @@ class PluginService {
       return items;
     }
 
+    // 2c-2. GaiaFlix Movies, Series, Anime, Cartoons Scraper Engine
+    if (plugin.isGaiaFlix || plugin.id == 'in.stream.gaiaflix') {
+      try {
+        List<dynamic> itemsList = [];
+        final cat = category.toLowerCase();
+        if (cat == 'series') {
+          itemsList = await GaiaFlixService.instance.fetchSeries(page: page);
+        } else if (cat == 'anime') {
+          itemsList = await GaiaFlixService.instance.fetchAnime(page: page);
+        } else if (cat == 'cartoons') {
+          itemsList = await GaiaFlixService.instance.fetchCartoons(page: page);
+        } else if (cat == 'trending') {
+          itemsList = await GaiaFlixService.instance.fetchTrending(page: page);
+        } else {
+          itemsList = await GaiaFlixService.instance.fetchMovies(page: page);
+        }
+        for (final m in itemsList) {
+          items.add(PluginMediaItem(
+            id: 'gaia_${m.id}',
+            pluginId: plugin.id,
+            title: m.displayTitle,
+            originalUrl: 'https://gaiaflix.live/#/${m.mediaType}/${m.id}',
+            streamUrl: GaiaFlixService.instance.getStreamUrl(mediaType: m.mediaType, id: m.id),
+            thumbnailUrl: m.posterUrl,
+            description: "${m.mediaType.toUpperCase()} • Rating: ${m.ratingFormatted} • ${m.year}",
+            category: m.mediaType == 'tv' ? 'Series' : 'Movies',
+          ));
+        }
+      } catch (e) {
+        debugPrint("GaiaFlix plugin fetch error: $e");
+      }
+      return items;
+    }
+
     // 2d. KamaBaba Desi Streams & MMS Scraper Engine
     if (plugin.isKamaBaba || plugin.id == 'com.community.kamababa') {
       try {
@@ -1310,6 +1388,28 @@ class PluginService {
         }
       } catch (e) {
         debugPrint("VegaMovies plugin search error: $e");
+      }
+      return items;
+    }
+
+    // 2c-2. GaiaFlix Search Engine
+    if (plugin.isGaiaFlix || plugin.id == 'in.stream.gaiaflix') {
+      try {
+        final searchResults = await GaiaFlixService.instance.searchCatalog(cleanQ, page: page);
+        for (final m in searchResults) {
+          items.add(PluginMediaItem(
+            id: 'gaia_${m.id}',
+            pluginId: plugin.id,
+            title: m.displayTitle,
+            originalUrl: 'https://gaiaflix.live/#/${m.mediaType}/${m.id}',
+            streamUrl: GaiaFlixService.instance.getStreamUrl(mediaType: m.mediaType, id: m.id),
+            thumbnailUrl: m.posterUrl,
+            description: "${m.mediaType.toUpperCase()} • Rating: ${m.ratingFormatted} • ${m.year}",
+            category: m.mediaType == 'tv' ? 'Series' : 'Movies',
+          ));
+        }
+      } catch (e) {
+        debugPrint("GaiaFlix plugin search error: $e");
       }
       return items;
     }

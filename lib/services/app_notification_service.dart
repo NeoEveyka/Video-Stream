@@ -373,10 +373,50 @@ class AppNotificationService {
       final type = data['type']?.toString() ?? 'chat';
 
       if (type == 'chat') {
+        // 🔒 CRITICAL VERIFICATION: Ensure the active user on this device is the true recipient!
+        final sp = await SharedPreferences.getInstance();
+        final rawUser = sp.getString('cf_auth_user_data');
+        if (rawUser == null || rawUser.isEmpty) {
+          debugPrint("🚫 [FCM Dropped]: No authenticated user logged in on this device. Ignoring.");
+          return;
+        }
+
+        String currentUid = '';
+        try {
+          final userJson = jsonDecode(rawUser) as Map<String, dynamic>;
+          currentUid = userJson['uid']?.toString() ?? '';
+        } catch (_) {}
+
+        if (currentUid.isEmpty) {
+          debugPrint("🚫 [FCM Dropped]: Invalid stored user data. Ignoring.");
+          return;
+        }
+
+        final targetRecipient = data['recipientId']?.toString() ??
+            data['receiverId']?.toString() ??
+            data['recipient_id']?.toString() ??
+            data['receiver_id']?.toString() ??
+            '';
+
         final connectionId = data['connectionId']?.toString() ??
             data['chatId']?.toString() ??
             data['chat_id']?.toString() ??
             '';
+
+        // If recipientId is present and does not match currentUid, this message was meant for a previous/different user!
+        if (targetRecipient.isNotEmpty && targetRecipient != currentUid) {
+          debugPrint("🚫 [FCM Dropped]: Message targeted to $targetRecipient but active user is $currentUid. Ignoring.");
+          return;
+        }
+
+        // If connectionId is canonical (uid1_uid2), verify currentUid is one of the participants
+        if (connectionId.isNotEmpty && connectionId.contains('_')) {
+          final parts = connectionId.split('_');
+          if (parts.length == 2 && !parts.contains(currentUid)) {
+            debugPrint("🚫 [FCM Dropped]: Connection $connectionId does not belong to active user $currentUid. Ignoring.");
+            return;
+          }
+        }
         final senderName = data['senderName']?.toString() ??
             data['title']?.toString() ??
             message.notification?.title ??
@@ -669,6 +709,11 @@ class AppNotificationService {
   /// Sync User's Token via Cloud Messaging Framework (CMF / FCM)
   static Future<void> syncFCMToken(String userId) async {
     await CloudMessagingFramework.syncDeviceToken(userId);
+  }
+
+  /// Safely unregister User's Token on Logout
+  static Future<void> unregisterFCMToken(String userId) async {
+    await CloudMessagingFramework.unregisterDeviceToken(userId);
   }
 
   // ── WhatsApp Conversation History Management ──────────────────────────────
@@ -1339,6 +1384,25 @@ class CloudMessagingFramework {
       debugPrint("📲 [FCM Token Refreshed & Synced to Cloudflare]: $newToken");
     } catch (e) {
       debugPrint("updateCachedToken error: $e");
+    }
+  }
+
+  /// Safely unregister and clear device token on user logout
+  static Future<void> unregisterDeviceToken(String userId) async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.remove(_keyCmfToken);
+      if (userId.isNotEmpty) {
+        await CloudflareDbService.instance.unregisterFcmToken(userId);
+      }
+      if (!kIsWeb && (Platform.isAndroid || Platform.isIOS || Platform.isMacOS)) {
+        try {
+          await FirebaseMessaging.instance.deleteToken();
+        } catch (_) {}
+      }
+      debugPrint("📲 [Device Token Unregistered on Logout] for: $userId");
+    } catch (e) {
+      debugPrint("unregisterDeviceToken error: $e");
     }
   }
 

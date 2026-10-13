@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:video_player/video_player.dart';
@@ -2825,6 +2826,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         originalUrl.contains('kamababa') ||
         originalUrl.contains('kamareels') ||
         _currentLink.category.toLowerCase().contains('kamababa');
+
+    // 1d. GaiaFlix Dedicated Fast-Path
+    final isGaiaFlixLink = _currentLink.id.startsWith('gaia_') ||
+        _currentLink.category.toLowerCase().contains('gaiaflix') ||
+        originalUrl.contains('gaiaflix.live');
+
+    if (isGaiaFlixLink) {
+      final candidateStream = _currentLink.extractedMp4Url ?? originalUrl;
+      if (isDirectMediaUrl(candidateStream)) {
+        if (!mounted) return;
+        setState(() => _statusMessage = "Buffering GaiaFlix HD stream...");
+        final ok = await _tryPlay(candidateStream, startAtPosition: startPosition);
+        if (ok) return;
+      }
+    }
 
     if (isKamaBabaLink) {
       final candidateStream = _currentLink.extractedMp4Url;
@@ -7289,8 +7305,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               radius: 15,
                               backgroundColor: AppColors.primary.withValues(alpha: 0.25),
                               backgroundImage: _currentLink.userAvatar.isNotEmpty
-                                  ? NetworkImage(_currentLink.userAvatar)
+                                  ? CachedNetworkImageProvider(_currentLink.userAvatar)
                                   : null,
+                              onBackgroundImageError: (_, _) {},
                               child: _currentLink.userAvatar.isEmpty
                                   ? Text(
                                       _currentLink.userName.isNotEmpty
@@ -7647,8 +7664,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                             radius: 17,
                             backgroundColor: AppColors.primary.withValues(alpha: 0.2),
                             backgroundImage: _currentLink.userAvatar.isNotEmpty
-                                ? NetworkImage(_currentLink.userAvatar)
+                                ? CachedNetworkImageProvider(_currentLink.userAvatar)
                                 : null,
+                            onBackgroundImageError: (_, _) {},
                             child: _currentLink.userAvatar.isEmpty
                                 ? Text(
                                     creatorDisplayName.isNotEmpty
@@ -9064,6 +9082,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
     if (video.id.startsWith('vega_') || video.originalUrl.contains('vegamovies')) {
       return "Vega HD";
+    }
+    if (video.id.startsWith('gaia_') || video.originalUrl.contains('gaiaflix')) {
+      return "GaiaFlix";
     }
     if (video.userName.isNotEmpty && video.userName != "Unknown") {
       return video.userName;

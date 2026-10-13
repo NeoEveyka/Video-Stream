@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import '../../models/album_model.dart';
 import '../../models/link_model.dart';
 import '../../providers/album_provider.dart';
@@ -212,8 +213,9 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                               radius: 38,
                               backgroundColor: AppColors.primaryLight,
                               backgroundImage: widget.userAvatar.isNotEmpty
-                                  ? NetworkImage(widget.userAvatar)
+                                  ? CachedNetworkImageProvider(widget.userAvatar)
                                   : null,
+                              onBackgroundImageError: (_, _) {},
                               child: widget.userAvatar.isEmpty
                                   ? Text(
                                       widget.userName.isNotEmpty

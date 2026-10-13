@@ -219,6 +219,9 @@ void main() async {
         if (navContext != null && navContext.mounted) {
           final linkProvider = navContext.read<LinkProvider>();
           final albumProvider = navContext.read<AlbumProvider>();
+          final authProvider = navContext.read<AuthProvider>();
+          final directChatProvider = navContext.read<DirectChatProvider>();
+
           linkProvider.updateUserProfileData(
             userId: userId,
             newName: newName,
@@ -229,6 +232,10 @@ void main() async {
             newName: newName,
             newAvatar: newPhoto,
           );
+          if (authProvider.userModel.uid == userId) {
+            authProvider.updateProfile(displayName: newName, photoUrl: newPhoto);
+            directChatProvider.updateCurrentUser(authProvider.userModel);
+          }
         }
       } catch (e) {
         debugPrint("onGlobalUserProfileUpdated sync error: $e");
