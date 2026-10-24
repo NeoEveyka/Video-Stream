@@ -34,6 +34,10 @@ const (
 	EventPartySyncAction     = "party_sync_action" // play, pause, seek, change_video
 	EventPartyChatMessage    = "party_chat_message"
 	EventPartyMeshSignal     = "party_mesh_signal" // WebRTC mesh between party members
+	EventPartyQueryActive    = "party_query_active"
+	EventPartyActiveList     = "party_active_list"
+	EventPartyCreated        = "party_created"
+	EventPartyEnded          = "party_ended"
 
 	// System / Ping events
 	EventPing                = "ping"
@@ -71,13 +75,8 @@ type ChatMessagePayload struct {
 	ExtraData      map[string]interface{} `json:"extraData,omitempty"`
 }
 
-// UnmarshalJSON custom unmarshaler supporting both Flutter and Go client formats
-func (p *ChatMessagePayload) UnmarshalJSON(data []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return err
-	}
-
+// FromMap populates ChatMessagePayload directly from a map with zero JSON serialization overhead
+func (p *ChatMessagePayload) FromMap(raw map[string]interface{}) error {
 	getString := func(keys ...string) string {
 		for _, k := range keys {
 			if v, ok := raw[k]; ok && v != nil {
@@ -148,6 +147,15 @@ func (p *ChatMessagePayload) UnmarshalJSON(data []byte) error {
 	}
 
 	return nil
+}
+
+// UnmarshalJSON custom unmarshaler supporting both Flutter and Go client formats
+func (p *ChatMessagePayload) UnmarshalJSON(data []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	return p.FromMap(raw)
 }
 
 // MarshalJSON provides both Dart-friendly and Go-friendly keys so no client fails
@@ -237,4 +245,32 @@ type ConnectCodeData struct {
 	UserName  string    `json:"userName"`
 	UserPhoto string    `json:"userPhoto"`
 	CreatedAt time.Time `json:"createdAt"`
+}
+
+// PartyRoomSummary represents structured public metadata for an active party room
+type PartyRoomSummary struct {
+	RoomID              string  `json:"roomId"`
+	RoomCode            string  `json:"roomCode"`
+	HostID              string  `json:"hostId"`
+	HostName            string  `json:"hostName"`
+	HostPhoto           string  `json:"hostPhoto"`
+	ParticipantCount    int     `json:"participantCount"`
+	Status              string  `json:"status"` // 'active', 'ended'
+	VideoTitle          string  `json:"videoTitle"`
+	OriginalURL         string  `json:"originalUrl"`
+	PlayableURL         string  `json:"playableUrl"`
+	VideoType           string  `json:"videoType"`
+	VideoCategory       string  `json:"videoCategory"`
+	VideoThumbnail      string  `json:"videoThumbnail"`
+	VideoDuration       string  `json:"videoDuration"`
+	VideoDescription    string  `json:"videoDescription"`
+	IsPlaying           bool    `json:"isPlaying"`
+	CurrentPosSeconds   float64 `json:"currentPositionSeconds"`
+	CreatedAt           int64   `json:"createdAt"`
+	IsPrivate           bool    `json:"isPrivate"`
+	HasPassword         bool    `json:"hasPassword"`
+	MaxParticipants     int     `json:"maxParticipants"`
+	AllowChat           bool    `json:"allowChat"`
+	AllowReactions      bool    `json:"allowReactions"`
+	OnlyHostCanControl  bool    `json:"onlyHostCanControl"`
 }

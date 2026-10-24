@@ -3,6 +3,7 @@ package realtime
 import (
 	"encoding/json"
 	"log"
+	"net"
 	"net/http"
 	"time"
 
@@ -24,8 +25,9 @@ const (
 )
 
 var upgrader = websocket.Upgrader{
-	ReadBufferSize:  1024 * 64,
-	WriteBufferSize: 1024 * 64,
+	ReadBufferSize:    1024 * 64,
+	WriteBufferSize:   1024 * 64,
+	EnableCompression: true,
 	CheckOrigin: func(r *http.Request) bool {
 		// Allow all origins for mobile app & local dev
 		return true
@@ -126,17 +128,22 @@ func (c *Client) WritePump() {
 	}
 }
 
+// SendRaw writes raw bytes directly to the client's send queue (zero marshaling overhead)
+func (c *Client) SendRaw(data []byte) {
+	select {
+	case c.Send <- data:
+	default:
+		log.Printf("⚠️ Client buffer full, dropped message for user %s", c.UserID)
+	}
+}
+
 // SendJSON writes a struct directly to the client's send queue
 func (c *Client) SendJSON(v interface{}) {
 	data, err := json.Marshal(v)
 	if err != nil {
 		return
 	}
-	select {
-	case c.Send <- data:
-	default:
-		log.Printf("⚠️ Client buffer full, dropped message for user %s", c.UserID)
-	}
+	c.SendRaw(data)
 }
 
 // Close gracefully closes the client socket
@@ -160,6 +167,13 @@ func ServeWs(hub *Hub, w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("WebSocket upgrade failed: %v", err)
 		return
+	}
+
+	// Disable Nagle's algorithm for ultra-low latency small packet delivery (instant chat messages & typing)
+	if tcpConn, ok := conn.UnderlyingConn().(*net.TCPConn); ok {
+		_ = tcpConn.SetNoDelay(true)
+		_ = tcpConn.SetKeepAlive(true)
+		_ = tcpConn.SetKeepAlivePeriod(30 * time.Second)
 	}
 
 	client := &Client{

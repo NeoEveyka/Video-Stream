@@ -77,6 +77,12 @@ func main() {
 	mux.HandleFunc("/api/connect/generate", connectHandler.GenerateCode)
 	mux.HandleFunc("/api/connect/resolve", connectHandler.ResolveCode)
 
+	// Watch Party Endpoints (Active Public Rooms & Room Resolution)
+	partyHandler := handler.NewPartyHandler(realtimeHub)
+	mux.HandleFunc("/api/party/active", partyHandler.GetActiveRooms)
+	mux.HandleFunc("/api/party/rooms", partyHandler.GetActiveRooms)
+	mux.HandleFunc("/api/party/resolve", partyHandler.ResolveRoom)
+
 	// High-concurrency tuned HTTP server configuration
 	addr := fmt.Sprintf(":%s", cfg.Port)
 	server := &http.Server{
