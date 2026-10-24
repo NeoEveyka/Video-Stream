@@ -5,21 +5,70 @@ import (
 	"fmt"
 	"log"
 	"math/rand"
+	"strings"
 	"sync"
 	"time"
 )
 
 // PartyRoom maintains participants and state for a Watch Party
 type PartyRoom struct {
-	ID           string                       `json:"id"`
-	HostID       string                       `json:"hostId"`
-	VideoURL     string                       `json:"videoUrl"`
-	VideoTitle   string                       `json:"videoTitle"`
-	VideoType    string                       `json:"videoType"`
-	IsPlaying    bool                         `json:"isPlaying"`
-	CurrentPos   float64                      `json:"currentPos"`
-	LastActionAt int64                        `json:"lastActionAt"`
-	Participants map[string]*PartyParticipant `json:"participants"`
+	ID                 string                       `json:"id"`
+	RoomCode           string                       `json:"roomCode"`
+	HostID             string                       `json:"hostId"`
+	HostName           string                       `json:"hostName"`
+	HostPhoto          string                       `json:"hostPhoto"`
+	VideoURL           string                       `json:"videoUrl"`
+	VideoTitle         string                       `json:"videoTitle"`
+	VideoType          string                       `json:"videoType"`
+	VideoCategory      string                       `json:"videoCategory"`
+	VideoThumbnail     string                       `json:"videoThumbnail"`
+	VideoDuration      string                       `json:"videoDuration"`
+	VideoDescription   string                       `json:"videoDescription"`
+	IsPlaying          bool                         `json:"isPlaying"`
+	CurrentPos         float64                      `json:"currentPos"`
+	LastActionAt       int64                        `json:"lastActionAt"`
+	CreatedAt          int64                        `json:"createdAt"`
+	IsPrivate          bool                         `json:"isPrivate"`
+	Password           string                       `json:"password,omitempty"`
+	MaxParticipants    int                          `json:"maxParticipants"`
+	AllowChat          bool                         `json:"allowChat"`
+	AllowReactions     bool                         `json:"allowReactions"`
+	OnlyHostCanControl bool                         `json:"onlyHostCanControl"`
+	Status             string                       `json:"status"` // 'active', 'ended'
+	Participants       map[string]*PartyParticipant `json:"participants"`
+}
+
+func (r *PartyRoom) ToSummary() *PartyRoomSummary {
+	code := r.RoomCode
+	if code == "" && len(r.ID) > 6 {
+		code = r.ID[len(r.ID)-6:]
+	}
+	return &PartyRoomSummary{
+		RoomID:              r.ID,
+		RoomCode:            code,
+		HostID:              r.HostID,
+		HostName:            r.HostName,
+		HostPhoto:           r.HostPhoto,
+		ParticipantCount:    len(r.Participants),
+		Status:              r.Status,
+		VideoTitle:          r.VideoTitle,
+		OriginalURL:         r.VideoURL,
+		PlayableURL:         r.VideoURL,
+		VideoType:           r.VideoType,
+		VideoCategory:       r.VideoCategory,
+		VideoThumbnail:      r.VideoThumbnail,
+		VideoDuration:       r.VideoDuration,
+		VideoDescription:    r.VideoDescription,
+		IsPlaying:           r.IsPlaying,
+		CurrentPosSeconds:   r.CurrentPos,
+		CreatedAt:           r.CreatedAt,
+		IsPrivate:           r.IsPrivate,
+		HasPassword:         r.Password != "",
+		MaxParticipants:     r.MaxParticipants,
+		AllowChat:           r.AllowChat,
+		AllowReactions:      r.AllowReactions,
+		OnlyHostCanControl:  r.OnlyHostCanControl,
+	}
 }
 
 // Hub manages active WebSocket clients, offline queues, calls, and party rooms
@@ -48,9 +97,9 @@ func NewHub() *Hub {
 		connectCodes: make(map[string]*ConnectCodeData),
 		userCodes:    make(map[string]string),
 		lastSeenTimes: make(map[string]int64),
-		Register:     make(chan *Client),
-		Unregister:   make(chan *Client),
-		Broadcast:    make(chan *WebSocketMessage),
+		Register:     make(chan *Client, 256),
+		Unregister:   make(chan *Client, 256),
+		Broadcast:    make(chan *WebSocketMessage, 4096),
 	}
 
 	// Periodically prune expired offline messages every 15 minutes
@@ -134,7 +183,7 @@ func (h *Hub) HandleMessage(msg *WebSocketMessage) {
 		}
 	case EventCallOffer, EventCallAnswer, EventCallCandidate, EventCallRinging, EventCallReject, EventCallEnd, EventCallBusy, EventCallMediaState:
 		h.handleCallSignal(msg)
-	case EventPartyJoin, EventPartyLeave, EventPartySyncAction, EventPartyChatMessage, EventPartyMeshSignal:
+	case EventPartyJoin, EventPartyLeave, EventPartySyncAction, EventPartyChatMessage, EventPartyMeshSignal, EventPartyQueryActive, EventPartyCreated, EventPartyEnded:
 		h.handlePartyEvent(msg)
 	case EventPing:
 		h.relayToUser(msg.SenderID, &WebSocketMessage{
@@ -154,14 +203,18 @@ func (h *Hub) HandleMessage(msg *WebSocketMessage) {
 // ── Chat & Offline Queue ───────────────────────────────────────────────────
 
 func (h *Hub) handleChatMessage(msg *WebSocketMessage) {
-	// Parse payload into ChatMessagePayload
-	raw, err := json.Marshal(msg.Payload)
-	if err != nil {
-		return
-	}
+	// Fast zero-copy payload decoding
 	var chatPayload ChatMessagePayload
-	if err := json.Unmarshal(raw, &chatPayload); err != nil {
-		return
+	if m, ok := msg.Payload.(map[string]interface{}); ok {
+		_ = chatPayload.FromMap(m)
+	} else {
+		raw, err := json.Marshal(msg.Payload)
+		if err != nil {
+			return
+		}
+		if err := json.Unmarshal(raw, &chatPayload); err != nil {
+			return
+		}
 	}
 
 	recipientID := chatPayload.RecipientID
@@ -181,9 +234,12 @@ func (h *Hub) handleChatMessage(msg *WebSocketMessage) {
 	h.mu.RUnlock()
 
 	if len(targetClients) > 0 {
-		// Deliver immediately to all active sockets of the user
-		for _, c := range targetClients {
-			c.SendJSON(msg)
+		// Deliver immediately to all active sockets of the user with single serialization
+		msgData, err := json.Marshal(msg)
+		if err == nil {
+			for _, c := range targetClients {
+				c.SendRaw(msgData)
+			}
 		}
 		log.Printf("⚡ Encrypted Chat routed directly to online user: %s -> %s (%d sessions)", chatPayload.SenderID, recipientID, len(targetClients))
 
@@ -386,9 +442,14 @@ func (h *Hub) handleCallSignal(msg *WebSocketMessage) {
 		h.mu.Unlock()
 	}
 
-	// Relay signal directly to all active sockets of target user
-	for _, c := range targetClients {
-		c.SendJSON(msg)
+	// Relay signal directly to all active sockets of target user (single serialization)
+	if len(targetClients) > 0 {
+		data, err := json.Marshal(msg)
+		if err == nil {
+			for _, c := range targetClients {
+				c.SendRaw(data)
+			}
+		}
 	}
 	log.Printf("📞 Call signal '%s' relayed from %s -> %s (%d sessions)", msg.Event, msg.SenderID, targetID, len(targetClients))
 }
@@ -396,6 +457,16 @@ func (h *Hub) handleCallSignal(msg *WebSocketMessage) {
 // ── Watch Party Management ────────────────────────────────────────────────
 
 func (h *Hub) handlePartyEvent(msg *WebSocketMessage) {
+	if msg.Event == EventPartyQueryActive {
+		activeRooms := h.GetActivePublicRooms()
+		h.relayToUser(msg.SenderID, &WebSocketMessage{
+			Event:     EventPartyActiveList,
+			Timestamp: time.Now().UnixMilli(),
+			Payload:   activeRooms,
+		})
+		return
+	}
+
 	roomID := msg.RoomID
 	if roomID == "" {
 		return
@@ -423,17 +494,44 @@ func (h *Hub) handlePartyEvent(msg *WebSocketMessage) {
 		} else {
 			h.broadcastToRoom(roomID, msg, msg.SenderID)
 		}
+	case EventPartyCreated:
+		h.broadcastPartyActiveList()
+		h.broadcastToAll(msg, msg.SenderID)
+	case EventPartyEnded:
+		h.mu.Lock()
+		if r, ok := h.rooms[roomID]; ok {
+			r.Status = "ended"
+			delete(h.rooms, roomID)
+		}
+		h.mu.Unlock()
+		h.broadcastPartyActiveList()
+		h.broadcastToAll(msg, msg.SenderID)
 	}
 }
 
 func (h *Hub) joinPartyRoom(roomID string, p *PartyParticipant, extra map[string]interface{}) {
 	h.mu.Lock()
 	room, exists := h.rooms[roomID]
+	var isNewPublicRoom bool
+
 	if !exists {
+		code := roomID
+		if strings.HasPrefix(code, "party_") {
+			code = strings.TrimPrefix(code, "party_")
+		}
 		room = &PartyRoom{
-			ID:           roomID,
-			HostID:       p.UserID,
-			Participants: make(map[string]*PartyParticipant),
+			ID:                 roomID,
+			RoomCode:           code,
+			HostID:             p.UserID,
+			HostName:           p.UserName,
+			HostPhoto:          p.UserPhoto,
+			Status:             "active",
+			CreatedAt:          time.Now().UnixMilli(),
+			MaxParticipants:    20,
+			AllowChat:          true,
+			AllowReactions:     true,
+			OnlyHostCanControl: false,
+			Participants:       make(map[string]*PartyParticipant),
 		}
 		p.IsHost = true
 		p.CanControl = true
@@ -453,9 +551,48 @@ func (h *Hub) joinPartyRoom(roomID string, p *PartyParticipant, extra map[string
 			if pos, ok := extra["positionSeconds"].(float64); ok {
 				room.CurrentPos = pos
 			}
+			if isPriv, ok := extra["isPrivate"].(bool); ok {
+				room.IsPrivate = isPriv
+			}
+			if pass, ok := extra["password"].(string); ok {
+				room.Password = pass
+			}
+			if hName, ok := extra["userName"].(string); ok && hName != "" {
+				room.HostName = hName
+			}
+			if hPhoto, ok := extra["userPhoto"].(string); ok && hPhoto != "" {
+				room.HostPhoto = hPhoto
+			}
+			if cat, ok := extra["videoCategory"].(string); ok && cat != "" {
+				room.VideoCategory = cat
+			}
+			if thumb, ok := extra["videoThumbnail"].(string); ok && thumb != "" {
+				room.VideoThumbnail = thumb
+			}
+			if dur, ok := extra["videoDuration"].(string); ok && dur != "" {
+				room.VideoDuration = dur
+			}
+			if desc, ok := extra["videoDescription"].(string); ok && desc != "" {
+				room.VideoDescription = desc
+			}
+			if maxP, ok := extra["maxParticipants"].(float64); ok && maxP > 0 {
+				room.MaxParticipants = int(maxP)
+			}
+			if alChat, ok := extra["allowChat"].(bool); ok {
+				room.AllowChat = alChat
+			}
+			if alReact, ok := extra["allowReactions"].(bool); ok {
+				room.AllowReactions = alReact
+			}
+			if onlyHost, ok := extra["onlyHostCanControl"].(bool); ok {
+				room.OnlyHostCanControl = onlyHost
+			}
 			room.LastActionAt = time.Now().UnixMilli()
 		}
 		h.rooms[roomID] = room
+		if !room.IsPrivate {
+			isNewPublicRoom = true
+		}
 	} else {
 		if p.UserID == room.HostID {
 			p.IsHost = true
@@ -474,6 +611,12 @@ func (h *Hub) joinPartyRoom(roomID string, p *PartyParticipant, extra map[string
 				}
 				if vType, ok := extra["videoType"].(string); ok && vType != "" {
 					room.VideoType = vType
+				}
+				if isPriv, ok := extra["isPrivate"].(bool); ok {
+					room.IsPrivate = isPriv
+				}
+				if pass, ok := extra["password"].(string); ok {
+					room.Password = pass
 				}
 			}
 		}
@@ -518,6 +661,11 @@ func (h *Hub) joinPartyRoom(roomID string, p *PartyParticipant, extra map[string
 		Payload:   partList,
 	}, "")
 
+	// If this was a new public room or participant count changed, broadcast updated active list to lobby
+	if isNewPublicRoom || (!room.IsPrivate && len(room.Participants) > 0) {
+		h.broadcastPartyActiveList()
+	}
+
 	// Relay live video state immediately to newly joined user
 	if syncMsg != nil {
 		h.relayToUser(p.UserID, syncMsg)
@@ -547,6 +695,7 @@ func (h *Hub) leavePartyRoom(roomID string, userID string) {
 			Timestamp: time.Now().UnixMilli(),
 		}, userID)
 	}
+	h.broadcastPartyActiveList()
 }
 
 func (h *Hub) handleUserDisconnectFromParty(userID string) {
@@ -577,6 +726,9 @@ func (h *Hub) handleUserDisconnectFromParty(userID string) {
 			Timestamp: time.Now().UnixMilli(),
 		}, userID)
 	}
+	if len(roomsToUpdate) > 0 {
+		h.broadcastPartyActiveList()
+	}
 }
 
 func (h *Hub) syncPartyAction(roomID string, msg *WebSocketMessage) {
@@ -594,6 +746,29 @@ func (h *Hub) syncPartyAction(roomID string, msg *WebSocketMessage) {
 	isHost := (msg.SenderID == room.HostID)
 	senderParticipant, hasSender := room.Participants[msg.SenderID]
 	canControl := isHost || (hasSender && (senderParticipant.IsHost || senderParticipant.CanControl))
+
+	// Handle Host ending room for everyone
+	if action.Action == "end_room" {
+		if isHost {
+			room.Status = "ended"
+			delete(h.rooms, roomID)
+			h.mu.Unlock()
+
+			h.broadcastToRoom(roomID, msg, "")
+			h.broadcastPartyActiveList()
+			h.broadcastToAll(&WebSocketMessage{
+				Event:     EventPartyEnded,
+				RoomID:    roomID,
+				Timestamp: time.Now().UnixMilli(),
+				Payload: map[string]interface{}{
+					"roomId": roomID,
+				},
+			}, "")
+			return
+		}
+		h.mu.Unlock()
+		return
+	}
 
 	// Handle Host granting / revoking control permission
 	if action.Action == "grant_control" || action.Action == "revoke_control" {
@@ -644,6 +819,43 @@ func (h *Hub) syncPartyAction(roomID string, msg *WebSocketMessage) {
 	h.broadcastToRoom(roomID, msg, msg.SenderID)
 }
 
+// GetActivePublicRooms returns all active, non-private party rooms with participants
+func (h *Hub) GetActivePublicRooms() []*PartyRoomSummary {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	var result []*PartyRoomSummary
+	for _, room := range h.rooms {
+		if !room.IsPrivate && room.Status == "active" && len(room.Participants) > 0 {
+			result = append(result, room.ToSummary())
+		}
+	}
+	return result
+}
+
+// ResolvePartyByCode returns room summary by 6-digit party code
+func (h *Hub) ResolvePartyByCode(code string) (*PartyRoomSummary, bool) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	for _, room := range h.rooms {
+		if (room.RoomCode == code || room.ID == "party_"+code) && room.Status == "active" && len(room.Participants) > 0 {
+			return room.ToSummary(), true
+		}
+	}
+	return nil, false
+}
+
+// broadcastPartyActiveList broadcasts the fresh list of active public rooms to all clients
+func (h *Hub) broadcastPartyActiveList() {
+	activeRooms := h.GetActivePublicRooms()
+	h.broadcastToAll(&WebSocketMessage{
+		Event:     EventPartyActiveList,
+		Timestamp: time.Now().UnixMilli(),
+		Payload:   activeRooms,
+	}, "")
+}
+
 func (h *Hub) broadcastToRoom(roomID string, msg *WebSocketMessage, excludeUserID string) {
 	h.mu.RLock()
 	room, ok := h.rooms[roomID]
@@ -663,8 +875,16 @@ func (h *Hub) broadcastToRoom(roomID string, msg *WebSocketMessage, excludeUserI
 	}
 	h.mu.RUnlock()
 
+	if len(targetClients) == 0 {
+		return
+	}
+
+	data, err := json.Marshal(msg)
+	if err != nil {
+		return
+	}
 	for _, c := range targetClients {
-		c.SendJSON(msg)
+		c.SendRaw(data)
 	}
 }
 
@@ -674,16 +894,22 @@ func (h *Hub) relayToUser(targetUserID string, msg *WebSocketMessage) {
 	}
 	h.mu.RLock()
 	clientMap, online := h.clients[targetUserID]
-	var targetClients []*Client
-	if online && len(clientMap) > 0 {
-		for c := range clientMap {
-			targetClients = append(targetClients, c)
-		}
+	if !online || len(clientMap) == 0 {
+		h.mu.RUnlock()
+		return
+	}
+	targetClients := make([]*Client, 0, len(clientMap))
+	for c := range clientMap {
+		targetClients = append(targetClients, c)
 	}
 	h.mu.RUnlock()
 
+	data, err := json.Marshal(msg)
+	if err != nil {
+		return
+	}
 	for _, c := range targetClients {
-		c.SendJSON(msg)
+		c.SendRaw(data)
 	}
 }
 
@@ -699,8 +925,16 @@ func (h *Hub) broadcastToAll(msg *WebSocketMessage, excludeUserID string) {
 	}
 	h.mu.RUnlock()
 
+	if len(targetClients) == 0 {
+		return
+	}
+
+	data, err := json.Marshal(msg)
+	if err != nil {
+		return
+	}
 	for _, c := range targetClients {
-		c.SendJSON(msg)
+		c.SendRaw(data)
 	}
 }
 
