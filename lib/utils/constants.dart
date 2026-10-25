@@ -3,7 +3,7 @@ import '../providers/theme_provider.dart';
 
 class AppConstants {
   static const String appName = "CNEVOZ";
-  static const String appVersion = "1.3.4";
+  static const String appVersion = "1.3.5";
 
   // ── GitHub Public Releases & In-App Auto-Update ────────────────────────
   static const String githubOwner = "NeoEveyka";
