@@ -1,9 +1,10 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../../services/chat_theme_service.dart';
 
 /// Ultra-Premium Structured Chat Wallpaper Background
-/// Features smooth ambient depth, soft vignette lighting, and a refined architectural micro-grid pattern.
+/// Features smooth ambient warmth, soft vignette lighting, and a delicate cinema & social doodle pattern.
 class ChatBackgroundWallpaper extends StatelessWidget {
   final Widget child;
 
@@ -25,197 +26,279 @@ class ChatBackgroundWallpaper extends StatelessWidget {
           child: Stack(
             children: [
               // 1. Isolate Heavy Background & Pattern Painter inside a RepaintBoundary
-              // strictly bounded to parent container (prevents desktop overflow leaks)
               Positioned.fill(
                 child: RepaintBoundary(
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                  // Dynamic Theme Gradient Background or Custom Image Wallpaper
-                  if (themeService.customImagePath != null &&
-                      File(themeService.customImagePath!).existsSync()) ...[
-                    Positioned.fill(
-                      child: Image.file(
-                        File(themeService.customImagePath!),
-                        fit: BoxFit.cover,
-                      ),
-                    ),
-                    // Dynamic darkening scrim to manage custom photo wallpaper brightness & legibility
-                    Positioned.fill(
-                      child: Container(
-                        color: Colors.black.withValues(alpha: themeService.wallpaperDim),
-                      ),
-                    ),
-                  ] else ...[
-                    // Primary Structured Gradient Foundation
-                    Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: currentTheme.gradientColors,
-                        ),
-                      ),
-                    ),
-
-                    // Atmospheric Ambient Glow (Smoothly blended, no harsh circle edges)
-                    Positioned.fill(
-                      child: Container(
-                        decoration: BoxDecoration(
-                          gradient: RadialGradient(
-                            center: const Alignment(0.0, -0.4),
-                            radius: 1.1,
-                            colors: [
-                              currentTheme.primaryGlow.withValues(alpha: 0.10),
-                              currentTheme.secondaryGlow.withValues(alpha: 0.04),
-                              Colors.transparent,
-                            ],
-                            stops: const [0.0, 0.55, 1.0],
+                      // Dynamic Theme Gradient Background or Custom Image Wallpaper
+                      if (themeService.customImagePath != null &&
+                          File(themeService.customImagePath!).existsSync()) ...[
+                        Positioned.fill(
+                          child: Image.file(
+                            File(themeService.customImagePath!),
+                            fit: BoxFit.cover,
                           ),
                         ),
-                      ),
-                    ),
-
-                    // Soft Ambient Vignette for Header and Footer Contrast (Dark Themes only)
-                    if (!currentTheme.isLight)
-                      Positioned.fill(
-                        child: Container(
+                        Positioned.fill(
+                          child: Container(
+                            color: Colors.black.withValues(alpha: themeService.wallpaperDim),
+                          ),
+                        ),
+                      ] else ...[
+                        // Primary Structured Gradient Foundation
+                        Container(
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
-                              colors: [
-                                Colors.black.withValues(alpha: 0.28),
-                                Colors.transparent,
-                                Colors.transparent,
-                                Colors.black.withValues(alpha: 0.35),
-                              ],
-                              stops: const [0.0, 0.15, 0.82, 1.0],
+                              colors: currentTheme.gradientColors,
                             ),
                           ),
                         ),
-                      ),
-                  ],
 
-                  // Structured Architectural Grid & Micro-Matrix Pattern Overlay
-                  if (themeService.isDoodleEnabled)
-                    Positioned.fill(
-                      child: CustomPaint(
-                        painter: _StructuredChatPatternPainter(
-                          opacity: themeService.doodleOpacity,
-                          accentColor: currentTheme.accentColor,
-                          isLight: currentTheme.isLight,
+                        // Atmospheric Warmth
+                        Positioned.fill(
+                          child: Container(
+                            decoration: BoxDecoration(
+                              gradient: RadialGradient(
+                                center: const Alignment(0.0, -0.3),
+                                radius: 1.2,
+                                colors: [
+                                  currentTheme.primaryGlow.withValues(alpha: currentTheme.isLight ? 0.03 : 0.08),
+                                  Colors.transparent,
+                                ],
+                                stops: const [0.0, 1.0],
+                              ),
+                            ),
+                          ),
                         ),
-                        isComplex: true,
-                        willChange: false,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
+                      ],
 
-          // 2. Foreground Content
-          child,
-        ],
-      ),
+                      // Cinema & Social Doodle Pattern Overlay (Popcorn, camera, clapperboard, stars, gamepad)
+                      if (themeService.isDoodleEnabled)
+                        Positioned.fill(
+                          child: CustomPaint(
+                            painter: _CinemaDoodlePatternPainter(
+                              opacity: themeService.doodleOpacity,
+                              isLight: currentTheme.isLight,
+                            ),
+                            isComplex: true,
+                            willChange: false,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // 2. Foreground Content
+              child,
+            ],
+          ),
+        );
+      },
     );
-  },
-);
   }
 }
 
-/// Structured Luxury Geometric Micro-Grid & Dot-Matrix Pattern Painter
-class _StructuredChatPatternPainter extends CustomPainter {
+/// Handcrafted Cinema, Entertainment & Chat Doodle Pattern Painter
+class _CinemaDoodlePatternPainter extends CustomPainter {
   final double opacity;
-  final Color accentColor;
   final bool isLight;
 
-  _StructuredChatPatternPainter({
+  _CinemaDoodlePatternPainter({
     this.opacity = 0.035,
-    this.accentColor = Colors.white,
-    this.isLight = false,
+    this.isLight = true,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final effectiveOpacity = opacity.clamp(0.015, 0.08);
-    final Color basePatternColor = isLight ? const Color(0xFF0A1128) : Colors.white;
+    final effectiveOpacity = isLight ? 0.055 : 0.035;
+    final Color doodleColor = isLight ? const Color(0xFF6B4636) : Colors.white;
 
-    // Subtle grid lines
-    final linePaint = Paint()
-      ..color = basePatternColor.withValues(alpha: effectiveOpacity * (isLight ? 0.35 : 0.45))
+    final paint = Paint()
+      ..color = doodleColor.withValues(alpha: effectiveOpacity)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.6;
+      ..strokeWidth = 1.2
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
 
-    // Crosshairs & node points
-    final crossPaint = Paint()
-      ..color = basePatternColor.withValues(alpha: effectiveOpacity * (isLight ? 0.8 : 1.2))
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.8;
-
-    // Dot matrix paint
-    final dotPaint = Paint()
-      ..color = basePatternColor.withValues(alpha: effectiveOpacity * (isLight ? 0.7 : 0.9))
+    final fillPaint = Paint()
+      ..color = doodleColor.withValues(alpha: effectiveOpacity * 0.45)
       ..style = PaintingStyle.fill;
 
-    // Subtle accent diamond nodes
-    final accentDiamondPaint = Paint()
-      ..color = accentColor.withValues(alpha: effectiveOpacity * 1.5)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.75;
+    const double stepX = 110.0;
+    const double stepY = 115.0;
 
-    const spacing = 44.0;
-    const crossSize = 3.0;
+    int itemIdx = 0;
+    for (double y = 25.0; y < size.height + stepY; y += stepY) {
+      final isOddRow = ((y / stepY).round() % 2) == 1;
+      final startX = isOddRow ? 30.0 : (30.0 + stepX / 2);
 
-    // Draw structured horizontal & vertical subtle guide matrix
-    for (double x = 0; x <= size.width + spacing; x += spacing) {
-      for (double y = 0; y <= size.height + spacing; y += spacing) {
-        final col = (x / spacing).round();
-        final row = (y / spacing).round();
+      for (double x = startX; x < size.width + stepX; x += stepX) {
+        canvas.save();
+        canvas.translate(x, y);
 
-        // 1. Grid Intersection Crosshairs
-        canvas.drawLine(
-          Offset(x - crossSize, y),
-          Offset(x + crossSize, y),
-          crossPaint,
-        );
-        canvas.drawLine(
-          Offset(x, y - crossSize),
-          Offset(x, y + crossSize),
-          crossPaint,
-        );
+        // Small rotation for playful doodle feel
+        final angle = ((itemIdx % 7) - 3) * 0.07;
+        canvas.rotate(angle);
 
-        // 2. Center Matrix Dots between grid cells
-        final centerX = x + (spacing / 2);
-        final centerY = y + (spacing / 2);
-        if (centerX < size.width && centerY < size.height) {
-          if ((col + row) % 3 == 0) {
-            // Elegant micro diamond
-            final dPath = Path()
-              ..moveTo(centerX, centerY - 2.5)
-              ..lineTo(centerX + 2.5, centerY)
-              ..lineTo(centerX, centerY + 2.5)
-              ..lineTo(centerX - 2.5, centerY)
-              ..close();
-            canvas.drawPath(dPath, accentDiamondPaint);
-          } else {
-            // Crisp micro dot
-            canvas.drawCircle(Offset(centerX, centerY), 0.9, dotPaint);
-          }
+        switch (itemIdx % 8) {
+          case 0:
+            _drawPopcorn(canvas, paint, fillPaint);
+            break;
+          case 1:
+            _drawClapperboard(canvas, paint, fillPaint);
+            break;
+          case 2:
+            _drawCamera(canvas, paint);
+            break;
+          case 3:
+            _drawStar(canvas, paint, fillPaint);
+            break;
+          case 4:
+            _drawGamepad(canvas, paint);
+            break;
+          case 5:
+            _drawHeart(canvas, paint, fillPaint);
+            break;
+          case 6:
+            _drawChatBubble(canvas, paint);
+            break;
+          case 7:
+            _drawFilmReel(canvas, paint);
+            break;
         }
+
+        canvas.restore();
+        itemIdx++;
       }
     }
+  }
 
-    // Draw ultra-light subtle structured line grid in background
-    for (double x = 0; x <= size.width; x += spacing) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), linePaint);
+  void _drawPopcorn(Canvas canvas, Paint paint, Paint fillPaint) {
+    // Tub body
+    final tub = Path()
+      ..moveTo(-10, -2)
+      ..lineTo(-7, 14)
+      ..lineTo(7, 14)
+      ..lineTo(10, -2)
+      ..close();
+    canvas.drawPath(tub, paint);
+
+    // Tub vertical stripes
+    canvas.drawLine(const Offset(-2, -2), const Offset(-1.5, 14), paint);
+    canvas.drawLine(const Offset(2, -2), const Offset(1.5, 14), paint);
+
+    // Popcorn puffs on top
+    canvas.drawCircle(const Offset(-6, -7), 4.0, paint);
+    canvas.drawCircle(const Offset(0, -9), 4.5, paint);
+    canvas.drawCircle(const Offset(6, -7), 4.0, paint);
+  }
+
+  void _drawClapperboard(Canvas canvas, Paint paint, Paint fillPaint) {
+    // Slate body
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(const Rect.fromLTWH(-11, -3, 22, 17), const Radius.circular(2)),
+      paint,
+    );
+    // Angled clapper bar on top
+    canvas.save();
+    canvas.rotate(-0.15);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(const Rect.fromLTWH(-12, -9, 24, 6), const Radius.circular(2)),
+      paint,
+    );
+    // Stripes on clapper
+    canvas.drawLine(const Offset(-6, -9), const Offset(-3, -3), paint);
+    canvas.drawLine(const Offset(1, -9), const Offset(4, -3), paint);
+    canvas.restore();
+  }
+
+  void _drawCamera(Canvas canvas, Paint paint) {
+    // Body
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(const Rect.fromLTWH(-10, -6, 17, 14), const Radius.circular(3)),
+      paint,
+    );
+    // Lens
+    final lens = Path()
+      ..moveTo(7, -3)
+      ..lineTo(12, -7)
+      ..lineTo(12, 7)
+      ..lineTo(7, 3)
+      ..close();
+    canvas.drawPath(lens, paint);
+
+    // Flash / shutter bump
+    canvas.drawRect(const Rect.fromLTWH(-6, -9, 5, 3), paint);
+  }
+
+  void _drawStar(Canvas canvas, Paint paint, Paint fillPaint) {
+    const int points = 5;
+    const double outerRadius = 8.5;
+    const double innerRadius = 3.8;
+    final path = Path();
+
+    for (int i = 0; i < points * 2; i++) {
+      final double r = (i.isEven) ? outerRadius : innerRadius;
+      final double a = (i * math.pi / points) - math.pi / 2;
+      final double px = r * math.cos(a);
+      final double py = r * math.sin(a);
+      if (i == 0) {
+        path.moveTo(px, py);
+      } else {
+        path.lineTo(px, py);
+      }
     }
-    for (double y = 0; y <= size.height; y += spacing) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
+    path.close();
+    canvas.drawPath(path, paint);
+  }
+
+  void _drawGamepad(Canvas canvas, Paint paint) {
+    // Controller body
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(const Rect.fromLTWH(-12, -6, 24, 13), const Radius.circular(6)),
+      paint,
+    );
+    // D-pad cross on left
+    canvas.drawLine(const Offset(-8, -1), const Offset(-4, -1), paint);
+    canvas.drawLine(const Offset(-6, -3), const Offset(-6, 1), paint);
+
+    // 2 buttons on right
+    canvas.drawCircle(const Offset(5, -2), 1.2, paint);
+    canvas.drawCircle(const Offset(7, 1), 1.2, paint);
+  }
+
+  void _drawHeart(Canvas canvas, Paint paint, Paint fillPaint) {
+    final path = Path();
+    path.moveTo(0, 3);
+    path.cubicTo(-8, -5, -8, -11, 0, -6);
+    path.cubicTo(8, -11, 8, -5, 0, 3);
+    canvas.drawPath(path, paint);
+  }
+
+  void _drawChatBubble(Canvas canvas, Paint paint) {
+    final bubble = Path();
+    bubble.addRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-10, -8, 20, 14), const Radius.circular(5)));
+    // Tail
+    bubble.moveTo(-5, 6);
+    bubble.lineTo(-8, 10);
+    bubble.lineTo(-2, 6);
+    canvas.drawPath(bubble, paint);
+  }
+
+  void _drawFilmReel(Canvas canvas, Paint paint) {
+    canvas.drawCircle(Offset.zero, 8.5, paint);
+    canvas.drawCircle(Offset.zero, 3.0, paint);
+    for (int i = 0; i < 4; i++) {
+      final a = i * math.pi / 2;
+      canvas.drawCircle(Offset(5.5 * math.cos(a), 5.5 * math.sin(a)), 1.4, paint);
     }
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _CinemaDoodlePatternPainter oldDelegate) =>
+      oldDelegate.opacity != opacity || oldDelegate.isLight != isLight;
 }

@@ -65,20 +65,35 @@ class BackendExtractorService {
         final isLocal = baseUrl.contains('localhost') || baseUrl.contains('10.0.2.2') || baseUrl.contains('192.168.');
         final timeoutDuration = isLocal ? const Duration(milliseconds: 1200) : const Duration(seconds: 12);
 
-        final endpoint = Uri.parse("$baseUrl$path");
-        final response = await http
-            .post(
-              endpoint,
-              headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'application/json',
-              },
-              body: jsonEncode({
-                'url': cleanUrl,
-                if (forceRefresh) 'refresh': true,
-              }),
-            )
-            .timeout(timeoutDuration);
+        final endpoint = Uri.parse("$baseUrl$path").replace(queryParameters: {
+          'url': cleanUrl,
+          if (forceRefresh) 'refresh': 'true',
+        });
+        http.Response response;
+        try {
+          response = await http
+              .post(
+                endpoint,
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Accept': 'application/json',
+                },
+                body: jsonEncode({
+                  'url': cleanUrl,
+                  if (forceRefresh) 'refresh': true,
+                }),
+              )
+              .timeout(timeoutDuration);
+          if (response.statusCode != 200 || response.body.contains("Missing target URL")) {
+            response = await http
+                .get(endpoint, headers: {'Accept': 'application/json'})
+                .timeout(timeoutDuration);
+          }
+        } catch (_) {
+          response = await http
+              .get(endpoint, headers: {'Accept': 'application/json'})
+              .timeout(timeoutDuration);
+        }
 
         if (response.statusCode == 200) {
           final Map<String, dynamic> data = jsonDecode(response.body);

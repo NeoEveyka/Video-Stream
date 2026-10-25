@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -11,24 +13,35 @@ import '../../../services/chat_local_storage_service.dart';
 import '../../../services/domain_resolver_service.dart';
 
 class ChatMediaItem {
+  final String? messageId;
   final String? localFilePath;
   final String? mediaUrl;
   final String? caption;
   final String? senderName;
   final DateTime? timestamp;
   final String? thumbBase64;
+  final bool isViewOnce;
+  final int? viewDurationSeconds;
 
   const ChatMediaItem({
+    this.messageId,
     this.localFilePath,
     this.mediaUrl,
     this.caption,
     this.senderName,
     this.timestamp,
     this.thumbBase64,
+    this.isViewOnce = false,
+    this.viewDurationSeconds,
   });
 
   factory ChatMediaItem.fromMessage(DirectChatMessageModel message) {
+    final extra = message.extraData;
+    final isViewOnce = (extra?['isViewOnce'] == true) || (extra?['viewMode'] != null);
+    final duration = (extra?['viewDurationSeconds'] as num?)?.toInt();
+
     return ChatMediaItem(
+      messageId: message.id,
       localFilePath: message.localFilePath,
       mediaUrl: message.mediaUrl,
       caption: (message.text.isNotEmpty && message.text != '📷 Photo')
@@ -37,6 +50,8 @@ class ChatMediaItem {
       senderName: message.senderName,
       timestamp: message.timestamp,
       thumbBase64: message.extraData?['thumb'] as String?,
+      isViewOnce: isViewOnce,
+      viewDurationSeconds: duration,
     );
   }
 }
@@ -45,12 +60,14 @@ class ChatMediaViewerDialog extends StatefulWidget {
   final List<ChatMediaItem> items;
   final int initialIndex;
   final String title;
+  final VoidCallback? onDismissEphemeral;
 
   const ChatMediaViewerDialog({
     super.key,
     required this.items,
     this.initialIndex = 0,
     this.title = 'Photo',
+    this.onDismissEphemeral,
   });
 
   static void show(
@@ -65,6 +82,7 @@ class ChatMediaViewerDialog extends StatefulWidget {
     List<ChatMediaItem>? customItems,
     int initialIndex = 0,
     String title = 'Photo',
+    VoidCallback? onDismissEphemeral,
   }) {
     List<ChatMediaItem> items = [];
 
@@ -93,6 +111,7 @@ class ChatMediaViewerDialog extends StatefulWidget {
           items: items,
           initialIndex: initialIndex.clamp(0, items.isEmpty ? 0 : items.length - 1),
           title: title,
+          onDismissEphemeral: onDismissEphemeral,
         ),
         transitionsBuilder: (context, anim, secAnim, child) {
           return FadeTransition(opacity: anim, child: child);
@@ -111,6 +130,11 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
   late int _currentIndex;
   bool _showControls = true;
 
+  // ⏱️ Ephemeral countdown state
+  Timer? _ephemeralTimer;
+  int _remainingSeconds = 0;
+  bool _isEphemeralConsumed = false;
+
   @override
   void initState() {
     super.initState();
@@ -118,13 +142,82 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
     _pageController = PageController(initialPage: _currentIndex);
     _thumbnailScrollController = ScrollController();
 
+    _syncSecureScreen();
+    _initEphemeralTimerForCurrentItem();
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scrollToThumbnail(_currentIndex);
     });
   }
 
+  void _syncSecureScreen() {
+    if (widget.items.isEmpty) return;
+    final item = widget.items[_currentIndex];
+    if (item.isViewOnce) {
+      _setNativeSecureScreen(true);
+    }
+  }
+
+  Future<void> _setNativeSecureScreen(bool enable) async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      const channel = MethodChannel('video.play.in.link_saver/media_scanner');
+      await channel.invokeMethod('setSecureScreen', {'enabled': enable});
+    } catch (e) {
+      debugPrint("Native secure screen error: $e");
+    }
+  }
+
+  void _initEphemeralTimerForCurrentItem() {
+    _ephemeralTimer?.cancel();
+    if (widget.items.isEmpty) return;
+    final item = widget.items[_currentIndex];
+    if (item.isViewOnce) {
+      _setNativeSecureScreen(true);
+      final duration = item.viewDurationSeconds;
+      if (duration != null && duration > 0) {
+        _remainingSeconds = duration;
+        _ephemeralTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+          if (!mounted) {
+            timer.cancel();
+            return;
+          }
+          if (_remainingSeconds <= 1) {
+            timer.cancel();
+            _triggerEphemeralClose();
+          } else {
+            setState(() {
+              _remainingSeconds--;
+            });
+          }
+        });
+      }
+    }
+  }
+
+  void _triggerEphemeralClose() {
+    if (_isEphemeralConsumed) return;
+    _isEphemeralConsumed = true;
+    _ephemeralTimer?.cancel();
+    _setNativeSecureScreen(false);
+    widget.onDismissEphemeral?.call();
+    if (mounted && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+  }
+
   @override
   void dispose() {
+    _ephemeralTimer?.cancel();
+    _setNativeSecureScreen(false);
+    // If viewing an ephemeral message and dialog is dismissed, consume it
+    if (!_isEphemeralConsumed && widget.items.isNotEmpty) {
+      final item = widget.items[_currentIndex];
+      if (item.isViewOnce) {
+        _isEphemeralConsumed = true;
+        widget.onDismissEphemeral?.call();
+      }
+    }
     _pageController.dispose();
     _thumbnailScrollController.dispose();
     super.dispose();
@@ -163,7 +256,7 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
   }
 
   Future<void> _saveCurrentMediaToGallery(ChatMediaItem? item) async {
-    if (item == null) return;
+    if (item == null || item.isViewOnce) return;
     HapticFeedback.mediumImpact();
 
     try {
@@ -330,82 +423,118 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
                         ),
                       ),
 
-                      // Edit Pencil Icon
-                      IconButton(
-                        icon: const Icon(Icons.edit_outlined,
-                            color: Colors.white, size: 22),
-                        onPressed: () {
-                          HapticFeedback.lightImpact();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text("✏️ Photo editor"),
-                              backgroundColor: Color(0xFF1E293B),
-                              duration: Duration(seconds: 1),
-                            ),
-                          );
-                        },
-                      ),
+                      // ⏱️ Ephemeral Countdown Badge / View Once Indicator
+                      if (currentItem?.isViewOnce == true) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEF4444).withValues(alpha: 0.25),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: const Color(0xFFEF4444), width: 1.2),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.timer_rounded, color: Color(0xFFEF4444), size: 16),
+                              const SizedBox(width: 5),
+                              Text(
+                                _remainingSeconds > 0
+                                    ? "$_remainingSeconds s"
+                                    : (currentItem?.viewDurationSeconds != null
+                                        ? "${currentItem!.viewDurationSeconds}s"
+                                        : "View Once"),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
 
-                      // Share Icon
-                      IconButton(
-                        icon: const Icon(Icons.share_outlined,
-                            color: Colors.white, size: 22),
-                        onPressed: () {
-                          HapticFeedback.lightImpact();
-                          final path = currentItem?.localFilePath ?? currentItem?.mediaUrl;
-                          if (path != null) {
-                            Clipboard.setData(ClipboardData(text: path));
+                      // Edit Pencil Icon (Disabled on ephemeral media)
+                      if (currentItem?.isViewOnce != true)
+                        IconButton(
+                          icon: const Icon(Icons.edit_outlined,
+                              color: Colors.white, size: 22),
+                          onPressed: () {
+                            HapticFeedback.lightImpact();
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
-                                content: Text("🔗 Media link copied"),
+                                content: Text("✏️ Photo editor"),
                                 backgroundColor: Color(0xFF1E293B),
                                 duration: Duration(seconds: 1),
                               ),
                             );
-                          }
-                        },
-                      ),
-
-                      // 3-dots Menu
-                      PopupMenuButton<String>(
-                        icon: const Icon(Icons.more_vert_rounded,
-                            color: Colors.white, size: 22),
-                        color: const Color(0xFF242F3D),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          },
                         ),
-                        onSelected: (val) {
-                          if (val == 'save') {
-                            _saveCurrentMediaToGallery(currentItem);
-                          }
-                        },
-                        itemBuilder: (ctx) => [
-                          const PopupMenuItem(
-                            value: 'save',
-                            child: Row(
-                              children: [
-                                Icon(Icons.save_alt_rounded,
-                                    color: Colors.white, size: 20),
-                                SizedBox(width: 12),
-                                Text("Save to gallery",
-                                    style: TextStyle(color: Colors.white)),
-                              ],
-                            ),
+
+                      // Share Icon (Disabled on ephemeral media)
+                      if (currentItem?.isViewOnce != true)
+                        IconButton(
+                          icon: const Icon(Icons.share_outlined,
+                              color: Colors.white, size: 22),
+                          onPressed: () {
+                            HapticFeedback.lightImpact();
+                            final path = currentItem?.localFilePath ?? currentItem?.mediaUrl;
+                            if (path != null) {
+                              Clipboard.setData(ClipboardData(text: path));
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text("🔗 Media link copied"),
+                                  backgroundColor: Color(0xFF1E293B),
+                                  duration: Duration(seconds: 1),
+                                ),
+                              );
+                            }
+                          },
+                        ),
+
+                      // 3-dots Menu (Disabled on ephemeral media to protect privacy)
+                      if (currentItem?.isViewOnce != true)
+                        PopupMenuButton<String>(
+                          icon: const Icon(Icons.more_vert_rounded,
+                              color: Colors.white, size: 22),
+                          color: const Color(0xFF242F3D),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
                           ),
-                          const PopupMenuItem(
-                            value: 'details',
-                            child: Row(
-                              children: [
-                                Icon(Icons.info_outline_rounded,
-                                    color: Colors.white, size: 20),
-                                SizedBox(width: 12),
-                                Text("Photo details",
-                                    style: TextStyle(color: Colors.white)),
-                              ],
+                          onSelected: (val) {
+                            if (val == 'save') {
+                              _saveCurrentMediaToGallery(currentItem);
+                            }
+                          },
+                          itemBuilder: (ctx) => [
+                            const PopupMenuItem(
+                              value: 'save',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.save_alt_rounded,
+                                      color: Colors.white, size: 20),
+                                  SizedBox(width: 12),
+                                  Text("Save to gallery",
+                                      style: TextStyle(color: Colors.white)),
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
+                            const PopupMenuItem(
+                              value: 'details',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.info_outline_rounded,
+                                      color: Colors.white, size: 20),
+                                  SizedBox(width: 12),
+                                  Text("Photo details",
+                                      style: TextStyle(color: Colors.white)),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                     ],
                   ),
 

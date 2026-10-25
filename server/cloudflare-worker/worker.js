@@ -3308,11 +3308,15 @@ export default {
       try {
         const body = await parseRequestBody(request);
         const id = body.id;
-        const chatId = body.chatId || body.connectionId || body.chat_id || body.connection_id;
         const senderId = body.senderId || body.sender_id;
+        const recipientId = body.recipientId || body.receiverId || body.recipient_id || body.receiver_id;
+        let chatId = body.chatId || body.connectionId || body.chat_id || body.connection_id;
+
+        if (senderId && recipientId && senderId !== recipientId) {
+          chatId = senderId < recipientId ? `${senderId}_${recipientId}` : `${recipientId}_${senderId}`;
+        }
         const senderName = body.senderName || body.sender_name || "";
         const senderPhoto = body.senderPhoto || body.sender_photo || "";
-        const recipientId = body.recipientId || body.receiverId || body.recipient_id || body.receiver_id;
         const text = body.text || "";
         const type = body.type || "text";
         const mediaUrl = body.mediaUrl || body.media_url || null;
@@ -3412,6 +3416,77 @@ export default {
         return jsonResponse({ success: true, messageId: id });
       } catch (e) {
         return errorResponse("Send direct message failed: " + e.message, 500);
+      }
+    }
+
+    // GET /api/chat/messages?chatId=...&userId=... (Retrieve conversation messages from D1)
+    if (url.pathname === "/api/chat/messages" && method === "GET") {
+      try {
+        const rawChatId = url.searchParams.get("chatId") || url.searchParams.get("chat_id") || "";
+        const userId = url.searchParams.get("userId") || url.searchParams.get("user_id") || "";
+        const limit = Math.min(Number(url.searchParams.get("limit") || 100), 200);
+
+        if (!rawChatId && !userId) {
+          return errorResponse("chatId or userId is required.");
+        }
+
+        if (env?.DB) {
+          let rows = [];
+          if (rawChatId) {
+            let u1 = "", u2 = "";
+            const match = rawChatId.match(/^((?:usr|guest)_[a-zA-Z0-9]+)_((?:usr|guest)_[a-zA-Z0-9]+)$/);
+            if (match) {
+              u1 = match[1];
+              u2 = match[2];
+            } else if (rawChatId.includes("_")) {
+              const parts = rawChatId.split("_");
+              if (parts.length === 2) {
+                u1 = parts[0];
+                u2 = parts[1];
+              } else if (parts.length === 4) {
+                u1 = `${parts[0]}_${parts[1]}`;
+                u2 = `${parts[2]}_${parts[3]}`;
+              }
+            }
+
+            const canon = (u1 && u2 && u1 !== u2) ? (u1 < u2 ? `${u1}_${u2}` : `${u2}_${u1}`) : rawChatId;
+
+            const res = await env.DB.prepare(
+              `SELECT * FROM direct_messages WHERE chat_id = ? OR chat_id = ? OR (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?) ORDER BY timestamp ASC LIMIT ?`
+            ).bind(rawChatId, canon, u1 || "", u2 || "", u2 || "", u1 || "", limit).all();
+            rows = res.results || [];
+          } else if (userId) {
+            const res = await env.DB.prepare(
+              `SELECT * FROM direct_messages WHERE sender_id = ? OR recipient_id = ? ORDER BY timestamp DESC LIMIT ?`
+            ).bind(userId, userId, limit).all();
+            rows = res.results || [];
+          }
+
+          const messages = rows.map((row) => ({
+            id: row.id,
+            chatId: row.chat_id,
+            senderId: row.sender_id,
+            senderName: row.sender_name,
+            senderPhoto: row.sender_photo,
+            recipientId: row.recipient_id,
+            text: row.text,
+            type: row.type,
+            mediaUrl: row.media_url,
+            mediaDurationSeconds: row.media_duration_seconds,
+            fileSizeBytes: row.file_size_bytes,
+            replyToMessageId: row.reply_to_message_id,
+            replyToText: row.reply_to_text,
+            replyToSenderName: row.reply_to_sender_name,
+            extraData: row.extra_data ? JSON.parse(row.extra_data) : null,
+            status: row.status,
+            timestamp: row.timestamp,
+          }));
+
+          return jsonResponse({ success: true, messages });
+        }
+        return jsonResponse({ success: true, messages: [] });
+      } catch (e) {
+        return errorResponse("Failed to fetch messages: " + (e?.message || e));
       }
     }
 

@@ -96,10 +96,14 @@ class _GaiaFlixInAppPlayerScreenState extends State<GaiaFlixInAppPlayerScreen> {
             // Block common ad redirects
             for (final ad in _adKeywords) {
               if (url.contains(ad) &&
+                  !url.contains('vidlink.pro') &&
+                  !url.contains('vidsrc.cc') &&
+                  !url.contains('vidsrc.me') &&
+                  !url.contains('multiembed.mov') &&
+                  !url.contains('2embed.cc') &&
+                  !url.contains('embedwave.cc') &&
                   !url.contains('vidstuck.xyz') &&
                   !url.contains('vidnest.fun') &&
-                  !url.contains('vidsrc.cc') &&
-                  !url.contains('multiembed.mov') &&
                   !url.contains('smashy.stream')) {
                 debugPrint("GaiaFlix ad-blocker prevented: ${request.url}");
                 return NavigationDecision.prevent;

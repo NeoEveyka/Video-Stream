@@ -110,6 +110,27 @@ class PluginModel {
   bool get isGaiaFlix => id == 'in.stream.gaiaflix' || id.contains('gaiaflix');
   bool get isKamaBaba => id == 'com.community.kamababa' || id.contains('kamababa');
   bool get isPWStudy => id == 'in.stream.pwstudy' || id.contains('pwstudy') || id.contains('pw_study');
+  bool get isHdhub => id == 'in.stream.hdhub4u' || id.contains('hdhub');
+  bool get isArchiveOrg => id == 'org.community.archiveorg' || id.contains('archive');
+  bool get isDailyMotion => id == 'com.community.dailymotion' || id.contains('dailymotion');
+
+  /// User-friendly compact display name for category tabs & badges
+  String get cleanDisplayName {
+    if (isHdhub) return 'HDHub4u';
+    if (isIptv) return 'Live TV';
+    if (isVegaMovies) return 'VegaMovies';
+    if (isGaiaFlix) return 'GaiaFlix';
+    if (isHotPic) return 'HotPic';
+    if (isKamaBaba) return 'KamaBaba';
+    if (isPWStudy) return 'PW Study';
+    if (isArchiveOrg) return 'Archive.org';
+    if (isDailyMotion) return 'Dailymotion';
+    final parts = name.split(RegExp(r'[\s\(\-\&]'));
+    if (parts.isNotEmpty && parts.first.length >= 3) {
+      return parts.first;
+    }
+    return name;
+  }
 
   PluginModel copyWith({
     String? id,

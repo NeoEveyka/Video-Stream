@@ -280,13 +280,11 @@ void main() async {
     }
   } catch (_) {}
 
-  // Transparent system UI bars
+  // Transparent system UI overlay style
   try {
     SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-      systemNavigationBarColor: Color(0xFF26282B),
-      systemNavigationBarIconBrightness: Brightness.light,
+      systemNavigationBarColor: Colors.transparent,
     ));
   } catch (_) {}
 
@@ -353,7 +351,7 @@ class LinkSaverApp extends StatelessWidget {
           return MaterialApp(
             navigatorKey: appNavigatorKey,
             navigatorObservers: [appRouteObserver],
-            title: 'HeyEV',
+            title: 'CNEVOZ',
             debugShowCheckedModeBanner: false,
             theme: themeProvider.lightThemeData,
             darkTheme: themeProvider.darkThemeData,

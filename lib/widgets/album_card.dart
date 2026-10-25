@@ -61,7 +61,7 @@ class _AlbumCardState extends State<AlbumCard> {
   static const double _hCardWidth = 160.0;
   static const double _hCardHeight = 220.0;
 
-  static const double _radius = 14.0;
+  static const double _radius = 16.0;
 
   String _fetchedCover = '';
   bool _isFetching = false;
@@ -1085,20 +1085,26 @@ class _AlbumCardState extends State<AlbumCard> {
       children: [
         if (videoCount > 0) ...[
           Container(
-            padding: EdgeInsets.symmetric(horizontal: large ? 7 : 5.5, vertical: large ? 3.5 : 2.5),
+            padding: EdgeInsets.symmetric(horizontal: large ? 8 : 6, vertical: large ? 3.5 : 2.5),
             decoration: BoxDecoration(
               color: Colors.black.withValues(alpha: 0.82),
               borderRadius: BorderRadius.circular(6),
               border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.4), width: 0.8),
+              boxShadow: const [
+                BoxShadow(
+                  color: Colors.black38,
+                  blurRadius: 4,
+                ),
+              ],
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.movie_creation_rounded, color: AppColors.primaryLight, size: large ? 11.5 : 10),
-                const SizedBox(width: 3),
+                Icon(Icons.movie_creation_rounded, color: AppColors.primaryLight, size: large ? 12 : 10.5),
+                const SizedBox(width: 3.5),
                 Text(
                   '$videoCount',
-                  style: TextStyle(color: Colors.white, fontSize: large ? 10.5 : 9.5, fontWeight: FontWeight.bold),
+                  style: TextStyle(color: Colors.white, fontSize: large ? 10.5 : 9.5, fontWeight: FontWeight.w700),
                 ),
               ],
             ),
@@ -1107,20 +1113,26 @@ class _AlbumCardState extends State<AlbumCard> {
         ],
         if (photoCount > 0) ...[
           Container(
-            padding: EdgeInsets.symmetric(horizontal: large ? 7 : 5.5, vertical: large ? 3.5 : 2.5),
+            padding: EdgeInsets.symmetric(horizontal: large ? 8 : 6, vertical: large ? 3.5 : 2.5),
             decoration: BoxDecoration(
               color: Colors.black.withValues(alpha: 0.82),
               borderRadius: BorderRadius.circular(6),
               border: Border.all(color: AppColors.success.withValues(alpha: 0.4), width: 0.8),
+              boxShadow: const [
+                BoxShadow(
+                  color: Colors.black38,
+                  blurRadius: 4,
+                ),
+              ],
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.photo_library_rounded, color: AppColors.success, size: large ? 11.5 : 10),
-                const SizedBox(width: 3),
+                Icon(Icons.photo_library_rounded, color: AppColors.success, size: large ? 12 : 10.5),
+                const SizedBox(width: 3.5),
                 Text(
                   '$photoCount',
-                  style: TextStyle(color: Colors.white, fontSize: large ? 10.5 : 9.5, fontWeight: FontWeight.bold),
+                  style: TextStyle(color: Colors.white, fontSize: large ? 10.5 : 9.5, fontWeight: FontWeight.w700),
                 ),
               ],
             ),
@@ -1129,20 +1141,26 @@ class _AlbumCardState extends State<AlbumCard> {
         ],
         if (folderCount > 0) ...[
           Container(
-            padding: EdgeInsets.symmetric(horizontal: large ? 7 : 5.5, vertical: large ? 3.5 : 2.5),
+            padding: EdgeInsets.symmetric(horizontal: large ? 8 : 6, vertical: large ? 3.5 : 2.5),
             decoration: BoxDecoration(
               color: Colors.black.withValues(alpha: 0.82),
               borderRadius: BorderRadius.circular(6),
               border: Border.all(color: Colors.amber.withValues(alpha: 0.4), width: 0.8),
+              boxShadow: const [
+                BoxShadow(
+                  color: Colors.black38,
+                  blurRadius: 4,
+                ),
+              ],
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.folder_copy_rounded, color: Colors.amber, size: large ? 11.5 : 10),
-                const SizedBox(width: 3),
+                Icon(Icons.folder_copy_rounded, color: Colors.amber, size: large ? 12 : 10.5),
+                const SizedBox(width: 3.5),
                 Text(
                   '$folderCount',
-                  style: TextStyle(color: Colors.amber, fontSize: large ? 10.5 : 9.5, fontWeight: FontWeight.bold),
+                  style: TextStyle(color: Colors.amber, fontSize: large ? 10.5 : 9.5, fontWeight: FontWeight.w700),
                 ),
               ],
             ),
@@ -1150,7 +1168,7 @@ class _AlbumCardState extends State<AlbumCard> {
         ],
         if (videoCount == 0 && photoCount == 0 && folderCount == 0) ...[
           Container(
-            padding: EdgeInsets.symmetric(horizontal: large ? 7 : 5.5, vertical: large ? 3.5 : 2.5),
+            padding: EdgeInsets.symmetric(horizontal: large ? 8 : 6, vertical: large ? 3.5 : 2.5),
             decoration: BoxDecoration(
               color: Colors.black.withValues(alpha: 0.82),
               borderRadius: BorderRadius.circular(6),
@@ -1159,11 +1177,11 @@ class _AlbumCardState extends State<AlbumCard> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.folder_open_rounded, color: Colors.white70, size: large ? 11.5 : 10),
-                const SizedBox(width: 3),
+                Icon(Icons.folder_open_rounded, color: Colors.white70, size: large ? 12 : 10.5),
+                const SizedBox(width: 3.5),
                 Text(
                   '0 Items',
-                  style: TextStyle(color: Colors.white70, fontSize: large ? 10.5 : 9.5, fontWeight: FontWeight.bold),
+                  style: TextStyle(color: Colors.white70, fontSize: large ? 10.5 : 9.5, fontWeight: FontWeight.w700),
                 ),
               ],
             ),
@@ -1194,18 +1212,31 @@ class _AlbumCardState extends State<AlbumCard> {
         );
       },
       child: Container(
-        padding: EdgeInsets.all(compact ? 4.5 : 6),
+        width: compact ? 26 : 28,
+        height: compact ? 26 : 28,
         decoration: BoxDecoration(
-          color: isBookmarked ? AppColors.primary : Colors.black54,
+          color: isBookmarked
+              ? AppColors.primary.withValues(alpha: 0.85)
+              : Colors.black.withValues(alpha: 0.65),
           shape: BoxShape.circle,
           border: Border.all(
-            color: isBookmarked ? AppColors.primaryLight : Colors.white30,
+            color: isBookmarked
+                ? AppColors.primaryLight.withValues(alpha: 0.8)
+                : Colors.white.withValues(alpha: 0.22),
+            width: 0.9,
           ),
+          boxShadow: const [
+            BoxShadow(
+              color: Colors.black38,
+              blurRadius: 4,
+              offset: Offset(0, 1.5),
+            ),
+          ],
         ),
         child: Icon(
           isBookmarked ? Icons.bookmark_rounded : Icons.bookmark_outline_rounded,
           color: Colors.white,
-          size: compact ? 13 : 16,
+          size: compact ? 13 : 15,
         ),
       ),
     );
@@ -1217,25 +1248,27 @@ class _AlbumCardState extends State<AlbumCard> {
     return GestureDetector(
       onTap: () => _showAlbumManageOptions(context),
       child: Container(
-        padding: EdgeInsets.all(compact ? 4.5 : 6),
+        width: compact ? 26 : 28,
+        height: compact ? 26 : 28,
         decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.7),
+          color: Colors.black.withValues(alpha: 0.65),
           shape: BoxShape.circle,
           border: Border.all(
-            color: AppColors.primaryLight.withValues(alpha: 0.8),
-            width: 1.2,
+            color: Colors.white.withValues(alpha: 0.22),
+            width: 0.9,
           ),
           boxShadow: const [
             BoxShadow(
-              color: Colors.black45,
-              blurRadius: 6,
+              color: Colors.black38,
+              blurRadius: 4,
+              offset: Offset(0, 1.5),
             ),
           ],
         ),
         child: Icon(
           Icons.settings_rounded,
           color: Colors.white,
-          size: compact ? 14 : 17,
+          size: compact ? 13 : 15,
         ),
       ),
     );
@@ -1414,7 +1447,8 @@ class _AlbumCardState extends State<AlbumCard> {
 
     return FastNetworkImage(
       imageUrl: cover,
-      fit: BoxFit.cover,
+      fit: BoxFit.contain,
+      showFullWithBlur: true,
       memCacheWidth: 600,
     );
   }

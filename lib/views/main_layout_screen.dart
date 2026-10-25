@@ -7,7 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 import 'home/home_feed_screen.dart';
-import 'my_links/my_links_screen.dart';
+import 'library/library_screen.dart';
 import 'add_link/add_link_screen.dart';
 import 'profile/profile_screen.dart';
 import 'profile/sub_screens/extracted_links_screen.dart';
@@ -67,7 +67,13 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
       ),
       const DirectChatListScreen(),
       const AddLinkScreen(),
-      const MyLinksScreen(initialTab: 0),
+      LibraryScreen(
+        onSelectTab: (index) {
+          setState(() {
+            _currentIndex = index;
+          });
+        },
+      ),
       const ProfileScreen(),
       const LiveTvScreen(),
       const WatchPartyLobbyScreen(),
@@ -518,8 +524,8 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
               ),
               _buildSidebarItem(
                 index: 6,
-                icon: Icons.group_work_outlined,
-                activeIcon: Icons.group_work_rounded,
+                icon: Icons.celebration_outlined,
+                activeIcon: Icons.celebration_rounded,
                 label: "Watch Party",
                 activeColor: const Color(0xFF6C5CE7),
               ),
@@ -544,9 +550,9 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
               ),
               _buildSidebarItem(
                 index: 3,
-                icon: Icons.bookmark_border_rounded,
-                activeIcon: Icons.bookmark_rounded,
-                label: "Bookmarks",
+                icon: Icons.video_library_outlined,
+                activeIcon: Icons.video_library_rounded,
+                label: "Media Library",
                 activeColor: Colors.cyanAccent,
               ),
               _buildSidebarItem(
@@ -624,7 +630,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                 backgroundImage: (authUser.photoUrl.isNotEmpty)
                     ? CachedNetworkImageProvider(authUser.photoUrl)
                     : null,
-                onBackgroundImageError: (_, _) {},
+                onBackgroundImageError: (authUser.photoUrl.isNotEmpty) ? (_, _) {} : null,
                 child: (authUser.photoUrl.isEmpty)
                     ? Text(
                         (authUser.displayName.isNotEmpty)
@@ -989,7 +995,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                       backgroundImage: (authUser.photoUrl.isNotEmpty)
                           ? CachedNetworkImageProvider(authUser.photoUrl)
                           : null,
-                      onBackgroundImageError: (_, _) {},
+                      onBackgroundImageError: (authUser.photoUrl.isNotEmpty) ? (_, _) {} : null,
                       child: (authUser.photoUrl.isEmpty)
                           ? const Icon(Icons.person, size: 14, color: Colors.white)
                           : null,
@@ -1028,114 +1034,40 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
           ),
         ),
 
-        // 2. Scroll-Aware Floating Bottom Navigation Bar
+        // 2. Responsive Floating Island Bottom Navigation Bar
         ValueListenableBuilder<bool>(
           valueListenable: scrollBarVisible,
           builder: (context, visible, child) {
             // Always show bottom bar when not on home tab
             final show = _currentIndex != 0 || visible;
+            final islandBottom = navBottom > 0 ? (navBottom + 4) : 16.0;
             return AnimatedPositioned(
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.fastEaseInToSlowEaseOut,
-              left: 16,
-              right: 16,
-              bottom: show ? navBottom : -(80 + navBottom),
+              duration: const Duration(milliseconds: 250),
+              curve: Curves.easeOutCubic,
+              left: 0,
+              right: 0,
+              bottom: show ? islandBottom : -(100 + navBottom),
               child: child!,
             );
           },
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(32),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                decoration: BoxDecoration(
-                  color: AppColors.navBarBg,
-                  borderRadius: BorderRadius.circular(32),
-                  border: Border.all(
-                    color: AppColors.glassBorderHighlight,
-                    width: 1.2,
-                  ),
-                  gradient: AppColors.glassDockGradient,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.35),
-                      blurRadius: 20,
-                      spreadRadius: 2,
-                      offset: const Offset(0, 8),
-                    ),
-                    BoxShadow(
-                      color: AppColors.primaryLight.withValues(alpha: 0.12),
-                      blurRadius: 14,
-                      offset: const Offset(0, -1),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    _buildNavItem(
-                      index: 0,
-                      icon: Icons.home_outlined,
-                      activeIcon: Icons.home_rounded,
-                      label: "Home",
-                      activeColor: AppColors.primaryLight,
-                    ),
-                    _buildNavItem(
-                      index: 1,
-                      icon: Icons.chat_bubble_outline_rounded,
-                      activeIcon: Icons.chat_bubble_rounded,
-                      label: "Chats",
-                      activeColor: const Color(0xFF38BDF8),
-                      badgeCount: context.watch<DirectChatProvider>().getTotalUnreadCount(authUser.uid),
-                    ),
-                    _buildNavItem(
-                      index: 2,
-                      icon: Icons.add_circle_outline_rounded,
-                      activeIcon: Icons.add_circle_rounded,
-                      label: "Add",
-                      activeColor: AppColors.primaryLight,
-                      isCenter: true,
-                    ),
-                    _buildNavItem(
-                      index: 3,
-                      icon: Icons.bookmark_border_rounded,
-                      activeIcon: Icons.bookmark_rounded,
-                      label: "Bookmarks",
-                      activeColor: AppColors.primaryLight,
-                    ),
-                    _buildNavItem(
-                      index: 4,
-                      icon: Icons.person_outline_rounded,
-                      activeIcon: Icons.person_rounded,
-                      label: "Profile",
-                      activeColor: AppColors.primaryLight,
-                      customAvatar: (authUser.photoUrl.isNotEmpty)
-                          ? CircleAvatar(
-                              radius: 10,
-                              backgroundColor: AppColors.primaryLight,
-                              backgroundImage: CachedNetworkImageProvider(authUser.photoUrl),
-                              onBackgroundImageError: (_, _) {},
-                            )
-                          : null,
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: _buildIslandBottomBar(theme, authUser),
           ),
         ),
 
-        // 3. Floating "Play by URL" Button (above nav bar on right side)
+        // 3. Floating "Play by URL" Button (above floating island bar on right side, hidden on Chat tab)
         ValueListenableBuilder<bool>(
           valueListenable: scrollBarVisible,
           builder: (context, visible, _) {
+            if (_currentIndex == 1) return const SizedBox.shrink();
             final show = _currentIndex != 0 || visible;
+            final islandBottom = navBottom > 0 ? (navBottom + 4) : 16.0;
             return AnimatedPositioned(
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.fastEaseInToSlowEaseOut,
+              duration: const Duration(milliseconds: 250),
+              curve: Curves.easeOutCubic,
               right: 20,
-              bottom: show ? (navBottom + 74) : navBottom + 10,
+              bottom: show ? (islandBottom + 70) : -(100 + navBottom),
               child: GestureDetector(
                 onTap: () {
                   HapticFeedback.lightImpact();
@@ -1180,17 +1112,110 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
     );
   }
 
-  Widget _buildNavItem({
+  Widget _buildIslandBottomBar(ThemeProvider theme, dynamic authUser) {
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 440),
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      height: 60,
+      decoration: BoxDecoration(
+        color: theme.isLightTheme
+            ? Colors.white.withValues(alpha: 0.90)
+            : const Color(0xFF0F172A).withValues(alpha: 0.86),
+        borderRadius: BorderRadius.circular(34),
+        border: Border.all(
+          color: theme.isLightTheme
+              ? const Color(0xFFE2E8F0)
+              : Colors.white.withValues(alpha: 0.14),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: theme.isLightTheme
+                ? Colors.black.withValues(alpha: 0.08)
+                : Colors.black.withValues(alpha: 0.45),
+            blurRadius: 22,
+            spreadRadius: 0,
+            offset: const Offset(0, 6),
+          ),
+          if (!theme.isLightTheme)
+            BoxShadow(
+              color: theme.primaryColor.withValues(alpha: 0.08),
+              blurRadius: 18,
+              spreadRadius: -2,
+              offset: const Offset(0, 0),
+            ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(34),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _buildIslandNavItem(
+                  theme: theme,
+                  index: 0,
+                  icon: Icons.home_rounded,
+                  unselectedIcon: Icons.home_outlined,
+                  label: "Home",
+                  isSelected: _currentIndex == 0,
+                ),
+                _buildIslandNavItem(
+                  theme: theme,
+                  index: 3,
+                  icon: Icons.video_library_rounded,
+                  unselectedIcon: Icons.video_library_outlined,
+                  label: "Library",
+                  isSelected: _currentIndex == 3,
+                ),
+                _buildIslandNavItem(
+                  theme: theme,
+                  index: 1,
+                  icon: Icons.chat_bubble_rounded,
+                  unselectedIcon: Icons.chat_bubble_outline_rounded,
+                  label: "Chat",
+                  isSelected: _currentIndex == 1,
+                  badgeCount: context
+                      .watch<DirectChatProvider>()
+                      .getTotalUnreadCount(authUser.uid),
+                ),
+                _buildIslandNavItem(
+                  theme: theme,
+                  index: 4,
+                  icon: Icons.person_rounded,
+                  unselectedIcon: Icons.person_outline_rounded,
+                  label: "Profile",
+                  isSelected: _currentIndex == 4,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildIslandNavItem({
+    required ThemeProvider theme,
     required int index,
     required IconData icon,
-    required IconData activeIcon,
+    required IconData unselectedIcon,
     required String label,
-    required Color activeColor,
-    bool isCenter = false,
-    Widget? customAvatar,
+    required bool isSelected,
     int badgeCount = 0,
   }) {
-    final isSelected = _currentIndex == index;
+    final activeBg = theme.isLightTheme
+        ? const Color(0xFF0070F3)
+        : theme.primaryColor.withValues(alpha: 0.22);
+    final activeContentColor = theme.isLightTheme
+        ? Colors.white
+        : theme.primaryLightColor;
+    final inactiveColor = theme.isLightTheme
+        ? const Color(0xFF64748B)
+        : const Color(0xFF94A3B8);
 
     return GestureDetector(
       onTap: () {
@@ -1199,24 +1224,30 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
       },
       behavior: HitTestBehavior.opaque,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
+        duration: const Duration(milliseconds: 260),
         curve: Curves.easeOutCubic,
         padding: EdgeInsets.symmetric(
-          horizontal: isSelected ? 14 : 10,
+          horizontal: isSelected ? 15 : 12,
           vertical: 8,
         ),
         decoration: BoxDecoration(
-          color: isSelected
-              ? activeColor.withValues(alpha: 0.18)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(22),
-          border: isSelected
-              ? Border.all(color: activeColor.withValues(alpha: 0.45), width: 1.2)
-              : Border.all(color: Colors.transparent),
+          color: isSelected ? activeBg : Colors.transparent,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: isSelected
+                ? (theme.isLightTheme
+                    ? activeBg
+                    : theme.primaryColor.withValues(alpha: 0.45))
+                : Colors.transparent,
+            width: 1.0,
+          ),
           boxShadow: isSelected
               ? [
                   BoxShadow(
-                    color: activeColor.withValues(alpha: 0.25),
+                    color: (theme.isLightTheme
+                            ? const Color(0xFF0070F3)
+                            : theme.primaryColor)
+                        .withValues(alpha: theme.isLightTheme ? 0.28 : 0.22),
                     blurRadius: 10,
                     offset: const Offset(0, 2),
                   ),
@@ -1226,75 +1257,76 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            // Icon + badge
             Stack(
               clipBehavior: Clip.none,
+              alignment: Alignment.center,
               children: [
-                AnimatedScale(
-                  duration: const Duration(milliseconds: 200),
-                  scale: isSelected ? 1.12 : 1.0,
-                  child: customAvatar != null
-                      ? Container(
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: isSelected ? activeColor : Colors.transparent,
-                              width: 1.5,
-                            ),
-                          ),
-                          child: customAvatar,
-                        )
-                      : Icon(
-                          isSelected ? activeIcon : icon,
-                          size: isCenter ? 22 : 19,
-                          color: isSelected ? activeColor : AppColors.textMuted,
-                        ),
+                Icon(
+                  isSelected ? icon : unselectedIcon,
+                  color: isSelected ? activeContentColor : inactiveColor,
+                  size: 21,
                 ),
                 if (badgeCount > 0)
                   Positioned(
                     top: -4,
                     right: -6,
                     child: Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: badgeCount > 9 ? 4 : 2,
-                        vertical: 1,
-                      ),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 4, vertical: 1),
                       decoration: BoxDecoration(
                         color: const Color(0xFFEF4444),
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFF0F172A), width: 1.4),
+                        border: Border.all(
+                          color: theme.isLightTheme
+                              ? Colors.white
+                              : const Color(0xFF0F172A),
+                          width: 1.2,
+                        ),
                       ),
-                      constraints: const BoxConstraints(minWidth: 15, minHeight: 15),
+                      constraints:
+                          const BoxConstraints(minWidth: 14, minHeight: 14),
                       alignment: Alignment.center,
                       child: Text(
                         badgeCount > 99 ? '99+' : '$badgeCount',
-                        textAlign: TextAlign.center,
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 8.5,
-                          fontWeight: FontWeight.w900,
-                          height: 1.0,
+                          fontWeight: FontWeight.w800,
+                          height: 1.1,
                         ),
                       ),
                     ),
                   ),
               ],
             ),
-            if (isSelected) ...[
-              const SizedBox(width: 6),
-              AnimatedOpacity(
-                duration: const Duration(milliseconds: 200),
-                opacity: isSelected ? 1.0 : 0.0,
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    color: activeColor,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.1,
-                  ),
-                ),
+
+            // Animated expanding Label — only visible when active/isSelected!
+            ClipRect(
+              child: AnimatedSize(
+                duration: const Duration(milliseconds: 260),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.centerLeft,
+                child: isSelected
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox(width: 7),
+                          Text(
+                            label,
+                            maxLines: 1,
+                            style: TextStyle(
+                              color: activeContentColor,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                        ],
+                      )
+                    : const SizedBox.shrink(),
               ),
-            ],
+            ),
           ],
         ),
       ),

@@ -178,7 +178,8 @@ class _ViewAllCard extends StatelessWidget {
                   height: 76,
                   child: FastNetworkImage(
                     imageUrl: link.thumbnailUrl,
-                    fit: BoxFit.cover,
+                    fit: BoxFit.contain,
+                    showFullWithBlur: true,
                     memCacheWidth: 300,
                   ),
                 ),

@@ -3,6 +3,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import '../../../models/watch_party_participant_model.dart';
 import '../../../providers/watch_party_provider.dart';
+import '../../../providers/theme_provider.dart';
 import '../../../utils/constants.dart';
 
 void showWatchPartyParticipantsSheet(BuildContext context, WatchPartyProvider provider) {
@@ -87,12 +88,14 @@ class _WatchPartyParticipantsContentState extends State<_WatchPartyParticipantsC
         maxHeight: MediaQuery.of(context).size.height * 0.75,
       ),
       decoration: BoxDecoration(
-        color: const Color(0xFF0F172A),
+        color: AppColors.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+        border: Border.all(color: AppColors.glassBorder),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.6),
+            color: ThemeProvider.isCurrentLight
+                ? Colors.black.withValues(alpha: 0.1)
+                : Colors.black.withValues(alpha: 0.6),
             blurRadius: 24,
             offset: const Offset(0, -6),
           ),
@@ -108,7 +111,7 @@ class _WatchPartyParticipantsContentState extends State<_WatchPartyParticipantsC
               width: 44,
               height: 4,
               decoration: BoxDecoration(
-                color: Colors.white24,
+                color: AppColors.textMuted.withValues(alpha: 0.3),
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -124,7 +127,7 @@ class _WatchPartyParticipantsContentState extends State<_WatchPartyParticipantsC
                   color: AppColors.primary.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(Icons.group_rounded, color: AppColors.primaryLight, size: 22),
+                child: Icon(Icons.group_rounded, color: AppColors.primary, size: 22),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -133,8 +136,8 @@ class _WatchPartyParticipantsContentState extends State<_WatchPartyParticipantsC
                   children: [
                     Text(
                       "Party Members (${participants.isNotEmpty ? participants.length : 1})",
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
                       ),
@@ -305,16 +308,16 @@ class _WatchPartyParticipantsContentState extends State<_WatchPartyParticipantsC
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                         decoration: BoxDecoration(
                           color: isSpeaking
-                              ? Colors.greenAccent.withValues(alpha: 0.08)
-                              : Colors.white.withValues(alpha: isMe ? 0.08 : 0.04),
+                              ? AppColors.success.withValues(alpha: 0.1)
+                              : AppColors.surfaceLight,
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(
                             color: isSpeaking
-                                ? Colors.greenAccent
+                                ? AppColors.success
                                 : (isMe
-                                    ? AppColors.primaryLight.withValues(alpha: 0.4)
-                                    : Colors.white.withValues(alpha: 0.06)),
-                            width: isSpeaking ? 1.5 : 1.0,
+                                    ? AppColors.primary.withValues(alpha: 0.4)
+                                    : AppColors.glassBorder),
+                            width: isSpeaking ? 1.5 : 0.8,
                           ),
                         ),
                         child: Row(
@@ -326,7 +329,7 @@ class _WatchPartyParticipantsContentState extends State<_WatchPartyParticipantsC
                               backgroundImage: member.photoUrl.isNotEmpty
                                   ? CachedNetworkImageProvider(member.photoUrl)
                                   : null,
-                              onBackgroundImageError: (_, _) {},
+                              onBackgroundImageError: member.photoUrl.isNotEmpty ? (_, _) {} : null,
                               child: member.photoUrl.isEmpty
                                   ? Text(
                                       member.displayName.isNotEmpty
@@ -352,8 +355,8 @@ class _WatchPartyParticipantsContentState extends State<_WatchPartyParticipantsC
                                       Flexible(
                                         child: Text(
                                           member.displayName,
-                                          style: const TextStyle(
-                                            color: Colors.white,
+                                          style: TextStyle(
+                                            color: AppColors.textPrimary,
                                             fontSize: 13.5,
                                             fontWeight: FontWeight.w600,
                                           ),

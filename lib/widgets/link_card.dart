@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/link_model.dart';
@@ -78,7 +77,11 @@ class _LinkCardState extends State<LinkCard> {
   static final Set<String> _resolvingUrls = {};
 
   void _resolveImageAspectRatio(String url) {
-    if (url.isEmpty || _aspectRatioCache.containsKey(url) || _resolvingUrls.contains(url)) return;
+    if (url.isEmpty ||
+        _aspectRatioCache.containsKey(url) ||
+        _resolvingUrls.contains(url)) {
+      return;
+    }
     _resolvingUrls.add(url);
     try {
       final ImageStream stream = NetworkImage(
@@ -86,21 +89,24 @@ class _LinkCardState extends State<LinkCard> {
         headers: AppConstants.imageHeaders,
       ).resolve(ImageConfiguration.empty);
       late final ImageStreamListener listener;
-      listener = ImageStreamListener((ImageInfo info, bool _) {
-        final w = info.image.width;
-        final h = info.image.height;
-        if (w > 0 && h > 0) {
-          final ratio = w / h;
-          _aspectRatioCache[url] = ratio;
-          if (mounted) setState(() {});
-        }
-        _resolvingUrls.remove(url);
-        stream.removeListener(listener);
-      }, onError: (dynamic err, dynamic stackTrace) {
-        _aspectRatioCache[url] = 16 / 9;
-        _resolvingUrls.remove(url);
-        stream.removeListener(listener);
-      });
+      listener = ImageStreamListener(
+        (ImageInfo info, bool _) {
+          final w = info.image.width;
+          final h = info.image.height;
+          if (w > 0 && h > 0) {
+            final ratio = w / h;
+            _aspectRatioCache[url] = ratio;
+            if (mounted) setState(() {});
+          }
+          _resolvingUrls.remove(url);
+          stream.removeListener(listener);
+        },
+        onError: (dynamic err, dynamic stackTrace) {
+          _aspectRatioCache[url] = 16 / 9;
+          _resolvingUrls.remove(url);
+          stream.removeListener(listener);
+        },
+      );
       stream.addListener(listener);
     } catch (_) {
       _resolvingUrls.remove(url);
@@ -128,9 +134,10 @@ class _LinkCardState extends State<LinkCard> {
   void _checkAndAutoFetchThumbnail() {
     final existingThumb = widget.link.thumbnailUrl.isNotEmpty
         ? widget.link.thumbnailUrl
-        : ((widget.link.extractedMp4Url != null && widget.link.extractedMp4Url!.isNotEmpty)
-            ? widget.link.extractedMp4Url
-            : null);
+        : ((widget.link.extractedMp4Url != null &&
+                  widget.link.extractedMp4Url!.isNotEmpty)
+              ? widget.link.extractedMp4Url
+              : null);
 
     setState(() {
       _liveThumbnailUrl = existingThumb;
@@ -146,19 +153,25 @@ class _LinkCardState extends State<LinkCard> {
     _isAutoFetching = true;
 
     try {
-      final result = await UrlExtractorService.extractMediaUrl(widget.link.originalUrl);
+      final result = await UrlExtractorService.extractMediaUrl(
+        widget.link.originalUrl,
+      );
       if (!mounted) return;
 
       final freshThumb = result.thumbnailUrl;
       if (freshThumb != null && freshThumb.isNotEmpty) {
-        final isCurrentR2 = widget.link.thumbnailUrl.contains('r2.cloudflarestorage.com') ||
+        final isCurrentR2 =
+            widget.link.thumbnailUrl.contains('r2.cloudflarestorage.com') ||
             widget.link.thumbnailUrl.contains('pub-') ||
             widget.link.thumbnailUrl.contains('firebasestorage');
-        final isFreshR2 = freshThumb.contains('r2.cloudflarestorage.com') ||
+        final isFreshR2 =
+            freshThumb.contains('r2.cloudflarestorage.com') ||
             freshThumb.contains('pub-') ||
             freshThumb.contains('firebasestorage');
 
-        final finalThumb = (isCurrentR2 && !isFreshR2) ? widget.link.thumbnailUrl : freshThumb;
+        final finalThumb = (isCurrentR2 && !isFreshR2)
+            ? widget.link.thumbnailUrl
+            : freshThumb;
 
         setState(() {
           _liveThumbnailUrl = finalThumb;
@@ -167,8 +180,11 @@ class _LinkCardState extends State<LinkCard> {
         // Update link in provider & firestore silently
         final updatedLink = widget.link.copyWith(
           thumbnailUrl: finalThumb,
-          extractedMp4Url: result.extractedMp4Url ?? widget.link.extractedMp4Url,
-          title: (result.title != null && result.title!.isNotEmpty) ? result.title : widget.link.title,
+          extractedMp4Url:
+              result.extractedMp4Url ?? widget.link.extractedMp4Url,
+          title: (result.title != null && result.title!.isNotEmpty)
+              ? result.title
+              : widget.link.title,
         );
         context.read<LinkProvider>().updateLink(updatedLink);
       }
@@ -189,19 +205,30 @@ class _LinkCardState extends State<LinkCard> {
         SnackBar(
           content: Row(
             children: [
-              const Icon(Icons.hourglass_top_rounded, color: Colors.amber, size: 20),
+              const Icon(
+                Icons.hourglass_top_rounded,
+                color: Colors.amber,
+                size: 20,
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  widget.link.processingStatus ?? '⏳ Preparing video on server... Not ready to play yet!',
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                  widget.link.processingStatus ??
+                      '⏳ Preparing video on server... Not ready to play yet!',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                  ),
                 ),
               ),
             ],
           ),
           backgroundColor: Colors.grey.shade900,
           behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
           duration: const Duration(seconds: 3),
         ),
       );
@@ -209,11 +236,15 @@ class _LinkCardState extends State<LinkCard> {
     }
 
     if (widget.link.isImage) {
-      final fullResUrl = (widget.link.extractedMp4Url != null && widget.link.extractedMp4Url!.isNotEmpty)
+      final fullResUrl =
+          (widget.link.extractedMp4Url != null &&
+              widget.link.extractedMp4Url!.isNotEmpty)
           ? widget.link.extractedMp4Url!
           : (widget.link.originalUrl.isNotEmpty
-              ? widget.link.originalUrl
-              : (widget.link.thumbnailUrl.isNotEmpty ? widget.link.thumbnailUrl : (_liveThumbnailUrl ?? '')));
+                ? widget.link.originalUrl
+                : (widget.link.thumbnailUrl.isNotEmpty
+                      ? widget.link.thumbnailUrl
+                      : (_liveThumbnailUrl ?? '')));
 
       Navigator.push(
         context,
@@ -240,7 +271,10 @@ class _LinkCardState extends State<LinkCard> {
     });
   }
 
-  Future<void> _handleDefaultReExtract(BuildContext context, LinkModel targetLink) async {
+  Future<void> _handleDefaultReExtract(
+    BuildContext context,
+    LinkModel targetLink,
+  ) async {
     InAppNotification.show(
       context,
       title: "Re-extracting Stream...",
@@ -258,31 +292,36 @@ class _LinkCardState extends State<LinkCard> {
           result.extractedMp4Url != null ||
           (result.thumbnailUrl != null && result.thumbnailUrl!.isNotEmpty) ||
           (result.title != null && result.title!.isNotEmpty)) {
-        
         // Preserve manual title if user explicitly set a custom title
-        final shouldUpdateTitle = !targetLink.hasCustomTitle &&
+        final shouldUpdateTitle =
+            !targetLink.hasCustomTitle &&
             (result.title != null && result.title!.trim().isNotEmpty);
 
         final newTitle = shouldUpdateTitle
             ? result.title!.trim()
             : targetLink.title;
 
-        final newCategory = (result.category != null &&
+        final newCategory =
+            (result.category != null &&
                 result.category!.isNotEmpty &&
                 result.category != 'Other')
             ? result.category!
             : targetLink.category;
 
         // Preserve manual thumbnail if user explicitly set a custom thumbnail
-        final shouldUpdateThumb = !targetLink.hasCustomThumbnail &&
-            (result.thumbnailUrl != null && result.thumbnailUrl!.trim().isNotEmpty);
+        final shouldUpdateThumb =
+            !targetLink.hasCustomThumbnail &&
+            (result.thumbnailUrl != null &&
+                result.thumbnailUrl!.trim().isNotEmpty);
 
         final newThumb = shouldUpdateThumb
             ? result.thumbnailUrl!.trim()
             : targetLink.thumbnailUrl;
 
         // Extract fresh stream URL
-        final newStream = (result.extractedMp4Url != null && result.extractedMp4Url!.isNotEmpty)
+        final newStream =
+            (result.extractedMp4Url != null &&
+                result.extractedMp4Url!.isNotEmpty)
             ? result.extractedMp4Url!
             : targetLink.extractedMp4Url;
 
@@ -294,7 +333,9 @@ class _LinkCardState extends State<LinkCard> {
           duration: (result.duration != null && result.duration!.isNotEmpty)
               ? result.duration
               : targetLink.duration,
-          videoUploadDate: (result.videoUploadDate != null && result.videoUploadDate!.isNotEmpty)
+          videoUploadDate:
+              (result.videoUploadDate != null &&
+                  result.videoUploadDate!.isNotEmpty)
               ? result.videoUploadDate
               : targetLink.videoUploadDate,
           hasCustomThumbnail: targetLink.hasCustomThumbnail,
@@ -311,7 +352,8 @@ class _LinkCardState extends State<LinkCard> {
             context.read<AlbumProvider>().updateCachedLinkInAlbums(updatedLink);
           }
           if (context.mounted) {
-            final hasManual = targetLink.hasCustomTitle || targetLink.hasCustomThumbnail;
+            final hasManual =
+                targetLink.hasCustomTitle || targetLink.hasCustomThumbnail;
             InAppNotification.show(
               context,
               title: "Re-extract Complete! 🎉",
@@ -327,7 +369,9 @@ class _LinkCardState extends State<LinkCard> {
           InAppNotification.show(
             context,
             title: "Re-extract Result",
-            message: result.message.isNotEmpty ? result.message : "Could not extract fresh stream.",
+            message: result.message.isNotEmpty
+                ? result.message
+                : "Could not extract fresh stream.",
             type: NotificationType.warning,
           );
         }
@@ -347,10 +391,18 @@ class _LinkCardState extends State<LinkCard> {
   @override
   Widget build(BuildContext context) {
     final link = widget.link;
-    final currentUserId = context.select<AuthProvider, String>((a) => a.userModel.uid);
-    final isOwner = widget.isOwner || (currentUserId.isNotEmpty && link.userId == currentUserId);
+    final currentUserId = context.select<AuthProvider, String>(
+      (a) => a.userModel.uid,
+    );
+    final isOwner =
+        widget.isOwner ||
+        (currentUserId.isNotEmpty && link.userId == currentUserId);
 
-    if (!ContentFilterUtil.isLinkVisible(link, isPublicContext: link.isPublic && !isOwner, currentUserId: currentUserId)) {
+    if (!ContentFilterUtil.isLinkVisible(
+      link,
+      isPublicContext: link.isPublic && !isOwner,
+      currentUserId: currentUserId,
+    )) {
       return const SizedBox.shrink();
     }
 
@@ -361,7 +413,8 @@ class _LinkCardState extends State<LinkCard> {
     final theme = context.watch<ThemeProvider>();
     final isBookmarked = link.isSavedBy(currentUserId);
 
-    final VoidCallback effectiveExtractTap = widget.onExtractTap ?? () => _handleDefaultReExtract(context, link);
+    final VoidCallback effectiveExtractTap =
+        widget.onExtractTap ?? () => _handleDefaultReExtract(context, link);
 
     String domainHost = '';
     try {
@@ -373,63 +426,40 @@ class _LinkCardState extends State<LinkCard> {
         ? 'https://www.google.com/s2/favicons?domain=$domainHost&sz=64'
         : '';
 
-    final rawImageUrl = (_liveThumbnailUrl != null && _liveThumbnailUrl!.isNotEmpty)
+    final rawImageUrl =
+        (_liveThumbnailUrl != null && _liveThumbnailUrl!.isNotEmpty)
         ? _liveThumbnailUrl!
         : (widget.link.thumbnailUrl.isNotEmpty
-            ? widget.link.thumbnailUrl
-            : ((widget.link.extractedMp4Url != null && widget.link.extractedMp4Url!.isNotEmpty)
-                ? widget.link.extractedMp4Url!
-                : widget.link.originalUrl));
+              ? widget.link.thumbnailUrl
+              : ((widget.link.extractedMp4Url != null &&
+                        widget.link.extractedMp4Url!.isNotEmpty)
+                    ? widget.link.extractedMp4Url!
+                    : widget.link.originalUrl));
 
     final displayImageUrl = DomainResolverService.isHotPicUrl(rawImageUrl)
         ? DomainResolverService.buildHotPicFullUrl(rawImageUrl)
         : rawImageUrl;
 
-    if (displayImageUrl.isNotEmpty && !_aspectRatioCache.containsKey(displayImageUrl)) {
+    if (displayImageUrl.isNotEmpty &&
+        !_aspectRatioCache.containsKey(displayImageUrl)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _resolveImageAspectRatio(displayImageUrl);
       });
     }
 
-    final double? cachedRatio = displayImageUrl.isNotEmpty ? _aspectRatioCache[displayImageUrl] : null;
-
-    final String categoryLower = widget.link.category.toLowerCase();
-    final String urlLower = widget.link.originalUrl.toLowerCase();
-    final bool isShortsOrReels = categoryLower.contains('shorts') ||
-        categoryLower.contains('reels') ||
-        categoryLower.contains('tiktok') ||
-        urlLower.contains('/shorts/') ||
-        urlLower.contains('/reel/') ||
-        urlLower.contains('tiktok.com');
-
-    final bool isUrlVertical = isShortsOrReels ||
-        urlLower.contains('pinterest') ||
-        urlLower.contains('pin.it') ||
-        urlLower.contains('instagr.am') ||
-        urlLower.contains('instagram.com/reel');
-
-    bool isVerticalMedia = widget.link.isPortrait || isUrlVertical;
-
-    if (widget.link.isPortrait) {
-      isVerticalMedia = true;
-    } else if (cachedRatio != null) {
-      if (cachedRatio < 0.95) {
-        // Portrait / Vertical Media
-        isVerticalMedia = true;
-      } else {
-        // Horizontal / Landscape Media
-        isVerticalMedia = false;
-      }
-    }
-
-    final watchEntry = WatchHistoryService.getCachedEntry(link.id, originalUrl: link.originalUrl);
+    final watchEntry = WatchHistoryService.getCachedEntry(
+      link.id,
+      originalUrl: link.originalUrl,
+    );
     final int watchPosMs = watchEntry?.positionMs ?? 0;
     final int watchDurMs = watchEntry?.totalDurationMs ?? 0;
     final double watchProgressPct = watchEntry?.watchProgressPercentage ?? 0.0;
 
     final isDesktop = ResponsiveUtil.isDesktop(context);
     final inGrid = widget.inGrid || isDesktop;
-    final String cardDate = (link.videoUploadDate != null && link.videoUploadDate!.trim().isNotEmpty)
+    final String cardDate =
+        (link.videoUploadDate != null &&
+            link.videoUploadDate!.trim().isNotEmpty)
         ? link.videoUploadDate!.trim()
         : _formatCardDate(link.createdAt);
 
@@ -437,37 +467,37 @@ class _LinkCardState extends State<LinkCard> {
       margin: EdgeInsets.only(bottom: inGrid ? 0 : 16),
       decoration: BoxDecoration(
         color: theme.cardBgColor,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: _isHovered
-              ? AppColors.primaryLight.withValues(alpha: 0.85)
+              ? AppColors.primaryLight.withValues(alpha: 0.9)
               : (isLocked
-                  ? Colors.amber.withValues(alpha: 0.6)
-                  : isDemo
-                      ? AppColors.successGreen.withValues(alpha: 0.6)
-                      : link.isImage
-                          ? Colors.cyan.withValues(alpha: 0.5)
-                          : theme.glassBorderColor.withValues(alpha: 0.4)),
+                    ? Colors.amber.withValues(alpha: 0.6)
+                    : isDemo
+                    ? AppColors.successGreen.withValues(alpha: 0.6)
+                    : link.isImage
+                    ? Colors.cyan.withValues(alpha: 0.5)
+                    : theme.glassBorderColor.withValues(alpha: 0.55)),
           width: _isHovered ? 1.5 : 1,
         ),
         boxShadow: [
           if (_isHovered)
             BoxShadow(
-              color: AppColors.primary.withValues(alpha: 0.25),
-              blurRadius: 16,
-              spreadRadius: 0.5,
-              offset: const Offset(0, 4),
+              color: AppColors.primary.withValues(alpha: 0.28),
+              blurRadius: 20,
+              spreadRadius: 1,
+              offset: const Offset(0, 6),
             )
           else
             BoxShadow(
-              color: AppColors.shadowColor,
-              blurRadius: 8,
-              offset: const Offset(0, 2),
+              color: Colors.black.withValues(alpha: 0.22),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
             ),
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -485,22 +515,12 @@ class _LinkCardState extends State<LinkCard> {
                         ? Stack(
                             fit: StackFit.expand,
                             children: [
-                              // Ambient Blur for Non-Standard Aspect Ratio Images
-                              if (isVerticalMedia)
-                                ImageFiltered(
-                                  imageFilter: ImageFilter.blur(sigmaX: 25, sigmaY: 25),
-                                  child: Transform.scale(
-                                    scale: 1.5,
-                                    child: FastNetworkImage(
-                                      imageUrl: displayImageUrl,
-                                      fit: BoxFit.cover,
-                                      memCacheWidth: 150,
-                                    ),
-                                  ),
-                                ),
                               FastNetworkImage(
                                 imageUrl: displayImageUrl,
-                                fit: isVerticalMedia ? BoxFit.contain : BoxFit.cover,
+                                videoUrl:
+                                    link.extractedMp4Url ?? link.originalUrl,
+                                fit: BoxFit.contain,
+                                showFullWithBlur: true,
                                 memCacheWidth: 640,
                               ),
                             ],
@@ -537,50 +557,113 @@ class _LinkCardState extends State<LinkCard> {
                       children: [
                         Expanded(
                           child: Wrap(
-                            spacing: 4,
+                            spacing: 5,
                             runSpacing: 4,
                             children: [
-                              if (widget.isPublicPinned && widget.showPublicPinOption)
+                              if (widget.isPublicPinned &&
+                                  widget.showPublicPinOption)
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 3.5,
+                                  ),
                                   decoration: BoxDecoration(
-                                    gradient: const LinearGradient(colors: [Color(0xFFFFD700), Color(0xFFFF8C00)]),
-                                    borderRadius: BorderRadius.circular(4),
+                                    gradient: const LinearGradient(
+                                      colors: [
+                                        Color(0xFFFFD700),
+                                        Color(0xFFFF8C00),
+                                      ],
+                                    ),
+                                    borderRadius: BorderRadius.circular(7),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Colors.black45,
+                                        blurRadius: 4,
+                                        offset: Offset(0, 1),
+                                      ),
+                                    ],
                                   ),
                                   child: const Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Icon(Icons.push_pin_rounded, color: Colors.black, size: 10),
+                                      Icon(
+                                        Icons.push_pin_rounded,
+                                        color: Colors.black,
+                                        size: 10.5,
+                                      ),
                                       SizedBox(width: 3),
                                       Text(
                                         "PINNED",
-                                        style: TextStyle(color: Colors.black, fontSize: 9, fontWeight: FontWeight.w900),
+                                        style: TextStyle(
+                                          color: Colors.black,
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w900,
+                                          letterSpacing: 0.2,
+                                        ),
                                       ),
                                     ],
                                   ),
                                 ),
                               if (link.isImage)
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 3.5,
+                                  ),
                                   decoration: BoxDecoration(
                                     color: Colors.cyan.shade700,
-                                    borderRadius: BorderRadius.circular(4),
+                                    borderRadius: BorderRadius.circular(7),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Colors.black38,
+                                        blurRadius: 4,
+                                      ),
+                                    ],
                                   ),
-                                  child: const Text(
-                                    "IMAGE",
-                                    style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.image_rounded,
+                                        color: Colors.white,
+                                        size: 10.5,
+                                      ),
+                                      SizedBox(width: 3),
+                                      Text(
+                                        "IMAGE",
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               if (isDemo)
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 3.5,
+                                  ),
                                   decoration: BoxDecoration(
                                     color: AppColors.successGreen,
-                                    borderRadius: BorderRadius.circular(4),
+                                    borderRadius: BorderRadius.circular(7),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Colors.black38,
+                                        blurRadius: 4,
+                                      ),
+                                    ],
                                   ),
                                   child: const Text(
                                     "DEMO",
-                                    style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.2,
+                                    ),
                                   ),
                                 ),
                             ],
@@ -594,71 +677,118 @@ class _LinkCardState extends State<LinkCard> {
                             // Direct Share to Chat Button (Instagram Style)
                             GestureDetector(
                               onTap: () {
-                                DirectMediaShareSheet.showForLink(context, link);
+                                DirectMediaShareSheet.showForLink(
+                                  context,
+                                  link,
+                                );
                               },
                               child: Container(
-                                padding: const EdgeInsets.all(5.5),
+                                width: 28,
+                                height: 28,
                                 decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.65),
+                                  color: Colors.black.withValues(alpha: 0.68),
                                   shape: BoxShape.circle,
                                   border: Border.all(
-                                    color: const Color(0xFF2AABEE).withValues(alpha: 0.6),
-                                    width: 0.8,
+                                    color: const Color(
+                                      0xFF2AABEE,
+                                    ).withValues(alpha: 0.7),
+                                    width: 0.9,
                                   ),
-                                  boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 4)],
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Colors.black45,
+                                      blurRadius: 5,
+                                      offset: Offset(0, 1.5),
+                                    ),
+                                  ],
                                 ),
                                 child: const Icon(
                                   Icons.send_rounded,
                                   color: Color(0xFF2AABEE),
-                                  size: 15,
+                                  size: 13.5,
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 6),
+                            const SizedBox(width: 5),
                             GestureDetector(
                               onTap: () {
-                                context.read<LinkProvider>().toggleBookmarkLink(currentUserId, link);
+                                context.read<LinkProvider>().toggleBookmarkLink(
+                                  currentUserId,
+                                  link,
+                                );
                                 InAppNotification.show(
                                   context,
-                                  title: isBookmarked ? "Removed Bookmark 🔖" : "Bookmark Saved 📌",
-                                  message: isBookmarked ? "Link removed from My Saved Links." : "Link saved to My Saved Links!",
-                                  type: isBookmarked ? NotificationType.info : NotificationType.success,
+                                  title: isBookmarked
+                                      ? "Removed Bookmark 🔖"
+                                      : "Bookmark Saved 📌",
+                                  message: isBookmarked
+                                      ? "Link removed from My Saved Links."
+                                      : "Link saved to My Saved Links!",
+                                  type: isBookmarked
+                                      ? NotificationType.info
+                                      : NotificationType.success,
                                 );
                               },
                               child: Container(
-                                padding: const EdgeInsets.all(5.5),
+                                width: 28,
+                                height: 28,
                                 decoration: BoxDecoration(
-                                  color: isBookmarked ? AppColors.primary : Colors.black.withValues(alpha: 0.65),
+                                  color: isBookmarked
+                                      ? AppColors.primary
+                                      : Colors.black.withValues(alpha: 0.68),
                                   shape: BoxShape.circle,
                                   border: Border.all(
-                                    color: isBookmarked ? AppColors.primaryLight : Colors.white30,
-                                    width: 0.8,
+                                    color: isBookmarked
+                                        ? AppColors.primaryLight
+                                        : Colors.white38,
+                                    width: 0.9,
                                   ),
-                                  boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 4)],
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Colors.black45,
+                                      blurRadius: 5,
+                                      offset: Offset(0, 1.5),
+                                    ),
+                                  ],
                                 ),
                                 child: Icon(
-                                  isBookmarked ? Icons.bookmark_rounded : Icons.bookmark_outline_rounded,
+                                  isBookmarked
+                                      ? Icons.bookmark_rounded
+                                      : Icons.bookmark_outline_rounded,
                                   color: Colors.white,
-                                  size: 15,
+                                  size: 14,
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 6),
+                            const SizedBox(width: 5),
                             Theme(
-                              data: Theme.of(context).copyWith(cardColor: AppColors.surface),
+                              data: Theme.of(
+                                context,
+                              ).copyWith(cardColor: AppColors.surface),
                               child: PopupMenuButton<String>(
                                 padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                                constraints: const BoxConstraints(
+                                  minWidth: 28,
+                                  minHeight: 28,
+                                ),
                                 offset: const Offset(0, 32),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(12),
-                                  side: BorderSide(color: AppColors.glassBorder),
+                                  side: BorderSide(
+                                    color: AppColors.glassBorder,
+                                    width: 1.1,
+                                  ),
                                 ),
                                 onSelected: (value) {
                                   if (value == 'share') {
-                                    DirectMediaShareSheet.showForLink(context, link);
+                                    DirectMediaShareSheet.showForLink(
+                                      context,
+                                      link,
+                                    );
                                   } else if (value == 'party') {
-                                    final playable = (link.extractedMp4Url != null && link.extractedMp4Url!.isNotEmpty)
+                                    final playable =
+                                        (link.extractedMp4Url != null &&
+                                            link.extractedMp4Url!.isNotEmpty)
                                         ? link.extractedMp4Url!
                                         : link.originalUrl;
                                     Navigator.push(
@@ -670,127 +800,265 @@ class _LinkCardState extends State<LinkCard> {
                                         ),
                                       ),
                                     );
-                                  } else if (value == 'toggle_demo' && widget.onToggleDemo != null) {
+                                  } else if (value == 'toggle_demo' &&
+                                      widget.onToggleDemo != null) {
                                     widget.onToggleDemo!();
-                                  } else if (value == 'set_cover' && widget.onSetCoverTap != null) {
+                                  } else if (value == 'set_cover' &&
+                                      widget.onSetCoverTap != null) {
                                     widget.onSetCoverTap!();
                                   } else if (value == 'reextract') {
                                     effectiveExtractTap();
                                   } else if (value == 'bookmark') {
-                                    context.read<LinkProvider>().toggleBookmarkLink(currentUserId, link);
-                                  } else if (value == 'pin' && widget.onTogglePublicPin != null) {
+                                    context
+                                        .read<LinkProvider>()
+                                        .toggleBookmarkLink(
+                                          currentUserId,
+                                          link,
+                                        );
+                                  } else if (value == 'pin' &&
+                                      widget.onTogglePublicPin != null) {
                                     widget.onTogglePublicPin!();
-                                  } else if (value == 'edit' && widget.onEditTap != null) {
+                                  } else if (value == 'edit' &&
+                                      widget.onEditTap != null) {
                                     widget.onEditTap!();
-                                  } else if (value == 'delete' && widget.onDeleteTap != null) {
+                                  } else if (value == 'delete' &&
+                                      widget.onDeleteTap != null) {
                                     widget.onDeleteTap!();
                                   }
                                 },
-                                itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
-                                  PopupMenuItem<String>(
-                                    value: 'share',
-                                    child: Row(
-                                      children: [
-                                        const Icon(Icons.send_rounded, color: Color(0xFF2AABEE), size: 18),
-                                        const SizedBox(width: 10),
-                                        Text('Share to Chat 🚀', style: TextStyle(color: AppColors.textPrimary, fontSize: 13, fontWeight: FontWeight.bold)),
-                                      ],
-                                    ),
-                                  ),
-                                  if (!link.isImage)
-                                    PopupMenuItem<String>(
-                                      value: 'party',
-                                      child: Row(
-                                        children: [
-                                          const Icon(Icons.groups_rounded, color: Color(0xFFEC4899), size: 18),
-                                          const SizedBox(width: 10),
-                                          Text('Watch Party 🎬', style: TextStyle(color: AppColors.textPrimary, fontSize: 13, fontWeight: FontWeight.bold)),
-                                        ],
+                                itemBuilder: (BuildContext context) =>
+                                    <PopupMenuEntry<String>>[
+                                      PopupMenuItem<String>(
+                                        value: 'share',
+                                        child: Row(
+                                          children: [
+                                            const Icon(
+                                              Icons.send_rounded,
+                                              color: Color(0xFF2AABEE),
+                                              size: 18,
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Text(
+                                              'Share to Chat 🚀',
+                                              style: TextStyle(
+                                                color: AppColors.textPrimary,
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
-                                    ),
-                                  if (widget.showDemoToggle && widget.onToggleDemo != null)
-                                    PopupMenuItem<String>(
-                                      value: 'toggle_demo',
-                                      child: Row(
-                                        children: [
-                                          Icon(widget.isDemoSelected ? Icons.star_rounded : Icons.star_border_rounded, color: Colors.amber, size: 18),
-                                          const SizedBox(width: 10),
-                                          Text(widget.isDemoSelected ? 'Remove Free Demo' : 'Set as Free Demo Video', style: TextStyle(color: AppColors.textPrimary, fontSize: 13, fontWeight: FontWeight.w600)),
-                                        ],
+                                      if (!link.isImage)
+                                        PopupMenuItem<String>(
+                                          value: 'party',
+                                          child: Row(
+                                            children: [
+                                              const Icon(
+                                                Icons.groups_rounded,
+                                                color: Color(0xFFEC4899),
+                                                size: 18,
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Text(
+                                                'Watch Party 🎬',
+                                                style: TextStyle(
+                                                  color: AppColors.textPrimary,
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      if (widget.showDemoToggle &&
+                                          widget.onToggleDemo != null)
+                                        PopupMenuItem<String>(
+                                          value: 'toggle_demo',
+                                          child: Row(
+                                            children: [
+                                              Icon(
+                                                widget.isDemoSelected
+                                                    ? Icons.star_rounded
+                                                    : Icons.star_border_rounded,
+                                                color: Colors.amber,
+                                                size: 18,
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Text(
+                                                widget.isDemoSelected
+                                                    ? 'Remove Free Demo'
+                                                    : 'Set as Free Demo Video',
+                                                style: TextStyle(
+                                                  color: AppColors.textPrimary,
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      if (widget.showSetCoverOption &&
+                                          widget.onSetCoverTap != null)
+                                        PopupMenuItem<String>(
+                                          value: 'set_cover',
+                                          child: Row(
+                                            children: [
+                                              const Icon(
+                                                Icons.collections_rounded,
+                                                color: Colors.cyanAccent,
+                                                size: 18,
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Text(
+                                                'Set as Album Cover',
+                                                style: TextStyle(
+                                                  color: AppColors.textPrimary,
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      PopupMenuItem<String>(
+                                        value: 'reextract',
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              Icons.refresh_rounded,
+                                              color: AppColors.primaryLight,
+                                              size: 18,
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Text(
+                                              'Re-extract Stream',
+                                              style: TextStyle(
+                                                color: AppColors.textPrimary,
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
-                                    ),
-                                  if (widget.showSetCoverOption && widget.onSetCoverTap != null)
-                                    PopupMenuItem<String>(
-                                      value: 'set_cover',
-                                      child: Row(
-                                        children: [
-                                          const Icon(Icons.collections_rounded, color: Colors.cyanAccent, size: 18),
-                                          const SizedBox(width: 10),
-                                          Text('Set as Album Cover', style: TextStyle(color: AppColors.textPrimary, fontSize: 13, fontWeight: FontWeight.w600)),
-                                        ],
+                                      PopupMenuItem<String>(
+                                        value: 'bookmark',
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              isBookmarked
+                                                  ? Icons.bookmark_rounded
+                                                  : Icons
+                                                        .bookmark_outline_rounded,
+                                              color: isBookmarked
+                                                  ? AppColors.primaryLight
+                                                  : AppColors.textSecondary,
+                                              size: 18,
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Text(
+                                              isBookmarked
+                                                  ? 'Remove Bookmark'
+                                                  : 'Save / Bookmark Link',
+                                              style: TextStyle(
+                                                color: AppColors.textPrimary,
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
-                                    ),
-                                  PopupMenuItem<String>(
-                                    value: 'reextract',
-                                    child: Row(
-                                      children: [
-                                        Icon(Icons.refresh_rounded, color: AppColors.primaryLight, size: 18),
-                                        const SizedBox(width: 10),
-                                        Text('Re-extract Stream', style: TextStyle(color: AppColors.textPrimary, fontSize: 13, fontWeight: FontWeight.w600)),
-                                      ],
-                                    ),
-                                  ),
-                                  PopupMenuItem<String>(
-                                    value: 'bookmark',
-                                    child: Row(
-                                      children: [
-                                        Icon(isBookmarked ? Icons.bookmark_rounded : Icons.bookmark_outline_rounded, color: isBookmarked ? AppColors.primaryLight : AppColors.textSecondary, size: 18),
-                                        const SizedBox(width: 10),
-                                        Text(isBookmarked ? 'Remove Bookmark' : 'Save / Bookmark Link', style: TextStyle(color: AppColors.textPrimary, fontSize: 13, fontWeight: FontWeight.w600)),
-                                      ],
-                                    ),
-                                  ),
-                                  if (widget.showPublicPinOption && widget.onTogglePublicPin != null)
-                                    PopupMenuItem<String>(
-                                      value: 'pin',
-                                      child: Row(
-                                        children: [
-                                          Icon(widget.isPublicPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined, color: Colors.amber, size: 18),
-                                          const SizedBox(width: 10),
-                                          Text(widget.isPublicPinned ? 'Unpin from Top' : 'Pin to Top', style: TextStyle(color: AppColors.textPrimary, fontSize: 13, fontWeight: FontWeight.w600)),
-                                        ],
-                                      ),
-                                    ),
-                                  if (widget.onEditTap != null)
-                                    PopupMenuItem<String>(
-                                      value: 'edit',
-                                      child: Row(
-                                        children: [
-                                          Icon(Icons.edit_rounded, color: AppColors.secondary, size: 18),
-                                          const SizedBox(width: 10),
-                                          Text('Edit Video', style: TextStyle(color: AppColors.textPrimary, fontSize: 13, fontWeight: FontWeight.w600)),
-                                        ],
-                                      ),
-                                    ),
-                                  if (widget.onDeleteTap != null)
-                                    PopupMenuItem<String>(
-                                      value: 'delete',
-                                      child: Row(
-                                        children: [
-                                          Icon(Icons.delete_outline_rounded, color: AppColors.danger, size: 18),
-                                          const SizedBox(width: 10),
-                                          const Text('Delete Video', style: TextStyle(color: Colors.redAccent, fontSize: 13, fontWeight: FontWeight.bold)),
-                                        ],
-                                      ),
-                                    ),
-                                ],
+                                      if (widget.showPublicPinOption &&
+                                          widget.onTogglePublicPin != null)
+                                        PopupMenuItem<String>(
+                                          value: 'pin',
+                                          child: Row(
+                                            children: [
+                                              Icon(
+                                                widget.isPublicPinned
+                                                    ? Icons.push_pin_rounded
+                                                    : Icons.push_pin_outlined,
+                                                color: Colors.amber,
+                                                size: 18,
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Text(
+                                                widget.isPublicPinned
+                                                    ? 'Unpin from Top'
+                                                    : 'Pin to Top',
+                                                style: TextStyle(
+                                                  color: AppColors.textPrimary,
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      if (widget.onEditTap != null)
+                                        PopupMenuItem<String>(
+                                          value: 'edit',
+                                          child: Row(
+                                            children: [
+                                              Icon(
+                                                Icons.edit_rounded,
+                                                color: AppColors.secondary,
+                                                size: 18,
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Text(
+                                                'Edit Video',
+                                                style: TextStyle(
+                                                  color: AppColors.textPrimary,
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      if (widget.onDeleteTap != null)
+                                        PopupMenuItem<String>(
+                                          value: 'delete',
+                                          child: Row(
+                                            children: [
+                                              Icon(
+                                                Icons.delete_outline_rounded,
+                                                color: AppColors.danger,
+                                                size: 18,
+                                              ),
+                                              const SizedBox(width: 10),
+                                              const Text(
+                                                'Delete Video',
+                                                style: TextStyle(
+                                                  color: Colors.redAccent,
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                    ],
                                 child: Container(
-                                  padding: const EdgeInsets.all(5.5),
+                                  width: 28,
+                                  height: 28,
                                   decoration: BoxDecoration(
                                     color: Colors.black.withValues(alpha: 0.65),
                                     shape: BoxShape.circle,
-                                    border: Border.all(color: Colors.white30, width: 0.8),
-                                    boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 4)],
+                                    border: Border.all(
+                                      color: Colors.white.withValues(alpha: 0.22),
+                                      width: 0.9,
+                                    ),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Colors.black38,
+                                        blurRadius: 4,
+                                        offset: Offset(0, 1.5),
+                                      ),
+                                    ],
                                   ),
                                   child: const Icon(
                                     Icons.more_vert_rounded,
@@ -807,22 +1075,37 @@ class _LinkCardState extends State<LinkCard> {
                   ),
 
                   // Bottom-Right YouTube Duration Badge
-                  if (!link.isImage && link.duration != null && link.duration!.trim().isNotEmpty)
+                  if (!link.isImage &&
+                      link.duration != null &&
+                      link.duration!.trim().isNotEmpty)
                     Positioned(
                       bottom: 8,
                       right: 8,
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 3,
+                        ),
                         decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.85),
-                          borderRadius: BorderRadius.circular(4),
+                          color: Colors.black.withValues(alpha: 0.8),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.18),
+                            width: 0.6,
+                          ),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Colors.black45,
+                              blurRadius: 4,
+                            ),
+                          ],
                         ),
                         child: Text(
                           link.duration!.trim(),
                           style: const TextStyle(
                             color: Colors.white,
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.bold,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
                             letterSpacing: 0.3,
                           ),
                         ),
@@ -835,11 +1118,17 @@ class _LinkCardState extends State<LinkCard> {
                       bottom: 8,
                       left: 8,
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2.5,
+                        ),
                         decoration: BoxDecoration(
                           color: Colors.black.withValues(alpha: 0.85),
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: Colors.redAccent.withValues(alpha: 0.8), width: 0.8),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: Colors.redAccent.withValues(alpha: 0.8),
+                            width: 0.8,
+                          ),
                         ),
                         child: Text(
                           watchDurMs > 0
@@ -850,6 +1139,45 @@ class _LinkCardState extends State<LinkCard> {
                             fontSize: 9,
                             fontWeight: FontWeight.bold,
                           ),
+                        ),
+                      ),
+                    )
+                  else if (!link.isImage && !isLocked)
+                    Positioned(
+                      bottom: 8,
+                      left: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.72),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.22),
+                            width: 0.7,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.play_arrow_rounded,
+                              color: AppColors.primary,
+                              size: 13,
+                            ),
+                            const SizedBox(width: 3),
+                            const Text(
+                              "PLAY",
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.4,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -866,10 +1194,12 @@ class _LinkCardState extends State<LinkCard> {
                         child: Align(
                           alignment: Alignment.centerLeft,
                           child: FractionallySizedBox(
-                            widthFactor: (watchProgressPct > 0 ? (watchProgressPct / 100.0) : 0.35).clamp(0.02, 1.0),
-                            child: Container(
-                              color: const Color(0xFFFF0000),
-                            ),
+                            widthFactor:
+                                (watchProgressPct > 0
+                                        ? (watchProgressPct / 100.0)
+                                        : 0.35)
+                                    .clamp(0.02, 1.0),
+                            child: Container(color: const Color(0xFFFF0000)),
                           ),
                         ),
                       ),
@@ -880,7 +1210,10 @@ class _LinkCardState extends State<LinkCard> {
                     Positioned.fill(
                       child: Center(
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
                           decoration: BoxDecoration(
                             color: Colors.black87,
                             borderRadius: BorderRadius.circular(16),
@@ -889,11 +1222,19 @@ class _LinkCardState extends State<LinkCard> {
                           child: const Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.lock_rounded, color: Colors.amber, size: 14),
+                              Icon(
+                                Icons.lock_rounded,
+                                color: Colors.amber,
+                                size: 14,
+                              ),
                               SizedBox(width: 5),
                               Text(
                                 "LOCKED",
-                                style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 11),
+                                style: TextStyle(
+                                  color: Colors.amber,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 11,
+                                ),
                               ),
                             ],
                           ),
@@ -913,12 +1254,21 @@ class _LinkCardState extends State<LinkCard> {
                               const SizedBox(
                                 width: 24,
                                 height: 24,
-                                child: CircularProgressIndicator(strokeWidth: 2.5, valueColor: AlwaysStoppedAnimation<Color>(Colors.amber)),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.5,
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    Colors.amber,
+                                  ),
+                                ),
                               ),
                               const SizedBox(height: 6),
                               Text(
                                 link.processingStatus ?? 'Processing...',
-                                style: const TextStyle(color: Colors.amber, fontSize: 10.5, fontWeight: FontWeight.bold),
+                                style: const TextStyle(
+                                  color: Colors.amber,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                             ],
                           ),
@@ -931,7 +1281,7 @@ class _LinkCardState extends State<LinkCard> {
 
             // ── 2. YOUTUBE VIDEO METADATA & ACTIONS FOOTER ────────────────────
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
+              padding: const EdgeInsets.fromLTRB(12, 11, 12, 10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
@@ -946,37 +1296,54 @@ class _LinkCardState extends State<LinkCard> {
                                 PublicProfileScreen.open(
                                   context,
                                   userId: link.userId,
-                                  userName: link.userName.isNotEmpty ? link.userName : domainHost,
+                                  userName: link.userName.isNotEmpty
+                                      ? link.userName
+                                      : domainHost,
                                   userAvatar: link.userAvatar,
                                 );
                               }
                             : null,
                         child: Container(
-                          width: 34,
-                          height: 34,
-                          margin: const EdgeInsets.only(right: 10, top: 1),
+                          width: 36,
+                          height: 36,
+                          margin: const EdgeInsets.only(right: 11, top: 1),
                           decoration: BoxDecoration(
-                            color: AppColors.primary.withValues(alpha: 0.18),
+                            color: AppColors.primary.withValues(alpha: 0.16),
                             shape: BoxShape.circle,
                             border: Border.all(
                               color: link.userAvatar.isNotEmpty
-                                  ? AppColors.primaryLight.withValues(alpha: 0.6)
-                                  : AppColors.glassBorder.withValues(alpha: 0.5),
-                              width: link.userAvatar.isNotEmpty ? 1.2 : 0.8,
+                                  ? AppColors.primaryLight.withValues(
+                                      alpha: 0.65,
+                                    )
+                                  : AppColors.glassBorder.withValues(
+                                      alpha: 0.6,
+                                    ),
+                              width: link.userAvatar.isNotEmpty ? 1.4 : 0.9,
                             ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.25),
+                                blurRadius: 4,
+                                offset: const Offset(0, 1.5),
+                              ),
+                            ],
                           ),
                           child: ClipOval(
-                            child: (link.userAvatar.isNotEmpty || faviconUrl.isNotEmpty)
+                            child:
+                                (link.userAvatar.isNotEmpty ||
+                                    faviconUrl.isNotEmpty)
                                 ? SizedBox(
-                                    width: 34,
-                                    height: 34,
+                                    width: 36,
+                                    height: 36,
                                     child: AspectRatio(
                                       aspectRatio: 1.0,
                                       child: FastNetworkImage(
-                                        imageUrl: link.userAvatar.isNotEmpty ? link.userAvatar : faviconUrl,
-                                        width: 34,
-                                        height: 34,
-                                        memCacheWidth: 100,
+                                        imageUrl: link.userAvatar.isNotEmpty
+                                            ? link.userAvatar
+                                            : faviconUrl,
+                                        width: 36,
+                                        height: 36,
+                                        memCacheWidth: 108,
                                         fit: BoxFit.cover,
                                       ),
                                     ),
@@ -985,12 +1352,14 @@ class _LinkCardState extends State<LinkCard> {
                                     child: Text(
                                       (link.userName.isNotEmpty
                                               ? link.userName[0]
-                                              : (domainHost.isNotEmpty ? domainHost[0] : 'V'))
+                                              : (domainHost.isNotEmpty
+                                                    ? domainHost[0]
+                                                    : 'V'))
                                           .toUpperCase(),
                                       style: TextStyle(
                                         color: AppColors.primaryLight,
                                         fontWeight: FontWeight.bold,
-                                        fontSize: 14,
+                                        fontSize: 14.5,
                                       ),
                                     ),
                                   ),
@@ -1011,14 +1380,17 @@ class _LinkCardState extends State<LinkCard> {
                                 color: AppColors.textPrimary,
                                 fontWeight: FontWeight.w600,
                                 fontSize: 13.5,
-                                height: 1.22,
+                                height: 1.25,
+                                letterSpacing: -0.1,
                               ),
                             ),
-                            const SizedBox(height: 3),
+                            const SizedBox(height: 3.5),
                             Text(
                               domainHost.isNotEmpty
                                   ? "$domainHost • $cardDate"
-                                  : (link.userName.isNotEmpty ? "${link.userName} • $cardDate" : cardDate),
+                                  : (link.userName.isNotEmpty
+                                        ? "${link.userName} • $cardDate"
+                                        : cardDate),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -1044,15 +1416,23 @@ class _LinkCardState extends State<LinkCard> {
                         Row(
                           children: [
                             Icon(
-                              link.isPublic ? Icons.public_rounded : Icons.lock_outline_rounded,
+                              link.isPublic
+                                  ? Icons.public_rounded
+                                  : Icons.lock_outline_rounded,
                               size: 13,
-                              color: link.isPublic ? AppColors.primaryLight : AppColors.warningYellow,
+                              color: link.isPublic
+                                  ? AppColors.primaryLight
+                                  : AppColors.warningYellow,
                             ),
                             const SizedBox(width: 5),
                             Text(
-                              link.isPublic ? "Public Feed (ON)" : "Private Collection",
+                              link.isPublic
+                                  ? "Public Feed (ON)"
+                                  : "Private Collection",
                               style: TextStyle(
-                                color: link.isPublic ? AppColors.primaryLight : AppColors.warningYellow,
+                                color: link.isPublic
+                                    ? AppColors.primaryLight
+                                    : AppColors.warningYellow,
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.bold,
                               ),
@@ -1064,12 +1444,16 @@ class _LinkCardState extends State<LinkCard> {
                           child: Switch(
                             value: link.isPublic,
                             activeThumbColor: AppColors.primaryLight,
-                            activeTrackColor: AppColors.primary.withValues(alpha: 0.3),
+                            activeTrackColor: AppColors.primary.withValues(
+                              alpha: 0.3,
+                            ),
                             inactiveThumbColor: AppColors.textMuted,
                             inactiveTrackColor: AppColors.glassBorder,
                             onChanged: (val) {
                               final updatedLink = link.copyWith(isPublic: val);
-                              context.read<LinkProvider>().updateLink(updatedLink);
+                              context.read<LinkProvider>().updateLink(
+                                updatedLink,
+                              );
                             },
                           ),
                         ),
@@ -1131,13 +1515,17 @@ class _LinkCardState extends State<LinkCard> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
-              widget.link.isImage ? Icons.image_rounded : Icons.video_library_rounded,
+              widget.link.isImage
+                  ? Icons.image_rounded
+                  : Icons.video_library_rounded,
               color: widget.link.isImage ? Colors.cyan : AppColors.textMuted,
               size: 40,
             ),
             const SizedBox(height: 6),
             Text(
-              widget.link.isImage ? "Image Preview" : "${AppConstants.appName} Player",
+              widget.link.isImage
+                  ? "Image Preview"
+                  : "${AppConstants.appName} Player",
               style: TextStyle(color: AppColors.textMuted, fontSize: 12),
             ),
           ],

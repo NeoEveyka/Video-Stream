@@ -63,19 +63,63 @@ class DirectConnectionModel {
     return "${uid2}_$uid1";
   }
 
+  /// Parse the two user IDs from a connectionId string even when user IDs contain underscores (e.g. usr_xxx_usr_yyy)
+  static (String, String)? parseUserIds(String id) {
+    final trimmed = id.trim();
+    if (trimmed.isEmpty) return null;
+
+    // Pattern 1: regex for usr_xxx_usr_yyy or guest_xxx_guest_yyy or combination
+    final match = RegExp(r'^((?:usr|guest)_[a-zA-Z0-9]+)_((?:usr|guest)_[a-zA-Z0-9]+)$').firstMatch(trimmed);
+    if (match != null) {
+      return (match.group(1)!, match.group(2)!);
+    }
+
+    // Pattern 2: split by underscore with 4 parts e.g. ["usr", "abc", "usr", "def"]
+    final parts = trimmed.split('_');
+    if (parts.length == 4 && (parts[0] == 'usr' || parts[0] == 'guest') && (parts[2] == 'usr' || parts[2] == 'guest')) {
+      return ("${parts[0]}_${parts[1]}", "${parts[2]}_${parts[3]}");
+    }
+
+    // Pattern 3: general 2 parts
+    if (parts.length == 2 && parts[0].isNotEmpty && parts[1].isNotEmpty) {
+      return (parts[0], parts[1]);
+    }
+
+    return null;
+  }
+
+  /// Canonicalize any connection/chat ID string into min(A, B)_max(A, B)
+  static String canonicalize(String rawId, [String? fallbackUid1, String? fallbackUid2]) {
+    if (fallbackUid1 != null && fallbackUid2 != null &&
+        fallbackUid1.isNotEmpty && fallbackUid2.isNotEmpty &&
+        fallbackUid1 != fallbackUid2) {
+      return getCanonicalId(fallbackUid1, fallbackUid2);
+    }
+    final pair = parseUserIds(rawId);
+    if (pair != null) {
+      return getCanonicalId(pair.$1, pair.$2);
+    }
+    return rawId.trim();
+  }
+
   /// Robustly extract peer user ID from connectionId (min(A, B)_max(A, B))
-  /// Immune to any underscores in the user IDs themselves (e.g. guest_android_123)
+  /// Immune to any underscores in the user IDs themselves (e.g. guest_android_123, usr_3qs47...)
   static String extractPeerId(String connectionId, String myUid) {
     if (connectionId.isEmpty || myUid.isEmpty) return '';
     if (connectionId.startsWith('${myUid}_')) {
-      return connectionId.substring(myUid.length + 1);
+      final rem = connectionId.substring(myUid.length + 1);
+      if (rem.isNotEmpty && rem != myUid) return rem;
     }
     if (connectionId.endsWith('_$myUid')) {
-      return connectionId.substring(0, connectionId.length - myUid.length - 1);
+      final rem = connectionId.substring(0, connectionId.length - myUid.length - 1);
+      if (rem.isNotEmpty && rem != myUid) return rem;
     }
-    // Fallback split in case connectionId was not formatted canonically
-    final parts = connectionId.split('_');
-    return parts.firstWhere((p) => p != myUid, orElse: () => '');
+    final pair = parseUserIds(connectionId);
+    if (pair != null) {
+      if (pair.$1 == myUid && pair.$2 != myUid) return pair.$2;
+      if (pair.$2 == myUid && pair.$1 != myUid) return pair.$1;
+    }
+    return '';
   }
 
   bool get isPending => status == 'pending';
@@ -130,6 +174,13 @@ class DirectConnectionModel {
     if (myId.isEmpty) return 0;
     if (myId == user1Id) return unreadCountUser1;
     if (myId == user2Id) return unreadCountUser2;
+    return 0;
+  }
+
+  int getOtherUserUnreadCount(String myId) {
+    if (myId.isEmpty) return 0;
+    if (myId == user1Id) return unreadCountUser2;
+    if (myId == user2Id) return unreadCountUser1;
     return 0;
   }
 
@@ -297,9 +348,15 @@ class DirectConnectionModel {
       return null;
     }
 
+    final u1 = map['user1Id']?.toString() ?? '';
+    final u2 = map['user2Id']?.toString() ?? '';
+    final effectiveConnId = (u1.isNotEmpty && u2.isNotEmpty && u1 != u2)
+        ? DirectConnectionModel.getCanonicalId(u1, u2)
+        : (docId.isNotEmpty ? DirectConnectionModel.canonicalize(docId) : '');
+
     return DirectConnectionModel(
-      connectionId: docId,
-      user1Id: map['user1Id'] ?? '',
+      connectionId: effectiveConnId,
+      user1Id: u1,
       user1Name: map['user1Name'] ?? 'User',
       user1Photo: map['user1Photo'] ?? '',
       user2Id: map['user2Id'] ?? '',

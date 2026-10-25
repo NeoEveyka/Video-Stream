@@ -192,12 +192,36 @@ class WatchPartyProvider extends ChangeNotifier {
   bool get isSpeakerOn => callService.isSpeakerOn;
   bool get isCallConnected => callService.isConnected;
 
+  String? _joinErrorMessage;
+  String? get joinErrorMessage => _joinErrorMessage;
+
+  List<WatchPartyRoomModel> get publicParties => _partyService.publicParties;
+  List<WatchPartyRoomModel> get recentParties => _partyService.recentParties;
+  Stream<List<WatchPartyRoomModel>> get publicPartiesStream => _partyService.publicPartiesStream;
+  Stream<List<WatchPartyRoomModel>> get recentPartiesStream => _partyService.recentPartiesStream;
+
+  Future<void> refreshParties() async {
+    await _partyService.refreshParties();
+    notifyListeners();
+  }
+
   Future<bool> createRoom({
     required UserModel hostUser,
     required String rawUrl,
     String customTitle = '',
     double initialPositionSeconds = 0.0,
     bool initialIsPlaying = true,
+    bool isPrivate = false,
+    String password = '',
+    int maxParticipants = 20,
+    bool allowChat = true,
+    bool allowReactions = true,
+    bool onlyHostCanControl = false,
+    String videoCategory = 'Movie',
+    String videoThumbnail = '',
+    String videoDuration = '',
+    String videoDescription = '',
+    String? customRoomCode,
   }) async {
     // 1. Completely wipe previous state to start 100% fresh
     await leaveRoom();
@@ -214,6 +238,17 @@ class WatchPartyProvider extends ChangeNotifier {
         customTitle: customTitle,
         initialPositionSeconds: initialPositionSeconds,
         initialIsPlaying: initialIsPlaying,
+        isPrivate: isPrivate,
+        password: password,
+        maxParticipants: maxParticipants,
+        allowChat: allowChat,
+        allowReactions: allowReactions,
+        onlyHostCanControl: onlyHostCanControl,
+        videoCategory: videoCategory,
+        videoThumbnail: videoThumbnail,
+        videoDuration: videoDuration,
+        videoDescription: videoDescription,
+        customRoomCode: customRoomCode,
       );
       _currentRoom = room;
       _listenToRoom(room.roomId);
@@ -251,15 +286,17 @@ class WatchPartyProvider extends ChangeNotifier {
     }
   }
 
-  /// Join an existing Watch Party Room by 6-digit PIN code
+  /// Join an existing Watch Party Room by 6-digit PIN code (with optional Password)
   Future<bool> joinRoom({
     required UserModel guestUser,
     required String roomCode,
+    String? providedPassword,
   }) async {
     // 1. Completely wipe previous state to start 100% fresh
     await leaveRoom();
 
     _isLoading = true;
+    _joinErrorMessage = null;
     _currentUser = guestUser;
     _isHost = false;
     notifyListeners();
@@ -268,10 +305,12 @@ class WatchPartyProvider extends ChangeNotifier {
       final room = await _partyService.joinRoomByCode(
         roomCode: roomCode,
         guestUser: guestUser,
+        providedPassword: providedPassword,
       );
 
       if (room == null) {
         _isLoading = false;
+        _joinErrorMessage = "Party room not found or ended.";
         notifyListeners();
         return false;
       }
@@ -307,6 +346,16 @@ class WatchPartyProvider extends ChangeNotifier {
     } catch (e) {
       debugPrint("Join room error: $e");
       _isLoading = false;
+      final errStr = e.toString();
+      if (errStr.contains("PASSWORD_REQUIRED")) {
+        _joinErrorMessage = "PASSWORD_REQUIRED";
+      } else if (errStr.contains("INCORRECT_PASSWORD")) {
+        _joinErrorMessage = "INCORRECT_PASSWORD";
+      } else if (errStr.contains("ROOM_ENDED")) {
+        _joinErrorMessage = "This party has already ended.";
+      } else {
+        _joinErrorMessage = "Failed to join party. Room may not exist or has ended.";
+      }
       notifyListeners();
       return false;
     }

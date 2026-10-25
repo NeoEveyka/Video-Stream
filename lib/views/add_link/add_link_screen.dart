@@ -8,6 +8,7 @@ import '../../models/link_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/link_provider.dart';
 import '../../providers/album_provider.dart';
+import '../../providers/theme_provider.dart';
 import '../../services/duplicate_detector_service.dart';
 import '../../services/r2_storage_service.dart';
 import '../../services/url_extractor_service.dart';
@@ -608,7 +609,9 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
 
   @override
   Widget build(BuildContext context) {
+    context.watch<ThemeProvider>();
     final linkProvider = context.watch<LinkProvider>();
+    final isLight = Theme.of(context).brightness == Brightness.light;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -618,27 +621,42 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
           style: TextStyle(
             color: AppColors.textPrimary,
             fontSize: 18,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.bold,
           ),
         ),
-        backgroundColor: AppColors.surface,
+        backgroundColor: isLight ? Colors.white : AppColors.surface,
         elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        systemOverlayStyle: SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: isLight ? Brightness.dark : Brightness.light,
+          statusBarBrightness: isLight ? Brightness.light : Brightness.dark,
+        ),
         leading: IconButton(
           icon: Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary),
+          tooltip: "Back",
           onPressed: () => Navigator.pop(context),
         ),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.only(right: 14),
             child: Center(
               child: InkWell(
                 onTap: _isSaving ? null : _saveLink,
                 borderRadius: BorderRadius.circular(10),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF2AABEE),
+                    color: AppColors.primary,
                     borderRadius: BorderRadius.circular(10),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.primary.withValues(alpha: 0.3),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
                   ),
                   child: _isSaving
                       ? const SizedBox(
@@ -651,7 +669,14 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                           children: [
                             Icon(Icons.check_rounded, color: Colors.white, size: 16),
                             SizedBox(width: 4),
-                            Text("Save", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                            Text(
+                              "Save",
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                              ),
+                            ),
                           ],
                         ),
                 ),
@@ -659,10 +684,20 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
             ),
           ),
         ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(
+            color: isLight
+                ? const Color(0xFFE2E8F0)
+                : AppColors.glassBorder.withValues(alpha: 0.5),
+            height: 1,
+          ),
+        ),
       ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+          physics: const BouncingScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 100),
           child: Form(
             key: _formKey,
             child: Column(
@@ -670,22 +705,29 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
               children: [
                 // ── GO SERVER ENGINE STATUS BANNER CARD ──────────────────────
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF17212B),
+                    color: isLight
+                        ? const Color(0xFFF0FDF4)
+                        : const Color(0xFF132A22),
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                    border: Border.all(
+                      color: isLight
+                          ? const Color(0xFFBBF7D0)
+                          : const Color(0xFF10B981).withValues(alpha: 0.35),
+                      width: 1,
+                    ),
                   ),
                   child: Row(
                     children: [
                       Container(
-                        width: 34,
-                        height: 34,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF2AABEE),
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF10B981).withValues(alpha: isLight ? 0.18 : 0.25),
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(Icons.bolt_rounded, color: Colors.white, size: 19),
+                        child: const Icon(Icons.bolt_rounded, color: Color(0xFF10B981), size: 20),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -694,38 +736,45 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                           children: [
                             Row(
                               children: [
-                                const Flexible(
+                                Flexible(
                                   child: Text(
                                     "Go Video Extraction Engine",
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      color: Colors.white,
+                                      color: AppColors.textPrimary,
                                       fontSize: 13,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 6),
+                                const SizedBox(width: 8),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                                    color: const Color(0xFF10B981).withValues(alpha: isLight ? 0.15 : 0.2),
                                     borderRadius: BorderRadius.circular(4),
-                                    border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.4), width: 0.8),
+                                    border: Border.all(
+                                      color: const Color(0xFF10B981).withValues(alpha: 0.4),
+                                      width: 0.8,
+                                    ),
                                   ),
                                   child: const Text(
                                     "PORT :8080 READY",
-                                    style: TextStyle(color: Color(0xFF10B981), fontSize: 8.5, fontWeight: FontWeight.bold),
+                                    style: TextStyle(
+                                      color: Color(0xFF10B981),
+                                      fontSize: 8.5,
+                                      fontWeight: FontWeight.bold,
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
                             const SizedBox(height: 2),
-                            const Text(
+                            Text(
                               "Direct MP4/HLS extraction, auto-cover & ad-free streaming proxy.",
                               style: TextStyle(
-                                color: Color(0xFF8E9BA7),
+                                color: AppColors.textSecondary,
                                 fontSize: 11,
                               ),
                             ),
@@ -737,23 +786,33 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                 ),
 
                 // ── SECTION 1: TARGET URL & STREAM EXTRACTION ────────────────
-                const Padding(
-                  padding: EdgeInsets.only(left: 4, top: 20, bottom: 8),
+                Padding(
+                  padding: const EdgeInsets.only(left: 4, top: 20, bottom: 8),
                   child: Text(
                     "TARGET URL & EXTRACTION",
                     style: TextStyle(
-                      color: Color(0xFF2AABEE),
-                      fontSize: 12.5,
+                      color: AppColors.primary,
+                      fontSize: 12,
                       fontWeight: FontWeight.bold,
-                      letterSpacing: 0.3,
+                      letterSpacing: 0.8,
                     ),
                   ),
                 ),
                 Container(
                   decoration: BoxDecoration(
-                    color: const Color(0xFF17212B),
+                    color: isLight ? Colors.white : AppColors.cardBg,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                    border: Border.all(
+                      color: isLight ? const Color(0xFFE2E8F0) : AppColors.glassBorder,
+                      width: 1,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: isLight ? 0.04 : 0.15),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
                   ),
                   child: Column(
                     children: [
@@ -770,7 +829,7 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                             children: [
                               if (_urlController.text.trim().isNotEmpty)
                                 IconButton(
-                                  icon: const Icon(Icons.clear_rounded, color: Color(0xFF6C7883), size: 18),
+                                  icon: Icon(Icons.clear_rounded, color: AppColors.textSecondary, size: 18),
                                   tooltip: "Clear URL",
                                   onPressed: () {
                                     _urlController.clear();
@@ -783,7 +842,7 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                                   },
                                 ),
                               IconButton(
-                                icon: const Icon(Icons.content_paste_rounded, color: Color(0xFF2AABEE), size: 18),
+                                icon: Icon(Icons.content_paste_rounded, color: AppColors.primary, size: 18),
                                 tooltip: "Paste from Clipboard",
                                 onPressed: _pasteFromClipboard,
                               ),
@@ -809,7 +868,7 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                           },
                         ),
                       ),
-                      const Divider(color: Color(0xFF232E3C), height: 1),
+                      Divider(color: isLight ? const Color(0xFFF1F5F9) : AppColors.glassBorder, height: 1),
 
                       // Action Button Row inside Card
                       Padding(
@@ -821,15 +880,18 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                                 height: 42,
                                 child: OutlinedButton.icon(
                                   onPressed: _pasteFromClipboard,
-                                  icon: const Icon(Icons.content_paste_go_rounded, size: 16, color: Colors.white),
-                                  label: const Text(
+                                  icon: Icon(Icons.content_paste_go_rounded, size: 16, color: AppColors.textPrimary),
+                                  label: Text(
                                     "Paste & Extract",
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: Colors.white),
+                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: AppColors.textPrimary),
                                   ),
                                   style: OutlinedButton.styleFrom(
-                                    side: const BorderSide(color: Color(0xFF232E3C), width: 0.8),
+                                    side: BorderSide(
+                                      color: isLight ? const Color(0xFFCBD5E1) : AppColors.glassBorder,
+                                      width: 1,
+                                    ),
                                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                    backgroundColor: const Color(0xFF0E1621),
+                                    backgroundColor: isLight ? const Color(0xFFF8FAFC) : AppColors.surfaceLight,
                                   ),
                                 ),
                               ),
@@ -855,7 +917,7 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
                                   ),
                                   style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF2AABEE),
+                                    backgroundColor: AppColors.primary,
                                     foregroundColor: Colors.white,
                                     elevation: 0,
                                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -869,33 +931,33 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
 
                       // Extraction State Banner / Duplicate Alert
                       if (_isExtracting) ...[
-                        const Divider(color: Color(0xFF232E3C), height: 1),
+                        Divider(color: isLight ? const Color(0xFFF1F5F9) : AppColors.glassBorder, height: 1),
                         Container(
                           width: double.infinity,
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF2AABEE).withValues(alpha: 0.1),
+                            color: AppColors.primary.withValues(alpha: isLight ? 0.08 : 0.12),
                             borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
                           ),
-                          child: const Row(
+                          child: Row(
                             children: [
                               SizedBox(
                                 width: 18,
                                 height: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2.2, color: Color(0xFF2AABEE)),
+                                child: CircularProgressIndicator(strokeWidth: 2.2, color: AppColors.primary),
                               ),
-                              SizedBox(width: 12),
+                              const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
                                       "⚡ Go Server Extracting Stream...",
-                                      style: TextStyle(color: Color(0xFF2AABEE), fontSize: 12.5, fontWeight: FontWeight.bold),
+                                      style: TextStyle(color: AppColors.primary, fontSize: 12.5, fontWeight: FontWeight.bold),
                                     ),
                                     Text(
                                       "Resolving direct video stream, title, cover & resolution",
-                                      style: TextStyle(color: Color(0xFF8E9BA7), fontSize: 11),
+                                      style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
                                     ),
                                   ],
                                 ),
@@ -904,7 +966,7 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                           ),
                         ),
                       ] else if (_extractMessage != null || _existingSavedLink != null) ...[
-                        const Divider(color: Color(0xFF232E3C), height: 1),
+                        Divider(color: isLight ? const Color(0xFFF1F5F9) : AppColors.glassBorder, height: 1),
                         Builder(
                           builder: (context) {
                             final linkProv = Provider.of<LinkProvider>(context, listen: false);
@@ -914,18 +976,18 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
 
                             final iconColor = isAlreadySavedMsg
                                 ? const Color(0xFFEF4444)
-                                : (_extractSuccess ? const Color(0xFF10B981) : const Color(0xFF6C7883));
+                                : (_extractSuccess ? const Color(0xFF10B981) : AppColors.textSecondary);
                             final textColor = isAlreadySavedMsg
                                 ? const Color(0xFFEF4444)
-                                : (_extractSuccess ? const Color(0xFF10B981) : const Color(0xFF8E9BA7));
+                                : (_extractSuccess ? const Color(0xFF10B981) : AppColors.textSecondary);
 
                             return Container(
                               width: double.infinity,
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
                                 color: isAlreadySavedMsg
-                                    ? const Color(0xFFEF4444).withValues(alpha: 0.12)
-                                    : (const Color(0xFF0E1621)),
+                                    ? const Color(0xFFEF4444).withValues(alpha: isLight ? 0.08 : 0.12)
+                                    : (isLight ? const Color(0xFFF8FAFC) : AppColors.surfaceLight),
                                 borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
                               ),
                               child: Column(
@@ -961,7 +1023,7 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                                     Container(
                                       padding: const EdgeInsets.all(10),
                                       decoration: BoxDecoration(
-                                        color: const Color(0xFF17212B),
+                                        color: isLight ? Colors.white : AppColors.cardBg,
                                         borderRadius: BorderRadius.circular(12),
                                         border: Border.all(color: const Color(0xFFEF4444).withValues(alpha: 0.3)),
                                       ),
@@ -983,8 +1045,8 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                                                     errorBuilder: (context, error, stackTrace) => Container(
                                                       width: 64,
                                                       height: 64,
-                                                      color: const Color(0xFF0E1621),
-                                                      child: const Icon(Icons.movie_rounded, color: Color(0xFF6C7883)),
+                                                      color: isLight ? const Color(0xFFE2E8F0) : AppColors.surfaceLight,
+                                                      child: Icon(Icons.movie_rounded, color: AppColors.textSecondary),
                                                     ),
                                                   ),
                                                 ),
@@ -998,8 +1060,8 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                                                       existingSaved.title,
                                                       maxLines: 2,
                                                       overflow: TextOverflow.ellipsis,
-                                                      style: const TextStyle(
-                                                        color: Colors.white,
+                                                      style: TextStyle(
+                                                        color: AppColors.textPrimary,
                                                         fontSize: 13,
                                                         fontWeight: FontWeight.bold,
                                                       ),
@@ -1012,12 +1074,12 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                                                         Container(
                                                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                                           decoration: BoxDecoration(
-                                                            color: const Color(0xFF2AABEE).withValues(alpha: 0.2),
+                                                            color: AppColors.primary.withValues(alpha: isLight ? 0.12 : 0.2),
                                                             borderRadius: BorderRadius.circular(4),
                                                           ),
                                                           child: Text(
                                                             existingSaved.category,
-                                                            style: const TextStyle(color: Color(0xFF2AABEE), fontSize: 10, fontWeight: FontWeight.bold),
+                                                            style: TextStyle(color: AppColors.primary, fontSize: 10, fontWeight: FontWeight.bold),
                                                           ),
                                                         ),
                                                         if (existingSaved.albumName != null && existingSaved.albumName!.isNotEmpty)
@@ -1072,10 +1134,10 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                                                   onPressed: () {
                                                     showEditLinkDialog(context, existingSaved);
                                                   },
-                                                  icon: const Icon(Icons.edit_rounded, size: 15, color: Colors.white),
-                                                  label: const Text("EDIT", style: TextStyle(fontSize: 11.5, color: Colors.white)),
+                                                  icon: Icon(Icons.edit_rounded, size: 15, color: AppColors.textPrimary),
+                                                  label: Text("EDIT", style: TextStyle(fontSize: 11.5, color: AppColors.textPrimary, fontWeight: FontWeight.bold)),
                                                   style: OutlinedButton.styleFrom(
-                                                    side: const BorderSide(color: Color(0xFF232E3C)),
+                                                    side: BorderSide(color: isLight ? const Color(0xFFCBD5E1) : AppColors.glassBorder),
                                                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                                   ),
                                                 ),
@@ -1112,13 +1174,13 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                                           Container(
                                             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                                             decoration: BoxDecoration(
-                                              color: const Color(0xFF17212B),
+                                              color: isLight ? const Color(0xFFE2E8F0) : AppColors.surfaceLight,
                                               borderRadius: BorderRadius.circular(5),
-                                              border: Border.all(color: const Color(0xFF232E3C)),
+                                              border: Border.all(color: isLight ? const Color(0xFFCBD5E1) : AppColors.glassBorder),
                                             ),
                                             child: Text(
                                               "Duration: $_extractedDuration",
-                                              style: const TextStyle(color: Color(0xFF8E9BA7), fontSize: 10, fontWeight: FontWeight.w500),
+                                              style: TextStyle(color: AppColors.textSecondary, fontSize: 10, fontWeight: FontWeight.w500),
                                             ),
                                           ),
                                       ],
@@ -1135,23 +1197,33 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                 ),
 
                 // ── SECTION 2: VIDEO DETAILS & MASTER COVER ──────────────────
-                const Padding(
-                  padding: EdgeInsets.only(left: 4, top: 20, bottom: 8),
+                Padding(
+                  padding: const EdgeInsets.only(left: 4, top: 20, bottom: 8),
                   child: Text(
                     "VIDEO DETAILS & COVER",
                     style: TextStyle(
-                      color: Color(0xFF2AABEE),
-                      fontSize: 12.5,
+                      color: AppColors.primary,
+                      fontSize: 12,
                       fontWeight: FontWeight.bold,
-                      letterSpacing: 0.3,
+                      letterSpacing: 0.8,
                     ),
                   ),
                 ),
                 Container(
                   decoration: BoxDecoration(
-                    color: const Color(0xFF17212B),
+                    color: isLight ? Colors.white : AppColors.cardBg,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                    border: Border.all(
+                      color: isLight ? const Color(0xFFE2E8F0) : AppColors.glassBorder,
+                      width: 1,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: isLight ? 0.04 : 0.15),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1159,11 +1231,11 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                       // Master Preview Image
                       Padding(
                         padding: const EdgeInsets.all(12),
-                        child: _buildMasterPreviewCard(),
+                        child: _buildMasterPreviewCard(isLight),
                       ),
 
                       if (_showImageUrlField) ...[
-                        const Divider(color: Color(0xFF232E3C), height: 1),
+                        Divider(color: isLight ? const Color(0xFFF1F5F9) : AppColors.glassBorder, height: 1),
                         Padding(
                           padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
                           child: CustomTextField(
@@ -1174,7 +1246,7 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                             onChanged: (_) => setState(() {}),
                             suffixIcon: _thumbnailController.text.isNotEmpty
                                 ? IconButton(
-                                    icon: const Icon(Icons.clear_rounded, color: Color(0xFF6C7883), size: 16),
+                                    icon: Icon(Icons.clear_rounded, color: AppColors.textSecondary, size: 16),
                                     onPressed: () {
                                       _thumbnailController.clear();
                                       setState(() {});
@@ -1202,7 +1274,7 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                         ),
                       ),
 
-                      const Divider(color: Color(0xFF232E3C), height: 1),
+                      Divider(color: isLight ? const Color(0xFFF1F5F9) : AppColors.glassBorder, height: 1),
 
                       // Description Field
                       Padding(
@@ -1220,24 +1292,34 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                 ),
 
                 // ── SECTION 3: CATEGORY & COLLECTION ALBUM ──────────────────
-                const Padding(
-                  padding: EdgeInsets.only(left: 4, top: 20, bottom: 8),
+                Padding(
+                  padding: const EdgeInsets.only(left: 4, top: 20, bottom: 8),
                   child: Text(
                     "CATEGORY & ALBUM",
                     style: TextStyle(
-                      color: Color(0xFF2AABEE),
-                      fontSize: 12.5,
+                      color: AppColors.primary,
+                      fontSize: 12,
                       fontWeight: FontWeight.bold,
-                      letterSpacing: 0.3,
+                      letterSpacing: 0.8,
                     ),
                   ),
                 ),
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF17212B),
+                    color: isLight ? Colors.white : AppColors.cardBg,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                    border: Border.all(
+                      color: isLight ? const Color(0xFFE2E8F0) : AppColors.glassBorder,
+                      width: 1,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: isLight ? 0.04 : 0.15),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1246,10 +1328,10 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text(
+                          Text(
                             "Select Category",
                             style: TextStyle(
-                              color: Colors.white,
+                              color: AppColors.textPrimary,
                               fontWeight: FontWeight.w600,
                               fontSize: 13.5,
                             ),
@@ -1257,13 +1339,13 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                             decoration: BoxDecoration(
-                              color: (_selectedCategory == "18+ / Adult" ? const Color(0xFFEF4444) : const Color(0xFF2AABEE)).withValues(alpha: 0.15),
+                              color: (_selectedCategory == "18+ / Adult" ? const Color(0xFFEF4444) : AppColors.primary).withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
                               "Selected: $_selectedCategory",
                               style: TextStyle(
-                                color: _selectedCategory == "18+ / Adult" ? const Color(0xFFEF4444) : const Color(0xFF2AABEE),
+                                color: _selectedCategory == "18+ / Adult" ? const Color(0xFFEF4444) : AppColors.primary,
                                 fontSize: 11,
                                 fontWeight: FontWeight.bold,
                               ),
@@ -1285,16 +1367,19 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                             height: 46,
                             padding: const EdgeInsets.symmetric(horizontal: 14),
                             decoration: BoxDecoration(
-                              color: const Color(0xFF0E1621),
+                              color: isLight ? const Color(0xFFF8FAFC) : AppColors.surfaceLight,
                               borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                              border: Border.all(
+                                color: isLight ? const Color(0xFFE2E8F0) : AppColors.glassBorder,
+                                width: 1,
+                              ),
                             ),
                             child: DropdownButtonHideUnderline(
                               child: DropdownButton<String>(
                                 value: currentVal,
                                 isExpanded: true,
-                                dropdownColor: const Color(0xFF17212B),
-                                icon: const Icon(Icons.keyboard_arrow_down_rounded, color: Color(0xFF2AABEE)),
+                                dropdownColor: isLight ? Colors.white : AppColors.surface,
+                                icon: Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.primary),
                                 items: presetList.map((cat) {
                                   return DropdownMenuItem<String>(
                                     value: cat,
@@ -1302,14 +1387,14 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                                       children: [
                                         Icon(
                                           cat == "18+ / Adult" ? Icons.explicit_rounded : Icons.category_rounded,
-                                          color: cat == "18+ / Adult" ? const Color(0xFFEF4444) : const Color(0xFF2AABEE),
+                                          color: cat == "18+ / Adult" ? const Color(0xFFEF4444) : AppColors.primary,
                                           size: 18,
                                         ),
                                         const SizedBox(width: 10),
                                         Text(
                                           cat,
                                           style: TextStyle(
-                                            color: cat == "18+ / Adult" ? const Color(0xFFEF4444) : Colors.white,
+                                            color: cat == "18+ / Adult" ? const Color(0xFFEF4444) : AppColors.textPrimary,
                                             fontSize: 13.5,
                                             fontWeight: FontWeight.w500,
                                           ),
@@ -1341,7 +1426,7 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                           scrollDirection: Axis.horizontal,
                           children: AppConstants.categories.where((c) => c != "All").map((cat) {
                             final isSelected = _selectedCategory == cat;
-                            final activeColor = cat == "18+ / Adult" ? const Color(0xFFEF4444) : const Color(0xFF2AABEE);
+                            final activeColor = cat == "18+ / Adult" ? const Color(0xFFEF4444) : AppColors.primary;
                             return GestureDetector(
                               onTap: () => setState(() {
                                 _isCategoryManuallySelected = true;
@@ -1352,17 +1437,23 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                                 margin: const EdgeInsets.only(right: 6),
                                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                                 decoration: BoxDecoration(
-                                  color: isSelected ? activeColor : const Color(0xFF0E1621),
+                                  color: isSelected
+                                      ? activeColor
+                                      : (isLight ? const Color(0xFFF1F5F9) : AppColors.surfaceLight),
                                   borderRadius: BorderRadius.circular(16),
                                   border: Border.all(
-                                    color: isSelected ? activeColor : const Color(0xFF232E3C),
-                                    width: 0.8,
+                                    color: isSelected
+                                        ? activeColor
+                                        : (isLight ? const Color(0xFFE2E8F0) : AppColors.glassBorder),
+                                    width: 1,
                                   ),
                                 ),
                                 child: Text(
                                   cat,
                                   style: TextStyle(
-                                    color: isSelected ? Colors.white : const Color(0xFF8E9BA7),
+                                    color: isSelected
+                                        ? Colors.white
+                                        : (isLight ? AppColors.textSecondary : const Color(0xFF8E9BA7)),
                                     fontSize: 11.5,
                                     fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                                   ),
@@ -1378,10 +1469,10 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text(
+                          Text(
                             "Album / Collection",
                             style: TextStyle(
-                              color: Colors.white,
+                              color: AppColors.textPrimary,
                               fontWeight: FontWeight.w600,
                               fontSize: 13.5,
                             ),
@@ -1396,14 +1487,14 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                                 });
                               }
                             },
-                            child: const Row(
+                            child: Row(
                               children: [
-                                Icon(Icons.add_circle_outline_rounded, color: Color(0xFF2AABEE), size: 15),
-                                SizedBox(width: 4),
+                                Icon(Icons.add_circle_outline_rounded, color: AppColors.primary, size: 15),
+                                const SizedBox(width: 4),
                                 Text(
                                   "+ Create Album",
                                   style: TextStyle(
-                                    color: Color(0xFF2AABEE),
+                                    color: AppColors.primary,
                                     fontSize: 12,
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -1419,9 +1510,12 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                       Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF0E1621),
+                          color: isLight ? const Color(0xFFF8FAFC) : AppColors.surfaceLight,
                           borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                          border: Border.all(
+                            color: isLight ? const Color(0xFFE2E8F0) : AppColors.glassBorder,
+                            width: 1,
+                          ),
                         ),
                         child: Column(
                           children: [
@@ -1430,18 +1524,18 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                               child: TextField(
                                 controller: _albumSearchController,
                                 onChanged: (_) => setState(() {}),
-                                style: const TextStyle(color: Colors.white, fontSize: 12.5),
+                                style: TextStyle(color: AppColors.textPrimary, fontSize: 12.5),
                                 decoration: InputDecoration(
                                   hintText: "Search albums by title...",
-                                  hintStyle: const TextStyle(color: Color(0xFF6C7883), fontSize: 12),
-                                  prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF2AABEE), size: 17),
+                                  hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                                  prefixIcon: Icon(Icons.search_rounded, color: AppColors.primary, size: 17),
                                   suffixIcon: _albumSearchController.text.isNotEmpty
                                       ? GestureDetector(
                                           onTap: () {
                                             _albumSearchController.clear();
                                             setState(() {});
                                           },
-                                          child: const Icon(Icons.clear_rounded, color: Color(0xFF6C7883), size: 15),
+                                          child: Icon(Icons.clear_rounded, color: AppColors.textSecondary, size: 15),
                                         )
                                       : null,
                                   contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 8),
@@ -1464,17 +1558,23 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                                       margin: const EdgeInsets.only(right: 4),
                                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                       decoration: BoxDecoration(
-                                        color: isSelected ? const Color(0xFF2AABEE) : const Color(0xFF17212B),
+                                        color: isSelected
+                                            ? AppColors.primary
+                                            : (isLight ? Colors.white : AppColors.cardBg),
                                         borderRadius: BorderRadius.circular(6),
                                         border: Border.all(
-                                          color: isSelected ? const Color(0xFF2AABEE) : const Color(0xFF232E3C),
+                                          color: isSelected
+                                              ? AppColors.primary
+                                              : (isLight ? const Color(0xFFE2E8F0) : AppColors.glassBorder),
                                           width: 0.8,
                                         ),
                                       ),
                                       child: Text(
                                         letter,
                                         style: TextStyle(
-                                          color: isSelected ? Colors.white : const Color(0xFF8E9BA7),
+                                          color: isSelected
+                                              ? Colors.white
+                                              : (isLight ? AppColors.textSecondary : const Color(0xFF8E9BA7)),
                                           fontSize: 10.5,
                                           fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                                         ),
@@ -1525,7 +1625,7 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                               _buildAlbumTile(
                                 isSelected: _selectedAlbumId == null,
                                 icon: Icons.folder_off_rounded,
-                                iconColor: const Color(0xFF6C7883),
+                                iconColor: AppColors.textSecondary,
                                 title: "None (Uncategorized)",
                                 subtitle: "Save without adding to any album",
                                 badgeLabel: null,
@@ -1534,6 +1634,7 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                                   _selectedAlbumId = null;
                                   _selectedAlbumName = null;
                                 }),
+                                isLight: isLight,
                               ),
                             );
                           }
@@ -1544,14 +1645,18 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                                 padding: const EdgeInsets.all(12),
                                 alignment: Alignment.center,
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF0E1621),
+                                  color: isLight ? const Color(0xFFF8FAFC) : AppColors.surfaceLight,
                                   borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: isLight ? const Color(0xFFE2E8F0) : AppColors.glassBorder,
+                                    width: 1,
+                                  ),
                                 ),
                                 child: Text(
                                   allAlbums.isEmpty
                                       ? "No albums created yet. Tap '+ Create Album' above."
                                       : "No albums match '${query.isNotEmpty ? query : _selectedAlbumAlphabet}'",
-                                  style: const TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
+                                  style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                                 ),
                               ),
                             );
@@ -1571,7 +1676,7 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                                   iconColor: alb.isPaid
                                       ? const Color(0xFFF59E0B)
                                       : alb.isPublic
-                                          ? const Color(0xFF2AABEE)
+                                          ? AppColors.primary
                                           : const Color(0xFF10B981),
                                   title: alb.title,
                                   subtitle: alb.description.isNotEmpty
@@ -1585,13 +1690,14 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                                   badgeColor: alb.isPaid
                                       ? const Color(0xFFF59E0B)
                                       : alb.isPublic
-                                          ? const Color(0xFF2AABEE)
+                                          ? AppColors.primary
                                           : const Color(0xFF10B981),
                                   coverUrl: cover,
                                   onTap: () => setState(() {
                                     _selectedAlbumId = alb.id;
                                     _selectedAlbumName = alb.title;
                                   }),
+                                  isLight: isLight,
                                 ),
                               );
                             }
@@ -1615,23 +1721,33 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                 ),
 
                 // ── SECTION 4: PRIVACY & SAVE ────────────────────────────────
-                const Padding(
-                  padding: EdgeInsets.only(left: 4, top: 20, bottom: 8),
+                Padding(
+                  padding: const EdgeInsets.only(left: 4, top: 20, bottom: 8),
                   child: Text(
                     "PRIVACY & SAVE",
                     style: TextStyle(
-                      color: Color(0xFF2AABEE),
-                      fontSize: 12.5,
+                      color: AppColors.primary,
+                      fontSize: 12,
                       fontWeight: FontWeight.bold,
-                      letterSpacing: 0.3,
+                      letterSpacing: 0.8,
                     ),
                   ),
                 ),
                 Container(
                   decoration: BoxDecoration(
-                    color: const Color(0xFF17212B),
+                    color: isLight ? Colors.white : AppColors.cardBg,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFF232E3C), width: 0.8),
+                    border: Border.all(
+                      color: isLight ? const Color(0xFFE2E8F0) : AppColors.glassBorder,
+                      width: 1,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: isLight ? 0.04 : 0.15),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
                   ),
                   child: Column(
                     children: [
@@ -1643,16 +1759,16 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                           child: Row(
                             children: [
                               Container(
-                                width: 34,
-                                height: 34,
+                                width: 36,
+                                height: 36,
                                 decoration: BoxDecoration(
-                                  color: _isPublic ? const Color(0xFF2AABEE) : const Color(0xFFF59E0B),
+                                  color: (_isPublic ? AppColors.primary : const Color(0xFFF59E0B)).withValues(alpha: 0.15),
                                   shape: BoxShape.circle,
                                 ),
                                 child: Icon(
                                   _isPublic ? Icons.public_rounded : Icons.lock_outline_rounded,
-                                  color: Colors.white,
-                                  size: 18,
+                                  color: _isPublic ? AppColors.primary : const Color(0xFFF59E0B),
+                                  size: 19,
                                 ),
                               ),
                               const SizedBox(width: 14),
@@ -1662,19 +1778,23 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                                   children: [
                                     Text(
                                       _isPublic ? "Public Community Feed" : "Private Link (Only Me)",
-                                      style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500),
+                                      style: TextStyle(
+                                        color: AppColors.textPrimary,
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
                                       _isPublic ? "Visible to all users on the Home stream" : "Stored securely in your private collection only",
-                                      style: const TextStyle(color: Color(0xFF8E9BA7), fontSize: 12),
+                                      style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                                     ),
                                   ],
                                 ),
                               ),
                               const SizedBox(width: 10),
                               Switch.adaptive(
-                                activeTrackColor: const Color(0xFF2AABEE),
+                                activeTrackColor: AppColors.primary,
                                 activeThumbColor: Colors.white,
                                 value: _isPublic,
                                 onChanged: (val) => setState(() => _isPublic = val),
@@ -1683,7 +1803,7 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                           ),
                         ),
                       ),
-                      const Divider(color: Color(0xFF232E3C), height: 1),
+                      Divider(color: isLight ? const Color(0xFFF1F5F9) : AppColors.glassBorder, height: 1),
                       Padding(
                         padding: const EdgeInsets.all(14),
                         child: SizedBox(
@@ -1703,7 +1823,7 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
                             ),
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF2AABEE),
+                              backgroundColor: AppColors.primary,
                               foregroundColor: Colors.white,
                               elevation: 0,
                               shape: RoundedRectangleBorder(
@@ -1725,7 +1845,7 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
   }
 
   /// Master Video Preview Card
-  Widget _buildMasterPreviewCard() {
+  Widget _buildMasterPreviewCard(bool isLight) {
     final effectiveCover = _thumbnailController.text.trim().isNotEmpty
         ? _thumbnailController.text.trim()
         : _extractedThumbnail;
@@ -1735,16 +1855,18 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
 
     return Container(
       width: double.infinity,
-      constraints: BoxConstraints(maxHeight: maxHeight),
+      constraints: const BoxConstraints(maxHeight: maxHeight),
       child: AspectRatio(
         aspectRatio: aspectRatio,
         child: Container(
           decoration: BoxDecoration(
-            color: const Color(0xFF0E1621),
+            color: isLight ? const Color(0xFFF8FAFC) : AppColors.surfaceLight,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: hasCover ? const Color(0xFF2AABEE).withValues(alpha: 0.5) : const Color(0xFF232E3C),
-              width: 0.8,
+              color: hasCover
+                  ? AppColors.primary.withValues(alpha: 0.5)
+                  : (isLight ? const Color(0xFFE2E8F0) : AppColors.glassBorder),
+              width: 1,
             ),
           ),
           child: ClipRRect(
@@ -1757,13 +1879,13 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                     effectiveCover.trim(),
                     headers: AppConstants.imageHeaders,
                     fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) => const Center(
+                    errorBuilder: (context, error, stackTrace) => Center(
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.broken_image_rounded, color: Color(0xFF6C7883), size: 36),
-                          SizedBox(height: 6),
-                          Text("Unable to load cover image", style: TextStyle(color: Color(0xFF8E9BA7), fontSize: 12)),
+                          Icon(Icons.broken_image_rounded, color: AppColors.textSecondary, size: 36),
+                          const SizedBox(height: 6),
+                          Text("Unable to load cover image", style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
                         ],
                       ),
                     ),
@@ -1792,7 +1914,7 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF2AABEE).withValues(alpha: 0.9),
+                            color: AppColors.primary.withValues(alpha: 0.9),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Row(
@@ -1848,12 +1970,12 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                                   borderRadius: BorderRadius.circular(8),
                                   border: Border.all(color: Colors.white24, width: 0.8),
                                 ),
-                                child: const Row(
+                                child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(Icons.photo_library_rounded, color: Color(0xFF2AABEE), size: 13),
-                                    SizedBox(width: 4),
-                                    Text("Change Cover", style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                    Icon(Icons.photo_library_rounded, color: AppColors.primary, size: 13),
+                                    const SizedBox(width: 4),
+                                    const Text("Change Cover", style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.bold)),
                                   ],
                                 ),
                               ),
@@ -1870,7 +1992,7 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                                 child: const Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(Icons.link_rounded, color: Color(0xFF8E9BA7), size: 13),
+                                    Icon(Icons.link_rounded, color: Colors.white70, size: 13),
                                     SizedBox(width: 4),
                                     Text("Image URL", style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w500)),
                                   ],
@@ -1906,20 +2028,20 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                         Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF2AABEE).withValues(alpha: 0.12),
+                            color: AppColors.primary.withValues(alpha: isLight ? 0.12 : 0.2),
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(Icons.add_photo_alternate_rounded, color: Color(0xFF2AABEE), size: 26),
+                          child: Icon(Icons.add_photo_alternate_rounded, color: AppColors.primary, size: 26),
                         ),
                         const SizedBox(height: 8),
-                        const Text(
+                        Text(
                           "Video Cover Preview",
-                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                          style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 13),
                         ),
                         const SizedBox(height: 3),
-                        const Text(
+                        Text(
                           "Auto-extracted via Go Server or select from Gallery",
-                          style: TextStyle(color: Color(0xFF8E9BA7), fontSize: 11),
+                          style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
                         ),
                         const SizedBox(height: 10),
                         Row(
@@ -1928,28 +2050,32 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                             OutlinedButton.icon(
                               onPressed: _isUploadingThumbnail ? null : _pickAndUploadThumbnail,
                               icon: _isUploadingThumbnail
-                                  ? const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF2AABEE)))
-                                  : const Icon(Icons.photo_library_rounded, size: 14, color: Color(0xFF2AABEE)),
+                                  ? SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary))
+                                  : Icon(Icons.photo_library_rounded, size: 14, color: AppColors.primary),
                               label: Text(
                                 _isUploadingThumbnail ? "Uploading..." : "Gallery Cover",
-                                style: const TextStyle(fontSize: 11.5, color: Color(0xFF2AABEE), fontWeight: FontWeight.bold),
+                                style: TextStyle(fontSize: 11.5, color: AppColors.primary, fontWeight: FontWeight.bold),
                               ),
                               style: OutlinedButton.styleFrom(
-                                side: const BorderSide(color: Color(0xFF2AABEE), width: 0.8),
+                                side: BorderSide(color: AppColors.primary.withValues(alpha: 0.5), width: 1),
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                backgroundColor: AppColors.primary.withValues(alpha: isLight ? 0.06 : 0.12),
                               ),
                             ),
                             const SizedBox(width: 8),
                             OutlinedButton.icon(
                               onPressed: () => setState(() => _showImageUrlField = !_showImageUrlField),
-                              icon: const Icon(Icons.link_rounded, size: 14, color: Color(0xFF8E9BA7)),
-                              label: const Text(
+                              icon: Icon(Icons.link_rounded, size: 14, color: AppColors.textSecondary),
+                              label: Text(
                                 "Image URL",
-                                style: TextStyle(fontSize: 11.5, color: Color(0xFF8E9BA7)),
+                                style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
                               ),
                               style: OutlinedButton.styleFrom(
-                                side: const BorderSide(color: Color(0xFF232E3C), width: 0.8),
+                                side: BorderSide(
+                                  color: isLight ? const Color(0xFFCBD5E1) : AppColors.glassBorder,
+                                  width: 1,
+                                ),
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                               ),
@@ -1979,6 +2105,7 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
     required Color? badgeColor,
     String? coverUrl,
     required VoidCallback onTap,
+    required bool isLight,
   }) {
     final hasCover = coverUrl != null && coverUrl.trim().isNotEmpty;
 
@@ -1990,12 +2117,12 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
           color: isSelected
-              ? const Color(0xFF2AABEE).withValues(alpha: 0.15)
-              : const Color(0xFF0E1621),
+              ? AppColors.primary.withValues(alpha: isLight ? 0.12 : 0.2)
+              : (isLight ? const Color(0xFFF8FAFC) : AppColors.surfaceLight),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isSelected ? const Color(0xFF2AABEE) : const Color(0xFF232E3C),
-            width: isSelected ? 1.2 : 0.8,
+            color: isSelected ? AppColors.primary : (isLight ? const Color(0xFFE2E8F0) : AppColors.glassBorder),
+            width: isSelected ? 1.4 : 0.8,
           ),
         ),
         child: Row(
@@ -2034,7 +2161,7 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: isSelected ? const Color(0xFF2AABEE) : Colors.white,
+                      color: isSelected ? AppColors.primary : AppColors.textPrimary,
                       fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                       fontSize: 13,
                     ),
@@ -2043,8 +2170,8 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                     subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFF8E9BA7),
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
                       fontSize: 11,
                     ),
                   ),
@@ -2056,8 +2183,8 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
               Container(
                 width: 20,
                 height: 20,
-                decoration: const BoxDecoration(
-                  color: Color(0xFF2AABEE),
+                decoration: BoxDecoration(
+                  color: AppColors.primary,
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(Icons.check_rounded, color: Colors.white, size: 13),

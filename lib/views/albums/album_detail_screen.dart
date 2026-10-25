@@ -3835,7 +3835,7 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
                                               backgroundImage: _currentAlbum.userAvatar.isNotEmpty
                                                   ? CachedNetworkImageProvider(_currentAlbum.userAvatar)
                                                   : null,
-                                              onBackgroundImageError: (_, _) {},
+                                              onBackgroundImageError: _currentAlbum.userAvatar.isNotEmpty ? (_, _) {} : null,
                                               child: _currentAlbum.userAvatar.isEmpty
                                                   ? Text(
                                                       _currentAlbum.userName.isNotEmpty

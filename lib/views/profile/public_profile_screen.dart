@@ -215,7 +215,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                               backgroundImage: widget.userAvatar.isNotEmpty
                                   ? CachedNetworkImageProvider(widget.userAvatar)
                                   : null,
-                              onBackgroundImageError: (_, _) {},
+                              onBackgroundImageError: widget.userAvatar.isNotEmpty ? (_, _) {} : null,
                               child: widget.userAvatar.isEmpty
                                   ? Text(
                                       widget.userName.isNotEmpty

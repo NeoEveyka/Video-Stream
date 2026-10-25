@@ -505,7 +505,9 @@ class _EditProfileBottomSheetState extends State<EditProfileBottomSheet> {
                               : (_currentPhotoUrl.isNotEmpty
                                   ? CachedNetworkImageProvider(_currentPhotoUrl)
                                   : null) as ImageProvider?,
-                          onBackgroundImageError: (error, stack) {},
+                          onBackgroundImageError: (_localPickedBytes != null || _currentPhotoUrl.isNotEmpty)
+                              ? (error, stack) {}
+                              : null,
                           child: _isUploading
                               ? Container(
                                   decoration: BoxDecoration(

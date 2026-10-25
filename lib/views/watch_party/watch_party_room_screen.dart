@@ -9,6 +9,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../models/watch_party_room_model.dart';
 import '../../models/watch_party_participant_model.dart';
 import '../../providers/watch_party_provider.dart';
+import '../../providers/theme_provider.dart';
 import '../../utils/constants.dart';
 import '../../services/playback_settings_service.dart';
 import 'widgets/sync_video_player_widget.dart';
@@ -29,7 +30,7 @@ class WatchPartyRoomScreen extends StatefulWidget {
 }
 
 class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
-  bool _isCallPipVisible = true;
+  bool _isCallPipVisible = false;
   bool _isFullscreen = false;
   bool _isCallFullscreen = false;
   bool _showFullscreenChat = false;
@@ -805,13 +806,13 @@ class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
         Padding(
           padding: EdgeInsets.symmetric(
             horizontal: 14,
-            vertical: isKeyboardOpen ? 2 : 6,
+            vertical: isKeyboardOpen ? 2 : 4,
           ),
           child: ConstrainedBox(
             constraints: BoxConstraints(
               maxHeight: isKeyboardOpen
                   ? (screenH * 0.25).clamp(120.0, 200.0)
-                  : (screenH * 0.40).clamp(160.0, 360.0),
+                  : (screenH * 0.38).clamp(160.0, 340.0),
             ),
             child: AspectRatio(
               aspectRatio: 16 / 9,
@@ -826,50 +827,302 @@ class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
           ),
         ),
 
-        // 2. Video Title & Change Button Row (Preserved in tree to prevent widget re-creation)
+        // 2. Structured Stream Info & Voice Control Card
         Visibility(
           visible: !isKeyboardOpen,
           maintainState: true,
           maintainAnimation: true,
           maintainSize: false,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    room.videoTitle.isNotEmpty ? room.videoTitle : 'Live Synced Stream',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+          child: Container(
+            margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.glassBorder),
+              boxShadow: [
+                BoxShadow(
+                  color: ThemeProvider.isCurrentLight
+                      ? Colors.black.withValues(alpha: 0.04)
+                      : Colors.black.withValues(alpha: 0.25),
+                  blurRadius: 10,
+                  offset: const Offset(0, 2),
                 ),
-                if (partyProvider.canControlPlayback)
-                  InkWell(
-                    onTap: () => _showChangeVideoDialog(context, partyProvider),
-                    borderRadius: BorderRadius.circular(8),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      child: Row(
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Upper Row: Title, Playback status, Change Video
+                Row(
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: room.isPlaying ? AppColors.success : AppColors.warning,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.video_library_rounded, size: 14, color: AppColors.primaryLight),
-                          const SizedBox(width: 4),
                           Text(
-                            'Change',
+                            room.videoTitle.isNotEmpty ? room.videoTitle : 'Live Synced Stream',
                             style: TextStyle(
-                              color: AppColors.primaryLight,
-                              fontSize: 11,
+                              color: AppColors.textPrimary,
+                              fontSize: 13,
                               fontWeight: FontWeight.bold,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            room.isPlaying ? "Synced • Live Playing" : "Synced • Paused",
+                            style: TextStyle(
+                              color: room.isPlaying ? AppColors.success : AppColors.warning,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ],
                       ),
                     ),
-                  ),
+                    if (partyProvider.canControlPlayback) ...[
+                      const SizedBox(width: 8),
+                      InkWell(
+                        onTap: () => _showChangeVideoDialog(context, partyProvider),
+                        borderRadius: BorderRadius.circular(10),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: AppColors.primary.withValues(alpha: 0.3),
+                              width: 0.8,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.video_library_rounded,
+                                size: 12,
+                                color: AppColors.primary,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                'Change',
+                                style: TextStyle(
+                                  color: AppColors.primary,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+
+                const SizedBox(height: 6),
+                Divider(height: 1, thickness: 0.6, color: AppColors.glassBorder),
+                const SizedBox(height: 6),
+
+                // Lower Row: Quick Voice Strip (Participants, Status, Mic, Speaker, Cam, PiP)
+                Row(
+                  children: [
+                    InkWell(
+                      onTap: () => showWatchPartyParticipantsSheet(context, partyProvider),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                        decoration: BoxDecoration(
+                          color: partyProvider.participants.length > 1
+                              ? AppColors.success.withValues(alpha: 0.15)
+                              : (ThemeProvider.isCurrentLight
+                                  ? const Color(0xFFFEF3C7)
+                                  : Colors.amber.withValues(alpha: 0.2)),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: partyProvider.participants.length > 1
+                                ? AppColors.success.withValues(alpha: 0.4)
+                                : Colors.amber.withValues(alpha: 0.4),
+                            width: 0.7,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.people_alt_rounded,
+                              size: 11,
+                              color: partyProvider.participants.length > 1
+                                  ? AppColors.success
+                                  : (ThemeProvider.isCurrentLight ? const Color(0xFFB45309) : Colors.amberAccent),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              "${partyProvider.totalParticipantsCount}",
+                              style: TextStyle(
+                                color: partyProvider.participants.length > 1
+                                    ? AppColors.success
+                                    : (ThemeProvider.isCurrentLight ? const Color(0xFFB45309) : Colors.amberAccent),
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+
+                    Expanded(
+                      child: Text(
+                        partyProvider.activeSpeakerName != null
+                            ? "${partyProvider.activeSpeakerName} is speaking..."
+                            : (!partyProvider.isAudioMuted ? "Mic Active 🎙️" : "Mic Muted 🔇"),
+                        style: TextStyle(
+                          color: !partyProvider.isAudioMuted ? AppColors.success : AppColors.textMuted,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+
+                    // Mic Quick Button
+                    GestureDetector(
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        partyProvider.toggleMute();
+                      },
+                      onLongPressStart: (_) {
+                        HapticFeedback.heavyImpact();
+                        partyProvider.setPushToTalkActive(true);
+                      },
+                      onLongPressEnd: (_) {
+                        HapticFeedback.lightImpact();
+                        partyProvider.setPushToTalkActive(false);
+                      },
+                      onLongPressCancel: () => partyProvider.setPushToTalkActive(false),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                        decoration: BoxDecoration(
+                          color: !partyProvider.isAudioMuted
+                              ? AppColors.success.withValues(alpha: 0.2)
+                              : AppColors.surfaceLight,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: !partyProvider.isAudioMuted ? AppColors.success : AppColors.glassBorder,
+                            width: 0.8,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              !partyProvider.isAudioMuted ? Icons.mic_rounded : Icons.mic_off_rounded,
+                              size: 13,
+                              color: !partyProvider.isAudioMuted ? AppColors.success : AppColors.danger,
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              !partyProvider.isAudioMuted ? "ON" : "OFF",
+                              style: TextStyle(
+                                color: !partyProvider.isAudioMuted ? AppColors.success : AppColors.textSecondary,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+
+                    // Speaker Button
+                    InkWell(
+                      onTap: () => AudioDeviceSelectorSheet.showAudioOutputSelector(context, partyProvider),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceLight,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: AppColors.glassBorder, width: 0.8),
+                        ),
+                        child: Icon(
+                          partyProvider.isSpeakerOn ? Icons.volume_up_rounded : Icons.phone_in_talk_rounded,
+                          size: 13,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+
+                    // Camera Toggle Button
+                    InkWell(
+                      onTap: () {
+                        partyProvider.toggleCamera();
+                        if (partyProvider.isVideoOff) {
+                          setState(() => _isCallPipVisible = true);
+                        }
+                      },
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          color: !partyProvider.isVideoOff
+                              ? AppColors.primary.withValues(alpha: 0.2)
+                              : AppColors.surfaceLight,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: !partyProvider.isVideoOff ? AppColors.primary : AppColors.glassBorder,
+                            width: 0.8,
+                          ),
+                        ),
+                        child: Icon(
+                          partyProvider.isVideoOff ? Icons.videocam_off_rounded : Icons.videocam_rounded,
+                          size: 13,
+                          color: partyProvider.isVideoOff ? AppColors.textMuted : AppColors.primary,
+                        ),
+                      ),
+                    ),
+
+                    // Pop-out Floating Call Box Button
+                    const SizedBox(width: 5),
+                    InkWell(
+                      onTap: () => setState(() => _isCallPipVisible = !_isCallPipVisible),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          color: _isCallPipVisible ? AppColors.primary.withValues(alpha: 0.2) : AppColors.surfaceLight,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: _isCallPipVisible ? AppColors.primary : AppColors.glassBorder,
+                            width: 0.8,
+                          ),
+                        ),
+                        child: Icon(
+                          Icons.picture_in_picture_alt_rounded,
+                          size: 13,
+                          color: _isCallPipVisible ? AppColors.primary : AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -882,7 +1135,7 @@ class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
           child: Padding(
             padding: EdgeInsets.symmetric(
               horizontal: 14,
-              vertical: isKeyboardOpen ? 2 : 6,
+              vertical: isKeyboardOpen ? 2 : 4,
             ),
             child: WatchPartyChatWidget(
               key: const ValueKey('party_live_chat_widget_main'),
@@ -1722,7 +1975,7 @@ class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
         radius: 34,
         backgroundColor: AppColors.primary.withValues(alpha: 0.8),
         backgroundImage: photoUrl.isNotEmpty ? CachedNetworkImageProvider(photoUrl) : null,
-        onBackgroundImageError: (_, _) {},
+        onBackgroundImageError: photoUrl.isNotEmpty ? (_, _) {} : null,
         child: photoUrl.isEmpty
             ? Text(
                 name.isNotEmpty ? name[0].toUpperCase() : 'U',
@@ -1779,88 +2032,139 @@ class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
     WatchPartyProvider provider,
     WatchPartyRoomModel room,
   ) {
+    final isMultiple = provider.totalParticipantsCount > 1;
+
     return AppBar(
       backgroundColor: Colors.transparent,
       elevation: 0,
-      leading: IconButton(
-        icon: const Icon(Icons.close_rounded, color: Colors.white),
-        onPressed: () => _showExitDialog(context, provider),
-      ),
-      title: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          InkWell(
-            onTap: () => WatchPartyInviteSheet.show(context, provider: provider, room: room),
+      centerTitle: true,
+      leadingWidth: 54,
+      leading: Padding(
+        padding: const EdgeInsets.only(left: 12),
+        child: Center(
+          child: InkWell(
+            onTap: () => _showExitDialog(context, provider),
             borderRadius: BorderRadius.circular(12),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              width: 38,
+              height: 38,
               decoration: BoxDecoration(
                 color: AppColors.surface,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.35)),
-              ),
-              child: Row(
-                children: [
-                  Text(
-                    'Code: ${room.roomCode}',
-                    style: TextStyle(
-                      color: AppColors.primaryLight,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                    ),
+                border: Border.all(color: AppColors.glassBorder),
+                boxShadow: [
+                  BoxShadow(
+                    color: ThemeProvider.isCurrentLight
+                        ? Colors.black.withValues(alpha: 0.05)
+                        : Colors.black.withValues(alpha: 0.25),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
                   ),
-                  const SizedBox(width: 5),
-                  Icon(Icons.share_rounded, color: AppColors.primaryLight, size: 13),
                 ],
               ),
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        if (!_isCallPipVisible)
-          IconButton(
-            icon: const Icon(Icons.phone_in_talk_rounded, color: Colors.tealAccent, size: 20),
-            tooltip: "Show Call Panel",
-            onPressed: () => setState(() => _isCallPipVisible = true),
-          ),
-
-        // Live Group Member Count Badge & Participants Sheet Opener
-        InkWell(
-          onTap: () => showWatchPartyParticipantsSheet(context, provider),
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            margin: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: provider.totalParticipantsCount > 1
-                  ? AppColors.success.withValues(alpha: 0.2)
-                  : Colors.amber.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: provider.totalParticipantsCount > 1 ? AppColors.success : Colors.amber,
-                width: 0.8,
+              child: Icon(
+                Icons.arrow_back_ios_new_rounded,
+                color: AppColors.textPrimary,
+                size: 16,
               ),
             ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.people_rounded,
-                  size: 13,
-                  color: provider.totalParticipantsCount > 1 ? AppColors.success : Colors.amber,
+          ),
+        ),
+      ),
+      title: InkWell(
+        onTap: () => WatchPartyInviteSheet.show(context, provider: provider, room: room),
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.glassBorder),
+            boxShadow: [
+              BoxShadow(
+                color: ThemeProvider.isCurrentLight
+                    ? Colors.black.withValues(alpha: 0.05)
+                    : Colors.black.withValues(alpha: 0.25),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.tag_rounded, color: AppColors.primary, size: 14),
+              const SizedBox(width: 4),
+              Text(
+                room.roomCode,
+                style: TextStyle(
+                  color: AppColors.textPrimary,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 13,
+                  letterSpacing: 1.2,
                 ),
-                const SizedBox(width: 4),
-                Text(
-                  provider.totalParticipantsCount > 1
-                      ? '${provider.totalParticipantsCount} Watching'
-                      : '1 (Waiting)',
-                  style: TextStyle(
-                    color: provider.totalParticipantsCount > 1 ? AppColors.success : Colors.amber,
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
+              ),
+              const SizedBox(width: 6),
+              Icon(Icons.share_rounded, color: AppColors.primary, size: 13),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        // Live Group Member Count Badge & Participants Sheet Opener
+        Padding(
+          padding: const EdgeInsets.only(right: 12),
+          child: Center(
+            child: InkWell(
+              onTap: () => showWatchPartyParticipantsSheet(context, provider),
+              borderRadius: BorderRadius.circular(14),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: isMultiple
+                      ? AppColors.success.withValues(alpha: 0.15)
+                      : (ThemeProvider.isCurrentLight
+                          ? const Color(0xFFFEF3C7)
+                          : const Color(0xFF78350F).withValues(alpha: 0.35)),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: isMultiple
+                        ? AppColors.success.withValues(alpha: 0.45)
+                        : (ThemeProvider.isCurrentLight
+                            ? const Color(0xFFF59E0B).withValues(alpha: 0.5)
+                            : const Color(0xFFF59E0B).withValues(alpha: 0.4)),
+                    width: 0.9,
                   ),
                 ),
-              ],
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: isMultiple
+                            ? AppColors.success
+                            : (ThemeProvider.isCurrentLight ? const Color(0xFFD97706) : const Color(0xFFFBBF24)),
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      isMultiple
+                          ? '${provider.totalParticipantsCount} Watching'
+                          : '1 (Waiting)',
+                      style: TextStyle(
+                        color: isMultiple
+                            ? (ThemeProvider.isCurrentLight ? const Color(0xFF16A34A) : AppColors.success)
+                            : (ThemeProvider.isCurrentLight ? const Color(0xFFB45309) : const Color(0xFFFBBF24)),
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),

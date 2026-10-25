@@ -1,0 +1,757 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+
+import '../models/plugin_model.dart';
+import '../models/hd_media_model.dart';
+import '../models/vegamovies_model.dart';
+import '../models/gaiaflix_model.dart';
+import '../models/kamababa_model.dart';
+import '../models/study_models.dart';
+import '../providers/auth_provider.dart';
+import '../providers/theme_provider.dart';
+import '../services/plugin_service.dart';
+import '../utils/constants.dart';
+import '../services/domain_resolver_service.dart';
+import '../utils/responsive_util.dart';
+import 'fast_network_image.dart';
+import 'in_app_notification.dart';
+import '../views/chat/widgets/direct_media_share_sheet.dart';
+import '../views/hd_movies/widgets/hd_episode_quality_sheet.dart';
+import '../views/plugins/gaiaflix/gaiaflix_detail_screen.dart';
+import '../views/plugins/vegamovies/vegamovies_detail_screen.dart';
+import '../views/plugins/hotpic/hotpic_album_detail_screen.dart';
+import '../views/plugins/kamababa/kamababa_detail_screen.dart';
+import '../views/study/batch_detail_screen.dart';
+import '../views/study/study_home_screen.dart';
+
+/// Modern Glassmorphic Card for Plugin Media Items in the Public Feed
+class PluginFeedCard extends StatefulWidget {
+  final PluginMediaItem item;
+  final PluginModel? plugin;
+  final bool inGrid;
+  final VoidCallback? onTap;
+
+  const PluginFeedCard({
+    super.key,
+    required this.item,
+    this.plugin,
+    this.inGrid = false,
+    this.onTap,
+  });
+
+  @override
+  State<PluginFeedCard> createState() => _PluginFeedCardState();
+}
+
+class _PluginFeedCardState extends State<PluginFeedCard> {
+  bool _isHovered = false;
+  bool _isSaving = false;
+
+  PluginMediaItem get item => widget.item;
+  PluginModel? get plugin => widget.plugin;
+
+  /// Returns tailored theme color based on plugin identity
+  Color get _pluginAccentColor {
+    final pId = item.pluginId.toLowerCase();
+    if (pId.contains('hdhub')) return const Color(0xFFE50914);
+    if (pId.contains('livetv') || pId.contains('iptv')) {
+      return const Color(0xFF10B981);
+    }
+    if (pId.contains('vegamovie')) return const Color(0xFF6366F1);
+    if (pId.contains('gaiaflix')) return const Color(0xFF8B5CF6);
+    if (pId.contains('hotpic')) return const Color(0xFFEC4899);
+    if (pId.contains('kamababa')) return const Color(0xFFFF6D00);
+    if (pId.contains('pwstudy') || pId.contains('study')) {
+      return const Color(0xFF3B82F6);
+    }
+    if (pId.contains('archive')) return const Color(0xFF0EA5E9);
+    if (pId.contains('dailymotion')) return const Color(0xFF0066DC);
+    return const Color(0xFF38BDF8);
+  }
+
+  IconData get _pluginIcon {
+    final pId = item.pluginId.toLowerCase();
+    if (pId.contains('hdhub')) return Icons.movie_filter_rounded;
+    if (pId.contains('livetv') || pId.contains('iptv')) {
+      return Icons.live_tv_rounded;
+    }
+    if (pId.contains('vegamovie')) return Icons.hd_rounded;
+    if (pId.contains('gaiaflix')) return Icons.video_library_rounded;
+    if (pId.contains('hotpic')) return Icons.photo_library_rounded;
+    if (pId.contains('kamababa')) return Icons.play_circle_fill_rounded;
+    if (pId.contains('pwstudy') || pId.contains('study')) {
+      return Icons.school_rounded;
+    }
+    if (pId.contains('archive')) return Icons.public_rounded;
+    return Icons.extension_rounded;
+  }
+
+  String get _pluginDisplayName {
+    if (plugin != null) return plugin!.cleanDisplayName;
+    final pId = item.pluginId.toLowerCase();
+    if (pId.contains('hdhub')) return 'HDHub4u';
+    if (pId.contains('livetv') || pId.contains('iptv')) return 'Live TV';
+    if (pId.contains('vegamovie')) return 'VegaMovies';
+    if (pId.contains('gaiaflix')) return 'GaiaFlix';
+    if (pId.contains('hotpic')) return 'HotPic';
+    if (pId.contains('kamababa')) return 'KamaBaba';
+    if (pId.contains('pwstudy')) return 'PW Study';
+    if (pId.contains('archive')) return 'Archive.org';
+    if (pId.contains('dailymotion')) return 'Dailymotion';
+    return 'Plugin';
+  }
+
+  void _handleTap(BuildContext context) {
+    HapticFeedback.lightImpact();
+    if (widget.onTap != null) {
+      widget.onTap!();
+      return;
+    }
+
+    final pId = item.pluginId.toLowerCase();
+
+    // 1. HDHub4u -> Show Episode & Quality Selection Sheet
+    if (pId.contains('hdhub') || item.extra.containsKey('hdMediaItem')) {
+      final hdJson = item.extra['hdMediaItem'];
+      final hdItem = hdJson is Map<String, dynamic>
+          ? HdMediaItem.fromJson(hdJson)
+          : HdMediaItem(
+              id: item.id.replaceFirst('hd_', ''),
+              title: item.title,
+              posterUrl: item.thumbnailUrl,
+              postUrl: item.originalUrl,
+              category: item.category,
+            );
+      HdEpisodeQualitySheet.show(context, hdItem);
+      return;
+    }
+
+    // 2. VegaMovies -> Detail Screen
+    if (pId.contains('vegamovie')) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => VegaMovieDetailScreen(
+            movie: VegaMovieItem(
+              id: item.id,
+              title: item.title,
+              url: item.originalUrl,
+              posterUrl: item.thumbnailUrl,
+              category: item.category,
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+
+    // 3. GaiaFlix -> Detail Screen
+    if (pId.contains('gaiaflix')) {
+      final rawId = int.tryParse(item.id.replaceFirst('gaia_', '')) ?? 0;
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => GaiaFlixDetailScreen(
+            item: GaiaFlixItem(
+              id: rawId,
+              title: item.title,
+              posterPath: item.thumbnailUrl,
+              mediaType:
+                  (item.category.toLowerCase().contains('series') ||
+                      item.category.toLowerCase().contains('tv'))
+                  ? 'tv'
+                  : 'movie',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+
+    // 4. HotPic -> Album Detail Screen
+    if (pId.contains('hotpic')) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => HotPicAlbumDetailScreen(
+            albumUrlOrId: item.originalUrl,
+            initialTitle: item.title,
+            initialCoverUrl: item.thumbnailUrl,
+          ),
+        ),
+      );
+      return;
+    }
+
+    // 5. KamaBaba -> Detail Screen or Play
+    if (pId.contains('kamababa')) {
+      final kbVideo = KamaBabaVideoItem(
+        id: item.id.replaceFirst('kb_', ''),
+        title: item.title,
+        url: item.originalUrl,
+        posterUrl: item.thumbnailUrl,
+        duration: item.duration,
+        directStreamUrl: item.streamUrl ?? '',
+        categories: item.category.isNotEmpty ? [item.category] : const [],
+      );
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => KamaBabaDetailScreen(video: kbVideo)),
+      );
+      return;
+    }
+
+    // 6. PW Study Courses
+    if (pId.contains('pwstudy') || pId.contains('study')) {
+      if (item.extra.containsKey('batch')) {
+        final batch = StudyBatch.fromJson(
+          Map<String, dynamic>.from(item.extra['batch']),
+        );
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => BatchDetailScreen(batch: batch)),
+        );
+      } else {
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const StudyHomeScreen()),
+        );
+      }
+      return;
+    }
+
+    // 7. Live TV India / Archive.org / Direct Stream
+    PluginService.instance.playMediaItem(context, item, plugin: plugin);
+  }
+
+  Future<void> _handleSaveToLibrary(BuildContext context) async {
+    if (_isSaving) return;
+    setState(() => _isSaving = true);
+    HapticFeedback.mediumImpact();
+    try {
+      final success = await PluginService.instance.saveMediaItemToDatabase(
+        context,
+        item,
+        plugin: plugin,
+      );
+      if (context.mounted && !success) {
+        InAppNotification.show(
+          context,
+          title: "Save Failed",
+          message: "Could not save to library. Check internet connection.",
+          type: NotificationType.error,
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        InAppNotification.show(
+          context,
+          title: "Error",
+          message: e.toString(),
+          type: NotificationType.error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  void _handleShareToChat(BuildContext context) {
+    HapticFeedback.selectionClick();
+    final authUser = context.read<AuthProvider>().userModel;
+    final link = item.toLinkModel(authUser.uid);
+    DirectMediaShareSheet.showForLink(context, link);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.watch<ThemeProvider>();
+    final isDesktop = ResponsiveUtil.isDesktop(context);
+    final inGrid = widget.inGrid || isDesktop;
+    final accent = _pluginAccentColor;
+    final isLiveTv =
+        item.pluginId.toLowerCase().contains('livetv') ||
+        item.pluginId.toLowerCase().contains('iptv');
+
+    final displayImageUrl = DomainResolverService.isHotPicUrl(item.thumbnailUrl)
+        ? DomainResolverService.buildHotPicFullUrl(item.thumbnailUrl)
+        : item.thumbnailUrl;
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() => _isHovered = false),
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: () => _handleTap(context),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          margin: EdgeInsets.only(bottom: inGrid ? 0 : 16),
+          decoration: BoxDecoration(
+            color: theme.cardBgColor,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: _isHovered
+                  ? accent.withValues(alpha: 0.85)
+                  : theme.glassBorderColor.withValues(alpha: 0.55),
+              width: _isHovered ? 1.4 : 1.0,
+            ),
+            boxShadow: [
+              if (_isHovered)
+                BoxShadow(
+                  color: accent.withValues(alpha: 0.28),
+                  blurRadius: 18,
+                  spreadRadius: 1,
+                  offset: const Offset(0, 4),
+                )
+              else
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.35),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+            ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: inGrid
+              ? _buildGridContent(
+                  context,
+                  theme,
+                  accent,
+                  displayImageUrl,
+                  isLiveTv,
+                )
+              : _buildListContent(
+                  context,
+                  theme,
+                  accent,
+                  displayImageUrl,
+                  isLiveTv,
+                ),
+        ),
+      ),
+    );
+  }
+
+  // ── Grid Layout (Desktop & Tablets) ─────────────────────────────────────────
+  Widget _buildGridContent(
+    BuildContext context,
+    ThemeProvider theme,
+    Color accent,
+    String imageUrl,
+    bool isLiveTv,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // 1. Thumbnail Area with Badges
+        Expanded(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _buildImage(imageUrl, isLiveTv),
+              _buildGradientOverlay(),
+              _buildTopBadges(accent),
+              _buildBottomBadge(accent, isLiveTv),
+              _buildPlayBadge(accent, isLiveTv),
+            ],
+          ),
+        ),
+
+        // 2. Information & Actions Footer
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                item.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: AppColors.textPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  height: 1.25,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      item.description.isNotEmpty
+                          ? item.description
+                          : (item.category.isNotEmpty
+                                ? item.category
+                                : _pluginDisplayName),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  _buildQuickActionButtons(context, accent),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ── List Layout (Mobile Single Column) ──────────────────────────────────────
+  Widget _buildListContent(
+    BuildContext context,
+    ThemeProvider theme,
+    Color accent,
+    String imageUrl,
+    bool isLiveTv,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // 1. 16:9 Aspect Ratio Media Thumbnail
+        AspectRatio(
+          aspectRatio: 16 / 9,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _buildImage(imageUrl, isLiveTv),
+              _buildGradientOverlay(),
+              _buildTopBadges(accent),
+              _buildBottomBadge(accent, isLiveTv),
+              _buildPlayBadge(accent, isLiveTv),
+            ],
+          ),
+        ),
+
+        // 2. Card Details
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: AppColors.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            height: 1.3,
+                          ),
+                        ),
+                        if (item.description.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            item.description,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: AppColors.textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _buildQuickActionButtons(context, accent),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ── Sub-Components ─────────────────────────────────────────────────────────
+
+  Widget _buildImage(String imageUrl, bool isLiveTv) {
+    if (imageUrl.isEmpty) {
+      return Container(
+        color: const Color(0xFF1E293B),
+        child: Center(
+          child: Icon(_pluginIcon, size: 40, color: Colors.white24),
+        ),
+      );
+    }
+    return FastNetworkImage(
+      imageUrl: imageUrl,
+      fit: BoxFit.contain,
+      showFullWithBlur: true,
+      memCacheWidth: 400,
+    );
+  }
+
+  Widget _buildGradientOverlay() {
+    return Positioned.fill(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [
+              Colors.black.withValues(alpha: 0.55),
+              Colors.transparent,
+              Colors.black.withValues(alpha: 0.7),
+            ],
+            stops: const [0.0, 0.45, 1.0],
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTopBadges(Color accent) {
+    return Positioned(
+      top: 8,
+      left: 8,
+      right: 8,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          // Plugin Source Badge Pill
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.75),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: accent.withValues(alpha: 0.8),
+                  width: 1.1,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: accent.withValues(alpha: 0.35),
+                    blurRadius: 6,
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(_pluginIcon, color: accent, size: 12),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      _pluginDisplayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.3,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          // Category Tag Badge
+          if (item.category.isNotEmpty && item.category != 'All')
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3.5),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.white24, width: 0.8),
+              ),
+              child: Text(
+                item.category,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBottomBadge(Color accent, bool isLiveTv) {
+    if (isLiveTv) {
+      return Positioned(
+        bottom: 8,
+        right: 8,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+          decoration: BoxDecoration(
+            color: const Color(0xFFEF4444),
+            borderRadius: BorderRadius.circular(8),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFFEF4444).withValues(alpha: 0.5),
+                blurRadius: 8,
+              ),
+            ],
+          ),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.circle, color: Colors.white, size: 7),
+              SizedBox(width: 4),
+              Text(
+                "LIVE",
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (item.duration.isNotEmpty) {
+      return Positioned(
+        bottom: 8,
+        right: 8,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.8),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: Colors.white24, width: 0.6),
+          ),
+          child: Text(
+            item.duration,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return const SizedBox.shrink();
+  }
+
+  Widget _buildPlayBadge(Color accent, bool isLiveTv) {
+    return Positioned(
+      bottom: 8,
+      left: 8,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 7.5, vertical: 3.5),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: _isHovered ? 0.90 : 0.75),
+          borderRadius: BorderRadius.circular(7),
+          border: Border.all(
+            color: _isHovered
+                ? accent.withValues(alpha: 0.9)
+                : Colors.white.withValues(alpha: 0.25),
+            width: 0.8,
+          ),
+          boxShadow: const [
+            BoxShadow(
+              color: Colors.black45,
+              blurRadius: 4,
+              offset: Offset(0, 1),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.play_arrow_rounded, color: accent, size: 13),
+            const SizedBox(width: 3),
+            Text(
+              isLiveTv ? "WATCH" : "PLAY",
+              style: TextStyle(
+                color: _isHovered ? accent : Colors.white,
+                fontSize: 9.5,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQuickActionButtons(BuildContext context, Color accent) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Quick Play Icon Button
+        InkWell(
+          onTap: () => _handleTap(context),
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            padding: const EdgeInsets.all(5),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: accent.withValues(alpha: 0.35),
+                width: 0.8,
+              ),
+            ),
+            child: Icon(Icons.play_arrow_rounded, size: 17, color: accent),
+          ),
+        ),
+        const SizedBox(width: 4),
+        // Share to Chat
+        InkWell(
+          onTap: () => _handleShareToChat(context),
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.all(5),
+            child: Icon(
+              Icons.send_rounded,
+              size: 17,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ),
+        // Save to User Database
+        InkWell(
+          onTap: () => _handleSaveToLibrary(context),
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.all(5),
+            child: _isSaving
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Icon(Icons.bookmark_add_outlined, size: 18, color: accent),
+          ),
+        ),
+      ],
+    );
+  }
+}

@@ -10,23 +10,41 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../../models/user_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/direct_chat_provider.dart';
+import '../../../services/direct_chat_service.dart';
 import '../../../utils/constants.dart';
 import '../direct_chat_screen.dart';
 
 class ChatQrConnectSheet extends StatefulWidget {
   final int initialTabIndex; // 0: My QR, 1: Scan QR
+  final UserModel? targetUser;
+  final String? targetConnectCode;
+  final String? targetUsername;
 
   const ChatQrConnectSheet({
     super.key,
     this.initialTabIndex = 0,
+    this.targetUser,
+    this.targetConnectCode,
+    this.targetUsername,
   });
 
-  static Future<void> show(BuildContext context, {int initialTabIndex = 0}) {
+  static Future<void> show(
+    BuildContext context, {
+    int initialTabIndex = 0,
+    UserModel? targetUser,
+    String? targetConnectCode,
+    String? targetUsername,
+  }) {
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => ChatQrConnectSheet(initialTabIndex: initialTabIndex),
+      builder: (ctx) => ChatQrConnectSheet(
+        initialTabIndex: initialTabIndex,
+        targetUser: targetUser,
+        targetConnectCode: targetConnectCode,
+        targetUsername: targetUsername,
+      ),
     );
   }
 
@@ -36,10 +54,11 @@ class ChatQrConnectSheet extends StatefulWidget {
 
 class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
     with TickerProviderStateMixin {
-  late TabController _tabController;
+  TabController? _tabController;
   final TextEditingController _manualPinController = TextEditingController();
   MobileScannerController? _scannerController;
 
+  String? _targetCode;
   bool _isConnecting = false;
   bool _hasScanned = false;
   bool _isTorchOn = false;
@@ -51,15 +70,42 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
   bool get isCameraSupported =>
       !kIsWeb && (Platform.isAndroid || Platform.isIOS || Platform.isMacOS);
 
+  bool get _isViewingOtherUser => widget.targetUser != null;
+
   @override
   void initState() {
     super.initState();
-    _isScannerActive = widget.initialTabIndex == 1;
-    _tabController = TabController(
-      length: 2,
-      vsync: this,
-      initialIndex: widget.initialTabIndex,
-    );
+
+    // Fast deterministic fallback derived from UID hash so code is immediately available
+    if (widget.targetUser != null) {
+      if (widget.targetConnectCode != null && widget.targetConnectCode!.isNotEmpty) {
+        _targetCode = widget.targetConnectCode;
+      } else {
+        final hash = widget.targetUser!.uid.hashCode.abs();
+        _targetCode = (100000 + (hash % 900000)).toString();
+        // Fetch or register official code on Cloudflare / Relay
+        DirectChatService.instance
+            .getOrGenerateUserConnectCode(widget.targetUser!)
+            .then((code) {
+          if (mounted && code.isNotEmpty && code != _targetCode) {
+            setState(() {
+              _targetCode = code;
+            });
+          }
+        });
+      }
+    }
+
+    _isScannerActive = !_isViewingOtherUser && widget.initialTabIndex == 1;
+
+    if (!_isViewingOtherUser) {
+      _tabController = TabController(
+        length: 2,
+        vsync: this,
+        initialIndex: widget.initialTabIndex,
+      );
+      _tabController?.addListener(_handleTabChange);
+    }
 
     _laserAnimController = AnimationController(
       vsync: this,
@@ -73,18 +119,16 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
     if (_isScannerActive && isCameraSupported) {
       // Delay camera init slightly after modal slide-in transition finishes for ultra-smooth 60fps
       Future.delayed(const Duration(milliseconds: 300), () {
-        if (mounted && _tabController.index == 1) {
+        if (mounted && _tabController?.index == 1) {
           _startCamera();
         }
       });
     }
-
-    _tabController.addListener(_handleTabChange);
   }
 
   void _handleTabChange() {
-    if (!mounted) return;
-    if (_tabController.index == 1) {
+    if (!mounted || _tabController == null) return;
+    if (_tabController!.index == 1) {
       if (!_isScannerActive) {
         setState(() {
           _isScannerActive = true;
@@ -134,12 +178,12 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
 
   @override
   void dispose() {
-    _tabController.removeListener(_handleTabChange);
+    _tabController?.removeListener(_handleTabChange);
     _laserAnimController.dispose();
     try {
       _scannerController?.dispose();
     } catch (_) {}
-    _tabController.dispose();
+    _tabController?.dispose();
     _manualPinController.dispose();
     super.dispose();
   }
@@ -279,16 +323,27 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final chatProvider = context.watch<DirectChatProvider>();
-    final user = auth.userModel;
-    final myCode = chatProvider.userConnectCode.isNotEmpty
-        ? chatProvider.userConnectCode
-        : user.uid.length >= 6
-            ? user.uid.substring(0, 6).toUpperCase()
-            : user.uid;
+    final currentUser = auth.userModel;
+
+    final isTarget = widget.targetUser != null && widget.targetUser!.uid != currentUser.uid;
+    final displayUser = isTarget ? widget.targetUser! : currentUser;
+
+    final displayCode = isTarget
+        ? (_targetCode ??
+            (widget.targetUser!.uid.length >= 6
+                ? widget.targetUser!.uid.substring(0, 6).toUpperCase()
+                : widget.targetUser!.uid))
+        : (chatProvider.userConnectCode.isNotEmpty
+            ? chatProvider.userConnectCode
+            : (currentUser.uid.length >= 6
+                ? currentUser.uid.substring(0, 6).toUpperCase()
+                : currentUser.uid));
 
     final keyboardHeight = MediaQuery.of(context).viewInsets.bottom;
     final screenHeight = MediaQuery.of(context).size.height;
-    final sheetHeight = (screenHeight * 0.82).clamp(520.0, 720.0);
+    final sheetHeight = isTarget
+        ? (screenHeight * 0.78).clamp(510.0, 680.0)
+        : (screenHeight * 0.82).clamp(520.0, 720.0);
 
     return Container(
       height: sheetHeight + (keyboardHeight > 0 ? keyboardHeight * 0.4 : 0),
@@ -341,7 +396,9 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        "Add & Connect Friends",
+                        isTarget
+                            ? "${displayUser.displayName}'s QR Code"
+                            : "Add & Connect Friends",
                         style: TextStyle(
                           color: AppColors.textPrimary,
                           fontSize: 17,
@@ -350,7 +407,9 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
                         ),
                       ),
                       Text(
-                        "Scan QR code or enter 6-digit PIN",
+                        isTarget
+                            ? "Scan QR code or enter 6-digit PIN to connect"
+                            : "Scan QR code or enter 6-digit PIN",
                         style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
                       ),
                     ],
@@ -366,69 +425,86 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
           ),
           const SizedBox(height: 14),
 
-          // Glassy Tab Bar
-          Container(
-            margin: const EdgeInsets.symmetric(horizontal: 20),
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceLight,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.glassBorder),
-            ),
-            child: TabBar(
-              controller: _tabController,
-              indicatorSize: TabBarIndicatorSize.tab,
-              dividerColor: Colors.transparent,
-              indicator: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF6366F1), Color(0xFF4F46E5)],
+          if (!isTarget && _tabController != null) ...[
+            // Glassy Tab Bar for Self / General Connect
+            Container(
+              margin: const EdgeInsets.symmetric(horizontal: 20),
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceLight,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.glassBorder),
+              ),
+              child: TabBar(
+                controller: _tabController!,
+                indicatorSize: TabBarIndicatorSize.tab,
+                dividerColor: Colors.transparent,
+                indicator: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF6366F1), Color(0xFF4F46E5)],
+                  ),
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF6366F1).withValues(alpha: 0.35),
+                      blurRadius: 10,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
                 ),
-                borderRadius: BorderRadius.circular(12),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFF6366F1).withValues(alpha: 0.35),
-                    blurRadius: 10,
-                    offset: const Offset(0, 3),
+                labelColor: Colors.white,
+                unselectedLabelColor: AppColors.textSecondary,
+                labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
+                tabs: const [
+                  Tab(
+                    iconMargin: EdgeInsets.only(bottom: 2),
+                    icon: Icon(Icons.qr_code_2_rounded, size: 18),
+                    text: "My QR Code",
+                  ),
+                  Tab(
+                    iconMargin: EdgeInsets.only(bottom: 2),
+                    icon: Icon(Icons.camera_alt_rounded, size: 18),
+                    text: "Scan Friend's QR",
                   ),
                 ],
               ),
-              labelColor: Colors.white,
-              unselectedLabelColor: AppColors.textSecondary,
-              labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
-              tabs: const [
-                Tab(
-                  iconMargin: EdgeInsets.only(bottom: 2),
-                  icon: Icon(Icons.qr_code_2_rounded, size: 18),
-                  text: "My QR Code",
-                ),
-                Tab(
-                  iconMargin: EdgeInsets.only(bottom: 2),
-                  icon: Icon(Icons.camera_alt_rounded, size: 18),
-                  text: "Scan Friend's QR",
-                ),
-              ],
             ),
-          ),
-          const SizedBox(height: 12),
+            const SizedBox(height: 12),
 
-          // Tab Views
-          Expanded(
-            child: TabBarView(
-              controller: _tabController,
-              children: [
-                _buildMyQrTab(user, myCode),
-                _buildScanQrTab(),
-              ],
+            // Tab Views
+            Expanded(
+              child: TabBarView(
+                controller: _tabController!,
+                children: [
+                  _buildMyQrTab(displayUser, displayCode, isSelf: true),
+                  _buildScanQrTab(),
+                ],
+              ),
             ),
-          ),
+          ] else ...[
+            // Directly show the target user's QR view
+            Expanded(
+              child: _buildMyQrTab(
+                displayUser,
+                displayCode,
+                isSelf: false,
+                username: widget.targetUsername,
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
 
-  /// 📱 Tab 1: My QR Code Display
-  Widget _buildMyQrTab(UserModel user, String myCode) {
+  /// 📱 Tab 1: QR Code Display
+  Widget _buildMyQrTab(
+    UserModel user,
+    String myCode, {
+    required bool isSelf,
+    String? username,
+  }) {
     final qrData = _generateQrPayload(user, myCode);
 
     return SingleChildScrollView(
@@ -473,7 +549,7 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            user.displayName.isNotEmpty ? user.displayName : "HeyEV User",
+                            user.displayName.isNotEmpty ? user.displayName : (isSelf ? "HeyEV User" : "User"),
                             style: TextStyle(
                               color: AppColors.textPrimary,
                               fontSize: 16,
@@ -482,6 +558,17 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
+                          if (username != null && username.isNotEmpty) ...[
+                            const SizedBox(height: 1),
+                            Text(
+                              username,
+                              style: const TextStyle(
+                                color: Color(0xFF0284C7),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 2),
                           Row(
                             children: [
@@ -494,9 +581,9 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
                                 ),
                               ),
                               const SizedBox(width: 5),
-                              const Text(
-                                "Ready to Connect",
-                                style: TextStyle(color: Color(0xFF10B981), fontSize: 11, fontWeight: FontWeight.w600),
+                              Text(
+                                isSelf ? "Ready to Connect" : "Scan to Connect",
+                                style: const TextStyle(color: Color(0xFF10B981), fontSize: 11, fontWeight: FontWeight.w600),
                               ),
                             ],
                           ),
@@ -553,7 +640,7 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            "YOUR CONNECT PIN",
+                            isSelf ? "YOUR CONNECT PIN" : "CONNECT PIN",
                             style: TextStyle(
                               color: AppColors.textMuted,
                               fontSize: 9.5,
@@ -581,7 +668,12 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                           elevation: 0,
                         ),
-                        onPressed: () => _copyToClipboard(myCode, "Connect PIN #$myCode copied!"),
+                        onPressed: () => _copyToClipboard(
+                          myCode,
+                          isSelf
+                              ? "Connect PIN #$myCode copied!"
+                              : "${user.displayName}'s PIN #$myCode copied!",
+                        ),
                         icon: const Icon(Icons.copy_rounded, size: 14),
                         label: const Text(
                           "Copy PIN",
@@ -589,6 +681,26 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
                         ),
                       ),
                     ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+
+                // Copy Connect Link
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.primary,
+                      side: BorderSide(color: AppColors.primary.withValues(alpha: 0.4)),
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    onPressed: () => _copyToClipboard(qrData, "Connect link copied to clipboard!"),
+                    icon: const Icon(Icons.link_rounded, size: 16),
+                    label: const Text(
+                      "Copy Connect Link",
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
                   ),
                 ),
               ],
@@ -610,7 +722,9 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    "Have your friend scan this QR code or share your 6-digit PIN to connect directly.",
+                    isSelf
+                        ? "Have your friend scan this QR code or share your 6-digit PIN to connect directly."
+                        : "Have your friend scan this QR code or share ${user.displayName}'s 6-digit PIN to connect directly.",
                     style: TextStyle(color: AppColors.textSecondary, fontSize: 11.5, height: 1.3),
                   ),
                 ),

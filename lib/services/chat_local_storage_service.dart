@@ -35,8 +35,11 @@ class ChatLocalStorageService {
 
   /// Trigger Android MediaScanner so file appears instantly in Phone Gallery
   static void scanFileForGallery(String path) {
+    if (!Platform.isAndroid) return;
     try {
-      _mediaScannerChannel.invokeMethod('scanFile', {'path': path});
+      _mediaScannerChannel
+          .invokeMethod('scanFile', {'path': path})
+          .catchError((_) => null);
     } catch (_) {}
   }
 
@@ -176,6 +179,27 @@ class ChatLocalStorageService {
 
       // Deduplicate messages by id preserving the most updated instance
       final Map<String, DirectChatMessageModel> uniqueMap = {};
+
+      // Preserve existing messages on disk so background isolate writes (e.g. quick replies) are never lost
+      if (await file.exists()) {
+        try {
+          final content = await file.readAsString();
+          if (content.trim().isNotEmpty) {
+            final List<dynamic> diskList = jsonDecode(content);
+            for (final item in diskList) {
+              final m = DirectChatMessageModel.fromMap(
+                Map<String, dynamic>.from(item),
+                item['id'] ?? '',
+              );
+              if (m.id.isNotEmpty) {
+                uniqueMap[m.id] = m;
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      // Overlay incoming messages
       for (final m in messages) {
         if (m.id.isNotEmpty) {
           uniqueMap[m.id] = m;
@@ -252,18 +276,22 @@ class ChatLocalStorageService {
       final cacheDir = await _messagesCacheDir;
       final file = File(p.join(cacheDir.path, 'chat_connections.json'));
 
-      // Deduplicate by canonical connectionId
+      // Deduplicate by canonical connectionId and filter out invalid self-connections
       final Map<String, DirectConnectionModel> uniqueMap = {};
       for (final c in connections) {
-        final key = DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id);
+        if (c.user1Id.isNotEmpty && c.user1Id == c.user2Id) continue;
+        final key = (c.user1Id.isNotEmpty && c.user2Id.isNotEmpty)
+            ? DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id)
+            : DirectConnectionModel.canonicalize(c.connectionId);
+        if (key.isEmpty) continue;
         if (!uniqueMap.containsKey(key)) {
-          uniqueMap[key] = c;
+          uniqueMap[key] = c.copyWith(connectionId: key);
         } else {
           final existing = uniqueMap[key]!;
           if (c.isConnected && !existing.isConnected) {
-            uniqueMap[key] = c;
+            uniqueMap[key] = c.copyWith(connectionId: key);
           } else if (c.lastMessageTime.isAfter(existing.lastMessageTime)) {
-            uniqueMap[key] = c;
+            uniqueMap[key] = c.copyWith(connectionId: key);
           }
         }
       }
@@ -295,25 +323,29 @@ class ChatLocalStorageService {
                 ))
             .toList();
 
-        // Auto-deduplicate on load
+        // Auto-deduplicate on load and discard invalid self-connections
         final Map<String, DirectConnectionModel> uniqueMap = {};
         for (final c in rawList) {
-          final key = DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id);
+          if (c.user1Id.isNotEmpty && c.user1Id == c.user2Id) continue;
+          final key = (c.user1Id.isNotEmpty && c.user2Id.isNotEmpty)
+              ? DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id)
+              : DirectConnectionModel.canonicalize(c.connectionId);
+          if (key.isEmpty) continue;
           if (!uniqueMap.containsKey(key)) {
-            uniqueMap[key] = c;
+            uniqueMap[key] = c.copyWith(connectionId: key);
           } else {
             final existing = uniqueMap[key]!;
             if (c.isConnected && !existing.isConnected) {
-              uniqueMap[key] = c;
+              uniqueMap[key] = c.copyWith(connectionId: key);
             } else if (c.lastMessageTime.isAfter(existing.lastMessageTime)) {
-              uniqueMap[key] = c;
+              uniqueMap[key] = c.copyWith(connectionId: key);
             }
           }
         }
         final result = uniqueMap.values.toList();
         result.sort((a, b) => b.lastMessageTime.compareTo(a.lastMessageTime));
 
-        // If duplicates were found and cleaned, overwrite cache with cleaned data
+        // If duplicates or self-connections were found and cleaned, overwrite cache with cleaned data
         if (result.length != rawList.length) {
           final jsonClean = result.map((c) => c.toMap()).toList();
           await file.writeAsString(jsonEncode(jsonClean));

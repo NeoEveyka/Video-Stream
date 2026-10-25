@@ -6,6 +6,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 import '../../../models/watch_party_room_model.dart';
 import '../../../providers/watch_party_provider.dart';
+import '../../../providers/theme_provider.dart';
 import '../../../utils/constants.dart';
 import '../../../services/playback_settings_service.dart';
 import 'floating_reactions_widget.dart';
@@ -183,12 +184,14 @@ class _SyncVideoPlayerWidgetState extends State<SyncVideoPlayerWidget> {
       decoration: BoxDecoration(
         color: Colors.black,
         borderRadius: BorderRadius.circular(widget.isFullscreen ? 0 : 20),
-        border: widget.isFullscreen ? null : Border.all(color: Colors.white.withValues(alpha: 0.1)),
+        border: widget.isFullscreen ? null : Border.all(color: AppColors.glassBorder),
         boxShadow: widget.isFullscreen
             ? null
             : [
                 BoxShadow(
-                  color: AppColors.primary.withValues(alpha: 0.2),
+                  color: ThemeProvider.isCurrentLight
+                      ? Colors.black.withValues(alpha: 0.1)
+                      : AppColors.primary.withValues(alpha: 0.2),
                   blurRadius: 20,
                   offset: const Offset(0, 4),
                 ),
@@ -452,7 +455,11 @@ class _SyncVideoPlayerWidgetState extends State<SyncVideoPlayerWidget> {
                   const SizedBox(height: 8),
                   Text(
                     'Syncing stream...',
-                    style: TextStyle(color: AppColors.textMuted, fontSize: 11),
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ],
               ],

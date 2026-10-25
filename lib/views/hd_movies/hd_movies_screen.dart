@@ -744,7 +744,8 @@ class _HdMoviesScreenState extends State<HdMoviesScreen> {
                           borderRadius: BorderRadius.circular(14),
                           child: FastNetworkImage(
                             imageUrl: item.posterUrl,
-                            fit: BoxFit.cover,
+                            fit: BoxFit.contain,
+                            showFullWithBlur: true,
                           ),
                         ),
                       ),
@@ -1171,7 +1172,8 @@ class _HdMovieCardState extends State<_HdMovieCard> {
                     children: [
                       FastNetworkImage(
                         imageUrl: item.posterUrl,
-                        fit: BoxFit.cover,
+                        fit: BoxFit.contain,
+                        showFullWithBlur: true,
                       ),
                       // Hover Play overlay on PC
                       AnimatedOpacity(

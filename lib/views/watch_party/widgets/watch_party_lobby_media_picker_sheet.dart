@@ -18,11 +18,17 @@ class WatchPartySelectedMedia {
   final String url;
   final String title;
   final String? thumbnailUrl;
+  final String? duration;
+  final String? category;
+  final String? description;
 
   const WatchPartySelectedMedia({
     required this.url,
     required this.title,
     this.thumbnailUrl,
+    this.duration,
+    this.category,
+    this.description,
   });
 }
 
@@ -95,13 +101,23 @@ class _WatchPartyLobbyMediaPickerSheetState extends State<WatchPartyLobbyMediaPi
     super.dispose();
   }
 
-  void _returnSelection(String url, String title, {String? thumbnailUrl}) {
+  void _returnSelection(
+    String url,
+    String title, {
+    String? thumbnailUrl,
+    String? category,
+    String? duration,
+    String? description,
+  }) {
     HapticFeedback.mediumImpact();
     Navigator.of(context).pop(
       WatchPartySelectedMedia(
         url: url.trim(),
         title: title.trim(),
         thumbnailUrl: thumbnailUrl,
+        category: category,
+        duration: duration,
+        description: description,
       ),
     );
   }

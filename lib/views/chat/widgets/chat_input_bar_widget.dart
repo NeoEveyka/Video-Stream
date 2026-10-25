@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../services/voice_recorder_service.dart';
 import '../../../services/chat_theme_service.dart';
+import '../../../models/direct_chat_message_model.dart';
 import 'chat_attachment_picker_sheet.dart';
+import 'chat_reply_preview_bar.dart';
 
 class ChatInputBarWidget extends StatefulWidget {
   final TextEditingController controller;
@@ -16,8 +18,11 @@ class ChatInputBarWidget extends StatefulWidget {
   final bool isEmojiPickerOpen;
   final VoidCallback? onToggleEmojiPicker;
   final VoidCallback? onWatchTogether;
-  final Function(List<String> paths, String caption)? onSendMediaBatch;
+  final Function(List<String> paths, String caption, {int? ephemeralViewSeconds})? onSendMediaBatch;
   final Function(KeyboardInsertedContent content)? onContentInserted;
+  final DirectChatMessageModel? replyMessage;
+  final VoidCallback? onCancelReply;
+  final VoidCallback? onTapReply;
 
   const ChatInputBarWidget({
     super.key,
@@ -33,6 +38,9 @@ class ChatInputBarWidget extends StatefulWidget {
     this.onWatchTogether,
     this.onSendMediaBatch,
     this.onContentInserted,
+    this.replyMessage,
+    this.onCancelReply,
+    this.onTapReply,
   });
 
   @override
@@ -538,190 +546,198 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
     );
   }
 
-  /// 💬 Normal Typing Bar Island (Responsive on Phone & PC)
+  /// 💬 Normal Typing Bar Island matching Screenshot 2
   Widget _buildNormalInputBar(ChatThemeModel theme) {
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final isDesktop = screenWidth >= 700;
-
     return Container(
-      constraints: const BoxConstraints(minHeight: 48, maxHeight: 120),
-      decoration: BoxDecoration(
-        color: theme.podBackground,
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(
-          color: theme.podBorder,
-          width: 0.8,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: theme.isLight
-                ? const Color(0x140A1128)
-                : Colors.black.withValues(alpha: 0.3),
-            blurRadius: 12,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          // 1. Emoji Smile Button (Telegram left)
+          // 1. Plus (+) Attachment Button on left
           Padding(
             padding: const EdgeInsets.only(bottom: 2),
-            child: IconButton(
-              icon: Icon(
-                widget.isEmojiPickerOpen
-                    ? Icons.keyboard_alt_outlined
-                    : Icons.sentiment_satisfied_alt_outlined,
-                color: theme.textSecondary,
-                size: 24,
+            child: Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: theme.isLight ? Colors.transparent : theme.podBackground,
+                border: Border.all(
+                  color: theme.isLight ? const Color(0xFFD1D5DB) : theme.podBorder,
+                  width: 1.2,
+                ),
               ),
-              onPressed: () {
-                HapticFeedback.lightImpact();
-                widget.onToggleEmojiPicker?.call();
-              },
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(21),
+                  onTap: () => _showAttachmentSheet(context),
+                  child: Center(
+                    child: Icon(
+                      Icons.add_rounded,
+                      color: theme.isLight ? const Color(0xFF111827) : Colors.white,
+                      size: 24,
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
+          const SizedBox(width: 8),
 
-          // 2. Message Text Input Field
+          // 2. Pill Input Container with Text + Smiley + Paperclip (and embedded Reply Preview)
           Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: TextField(
-                controller: widget.controller,
-                focusNode: _inputFocusNode,
-                maxLines: 4,
-                minLines: 1,
-                textCapitalization: TextCapitalization.sentences,
-                textInputAction: TextInputAction.newline,
-                keyboardType: TextInputType.multiline,
-                style: TextStyle(color: theme.textPrimary, fontSize: 15),
-                cursorColor: theme.accentColor,
-                contentInsertionConfiguration: ContentInsertionConfiguration(
-                  allowedMimeTypes: const <String>[
-                    'image/png',
-                    'image/webp',
-                    'image/gif',
-                    'image/jpeg',
-                    'image/jpg',
-                    'image/bmp',
-                    'image/*',
-                  ],
-                  onContentInserted: (KeyboardInsertedContent data) {
-                    widget.onContentInserted?.call(data);
-                  },
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 46, maxHeight: 180),
+              decoration: BoxDecoration(
+                color: theme.isLight ? const Color(0xFFF3F4F6) : theme.podBackground,
+                borderRadius: BorderRadius.circular(widget.replyMessage != null ? 18 : 24),
+                border: Border.all(
+                  color: theme.isLight ? const Color(0xFFE5E7EB) : theme.podBorder,
+                  width: 0.8,
                 ),
-                decoration: InputDecoration(
-                  hintText: isDesktop
-                      ? "Message (Enter to send, Shift+Enter for new line)"
-                      : "Message...",
-                  hintStyle: TextStyle(
-                    color: theme.textSecondary,
-                    fontSize: 14.5,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: theme.isLight ? 0.04 : 0.25),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
                   ),
-                  filled: false,
-                  fillColor: Colors.transparent,
-                  hoverColor: Colors.transparent,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  disabledBorder: InputBorder.none,
-                  errorBorder: InputBorder.none,
-                  focusedErrorBorder: InputBorder.none,
-                  isDense: true,
-                  contentPadding:
-                      const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-                ),
+                ],
               ),
-            ),
-          ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(widget.replyMessage != null ? 18 : 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Embedded Quoted Reply Header (if replying to a message)
+                    if (widget.replyMessage != null)
+                      ChatReplyPreviewBar(
+                        replyMessage: widget.replyMessage!,
+                        onCancel: widget.onCancelReply ?? () {},
+                        onTap: widget.onTapReply,
+                        isEmbedded: true,
+                      ),
 
-          // 3. Paperclip Attachment Button
-          Padding(
-            padding: const EdgeInsets.only(bottom: 2),
-            child: IconButton(
-              tooltip: "Send Media / File",
-              icon: Icon(
-                Icons.attach_file_rounded,
-                color: theme.textSecondary,
-                size: 23,
-              ),
-              onPressed: () => _showAttachmentSheet(context),
-            ),
-          ),
-
-          // 4. Circular Action Button (Mic with Listener / Send)
-          Padding(
-            padding: const EdgeInsets.only(right: 4, bottom: 3),
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 200),
-              transitionBuilder: (child, animation) {
-                return ScaleTransition(
-                  scale: CurvedAnimation(
-                    parent: animation,
-                    curve: Curves.easeOutBack,
-                  ),
-                  child: FadeTransition(
-                    opacity: animation,
-                    child: child,
-                  ),
-                );
-              },
-              child: _hasText
-                  ? Tooltip(
-                      key: const ValueKey("send_btn"),
-                      message: "Send",
-                      child: GestureDetector(
-                        onTapDown: (_) => setState(() => _isSendPressed = true),
-                        onTapUp: (_) => setState(() => _isSendPressed = false),
-                        onTapCancel: () => setState(() => _isSendPressed = false),
-                        onTap: _handleSend,
-                        child: AnimatedScale(
-                          scale: _isSendPressed ? 0.88 : 1.0,
-                          duration: const Duration(milliseconds: 120),
-                          curve: Curves.easeOutBack,
-                          child: Container(
-                            width: 42,
-                            height: 42,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: theme.accentColor,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: theme.accentColor.withValues(alpha: 0.35),
-                                  blurRadius: 8,
-                                  offset: const Offset(0, 3),
+                    // Main Text Field + Emoji Button Row
+                    Padding(
+                      padding: const EdgeInsets.only(left: 14, right: 4),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: widget.controller,
+                              focusNode: _inputFocusNode,
+                              maxLines: 4,
+                              minLines: 1,
+                              textCapitalization: TextCapitalization.sentences,
+                              textInputAction: TextInputAction.newline,
+                              keyboardType: TextInputType.multiline,
+                              style: TextStyle(
+                                color: theme.isLight ? const Color(0xFF111827) : theme.textPrimary,
+                                fontSize: 15,
+                              ),
+                              cursorColor: const Color(0xFF0084FF),
+                              contentInsertionConfiguration: ContentInsertionConfiguration(
+                                allowedMimeTypes: const <String>[
+                                  'image/png',
+                                  'image/webp',
+                                  'image/gif',
+                                  'image/jpeg',
+                                  'image/jpg',
+                                  'image/bmp',
+                                  'image/*',
+                                ],
+                                onContentInserted: (KeyboardInsertedContent data) {
+                                  widget.onContentInserted?.call(data);
+                                },
+                              ),
+                              decoration: InputDecoration(
+                                hintText: "Type a message...",
+                                hintStyle: TextStyle(
+                                  color: theme.isLight ? const Color(0xFF9CA3AF) : theme.textSecondary,
+                                  fontSize: 14.5,
                                 ),
-                              ],
-                            ),
-                            child: const Center(
-                              child: Icon(Icons.send_rounded,
-                                  color: Colors.white, size: 20),
+                                filled: false,
+                                fillColor: Colors.transparent,
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                              ),
                             ),
                           ),
-                        ),
-                      ),
-                    )
-                  : Listener(
-                      key: const ValueKey("mic_listener"),
-                      behavior: HitTestBehavior.opaque,
-                      onPointerDown: _onMicPointerDown,
-                      onPointerMove: _onMicPointerMove,
-                      onPointerUp: _onMicPointerUp,
-                      onPointerCancel: _onMicPointerCancel,
-                      child: Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: theme.accentColor,
-                        ),
-                        child: const Center(
-                          child: Icon(Icons.mic_rounded,
-                              color: Colors.white, size: 22),
-                        ),
+
+                          // Emoji Smile Icon Button inside pill
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 2),
+                            child: IconButton(
+                              tooltip: "Emojis",
+                              icon: Icon(
+                                widget.isEmojiPickerOpen
+                                    ? Icons.keyboard_alt_outlined
+                                    : Icons.sentiment_satisfied_alt_outlined,
+                                color: theme.isLight ? const Color(0xFF4B5563) : theme.textSecondary,
+                                size: 22,
+                              ),
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(minWidth: 32, minHeight: 40),
+                              onPressed: () {
+                                HapticFeedback.lightImpact();
+                                widget.onToggleEmojiPicker?.call();
+                              },
+                            ),
+                          ),
+                        ],
                       ),
                     ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+
+          // 3. Circular Action Button (Vibrant Blue Send Button)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Tooltip(
+              message: "Send",
+              child: GestureDetector(
+                onTapDown: (_) => setState(() => _isSendPressed = true),
+                onTapUp: (_) => setState(() => _isSendPressed = false),
+                onTapCancel: () => setState(() => _isSendPressed = false),
+                onTap: _handleSend,
+                child: AnimatedScale(
+                  scale: _isSendPressed ? 0.88 : 1.0,
+                  duration: const Duration(milliseconds: 120),
+                  curve: Curves.easeOutBack,
+                  child: Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: const Color(0xFF0084FF),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF0084FF).withValues(alpha: 0.35),
+                          blurRadius: 8,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: const Center(
+                      child: Icon(
+                        Icons.send_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
         ],
@@ -827,6 +843,7 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
             padding: const EdgeInsets.only(right: 4),
             child: Listener(
               behavior: HitTestBehavior.opaque,
+              onPointerDown: _onMicPointerDown,
               onPointerMove: _onMicPointerMove,
               onPointerUp: _onMicPointerUp,
               onPointerCancel: _onMicPointerCancel,

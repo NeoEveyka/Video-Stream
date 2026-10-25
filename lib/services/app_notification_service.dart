@@ -410,9 +410,9 @@ class AppNotificationService {
         }
 
         // If connectionId is canonical (uid1_uid2), verify currentUid is one of the participants
-        if (connectionId.isNotEmpty && connectionId.contains('_')) {
-          final parts = connectionId.split('_');
-          if (parts.length == 2 && !parts.contains(currentUid)) {
+        if (connectionId.isNotEmpty) {
+          final pair = DirectConnectionModel.parseUserIds(connectionId);
+          if (pair != null && pair.$1 != currentUid && pair.$2 != currentUid) {
             debugPrint("🚫 [FCM Dropped]: Connection $connectionId does not belong to active user $currentUid. Ignoring.");
             return;
           }
@@ -719,11 +719,7 @@ class AppNotificationService {
   // ── WhatsApp Conversation History Management ──────────────────────────────
   static String normalizeChatId(String connectionId) {
     if (connectionId.isEmpty) return '';
-    final parts = connectionId.split('_');
-    if (parts.length == 2 && parts[0].isNotEmpty && parts[1].isNotEmpty) {
-      return DirectConnectionModel.getCanonicalId(parts[0], parts[1]);
-    }
-    return connectionId;
+    return DirectConnectionModel.canonicalize(connectionId);
   }
 
   static int getChatNotificationId(String connectionId) {
@@ -784,6 +780,27 @@ class AppNotificationService {
     } catch (_) {}
   }
 
+  /// Retrieve Person object representing device user (Me) for Android MessagingStyle
+  static Future<Person> _getLocalUserPerson() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.reload();
+      final customName = sp.getString('auth_custom_name');
+      if (customName != null && customName.trim().isNotEmpty) {
+        return Person(name: customName.trim(), key: 'me');
+      }
+      final rawUser = sp.getString('cf_auth_user_data');
+      if (rawUser != null && rawUser.isNotEmpty) {
+        final data = jsonDecode(rawUser) as Map<String, dynamic>;
+        final name = data['displayName']?.toString() ?? data['name']?.toString();
+        if (name != null && name.trim().isNotEmpty) {
+          return Person(name: name.trim(), key: data['uid']?.toString() ?? 'me');
+        }
+      }
+    } catch (_) {}
+    return const Person(name: 'You', key: 'me');
+  }
+
   /// Render or update conversation notification with full message thread (WhatsApp style)
   static Future<void> _showConversationNotification({
     required int notificationId,
@@ -795,7 +812,8 @@ class AppNotificationService {
     if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
     try {
       final String displayTitle = senderName.isNotEmpty ? senderName : "Friend";
-      final person = Person(
+      final localUser = await _getLocalUserPerson();
+      final peerPerson = Person(
         name: displayTitle,
         key: senderId.isNotEmpty ? senderId : connectionId,
       );
@@ -809,19 +827,19 @@ class AppNotificationService {
           return Message(
             '$prefix${item.text}',
             time,
-            null, // null indicates local user in Android MessagingStyle
+            localUser,
           );
         } else {
           return Message(
             item.text,
             time,
-            person,
+            peerPerson,
           );
         }
       }).toList();
 
       final messagingStyleInfo = MessagingStyleInformation(
-        person,
+        localUser,
         conversationTitle: null,
         groupConversation: false,
         messages: messagingItems,
@@ -936,7 +954,8 @@ class AppNotificationService {
         } catch (_) {}
       }
 
-      final person = Person(
+      final localUser = await _getLocalUserPerson();
+      final peerPerson = Person(
         name: displayTitle,
         key: resolvedSenderId.isNotEmpty ? resolvedSenderId : normChatId,
       );
@@ -973,19 +992,19 @@ class AppNotificationService {
           return Message(
             '$prefix${item.text}',
             time,
-            null,
+            localUser,
           );
         } else {
           return Message(
             item.text,
             time,
-            person,
+            peerPerson,
           );
         }
       }).toList();
 
       final messagingStyleInfo = MessagingStyleInformation(
-        person,
+        localUser,
         conversationTitle: null,
         groupConversation: false,
         messages: messagingItems,

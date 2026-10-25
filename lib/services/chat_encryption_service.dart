@@ -2,21 +2,14 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:encrypt/encrypt.dart' as enc;
 import 'package:flutter/foundation.dart';
+import '../models/direct_connection_model.dart';
 
 class ChatEncryptionService {
   static const String _appMasterSalt = "LinkStream_E2EE_Secure_Salt_2026";
 
   /// Helper to normalize connection IDs to canonical alphabetical order
   static String _normalizeKeyString(String connectionId) {
-    final trimmed = connectionId.trim();
-    if (trimmed.contains('_')) {
-      final parts = trimmed.split('_');
-      if (parts.length == 2 && parts[0].isNotEmpty && parts[1].isNotEmpty) {
-        final sorted = [parts[0], parts[1]]..sort();
-        return "${sorted[0]}_${sorted[1]}";
-      }
-    }
-    return trimmed;
+    return DirectConnectionModel.canonicalize(connectionId);
   }
 
   /// Derive a 256-bit AES Key uniquely for a 1-to-1 chat connection
@@ -45,7 +38,7 @@ class ChatEncryptionService {
   }
 
   /// Decrypt Base64 ciphertext back to plaintext
-  static String decryptText(String cipherPayload, String connectionId) {
+  static String decryptText(String cipherPayload, String connectionId, [String? fallbackConnectionId]) {
     if (cipherPayload.isEmpty) return cipherPayload;
     // Check if format is IV:Ciphertext
     if (!cipherPayload.contains(':')) return cipherPayload;
@@ -64,10 +57,38 @@ class ChatEncryptionService {
         return encrypter.decrypt(encrypted, iv: iv);
       } catch (_) {
         // 2. Fallback: try with raw un-normalized key
-        final rawKeyBytes = sha256.convert(utf8.encode("$connectionId:$_appMasterSalt")).bytes;
-        final rawKey = enc.Key(Uint8List.fromList(rawKeyBytes));
-        final rawEncrypter = enc.Encrypter(enc.AES(rawKey, mode: enc.AESMode.cbc));
-        return rawEncrypter.decrypt(encrypted, iv: iv);
+        try {
+          final rawKeyBytes = sha256.convert(utf8.encode("$connectionId:$_appMasterSalt")).bytes;
+          final rawKey = enc.Key(Uint8List.fromList(rawKeyBytes));
+          final rawEncrypter = enc.Encrypter(enc.AES(rawKey, mode: enc.AESMode.cbc));
+          return rawEncrypter.decrypt(encrypted, iv: iv);
+        } catch (_) {
+          // 3. Fallback: try with fallbackConnectionId if provided
+          if (fallbackConnectionId != null && fallbackConnectionId.isNotEmpty && fallbackConnectionId != connectionId) {
+            try {
+              final fbKey = deriveChatKey(fallbackConnectionId);
+              final fbEncrypter = enc.Encrypter(enc.AES(fbKey, mode: enc.AESMode.cbc));
+              return fbEncrypter.decrypt(encrypted, iv: iv);
+            } catch (_) {
+              try {
+                final fbRawBytes = sha256.convert(utf8.encode("$fallbackConnectionId:$_appMasterSalt")).bytes;
+                final fbRawKey = enc.Key(Uint8List.fromList(fbRawBytes));
+                final fbRawEnc = enc.Encrypter(enc.AES(fbRawKey, mode: enc.AESMode.cbc));
+                return fbRawEnc.decrypt(encrypted, iv: iv);
+              } catch (_) {}
+            }
+          }
+
+          // 4. Fallback: try swapped user IDs if canonical
+          final pair = DirectConnectionModel.parseUserIds(connectionId);
+          if (pair != null) {
+            final swappedKey = deriveChatKey("${pair.$2}_${pair.$1}");
+            final swappedEnc = enc.Encrypter(enc.AES(swappedKey, mode: enc.AESMode.cbc));
+            return swappedEnc.decrypt(encrypted, iv: iv);
+          }
+
+          return cipherPayload;
+        }
       }
     } catch (e) {
       // If decryption fails (e.g. plain text legacy message), return original

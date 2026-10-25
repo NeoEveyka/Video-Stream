@@ -256,158 +256,94 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 300),
-                        curve: Curves.easeInOut,
-                        decoration: BoxDecoration(
-                          color: isSticker
-                              ? Colors.transparent
-                              : (widget.isHighlighted
-                                  ? (isMe
-                                      ? currentTheme.bubbleColorMe.withValues(alpha: 0.95)
-                                      : currentTheme.bubbleColorOther.withValues(alpha: 0.95))
-                                  : (isMe
-                                      ? currentTheme.bubbleColorMe
-                                      : currentTheme.bubbleColorOther)),
-                          borderRadius: isSticker
-                              ? BorderRadius.circular(12)
-                              : BorderRadius.only(
-                                  topLeft: const Radius.circular(16),
-                                  topRight: const Radius.circular(16),
-                                  bottomLeft: Radius.circular(isMe ? 16 : 4),
-                                  bottomRight: Radius.circular(isMe ? 4 : 16),
-                                ),
-                          border: isSticker
-                              ? (widget.isHighlighted
-                                  ? Border.all(color: AppColors.primaryLight, width: 2.0)
-                                  : null)
-                              : Border.all(
-                                  color: widget.isHighlighted
-                                      ? AppColors.primaryLight
-                                      : (isMe
-                                          ? currentTheme.accentColor.withValues(alpha: 0.35)
-                                          : (currentTheme.isLight
-                                              ? const Color(0xFFE5DFD3)
-                                              : Colors.white.withValues(alpha: 0.08))),
-                                  width: widget.isHighlighted ? 2.4 : 1.0,
-                                ),
-                          boxShadow: isSticker
-                              ? null
-                              : [
-                                  if (widget.isHighlighted)
-                                    BoxShadow(
-                                      color: AppColors.primaryLight.withValues(alpha: 0.65),
-                                      blurRadius: 18,
-                                      spreadRadius: 2.5,
-                                    )
-                                  else
-                                    BoxShadow(
-                                      color: currentTheme.isLight
-                                          ? const Color(0x120A1128)
-                                          : Colors.black.withValues(alpha: 0.22),
-                                      blurRadius: 5,
-                                      offset: const Offset(0, 2),
-                                    ),
-                                ],
-                        ),
-                        clipBehavior: (isMediaMessage && !isSticker) ? Clip.antiAlias : Clip.none,
-                        padding: isSticker
-                            ? EdgeInsets.zero
-                            : (isMediaMessage
-                                ? EdgeInsets.zero
-                                : const EdgeInsets.symmetric(
-                                    horizontal: 12, vertical: 8)),
-                        child: Column(
-                          crossAxisAlignment: isSticker
-                              ? (isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start)
-                              : CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            // 1. Quoted Reply Preview
-                            if (message.isReplying && !message.isDeleted)
-                              Padding(
-                                padding: isMediaMessage
-                                    ? const EdgeInsets.fromLTRB(8, 8, 8, 6)
-                                    : const EdgeInsets.only(bottom: 6),
-                                child: _buildQuotedReplyBox(),
-                              ),
-
-                              // 🚫 WhatsApp Style Deleted Message Bubble
-                              if (message.isDeleted)
-                                _buildDeletedMessageContent(isMe, timeStr)
-                              // 🎨 WhatsApp Style GBoard Sticker & Animated WebP/GIF Content
-                              else if (isSticker)
-                                _buildStickerContent(context)
-                              // 2. Telegram Album Collage Layout (Image 4 reference)
-                              else if (_isAlbum)
-                                _buildAlbumCollageContent(
-                                    context, widget.albumMessages!)
-                              // 3. Single Image with Caption (Image 3 reference)
-                              else if (message.type == DirectMessageType.image)
-                                _buildSingleImageContent(context)
-                              // 4. Video Content
-                              else if (message.type == DirectMessageType.video)
-                                _buildVideoContent(context)
-                              // 5. Audio Content
-                              else if (message.type == DirectMessageType.audio)
-                                _buildAudioContent()
-                              // 6. Watch Party Invite
-                              else if (message.type ==
-                                  DirectMessageType.watchPartyInvite)
-                                _buildWatchPartyInviteContent(context)
-                              // 7. Link Share
-                              else if (message.type == DirectMessageType.linkShare)
-                                _buildLinkShareContent(context)
-                              // 8. Call Log
-                              else if (message.type == DirectMessageType.callLog)
-                                _buildCallLogContent(context)
-                              // 9. Plain Text Message with intrinsic wrapping (and universal fallback)
-                              else
-                                Container(
-                                  constraints: const BoxConstraints(minWidth: 64),
-                                  child: Wrap(
-                                    alignment: WrapAlignment.end,
-                                    crossAxisAlignment: WrapCrossAlignment.end,
-                                    spacing: 12,
-                                    runSpacing: 4,
-                                    children: [
-                                      Text(
-                                        message.text.trim().isNotEmpty
-                                            ? message.text
-                                            : (message.mediaUrl?.isNotEmpty == true
-                                                ? "📎 Media"
-                                                : (message.type == DirectMessageType.callLog
-                                                    ? "📞 Call"
-                                                    : "Message")),
-                                        style: TextStyle(
-                                          color: isMe ? currentTheme.bubbleTextMe : currentTheme.bubbleTextOther,
-                                          fontSize: 14.5,
-                                          height: 1.32,
-                                          letterSpacing: 0.15,
+                      widget.isHighlighted
+                          ? AnimatedContainer(
+                              duration: const Duration(milliseconds: 300),
+                              curve: Curves.easeInOut,
+                              decoration: BoxDecoration(
+                                color: isSticker
+                                    ? Colors.transparent
+                                    : (isMe
+                                        ? currentTheme.bubbleColorMe.withValues(alpha: 0.95)
+                                        : currentTheme.bubbleColorOther.withValues(alpha: 0.95)),
+                                borderRadius: isSticker
+                                    ? BorderRadius.circular(12)
+                                    : BorderRadius.only(
+                                        topLeft: const Radius.circular(16),
+                                        topRight: const Radius.circular(16),
+                                        bottomLeft: Radius.circular(isMe ? 16 : 4),
+                                        bottomRight: Radius.circular(isMe ? 4 : 16),
+                                      ),
+                                border: isSticker
+                                    ? Border.all(color: AppColors.primaryLight, width: 2.0)
+                                    : Border.all(color: AppColors.primaryLight, width: 2.4),
+                                boxShadow: isSticker
+                                    ? null
+                                    : [
+                                        BoxShadow(
+                                          color: AppColors.primaryLight.withValues(alpha: 0.65),
+                                          blurRadius: 18,
+                                          spreadRadius: 2.5,
                                         ),
+                                      ],
+                              ),
+                              clipBehavior: (isMediaMessage && !isSticker) ? Clip.antiAlias : Clip.none,
+                              padding: isSticker
+                                  ? EdgeInsets.zero
+                                  : (isMediaMessage
+                                      ? EdgeInsets.zero
+                                      : const EdgeInsets.symmetric(
+                                          horizontal: 12, vertical: 8)),
+                              child: _buildBubbleBody(isMe, timeStr, isSticker, isMediaMessage, currentTheme),
+                            )
+                          : Container(
+                              decoration: BoxDecoration(
+                                color: isSticker
+                                    ? Colors.transparent
+                                    : (isMe
+                                        ? currentTheme.bubbleColorMe
+                                        : currentTheme.bubbleColorOther),
+                                borderRadius: isSticker
+                                    ? BorderRadius.circular(12)
+                                    : BorderRadius.only(
+                                        topLeft: const Radius.circular(16),
+                                        topRight: const Radius.circular(16),
+                                        bottomLeft: Radius.circular(isMe ? 16 : 4),
+                                        bottomRight: Radius.circular(isMe ? 4 : 16),
                                       ),
-                                      Padding(
-                                        padding: const EdgeInsets.only(bottom: 1.0),
-                                        child: _buildTimestampAndStatus(isMe, timeStr),
+                                border: isSticker
+                                    ? null
+                                    : Border.all(
+                                        color: isMe
+                                            ? (currentTheme.isLight
+                                                ? const Color(0xFFCBE3F8)
+                                                : currentTheme.accentColor.withValues(alpha: 0.35))
+                                            : (currentTheme.isLight
+                                                ? const Color(0xFFE8DED2)
+                                                : const Color(0xFF34414D)),
+                                        width: 1.0,
                                       ),
-                                    ],
-                                  ),
-                                ),
-
-                              // Non-text, non-image bottom timestamp fallback (Excluded for stickers)
-                              if (message.type != DirectMessageType.text &&
-                                  message.type != DirectMessageType.callLog &&
-                                  !isSticker &&
-                                  !isMediaMessage) ...[
-                                const SizedBox(height: 4),
-                                Align(
-                                  alignment: Alignment.bottomRight,
-                                  child: _buildTimestampAndStatus(isMe, timeStr),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
+                                boxShadow: isSticker
+                                    ? null
+                                    : [
+                                        BoxShadow(
+                                          color: currentTheme.isLight
+                                              ? const Color(0x120A1128)
+                                              : Colors.black.withValues(alpha: 0.22),
+                                          blurRadius: 5,
+                                          offset: const Offset(0, 2),
+                                        ),
+                                      ],
+                              ),
+                              clipBehavior: (isMediaMessage && !isSticker) ? Clip.antiAlias : Clip.none,
+                              padding: isSticker
+                                  ? EdgeInsets.zero
+                                  : (isMediaMessage
+                                      ? EdgeInsets.zero
+                                      : const EdgeInsets.symmetric(
+                                          horizontal: 12, vertical: 8)),
+                              child: _buildBubbleBody(isMe, timeStr, isSticker, isMediaMessage, currentTheme),
+                            ),
 
                       // 9. Floating Emoji Reaction Badges at Bottom Corner
                       if (message.reactions.isNotEmpty)
@@ -456,7 +392,11 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
       return CircleAvatar(
         radius: 14,
         backgroundColor: const Color(0xFF334155),
-        backgroundImage: CachedNetworkImageProvider(photo),
+        backgroundImage: CachedNetworkImageProvider(
+          photo,
+          maxHeight: 64,
+          maxWidth: 64,
+        ),
         onBackgroundImageError: (_, _) {},
       );
     }
@@ -472,6 +412,104 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
           fontWeight: FontWeight.bold,
         ),
       ),
+    );
+  }
+
+  Widget _buildBubbleBody(
+    bool isMe,
+    String timeStr,
+    bool isSticker,
+    bool isMediaMessage,
+    ChatThemeModel currentTheme,
+  ) {
+    final message = widget.message;
+    return Column(
+      crossAxisAlignment: isSticker
+          ? (isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start)
+          : CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // 1. Quoted Reply Preview
+        if (message.isReplying && !message.isDeleted)
+          Padding(
+            padding: isMediaMessage
+                ? const EdgeInsets.fromLTRB(8, 8, 8, 6)
+                : const EdgeInsets.only(bottom: 6),
+            child: _buildQuotedReplyBox(),
+          ),
+
+        // 🚫 WhatsApp Style Deleted Message Bubble
+        if (message.isDeleted)
+          _buildDeletedMessageContent(isMe, timeStr)
+        // 🎨 WhatsApp Style GBoard Sticker & Animated WebP/GIF Content
+        else if (isSticker)
+          _buildStickerContent(context)
+        // 2. Telegram Album Collage Layout (Image 4 reference)
+        else if (_isAlbum)
+          _buildAlbumCollageContent(context, widget.albumMessages!)
+        // 3. Single Image with Caption (Image 3 reference)
+        else if (message.type == DirectMessageType.image)
+          _buildSingleImageContent(context)
+        // 4. Video Content
+        else if (message.type == DirectMessageType.video)
+          _buildVideoContent(context)
+        // 5. Audio Content
+        else if (message.type == DirectMessageType.audio)
+          _buildAudioContent()
+        // 6. Watch Party Invite
+        else if (message.type == DirectMessageType.watchPartyInvite)
+          _buildWatchPartyInviteContent(context)
+        // 7. Link Share
+        else if (message.type == DirectMessageType.linkShare)
+          _buildLinkShareContent(context)
+        // 8. Call Log
+        else if (message.type == DirectMessageType.callLog)
+          _buildCallLogContent(context)
+        // 9. Plain Text Message with intrinsic wrapping (and universal fallback)
+        else
+          Container(
+            constraints: const BoxConstraints(minWidth: 64),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.end,
+              spacing: 12,
+              runSpacing: 4,
+              children: [
+                Text(
+                  message.text.trim().isNotEmpty
+                      ? message.text
+                      : (message.mediaUrl?.isNotEmpty == true
+                          ? "📎 Media"
+                          : (message.type == DirectMessageType.callLog
+                              ? "📞 Call"
+                              : "Message")),
+                  style: TextStyle(
+                    color: isMe ? currentTheme.bubbleTextMe : currentTheme.bubbleTextOther,
+                    fontSize: 14.5,
+                    height: 1.32,
+                    letterSpacing: 0.15,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 1.0),
+                  child: _buildTimestampAndStatus(isMe, timeStr),
+                ),
+              ],
+            ),
+          ),
+
+        // Non-text, non-image bottom timestamp fallback (Excluded for stickers)
+        if (message.type != DirectMessageType.text &&
+            message.type != DirectMessageType.callLog &&
+            !isSticker &&
+            !isMediaMessage) ...[
+          const SizedBox(height: 4),
+          Align(
+            alignment: Alignment.bottomRight,
+            child: _buildTimestampAndStatus(isMe, timeStr),
+          ),
+        ],
+      ],
     );
   }
 
@@ -540,10 +578,10 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         );
         break;
       case MessageDeliveryStatus.read:
-        icon = const Icon(
+        icon = Icon(
           Icons.done_all_rounded,
-          key: ValueKey('tick_read'),
-          color: Color(0xFFFF8A00),
+          key: const ValueKey('tick_read'),
+          color: currentTheme.accentColor,
           size: 14.0,
         );
         break;
@@ -757,6 +795,14 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     );
   }
 
+  bool _isDefaultPhotoPlaceholder(String text) {
+    final t = text.trim();
+    return t.isEmpty ||
+        t == '📷 Photo' ||
+        t == 'Photo' ||
+        (t.contains('Photo') && (t.contains('ðŸ') || t.contains('📷')));
+  }
+
   // ==========================================
   // SINGLE IMAGE WITH CAPTION (Image 3)
   // ==========================================
@@ -765,11 +811,155 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     final isMe = widget.isMe;
     final currentTheme = ChatThemeService.instance.currentTheme;
     final timeStr = DateFormat('h:mm a').format(message.timestamp);
-    final hasCaption = message.text.isNotEmpty && message.text != '📷 Photo';
+    final hasCaption = message.text.isNotEmpty && !_isDefaultPhotoPlaceholder(message.text);
+
+    final extra = message.extraData;
+    final isEphemeral = (extra?['isViewOnce'] == true) || (extra?['viewMode'] != null);
+    final isConsumed = extra?['isConsumed'] == true;
+    final viewDuration = (extra?['viewDurationSeconds'] as num?)?.toInt();
+    final viewModeStr = (extra?['viewMode'] as String?) ?? (viewDuration != null ? "${viewDuration}s" : "1 view");
+
+    // 🔒 If ephemeral message is already opened / consumed, show WhatsApp-style "Opened" pill
+    if (isEphemeral && isConsumed) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                color: Colors.grey.withValues(alpha: 0.18),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.check_circle_outline_rounded,
+                color: Colors.grey,
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  isMe ? "Photo (Opened)" : "Photo (Expired)",
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey,
+                  ),
+                ),
+                Text(
+                  isMe ? "Opened by recipient" : "View expired",
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: Colors.grey.withValues(alpha: 0.8),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(width: 14),
+            _buildTimestampAndStatus(isMe, timeStr),
+          ],
+        ),
+      );
+    }
+
+    // ⏱️ Unconsumed Ephemeral View Once / Timer Photo Bubble (WhatsApp / Telegram style pill)
+    if (isEphemeral) {
+      return InkWell(
+        onTap: isMe
+            ? () {
+                HapticFeedback.lightImpact();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text("🔒 View once photos can only be opened by the recipient."),
+                    backgroundColor: Color(0xFF1E293B),
+                    duration: Duration(seconds: 2),
+                  ),
+                );
+              }
+            : () {
+                HapticFeedback.lightImpact();
+                ChatMediaViewerDialog.show(
+                  context,
+                  messages: [message],
+                  initialIndex: 0,
+                  title: message.senderName,
+                  onDismissEphemeral: () {
+                    // Consume ephemeral media on close
+                    context.read<DirectChatProvider>().consumeEphemeralMessage(
+                      connectionId: widget.message.chatId,
+                      messageId: widget.message.id,
+                    );
+                  },
+                );
+              },
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: currentTheme.accentColor.withValues(alpha: 0.16),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: currentTheme.accentColor,
+                    width: 1.5,
+                  ),
+                ),
+                child: Center(
+                  child: Text(
+                    viewDuration != null ? "${viewDuration}s" : "1",
+                    style: TextStyle(
+                      color: currentTheme.accentColor,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    "Photo ($viewModeStr)",
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: currentTheme.isLight ? const Color(0xFF0F172A) : Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    isMe
+                        ? (viewDuration != null ? "Sent ($viewDuration s timer)" : "Sent (View once)")
+                        : (viewDuration != null ? "Tap to view for ${viewDuration}s" : "Tap to view once"),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: currentTheme.isLight ? const Color(0xFF64748B) : Colors.white70,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(width: 16),
+              _buildTimestampAndStatus(isMe, timeStr),
+            ],
+          ),
+        ),
+      );
+    }
 
     // Dynamic natural aspect ratio (clamped to prevent awkward shapes)
     double? naturalRatio;
-    final extra = message.extraData;
     if (extra != null) {
       final width = (extra['width'] is num) ? (extra['width'] as num).toDouble() : null;
       final height = (extra['height'] is num) ? (extra['height'] as num).toDouble() : null;
@@ -859,11 +1049,12 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     // Look for caption in any of the album items
     String? caption;
     for (final m in items) {
-      if (m.text.isNotEmpty && m.text != '📷 Photo') {
+      if (m.text.isNotEmpty && !_isDefaultPhotoPlaceholder(m.text)) {
         caption = m.text;
         break;
       } else if (m.extraData?['caption'] != null &&
-          (m.extraData!['caption'] as String).isNotEmpty) {
+          (m.extraData!['caption'] as String).isNotEmpty &&
+          !_isDefaultPhotoPlaceholder(m.extraData!['caption'] as String)) {
         caption = m.extraData!['caption'];
         break;
       }
@@ -1388,7 +1579,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     final hasCaption = message.text.isNotEmpty &&
         message.text != '🎥 Video' &&
         message.text != 'Video' &&
-        message.text != '📷 Photo';
+        !_isDefaultPhotoPlaceholder(message.text);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1593,192 +1784,243 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     required bool isImage,
     required Map<String, dynamic> extra,
   }) {
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 320),
+    final subtitle = extra['subtitle']?.toString() ?? '';
+
+    final card = Container(
+      constraints: const BoxConstraints(maxWidth: 275),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+        color: Colors.black,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.18),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Video / Image Preview Area (Tap to Play)
-            InkWell(
-              onTap: () {
-                final linkModel = LinkModel(
-                  id: extra['linkId']?.toString() ?? 'msg_${widget.message.id}',
-                  userId: '',
-                  userName: 'HeyEV',
-                  title: title,
-                  originalUrl: extra['originalUrl']?.toString() ?? url,
-                  extractedMp4Url: streamUrl.isNotEmpty ? streamUrl : (extra['extractedMp4Url']?.toString() ?? (url.isNotEmpty ? url : null)),
-                  thumbnailUrl: thumbnailUrl,
-                  duration: duration.isNotEmpty ? duration : null,
-                  createdAt: DateTime.now(),
-                  isImage: isImage,
-                );
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          onTap: () {
+            final linkModel = LinkModel(
+              id: extra['linkId']?.toString() ?? 'msg_${widget.message.id}',
+              userId: '',
+              userName: 'HeyEV',
+              title: title,
+              originalUrl: extra['originalUrl']?.toString() ?? url,
+              extractedMp4Url: streamUrl.isNotEmpty
+                  ? streamUrl
+                  : (extra['extractedMp4Url']?.toString() ?? (url.isNotEmpty ? url : null)),
+              thumbnailUrl: thumbnailUrl,
+              duration: duration.isNotEmpty ? duration : null,
+              createdAt: DateTime.now(),
+              isImage: isImage,
+            );
 
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => VideoPlayerScreen(link: linkModel),
-                  ),
-                );
-              },
-              child: Stack(
-                children: [
-                  AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: Container(
-                      color: const Color(0xFF1E212B),
-                      child: thumbnailUrl.isNotEmpty
-                          ? FastNetworkImage(
-                              imageUrl: thumbnailUrl,
-                              fit: BoxFit.cover,
-                              memCacheWidth: 480,
-                            )
-                          : Center(
-                              child: Icon(
-                                isImage ? Icons.image_rounded : Icons.movie_creation_rounded,
-                                color: const Color(0xFF2AABEE),
-                                size: 42,
-                              ),
-                            ),
-                    ),
-                  ),
-                  // Dark Vignette Gradient
-                  Positioned.fill(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            Colors.black.withValues(alpha: 0.2),
-                            Colors.transparent,
-                            Colors.black.withValues(alpha: 0.8),
-                          ],
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          stops: const [0.0, 0.4, 1.0],
-                        ),
-                      ),
-                    ),
-                  ),
-                  // Center Play Button Circle
-                  if (!isImage)
-                    Positioned.fill(
-                      child: Center(
-                        child: Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.65),
-                            shape: BoxShape.circle,
-                            border: Border.all(color: const Color(0xFF2AABEE), width: 1.5),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFF2AABEE).withValues(alpha: 0.4),
-                                blurRadius: 14,
-                                spreadRadius: 2,
-                              ),
-                            ],
-                          ),
-                          child: const Icon(
-                            Icons.play_arrow_rounded,
-                            color: Colors.white,
-                            size: 28,
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => VideoPlayerScreen(link: linkModel),
+              ),
+            );
+          },
+          child: Stack(
+            children: [
+              AspectRatio(
+                aspectRatio: 16 / 9,
+                child: Container(
+                  color: const Color(0xFF1E212B),
+                  child: thumbnailUrl.isNotEmpty
+                      ? FastNetworkImage(
+                          imageUrl: thumbnailUrl,
+                          fit: BoxFit.cover,
+                          memCacheWidth: 600,
+                        )
+                      : Center(
+                          child: Icon(
+                            isImage ? Icons.image_rounded : Icons.movie_creation_rounded,
+                            color: const Color(0xFF2AABEE),
+                            size: 42,
                           ),
                         ),
-                      ),
+                ),
+              ),
+              // Dark Vignette Gradient
+              Positioned.fill(
+                child: Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        Colors.black.withValues(alpha: 0.25),
+                        Colors.transparent,
+                        Colors.black.withValues(alpha: 0.85),
+                      ],
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: const [0.0, 0.45, 1.0],
                     ),
-                  // Top Type Badge
-                  Positioned(
-                    top: 8,
-                    left: 8,
+                  ),
+                ),
+              ),
+              // Top Right "HD" Badge
+              Positioned(
+                top: 8,
+                right: 8,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: Colors.white24, width: 0.6),
+                  ),
+                  child: const Text(
+                    "HD",
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ),
+              ),
+              // Center Play Button Circle
+              if (!isImage)
+                Positioned.fill(
+                  child: Center(
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                      width: 44,
+                      height: 44,
                       decoration: BoxDecoration(
-                        color: const Color(0xFF2AABEE),
-                        borderRadius: BorderRadius.circular(4),
-                        boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 4)],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(isImage ? Icons.image_rounded : Icons.play_circle_filled_rounded, color: Colors.white, size: 10),
-                          const SizedBox(width: 3),
-                          Text(
-                            isImage ? "IMAGE" : "VIDEO",
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 9,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 0.5,
-                            ),
+                        color: Colors.black.withValues(alpha: 0.55),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.8), width: 1.5),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.4),
+                            blurRadius: 10,
                           ),
                         ],
                       ),
-                    ),
-                  ),
-                  // Bottom Right Duration / Quality Tag
-                  if (duration.isNotEmpty || quality.isNotEmpty)
-                    Positioned(
-                      bottom: 8,
-                      right: 8,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.8),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          duration.isNotEmpty ? duration : quality,
-                          style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                      child: const Center(
+                        child: Icon(
+                          Icons.play_arrow_rounded,
+                          color: Colors.white,
+                          size: 26,
                         ),
                       ),
                     ),
-                ],
-              ),
-            ),
-
-            // Video Title & Meta Area
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
-                      height: 1.25,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
                   ),
-                  if (caption.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(6),
+                ),
+              // Bottom Overlay: Title & Subtitle + HD badge
+              Positioned(
+                bottom: 8,
+                left: 10,
+                right: 10,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                        letterSpacing: -0.2,
+                        shadows: [
+                          Shadow(color: Colors.black87, blurRadius: 4),
+                        ],
                       ),
-                      child: Text(
-                        caption,
-                        style: const TextStyle(color: Colors.white70, fontSize: 12),
-                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        Text(
+                          subtitle.isNotEmpty
+                              ? subtitle
+                              : (duration.isNotEmpty ? duration : "HD • 45 min left"),
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.9),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.25),
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                          child: const Text(
+                            "HD",
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 8.5,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
-                ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
+    );
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        card,
+        const SizedBox(width: 10),
+        Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            shape: BoxShape.circle,
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.12),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text("Video forwarded"),
+                    duration: Duration(seconds: 1),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+              },
+              child: const Center(
+                child: Icon(
+                  Icons.redo_rounded,
+                  color: Color(0xFF1F2937),
+                  size: 20,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 

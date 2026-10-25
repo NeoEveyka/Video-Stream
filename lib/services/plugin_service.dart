@@ -17,6 +17,9 @@ import 'vegamovies_service.dart';
 import 'gaiaflix_service.dart';
 import 'kamababa_service.dart';
 import 'study_course_service.dart';
+import 'hd_movies_service.dart';
+import '../models/hd_media_model.dart';
+import '../views/hd_movies/widgets/hd_episode_quality_sheet.dart';
 
 /// Central Core Service for Dynamic Community Plugins & Extensible Git Repositories
 class PluginService {
@@ -1009,6 +1012,28 @@ class PluginService {
       return items;
     }
 
+    // 1b. HDHub4u Movies & Series Scraper Engine
+    if (plugin.isHdhub || plugin.id == 'in.stream.hdhub4u') {
+      try {
+        final movies = await HdMoviesService.instance.fetchCatalog(page: page, category: category);
+        for (final m in movies) {
+          items.add(PluginMediaItem(
+            id: 'hd_${m.id}',
+            pluginId: plugin.id,
+            title: m.cleanTitle.isNotEmpty ? m.cleanTitle : m.title,
+            originalUrl: m.postUrl,
+            thumbnailUrl: m.posterUrl,
+            description: "${m.category} • ${m.year} • ${m.rating} ★",
+            category: m.category,
+            extra: {'hdMediaItem': m.toJson()},
+          ));
+        }
+      } catch (e) {
+        debugPrint("HDHub4u plugin fetch error: $e");
+      }
+      return items;
+    }
+
     // 2. Internet Archive Catalog Engine
     if (plugin.id == 'org.community.archiveorg') {
       try {
@@ -1316,6 +1341,28 @@ class PluginService {
           it.category.toLowerCase().contains(cleanQ.toLowerCase())).toList();
     }
 
+    // 1b. HDHub4u Search Engine
+    if (plugin.isHdhub || plugin.id == 'in.stream.hdhub4u') {
+      try {
+        final movies = await HdMoviesService.instance.fetchCatalog(searchQuery: cleanQ, page: page);
+        for (final m in movies) {
+          items.add(PluginMediaItem(
+            id: 'hd_${m.id}',
+            pluginId: plugin.id,
+            title: m.cleanTitle.isNotEmpty ? m.cleanTitle : m.title,
+            originalUrl: m.postUrl,
+            thumbnailUrl: m.posterUrl,
+            description: "${m.category} • ${m.year} • ${m.rating} ★",
+            category: m.category,
+            extra: {'hdMediaItem': m.toJson()},
+          ));
+        }
+      } catch (e) {
+        debugPrint("HDHub4u plugin search error: $e");
+      }
+      return items;
+    }
+
     // 2. Internet Archive Search
     if (plugin.id == 'org.community.archiveorg') {
       try {
@@ -1529,6 +1576,24 @@ class PluginService {
   }) async {
     final authUser = context.read<AuthProvider>().userModel;
     String? streamUrl = item.streamUrl;
+
+    // Direct HDHub4u media handling -> Show episode quality selector sheet
+    if (item.pluginId.contains('hdhub') || item.extra.containsKey('hdMediaItem')) {
+      final hdJson = item.extra['hdMediaItem'];
+      final hdItem = hdJson is Map<String, dynamic>
+          ? HdMediaItem.fromJson(hdJson)
+          : HdMediaItem(
+              id: item.id.replaceFirst('hd_', ''),
+              title: item.title,
+              posterUrl: item.thumbnailUrl,
+              postUrl: item.originalUrl,
+              category: item.category,
+            );
+      if (context.mounted) {
+        await HdEpisodeQualitySheet.show(context, hdItem);
+      }
+      return;
+    }
 
     // Resolve stream if not yet loaded
     if (streamUrl == null || streamUrl.isEmpty) {

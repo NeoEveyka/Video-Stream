@@ -13,6 +13,7 @@ import '../../utils/constants.dart';
 import '../../utils/string_utils.dart';
 import '../../widgets/duplicate_video_dialog.dart';
 import '../../widgets/fast_network_image.dart';
+import '../../widgets/cnevoz_brand_header.dart';
 import 'video_player_screen.dart';
 
 class PlayByUrlScreen extends StatefulWidget {
@@ -885,57 +886,65 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
           ),
           const SizedBox(width: 10),
 
-          // Title & Subtitle
+          // Systematic CNEVOZ Brand Logo & Title
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        "Play Instant & Stream",
+                const CnevozLogoIcon(size: 34, useBadge: true),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              "Play Instant",
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: AppColors.textPrimary,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(
+                                color: AppColors.primary.withValues(alpha: 0.4),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Text(
+                              "STREAM",
+                              style: TextStyle(
+                                color: AppColors.primary,
+                                fontSize: 8.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.6,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        "Zero cloud sync • Direct local buffer",
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: AppColors.textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.2,
+                          color: AppColors.textMuted,
+                          fontSize: 10.5,
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                      decoration: BoxDecoration(
-                        color: AppColors.secondary.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: AppColors.secondary.withValues(alpha: 0.35),
-                          width: 0.7,
-                        ),
-                      ),
-                      child: Text(
-                        "INSTANT",
-                        style: TextStyle(
-                          color: AppColors.secondary,
-                          fontSize: 8.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.4,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                Text(
-                  "Zero cloud sync • Direct local buffer",
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: AppColors.textMuted,
-                    fontSize: 10.5,
+                    ],
                   ),
                 ),
               ],
@@ -971,19 +980,14 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
           ),
           child: Row(
             children: [
-              // Mini 3D Pulsing Logo
+              // Systematic CNEVOZ Brand Logo Badge
               AnimatedBuilder(
                 animation: _pulseAnimation,
                 builder: (context, child) => Transform.scale(
                   scale: _pulseAnimation.value,
                   child: child,
                 ),
-                child: Image.asset(
-                  'assets/images/image.png',
-                  width: 32,
-                  height: 32,
-                  fit: BoxFit.contain,
-                ),
+                child: const CnevozLogoIcon(size: 34, useBadge: true),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -1086,22 +1090,22 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
                       ],
                     ),
                   ),
-                  // Compact Paste Button
+                  // Compact Paste Button with dynamic primary tint
                   ElevatedButton.icon(
                     onPressed: _pasteFromClipboard,
-                    icon: const Icon(Icons.content_paste_rounded, size: 11),
-                    label: const Text("Paste", style: TextStyle(fontSize: 11)),
+                    icon: const Icon(Icons.content_paste_rounded, size: 12),
+                    label: const Text("Paste", style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.secondary.withValues(alpha: 0.16),
-                      foregroundColor: AppColors.secondary,
+                      backgroundColor: AppColors.primary.withValues(alpha: 0.16),
+                      foregroundColor: AppColors.primaryLight,
                       elevation: 0,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5.5),
                       minimumSize: Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8),
                         side: BorderSide(
-                          color: AppColors.secondary.withValues(alpha: 0.35),
+                          color: AppColors.primary.withValues(alpha: 0.4),
                           width: 0.8,
                         ),
                       ),
@@ -1276,47 +1280,93 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
   Widget _buildConsoleActionButtons(double screenWidth) {
     final isNarrow = screenWidth < 340;
 
-    final playButton = ElevatedButton.icon(
-      onPressed: _isLoading ? null : () => _playUrl(),
-      icon: _isLoading
-          ? const SizedBox(
-              width: 14,
-              height: 14,
-              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-            )
-          : const Icon(Icons.play_arrow_rounded, size: 18),
-      label: Text(
-        _isLoading ? "Buffering..." : "Play Instant",
-        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+    final playButton = Container(
+      decoration: BoxDecoration(
+        gradient: AppColors.primaryGradient,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.primary.withValues(alpha: 0.38),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
-      style: ElevatedButton.styleFrom(
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
-        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 12),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
-        elevation: 3,
-        shadowColor: AppColors.primary.withValues(alpha: 0.35),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: _isLoading ? null : () => _playUrl(),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 14),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (_isLoading)
+                  const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  )
+                else
+                  const Icon(Icons.play_arrow_rounded, size: 20, color: Colors.white),
+                const SizedBox(width: 7),
+                Text(
+                  _isLoading ? "Buffering..." : "Play Instant",
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
 
-    final saveButton = OutlinedButton.icon(
-      onPressed: _isSaving ? null : () => _saveUrlToLibrary(),
-      icon: _isSaving
-          ? SizedBox(
-              width: 13,
-              height: 13,
-              child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.secondary),
-            )
-          : const Icon(Icons.lock_outline_rounded, size: 15),
-      label: Text(
-        _isSaving ? "Saving..." : "Save Private",
-        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+    final saveButton = Container(
+      decoration: BoxDecoration(
+        color: AppColors.surfaceLight.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: AppColors.primary.withValues(alpha: 0.35),
+          width: 1.0,
+        ),
       ),
-      style: OutlinedButton.styleFrom(
-        foregroundColor: AppColors.secondary,
-        side: BorderSide(color: AppColors.secondary.withValues(alpha: 0.5)),
-        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 12),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: _isSaving ? null : () => _saveUrlToLibrary(),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 14),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (_isSaving)
+                  SizedBox(
+                    width: 13,
+                    height: 13,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary),
+                  )
+                else
+                  Icon(Icons.lock_outline_rounded, size: 16, color: AppColors.primaryLight),
+                const SizedBox(width: 6),
+                Text(
+                  _isSaving ? "Saving..." : "Save Private",
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primaryLight,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
 
@@ -1512,19 +1562,19 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
                       ),
                       const SizedBox(width: 6),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                         decoration: BoxDecoration(
-                          color: AppColors.secondary.withValues(alpha: 0.16),
+                          color: AppColors.primary.withValues(alpha: 0.16),
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(
-                            color: AppColors.secondary.withValues(alpha: 0.3),
+                            color: AppColors.primary.withValues(alpha: 0.35),
                             width: 0.7,
                           ),
                         ),
                         child: Text(
                           "${_recentItems.length}",
                           style: TextStyle(
-                            color: AppColors.secondary,
+                            color: AppColors.primaryLight,
                             fontSize: 9.5,
                             fontWeight: FontWeight.bold,
                           ),
@@ -1690,11 +1740,7 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
       ),
       child: Column(
         children: [
-          Icon(
-            Icons.history_toggle_off_rounded,
-            size: 26,
-            color: AppColors.primaryLight.withValues(alpha: 0.6),
-          ),
+          const CnevozLogoIcon(size: 36, useBadge: true),
           const SizedBox(height: 6),
           Text(
             "No Stream History Yet",
@@ -1969,14 +2015,21 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
   /// Compact Systematic Number Badge
   Widget _buildSectionBadge(String number) {
     return Container(
-      width: 22,
-      height: 22,
+      width: 24,
+      height: 24,
       decoration: BoxDecoration(
-        color: AppColors.primary.withValues(alpha: 0.16),
-        borderRadius: BorderRadius.circular(6),
+        gradient: LinearGradient(
+          colors: [
+            AppColors.primary.withValues(alpha: 0.25),
+            AppColors.primaryLight.withValues(alpha: 0.12),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(7),
         border: Border.all(
-          color: AppColors.primaryLight.withValues(alpha: 0.35),
-          width: 0.7,
+          color: AppColors.primary.withValues(alpha: 0.45),
+          width: 0.9,
         ),
       ),
       child: Center(
@@ -1984,8 +2037,9 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
           number,
           style: TextStyle(
             color: AppColors.primaryLight,
-            fontSize: 9.5,
-            fontWeight: FontWeight.w800,
+            fontSize: 10,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 0.2,
           ),
         ),
       ),

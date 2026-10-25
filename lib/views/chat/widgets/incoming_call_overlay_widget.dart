@@ -57,7 +57,7 @@ class IncomingCallOverlayWidget extends StatelessWidget {
                 backgroundImage: incomingCall.callerPhoto.isNotEmpty
                     ? CachedNetworkImageProvider(incomingCall.callerPhoto)
                     : null,
-                onBackgroundImageError: (_, _) {},
+                onBackgroundImageError: incomingCall.callerPhoto.isNotEmpty ? (_, _) {} : null,
                 child: incomingCall.callerPhoto.isEmpty
                     ? Text(
                         callerName.isNotEmpty ? callerName[0].toUpperCase() : 'U',

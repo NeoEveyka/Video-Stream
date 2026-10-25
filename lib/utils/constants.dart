@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import '../providers/theme_provider.dart';
 
 class AppConstants {
-  static const String appName = "HeyEV";
-  static const String appVersion = "1.3.1";
+  static const String appName = "CNEVOZ";
+  static const String appVersion = "1.3.2";
 
   // ── GitHub Public Releases & In-App Auto-Update ────────────────────────
   static const String githubOwner = "NeoEveyka";
@@ -14,15 +14,10 @@ class AppConstants {
       "https://github.com/$githubOwner/$githubRepo/releases";
 
   // Go High-Speed Video Engine Endpoint (Live Cloud Server)
-  static const String goBackendUrl = "https://go-video-stream-server.onrender.com";
-  // For local USB adb reverse debugging use: "http://localhost:8080"
-  // For production Render: "https://go-video-stream-server.onrender.com"
-
-
-
+  static const String goBackendUrl =
+      "https://go-video-stream-server.onrender.com";
 
   // ── Cloudflare Worker — Single Source of Truth ────────────────────────────
-  // Change only this ONE URL if you ever rename/redeploy the worker.
   static const String cfWorkerHost =
       'https://2ndbackendterastrem.baniarohan009.workers.dev';
 
@@ -35,8 +30,8 @@ class AppConstants {
       "https://go-video-stream-server.onrender.com";
   static const String vercelServerUrl =
       "https://iptv-verifier-server.vercel.app";
-  static String telegramStreamerUrl = "https://go-video-stream-server.onrender.com";
-
+  static String telegramStreamerUrl =
+      "https://go-video-stream-server.onrender.com";
 
   // Network Headers for CDN Image Loading
   static const Map<String, String> imageHeaders = {
@@ -67,8 +62,12 @@ class AppConstants {
   // Categories (Includes all YouTube categories & standard video presets)
   static const List<String> categories = [
     "All",
-    "Albums",
     "Movies",
+    "Series",
+    "Anime",
+    "Live",
+    "Party",
+    "Albums",
     "Film & Animation",
     "Music",
     "Sports",
@@ -78,78 +77,77 @@ class AppConstants {
     "News & Politics",
     "Educational",
     "Science & Technology",
-    "People & Blogs",
-    "Autos & Vehicles",
-    "Pets & Animals",
-    "Travel & Events",
-    "Howto & Style",
-    "Nonprofits & Activism",
-    "Trailers",
-    "TV Series",
-    "Anime",
     "Shorts / Reels",
-    "Vlogs",
-    "Podcasts",
-    "Beauty & Fashion",
-    "Tech & Gadgets",
-    "Fitness & Health",
-    "Cooking & Food",
-    "Documentary",
-    "18+ / Adult",
     "General",
-    "Other",
   ];
 }
 
 class AppColors {
-  // Dynamic Background & Surfaces
+  // ── Exact CNEVOZ Brand Static Constants ──────────────────────────────────
+  static const Color brandBrown = Color(0xFF6B4636);
+  static const Color brandBronze = Color(0xFFC18A65);
+  static const Color errorRed = Color(0xFFF04452);
+  static const Color onlineGreen = Color(0xFF22C55E);
+
+  // ── Dynamic Semantic Brand Color ─────────────────────────────────────────
+  static Color get brand => ThemeProvider.currentBrand;
+
+  // ── Dynamic Backgrounds & Surfaces ───────────────────────────────────────
   static Color get background => ThemeProvider.currentBackground;
   static Color get surface => ThemeProvider.currentSurface;
   static Color get surfaceLight => ThemeProvider.currentSurfaceLight;
   static Color get cardBg => ThemeProvider.currentCardBg;
+  static Color get secondaryBackground => ThemeProvider.currentSecondaryBg;
+  static Color get secondaryBg => ThemeProvider.currentSecondaryBg;
+  static Color get elevatedSurface => ThemeProvider.currentSecondaryBg;
   static Color get glassBorder => ThemeProvider.currentGlassBorder;
 
-  // Floating Bar & Glassmorphism Surfaces
+  // ── Floating Bar & Glassmorphism Surfaces ────────────────────────────────
   static Color get navBarBg => ThemeProvider.currentNavBarBg;
   static Color get glassSurface => ThemeProvider.currentGlassSurface;
-  static Color get glassSurfaceSubtle => ThemeProvider.currentGlassSurfaceSubtle;
-  static Color get glassBorderHighlight => ThemeProvider.currentGlassBorderHighlight;
+  static Color get glassSurfaceSubtle =>
+      ThemeProvider.currentGlassSurfaceSubtle;
+  static Color get glassBorderHighlight =>
+      ThemeProvider.currentGlassBorderHighlight;
 
-  // Dynamic Accent Palette
+  // ── Dynamic Interactive Palette ──────────────────────────────────────────
   static Color get primary => ThemeProvider.currentPrimary;
   static Color get primaryLight => ThemeProvider.currentPrimaryLight;
   static Color get primaryAccent => ThemeProvider.currentPrimaryAccent;
-
+  static Color get blueHighlight => ThemeProvider.currentBlueHighlight;
   static Color get secondary => ThemeProvider.currentSecondary;
-  static const Color success = Color(0xFF10B981); // Emerald Green
-  static const Color warning = Color(0xFFF59E0B); // Amber
-  static const Color danger = Color(0xFFEF4444); // Coral Red
 
-  // Aliases for smooth compatibility
-  static Color get accent => primaryLight;
+  // ── Semantic Status Colors (Consistent Across Both Themes) ───────────────
+  static const Color success = Color(0xFF22C55E); // Green #22C55E
+  static const Color online = Color(0xFF22C55E); // Green #22C55E
+  static const Color successGreen = Color(0xFF22C55E);
+  static const Color danger = Color(0xFFF04452); // Red #F04452
+  static const Color error = Color(0xFFF04452); // Red #F04452
+  static const Color endCall = Color(0xFFF04452); // Red #F04452
+  static const Color warning = Color(0xFFF59E0B); // Amber
+  static const Color warningYellow = Color(0xFFF59E0B);
+  static const Color accentPink = Color(0xFFF04452);
+
+  // ── Aliases for Smooth Compatibility ────────────────────────────────────
+  static Color get accent => primary;
   static Color get border => glassBorder;
   static Color get card => cardBg;
   static Color get cardBorder => glassBorder;
   static Color get chipBg => surfaceLight;
-  static const Color accentPink = Color(0xFFEF4444);
-  static const Color successGreen = Color(0xFF10B981);
-  static const Color warningYellow = Color(0xFFF59E0B);
+  static Color get divider => ThemeProvider.currentDivider;
 
-  // Dynamic Text Colors
+  // ── Dynamic High-Contrast Typography Colors ──────────────────────────────
   static Color get textPrimary => ThemeProvider.currentTextPrimary;
   static Color get textSecondary => ThemeProvider.currentTextSecondary;
   static Color get textMuted => ThemeProvider.currentTextMuted;
 
-  // Dynamic Glassmorphism Gradients
+  // ── Modern Dynamic Gradients ─────────────────────────────────────────────
   static LinearGradient get glassCardGradient => LinearGradient(
     colors: ThemeProvider.isCurrentLight
-        ? [
-            Colors.white.withValues(alpha: 0.90),
-            Colors.white.withValues(alpha: 0.65),
-          ]
+        ? [Colors.white, const Color(0xFFF8FAFC).withValues(alpha: 0.95)]
         : [
-            Colors.white.withValues(alpha: 0.08),
-            Colors.white.withValues(alpha: 0.02),
+            const Color(0xFF182632).withValues(alpha: 0.95),
+            const Color(0xFF101820).withValues(alpha: 0.92),
           ],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
@@ -157,8 +155,12 @@ class AppColors {
 
   static LinearGradient get glassSheenGradient => LinearGradient(
     colors: [
-      Colors.white.withValues(alpha: ThemeProvider.isCurrentLight ? 0.35 : 0.15),
-      Colors.white.withValues(alpha: ThemeProvider.isCurrentLight ? 0.08 : 0.02),
+      Colors.white.withValues(
+        alpha: ThemeProvider.isCurrentLight ? 0.25 : 0.08,
+      ),
+      Colors.white.withValues(
+        alpha: ThemeProvider.isCurrentLight ? 0.06 : 0.02,
+      ),
       Colors.transparent,
     ],
     begin: Alignment.topLeft,
@@ -168,50 +170,49 @@ class AppColors {
 
   static LinearGradient get glassDockGradient => LinearGradient(
     colors: ThemeProvider.isCurrentLight
-        ? [
-            const Color(0xF8FFFFFF),
-            const Color(0xEEEDF2F7),
-          ]
-        : [
-            cardBg.withValues(alpha: 0.88),
-            surface.withValues(alpha: 0.78),
-          ],
+        ? [const Color(0xFFFFFFFF), const Color(0xFFF8FAFC)]
+        : [const Color(0xFF182632), const Color(0xFF101820)],
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
   );
 
   static LinearGradient get primaryGradient => LinearGradient(
-    colors: ThemeProvider.isCurrentLight
-        ? [ThemeProvider.currentPrimary, Color.lerp(ThemeProvider.currentPrimary, const Color(0xFF2563EB), 0.3) ?? ThemeProvider.currentPrimary]
-        : [ThemeProvider.currentPrimary, ThemeProvider.currentPrimaryLight],
+    colors: [
+      ThemeProvider.currentPrimary,
+      ThemeProvider.currentPrimaryLight,
+    ],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static LinearGradient get cardGradient => LinearGradient(
     colors: ThemeProvider.isCurrentLight
-        ? [const Color(0xFFFFFFFF), const Color(0xFFF8FAFC)]
-        : [const Color(0xFF191A22), const Color(0xFF13141A)],
+        ? [const Color(0xFFFFFFFF), const Color(0xFFFFFFFF)]
+        : [const Color(0xFF182632), const Color(0xFF182632)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static LinearGradient get activeTabGradient => LinearGradient(
-    colors: ThemeProvider.isCurrentLight
-        ? [ThemeProvider.currentPrimary, Color.lerp(ThemeProvider.currentPrimary, const Color(0xFF2563EB), 0.3) ?? ThemeProvider.currentPrimary]
-        : [ThemeProvider.currentPrimary, ThemeProvider.currentPrimaryLight],
+    colors: [
+      ThemeProvider.currentPrimary,
+      ThemeProvider.currentPrimaryLight,
+    ],
     begin: Alignment.centerLeft,
     end: Alignment.centerRight,
   );
 
-  static const LinearGradient extractBadgeGradient = LinearGradient(
-    colors: [Color(0xFF059669), Color(0xFF10B981)],
+  static LinearGradient get extractBadgeGradient => LinearGradient(
+    colors: [
+      ThemeProvider.currentPrimary,
+      ThemeProvider.currentPrimaryLight,
+    ],
     begin: Alignment.centerLeft,
     end: Alignment.centerRight,
   );
 
   static const LinearGradient imageScrimGradient = LinearGradient(
-    colors: [Colors.transparent, Color(0x99000000), Color(0xE6000000)],
+    colors: [Colors.transparent, Color(0x66000000), Color(0xE6000000)],
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
   );
@@ -224,14 +225,14 @@ class AppColors {
       color: shadowColor,
       blurRadius: 16,
       spreadRadius: 0,
-      offset: const Offset(0, 8),
+      offset: const Offset(0, 6),
     ),
   ];
 
   static List<BoxShadow> get glowShadow => [
     BoxShadow(
       color: ThemeProvider.currentPrimary.withValues(
-        alpha: ThemeProvider.isCurrentLight ? 0.25 : 0.35,
+        alpha: ThemeProvider.isCurrentLight ? 0.22 : 0.32,
       ),
       blurRadius: 12,
       spreadRadius: 1,
@@ -242,4 +243,3 @@ class AppColors {
 
 /// Global notifier — HomeFeedScreen controls visibility, MainLayoutScreen listens
 final ValueNotifier<bool> scrollBarVisible = ValueNotifier<bool>(true);
-

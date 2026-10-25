@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/link_model.dart';
 
@@ -97,6 +98,14 @@ class WatchHistoryService {
   static Timer? _debounceTimer;
   static bool _isLoaded = false;
 
+  /// Global listenable notifier fired whenever watch history is recorded, deleted, or cleared
+  static final ValueNotifier<int> onHistoryChanged = ValueNotifier<int>(0);
+
+  /// Notify all active screens (e.g. HomeFeedScreen) that watch history changed
+  static void notifyHistoryChanged() {
+    onHistoryChanged.value++;
+  }
+
   static void _updateCache(WatchEntry entry) {
     if (entry.linkId.isNotEmpty) {
       _memoryCache[entry.linkId] = entry;
@@ -133,6 +142,7 @@ class WatchHistoryService {
       final prefs = await SharedPreferences.getInstance();
       final trimmed = _cachedEntriesList!.take(_maxEntries).toList();
       await prefs.setString(_key, jsonEncode(trimmed.map((e) => e.toJson()).toList()));
+      notifyHistoryChanged();
     } catch (_) {}
   }
 
@@ -265,13 +275,17 @@ class WatchHistoryService {
       _key,
       jsonEncode(trimmed.map((e) => e.toJson()).toList()),
     );
+    notifyHistoryChanged();
   }
 
   /// Load all raw entries — most recent first
   static Future<List<WatchEntry>> loadAll() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_key);
-    if (raw == null) return [];
+    if (raw == null) {
+      _cachedEntriesList = [];
+      return [];
+    }
     final list = (jsonDecode(raw) as List)
         .map((e) => WatchEntry.fromJson(e as Map<String, dynamic>))
         .toList();
@@ -306,6 +320,29 @@ class WatchHistoryService {
     return result;
   }
 
+  /// Synchronous retrieval of deduplicated entries from RAM cache
+  static List<WatchEntry> getDedupedEntriesSync({bool includeTemp = true}) {
+    final all = _cachedEntriesList ?? [];
+    final seen = <String>{};
+    final result = <WatchEntry>[];
+    for (final entry in all) {
+      if (!includeTemp && entry.isTemp) {
+        continue;
+      }
+      if (entry.title.isEmpty && entry.originalUrl.isEmpty && entry.linkId.isEmpty) {
+        continue;
+      }
+      final key = entry.originalUrl.isNotEmpty ? entry.originalUrl : entry.linkId;
+      if (key.isNotEmpty && seen.add(key)) {
+        if (entry.linkId.isNotEmpty) seen.add(entry.linkId);
+        result.add(entry);
+      } else if (key.isEmpty && entry.linkId.isNotEmpty && seen.add(entry.linkId)) {
+        result.add(entry);
+      }
+    }
+    return result;
+  }
+
   /// Delete a single entry from local watch history and memory cache
   static Future<void> deleteEntry(String linkId, {String? originalUrl}) async {
     if (linkId.isNotEmpty) {
@@ -314,20 +351,26 @@ class WatchHistoryService {
     if (originalUrl != null && originalUrl.isNotEmpty) {
       _memoryCache.remove(originalUrl);
     }
+    if (_cachedEntriesList != null) {
+      _cachedEntriesList!.removeWhere((e) =>
+          (linkId.isNotEmpty && e.linkId == linkId) ||
+          (originalUrl != null && originalUrl.isNotEmpty && e.originalUrl == originalUrl));
+    }
 
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_key);
-    if (raw == null) return;
+    if (raw != null) {
+      final List<WatchEntry> entries = (jsonDecode(raw) as List)
+          .map((e) => WatchEntry.fromJson(e as Map<String, dynamic>))
+          .toList();
 
-    final List<WatchEntry> entries = (jsonDecode(raw) as List)
-        .map((e) => WatchEntry.fromJson(e as Map<String, dynamic>))
-        .toList();
+      entries.removeWhere((e) =>
+          (linkId.isNotEmpty && e.linkId == linkId) ||
+          (originalUrl != null && originalUrl.isNotEmpty && e.originalUrl == originalUrl));
 
-    entries.removeWhere((e) =>
-        (linkId.isNotEmpty && e.linkId == linkId) ||
-        (originalUrl != null && originalUrl.isNotEmpty && e.originalUrl == originalUrl));
-
-    await prefs.setString(_key, jsonEncode(entries.map((e) => e.toJson()).toList()));
+      await prefs.setString(_key, jsonEncode(entries.map((e) => e.toJson()).toList()));
+    }
+    notifyHistoryChanged();
   }
 
   /// Update an existing watch history entry's metadata (title, thumbnail, category)
@@ -368,12 +411,17 @@ class WatchHistoryService {
         await prefs.setString(_key, jsonEncode(entries.map((e) => e.toJson()).toList()));
       }
     }
+    notifyHistoryChanged();
   }
 
   /// Clear all history
   static Future<void> clear() async {
+    _debounceTimer?.cancel();
+    _debounceTimer = null;
     _memoryCache.clear();
+    _cachedEntriesList = [];
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_key);
+    notifyHistoryChanged();
   }
 }

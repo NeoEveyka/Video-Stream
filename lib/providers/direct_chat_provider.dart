@@ -325,68 +325,112 @@ class DirectChatProvider extends ChangeNotifier {
     if (user != null) {
       _currentUser = user;
     }
-    _activeChatId = connectionId;
+
+    String canonicalConnId = connectionId;
+    if (_currentUser != null) {
+      final myUid = _currentUser!.uid;
+      for (final c in _connections) {
+        if (c.connectionId == connectionId ||
+            DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id) == connectionId) {
+          final other = c.getOtherUserId(myUid);
+          if (other.isNotEmpty && other != myUid) {
+            canonicalConnId = DirectConnectionModel.getCanonicalId(myUid, other);
+            break;
+          }
+        }
+      }
+    }
+    canonicalConnId = DirectConnectionModel.canonicalize(canonicalConnId);
+
+    _activeChatId = canonicalConnId;
     _isActiveChatIsUser1 = isUser1;
     _replyingToMessage = null;
-    _chatService.setActiveChat(connectionId);
+    _chatService.setActiveChat(canonicalConnId);
 
     // ⚡ 0ms INSTANT IN-MEMORY SEEDING (Prevents 1-second blank/empty chat screen!)
-    final memoryMsgs = _chatService.getMemoryMessages(connectionId);
+    final memoryMsgs = _chatService.getMemoryMessages(canonicalConnId) ??
+        (connectionId != canonicalConnId ? _chatService.getMemoryMessages(connectionId) : null);
     if (memoryMsgs != null && memoryMsgs.isNotEmpty) {
       _activeMessages = List.from(memoryMsgs);
-    } else if (_activeMessages.isNotEmpty && _activeMessages.first.chatId != connectionId) {
+    } else if (_activeMessages.isNotEmpty && _activeMessages.first.chatId != canonicalConnId) {
       _activeMessages = [];
     }
 
     notifyListeners();
 
-    AppNotificationService.dismissChatNotification(connectionId);
+    AppNotificationService.dismissChatNotification(canonicalConnId);
+    if (connectionId != canonicalConnId) {
+      AppNotificationService.dismissChatNotification(connectionId);
+    }
 
     // Set online status in chat with reliable isUser1 indicator
     if (_currentUser != null) {
       _chatService.setUserOnlineStatus(
-        connectionId: connectionId,
+        connectionId: canonicalConnId,
         currentUserId: _currentUser!.uid,
         isOnline: true,
         isUser1: _isActiveChatIsUser1,
       );
 
       // Probe peer presence directly from Go Server
-      final peerId = DirectConnectionModel.extractPeerId(connectionId, _currentUser!.uid);
+      final peerId = DirectConnectionModel.extractPeerId(canonicalConnId, _currentUser!.uid);
       if (peerId.isNotEmpty) {
         _chatService.probePeerPresence(peerId);
       }
     }
 
-    // 1. If memory was empty, load Local Cached Messages from disk
-    if (_activeMessages.isEmpty) {
-      final cached =
-          await ChatLocalStorageService.loadLocalCachedMessages(connectionId);
-      if (cached.isNotEmpty) {
-        _activeMessages = cached;
-        notifyListeners();
+    // 1. Always seed Local Cached Messages from disk and merge with active memory
+    final cached =
+        await ChatLocalStorageService.loadLocalCachedMessages(canonicalConnId);
+    final alternateCached = (connectionId != canonicalConnId)
+        ? await ChatLocalStorageService.loadLocalCachedMessages(connectionId)
+        : <DirectChatMessageModel>[];
+
+    if (cached.isNotEmpty || alternateCached.isNotEmpty) {
+      final msgMap = <String, DirectChatMessageModel>{};
+      for (final m in cached) {
+        msgMap[m.id] = m;
       }
+      for (final m in alternateCached) {
+        msgMap[m.id] = m;
+      }
+      for (final m in _activeMessages) {
+        msgMap[m.id] = m;
+      }
+      final merged = msgMap.values.toList();
+      merged.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      _activeMessages = merged;
+      notifyListeners();
     }
 
     // 2. Stream Real-Time Messages from Local Storage with E2EE Decryption
     _messagesSubscription?.cancel();
     _messagesSubscription =
-        _chatService.streamMessages(connectionId).listen((messages) async {
+        _chatService.streamMessages(canonicalConnId).listen((messages) async {
       _activeMessages = messages;
       notifyListeners();
 
       ChatLocalStorageService.cacheMessagesLocally(
-        chatId: connectionId,
+        chatId: canonicalConnId,
         messages: messages,
       );
 
-      _autoCacheMedia(messages, connectionId);
+      _autoCacheMedia(messages, canonicalConnId);
     });
   }
 
   /// Sets whether the user is actively viewing the latest messages in the current chat
   void setViewingLatestMessages(bool isViewing, String connectionId) {
     _chatService.setViewingLatestMessages(isViewing, chatId: connectionId);
+  }
+
+  /// Reloads active chat messages from disk and memory to keep chat view updated
+  Future<void> refreshActiveMessages(String connectionId) async {
+    final msgs = await _chatService.refreshChatMessages(connectionId);
+    if (msgs.isNotEmpty) {
+      _activeMessages = msgs;
+      notifyListeners();
+    }
   }
 
   /// Auto-cache media to phone local storage
@@ -654,6 +698,30 @@ class DirectChatProvider extends ChangeNotifier {
     );
   }
 
+  /// 👁️ Ephemeral / View Once Consumed
+  Future<void> consumeEphemeralMessage({
+    required String connectionId,
+    required String messageId,
+  }) async {
+    await _chatService.consumeEphemeralMessage(
+      connectionId: connectionId,
+      messageId: messageId,
+    );
+    final idx = _activeMessages.indexWhere((m) => m.id == messageId);
+    if (idx >= 0) {
+      final existing = _activeMessages[idx];
+      final updatedExtra = Map<String, dynamic>.from(existing.extraData ?? {});
+      updatedExtra['isConsumed'] = true;
+      updatedExtra['consumedAt'] = DateTime.now().toIso8601String();
+      _activeMessages[idx] = existing.copyWith(
+        mediaUrl: null,
+        localFilePath: null,
+        extraData: updatedExtra,
+      );
+      notifyListeners();
+    }
+  }
+
   /// Delete Message
   /// 🗑️ Delete message for everyone (WhatsApp style)
   Future<void> deleteMessageForEveryone({
@@ -752,6 +820,7 @@ class DirectChatProvider extends ChangeNotifier {
     ImageSource source = ImageSource.gallery,
     String? caption,
     String? customFilePath,
+    int? ephemeralViewSeconds,
   }) async {
     if (_currentUser == null) return false;
 
@@ -818,6 +887,14 @@ class DirectChatProvider extends ChangeNotifier {
             'aspectRatio': imgWidth / imgHeight,
           },
           'format': 'webp',
+          if (ephemeralViewSeconds != null && ephemeralViewSeconds > 0) ...{
+            'isViewOnce': true,
+            'viewDurationSeconds': ephemeralViewSeconds == 1 ? null : ephemeralViewSeconds,
+            'viewMode': ephemeralViewSeconds == 1
+                ? 'view_once'
+                : '${ephemeralViewSeconds}s',
+            'isConsumed': false,
+          },
         },
       );
 
@@ -1093,6 +1170,7 @@ class DirectChatProvider extends ChangeNotifier {
     required String receiverId,
     required List<String> filePaths,
     String? caption,
+    int? ephemeralViewSeconds,
   }) async {
     if (_currentUser == null || filePaths.isEmpty) return false;
 
@@ -1111,6 +1189,7 @@ class DirectChatProvider extends ChangeNotifier {
         receiverId: receiverId,
         customFilePath: path,
         caption: caption,
+        ephemeralViewSeconds: ephemeralViewSeconds,
       );
     }
 

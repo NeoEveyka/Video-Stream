@@ -1071,19 +1071,21 @@ class YoutubeDownloaderService {
         debugPrint("Successfully saved YouTube media to: $savedPath");
 
         // Trigger MediaScanner for Gallery / Music indexing
-        try {
-          final mimeType = isAudio
-              ? 'audio/mp4'
-              : fileName.endsWith('.mkv')
-                  ? 'video/x-matroska'
-                  : 'video/mp4';
-          const MethodChannel('video.play.in.link_saver/media_scanner')
-              .invokeMethod('scanFile', {
-            'path': filePath,
-            'mimeType': mimeType,
-          });
-        } catch (e) {
-          debugPrint("MediaScanner channel error: $e");
+        if (Platform.isAndroid) {
+          try {
+            final mimeType = isAudio
+                ? 'audio/mp4'
+                : fileName.endsWith('.mkv')
+                    ? 'video/x-matroska'
+                    : 'video/mp4';
+            const MethodChannel('video.play.in.link_saver/media_scanner')
+                .invokeMethod('scanFile', {
+              'path': filePath,
+              'mimeType': mimeType,
+            }).catchError((_) => null);
+          } catch (e) {
+            debugPrint("MediaScanner channel error: $e");
+          }
         }
 
         break;

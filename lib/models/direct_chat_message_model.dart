@@ -1,3 +1,5 @@
+import 'direct_connection_model.dart';
+
 enum DirectMessageType {
   text,
   image,
@@ -254,14 +256,28 @@ class DirectChatMessageModel {
         map['connectionId']?.toString() ??
         map['connection_id']?.toString() ??
         '';
-    if (resolvedChatId.isEmpty && rawSender.isNotEmpty && rawReceiver.isNotEmpty) {
-      final parts = [rawSender, rawReceiver]..sort();
-      resolvedChatId = "${parts[0]}_${parts[1]}";
-    } else if (resolvedChatId.contains('_')) {
-      final parts = resolvedChatId.split('_');
-      if (parts.length == 2 && parts[0].isNotEmpty && parts[1].isNotEmpty) {
-        final sorted = [parts[0], parts[1]]..sort();
-        resolvedChatId = "${sorted[0]}_${sorted[1]}";
+    if (rawSender.isNotEmpty && rawReceiver.isNotEmpty && rawSender != rawReceiver) {
+      resolvedChatId = DirectConnectionModel.getCanonicalId(rawSender, rawReceiver);
+    } else if (resolvedChatId.isNotEmpty) {
+      resolvedChatId = DirectConnectionModel.canonicalize(resolvedChatId);
+    }
+
+    final msgType = parseType(map['type']?.toString());
+    var cleanText = rawText;
+    if (cleanText.contains('ðŸ') || cleanText.contains('Ã')) {
+      cleanText = cleanText
+          .replaceAll(RegExp(r'ðŸ[^\s"]*?\s*Photo'), '📷 Photo')
+          .replaceAll('ðŸ“· Photo', '📷 Photo')
+          .replaceAll('ðŸ”· Photo', '📷 Photo')
+          .replaceAll('ðŸ“·', '📷')
+          .replaceAll('ðŸ”·', '📷')
+          .replaceAll('ðŸ˜ƒ', '😃')
+          .replaceAll('ðŸŽ¥', '🎥')
+          .replaceAll('ðŸŽ¤', '🎤');
+    }
+    if (msgType == DirectMessageType.image) {
+      if (cleanText.trim() == 'Photo' || cleanText.contains('ðŸ')) {
+        cleanText = '📷 Photo';
       }
     }
 
@@ -272,8 +288,8 @@ class DirectChatMessageModel {
       senderName: map['senderName']?.toString() ?? map['sender_name']?.toString() ?? '',
       senderPhoto: map['senderPhoto']?.toString() ?? map['sender_photo']?.toString() ?? '',
       receiverId: rawReceiver,
-      text: rawText,
-      type: parseType(map['type']?.toString()),
+      text: cleanText,
+      type: msgType,
       mediaUrl: map['mediaUrl']?.toString() ??
           map['media_url']?.toString() ??
           map['url']?.toString(),

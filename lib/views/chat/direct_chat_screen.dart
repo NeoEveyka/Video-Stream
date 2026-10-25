@@ -22,7 +22,6 @@ import 'widgets/chat_background_wallpaper.dart';
 import 'widgets/chat_date_pill_widget.dart';
 import 'widgets/chat_emoji_picker_panel.dart';
 import 'widgets/chat_message_bubble_widget.dart';
-import 'widgets/chat_reply_preview_bar.dart';
 import 'widgets/chat_theme_picker_sheet.dart';
 import 'widgets/chat_typing_indicator_widget.dart';
 import 'widgets/chat_input_bar_widget.dart';
@@ -48,7 +47,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     with WidgetsBindingObserver {
   final TextEditingController _textController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
-  bool _showScrollToBottomBtn = false;
+  final ValueNotifier<bool> _showScrollToBottomBtn = ValueNotifier<bool>(false);
   bool _showEmojiPicker = false;
 
   final TextEditingController _searchController = TextEditingController();
@@ -62,14 +61,6 @@ class _DirectChatScreenState extends State<DirectChatScreen>
   String? _highlightedMessageId;
   Timer? _highlightTimer;
   Timer? _presenceProbeTimer;
-  final Map<String, GlobalKey> _messageKeys = {};
-
-  GlobalKey _getMessageKey(String id) {
-    if (_messageKeys.length > 80) {
-      _messageKeys.clear();
-    }
-    return _messageKeys.putIfAbsent(id, () => GlobalKey(debugLabel: 'msg_$id'));
-  }
 
   DirectChatProvider? _chatProvider;
   AuthProvider? _authProvider;
@@ -78,14 +69,12 @@ class _DirectChatScreenState extends State<DirectChatScreen>
   List<_ChatDisplayGroup> _cachedReversedGroups = [];
 
   List<_ChatDisplayGroup> _getReversedDisplayGroups(List<DirectChatMessageModel> messages) {
-    final currentHash = Object.hash(
-      messages.length,
-      messages.isEmpty ? 0 : messages.first.id,
-      messages.isEmpty ? 0 : messages.first.status,
-      messages.isEmpty ? 0 : messages.last.id,
-      messages.isEmpty ? 0 : messages.last.status,
-      messages.isEmpty ? 0 : messages.last.reactions.length,
-    );
+    int contentHash = 0;
+    for (int k = 0; k < messages.length; k++) {
+      final m = messages[k];
+      contentHash ^= m.id.hashCode ^ (m.status.index << 2) ^ m.reactions.length;
+    }
+    final currentHash = Object.hash(messages.length, contentHash);
     if (_lastMessagesHash == currentHash && _cachedReversedGroups.isNotEmpty) {
       return _cachedReversedGroups;
     }
@@ -151,16 +140,21 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final auth = context.read<AuthProvider>();
-      final isUser1 = widget.connection.user1Id == auth.userModel.uid;
+      final myUid = auth.userModel.uid;
+      final peerId = widget.connection.getOtherUserId(myUid);
+      final canonicalConnId = (myUid.isNotEmpty && peerId.isNotEmpty && myUid != peerId)
+          ? DirectConnectionModel.getCanonicalId(myUid, peerId)
+          : DirectConnectionModel.canonicalize(widget.connection.connectionId);
+      final isUser1 = widget.connection.user1Id == myUid;
       final chatProvider = context.read<DirectChatProvider>();
       chatProvider.openChat(
-            widget.connection.connectionId,
+            canonicalConnId,
             isUser1: isUser1,
             user: auth.userModel,
           );
       DirectChatService.instance.setAppInForeground(true);
-      chatProvider.setViewingLatestMessages(true, widget.connection.connectionId);
-      chatProvider.markConversationAsRead(widget.connection.connectionId);
+      chatProvider.setViewingLatestMessages(true, canonicalConnId);
+      chatProvider.markConversationAsRead(canonicalConnId);
 
       final initialMsgs = chatProvider.activeMessages;
       for (final m in initialMsgs) {
@@ -234,10 +228,8 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     }
 
     final shouldShow = _scrollController.offset > 240;
-    if (shouldShow != _showScrollToBottomBtn) {
-      setState(() {
-        _showScrollToBottomBtn = shouldShow;
-      });
+    if (shouldShow != _showScrollToBottomBtn.value) {
+      _showScrollToBottomBtn.value = shouldShow;
     }
   }
 
@@ -255,6 +247,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
       if (isViewingLatest) {
         chatProvider.markConversationAsRead(widget.connection.connectionId);
       }
+      chatProvider.refreshActiveMessages(widget.connection.connectionId);
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached ||
@@ -281,6 +274,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.removeListener(_onScroll);
+    _showScrollToBottomBtn.dispose();
     _highlightTimer?.cancel();
     _presenceProbeTimer?.cancel();
     _cleanupChatSession();
@@ -350,17 +344,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
       });
     }
 
-    final key = _messageKeys[targetMessageId] ??
-        _messageKeys[reversedGroups[targetGroupIdx].primaryMessage.id];
-
-    if (key?.currentContext != null) {
-      Scrollable.ensureVisible(
-        key!.currentContext!,
-        duration: const Duration(milliseconds: 380),
-        curve: Curves.easeInOutCubic,
-        alignment: 0.5,
-      ).then((_) => triggerHighlight());
-    } else if (_scrollController.hasClients) {
+    if (_scrollController.hasClients) {
       final myUid = _authProvider?.userModel.uid ?? '';
       final currentConn = _chatProvider?.connections.firstWhere(
         (c) => c.connectionId == widget.connection.connectionId,
@@ -375,23 +359,9 @@ class _DirectChatScreenState extends State<DirectChatScreen>
 
       _scrollController.animateTo(
         estimatedOffset,
-        duration: const Duration(milliseconds: 300),
+        duration: const Duration(milliseconds: 280),
         curve: Curves.easeOutCubic,
-      ).then((_) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          final postKey = _messageKeys[targetMessageId] ??
-              _messageKeys[reversedGroups[targetGroupIdx].primaryMessage.id];
-          if (postKey?.currentContext != null) {
-            Scrollable.ensureVisible(
-              postKey!.currentContext!,
-              duration: const Duration(milliseconds: 250),
-              curve: Curves.easeInOutCubic,
-              alignment: 0.5,
-            );
-          }
-          triggerHighlight();
-        });
-      });
+      ).then((_) => triggerHighlight());
     } else {
       triggerHighlight();
     }
@@ -412,9 +382,14 @@ class _DirectChatScreenState extends State<DirectChatScreen>
   void _handleSendText(String otherUid, String text) {
     if (text.trim().isEmpty) return;
 
-    _chatProvider?.setViewingLatestMessages(true, widget.connection.connectionId);
+    final myUid = _authProvider?.userModel.uid ?? '';
+    final canonicalConnId = (myUid.isNotEmpty && otherUid.isNotEmpty && myUid != otherUid)
+        ? DirectConnectionModel.getCanonicalId(myUid, otherUid)
+        : DirectConnectionModel.canonicalize(widget.connection.connectionId);
+
+    _chatProvider?.setViewingLatestMessages(true, canonicalConnId);
     context.read<DirectChatProvider>().sendTextMessage(
-          connectionId: widget.connection.connectionId,
+          connectionId: canonicalConnId,
           receiverId: otherUid,
           text: text,
         );
@@ -452,10 +427,12 @@ class _DirectChatScreenState extends State<DirectChatScreen>
   void _showMuteOptionsSheet(BuildContext context, String connectionId) {
     final chatProvider = context.read<DirectChatProvider>();
     final isMuted = chatProvider.isChatMuted(connectionId);
+    final currentTheme = ChatThemeService.instance.currentTheme;
+    final isLight = currentTheme.isLight;
 
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF1F2936),
+      backgroundColor: currentTheme.podBackground,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -472,7 +449,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                     width: 38,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: Colors.white24,
+                      color: isLight ? Colors.black26 : Colors.white24,
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -482,8 +459,8 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: Text(
                     isMuted ? "Notifications Muted" : "Mute Notifications",
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: currentTheme.textPrimary,
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
                     ),
@@ -494,9 +471,9 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                   ListTile(
                     leading: const Icon(Icons.notifications_active_rounded,
                         color: Color(0xFF10B981)),
-                    title: const Text("Unmute",
+                    title: Text("Unmute",
                         style: TextStyle(
-                            color: Colors.white, fontWeight: FontWeight.w600)),
+                            color: currentTheme.textPrimary, fontWeight: FontWeight.w600)),
                     onTap: () {
                       chatProvider.unmuteChat(connectionId);
                       Navigator.of(ctx).pop();
@@ -504,10 +481,10 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                   ),
                 ] else ...[
                   ListTile(
-                    leading: const Icon(Icons.access_time_rounded,
-                        color: Color(0xFF2AABEE)),
-                    title: const Text("Mute for 1 hour",
-                        style: TextStyle(color: Colors.white)),
+                    leading: Icon(Icons.access_time_rounded,
+                        color: currentTheme.accentColor),
+                    title: Text("Mute for 1 hour",
+                        style: TextStyle(color: currentTheme.textPrimary)),
                     onTap: () {
                       chatProvider.muteChat(connectionId,
                           duration: const Duration(hours: 1));
@@ -515,10 +492,10 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                     },
                   ),
                   ListTile(
-                    leading: const Icon(Icons.access_time_rounded,
-                        color: Color(0xFF2AABEE)),
-                    title: const Text("Mute for 8 hours",
-                        style: TextStyle(color: Colors.white)),
+                    leading: Icon(Icons.access_time_rounded,
+                        color: currentTheme.accentColor),
+                    title: Text("Mute for 8 hours",
+                        style: TextStyle(color: currentTheme.textPrimary)),
                     onTap: () {
                       chatProvider.muteChat(connectionId,
                           duration: const Duration(hours: 8));
@@ -526,10 +503,10 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                     },
                   ),
                   ListTile(
-                    leading: const Icon(Icons.calendar_today_rounded,
-                        color: Color(0xFF2AABEE)),
-                    title: const Text("Mute for 2 days",
-                        style: TextStyle(color: Colors.white)),
+                    leading: Icon(Icons.calendar_today_rounded,
+                        color: currentTheme.accentColor),
+                    title: Text("Mute for 2 days",
+                        style: TextStyle(color: currentTheme.textPrimary)),
                     onTap: () {
                       chatProvider.muteChat(connectionId,
                           duration: const Duration(days: 2));
@@ -539,8 +516,8 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                   ListTile(
                     leading: const Icon(Icons.notifications_off_rounded,
                         color: Colors.amber),
-                    title: const Text("Disable sound (Forever)",
-                        style: TextStyle(color: Colors.white)),
+                    title: Text("Disable sound (Forever)",
+                        style: TextStyle(color: currentTheme.textPrimary)),
                     onTap: () {
                       chatProvider.muteChat(connectionId);
                       Navigator.of(ctx).pop();
@@ -556,28 +533,32 @@ class _DirectChatScreenState extends State<DirectChatScreen>
   }
 
   void _showClearHistoryDialog(BuildContext context, String connectionId) {
+    final currentTheme = ChatThemeService.instance.currentTheme;
     showDialog(
       context: context,
       builder: (ctx) {
         return AlertDialog(
-          backgroundColor: const Color(0xFF1F2936),
+          backgroundColor: currentTheme.isLight ? Colors.white : currentTheme.podBackground,
           shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-          title: const Text("Clear history?",
+              RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: BorderSide(color: currentTheme.podBorder),
+              ),
+          title: Text("Clear history?",
               style: TextStyle(
-                  color: Colors.white,
+                  color: currentTheme.textPrimary,
                   fontWeight: FontWeight.bold,
                   fontSize: 17)),
-          content: const Text(
+          content: Text(
             "Are you sure you want to clear chat history? This action cannot be undone.",
-            style: TextStyle(color: Colors.white70, fontSize: 13.5),
+            style: TextStyle(color: currentTheme.textSecondary, fontSize: 13.5),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text("Cancel",
+              child: Text("Cancel",
                   style: TextStyle(
-                      color: Color(0xFF7E90A2), fontWeight: FontWeight.bold)),
+                      color: currentTheme.textSecondary, fontWeight: FontWeight.bold)),
             ),
             TextButton(
               onPressed: () async {
@@ -587,10 +568,10 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                     .read<DirectChatProvider>()
                     .clearChatHistory(connectionId);
                 messenger.showSnackBar(
-                  const SnackBar(
-                    content: Text("Chat history cleared"),
-                    duration: Duration(seconds: 1),
-                    backgroundColor: Color(0xFF1E293B),
+                  SnackBar(
+                    content: const Text("Chat history cleared"),
+                    duration: const Duration(seconds: 1),
+                    backgroundColor: currentTheme.podBackground,
                   ),
                 );
               },
@@ -606,28 +587,32 @@ class _DirectChatScreenState extends State<DirectChatScreen>
 
   void _showDeleteChatDialog(
       BuildContext context, String connectionId, String otherName) {
+    final currentTheme = ChatThemeService.instance.currentTheme;
     showDialog(
       context: context,
       builder: (ctx) {
         return AlertDialog(
-          backgroundColor: const Color(0xFF1F2936),
+          backgroundColor: currentTheme.isLight ? Colors.white : currentTheme.podBackground,
           shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+              RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: BorderSide(color: currentTheme.podBorder),
+              ),
           title: Text("Delete chat with $otherName?",
-              style: const TextStyle(
-                  color: Colors.white,
+              style: TextStyle(
+                  color: currentTheme.textPrimary,
                   fontWeight: FontWeight.bold,
                   fontSize: 17)),
-          content: const Text(
+          content: Text(
             "Are you sure you want to delete this chat and all of its messages?",
-            style: TextStyle(color: Colors.white70, fontSize: 13.5),
+            style: TextStyle(color: currentTheme.textSecondary, fontSize: 13.5),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text("Cancel",
+              child: Text("Cancel",
                   style: TextStyle(
-                      color: Color(0xFF7E90A2), fontWeight: FontWeight.bold)),
+                      color: currentTheme.textSecondary, fontWeight: FontWeight.bold)),
             ),
             TextButton(
               onPressed: () async {
@@ -665,225 +650,702 @@ class _DirectChatScreenState extends State<DirectChatScreen>
             ? linkProvider.uploadedLinks
             : linkProvider.publicLinks);
 
+    int selectedTab = availableLinks.isNotEmpty ? 0 : 1;
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF161922),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      backgroundColor: Colors.transparent,
       builder: (ctx) {
-        return Padding(
-          padding: EdgeInsets.only(
-            left: 20,
-            right: 20,
-            top: 20,
-            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.white24,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            final bottomInset = MediaQuery.of(ctx).viewInsets.bottom;
+            final hasUrl = customUrlController.text.trim().isNotEmpty;
+
+            return Container(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(ctx).size.height * 0.88,
               ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.purpleAccent,
-                    ),
-                    child: const Icon(Icons.group_rounded,
-                        color: Colors.white, size: 20),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          "Watch Video with $otherName 🎬",
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold),
-                        ),
-                        const Text(
-                          "Synchronized video playback inside chat",
-                          style: TextStyle(
-                              color: Colors.white54, fontSize: 11.5),
-                        ),
-                      ],
-                    ),
+              decoration: const BoxDecoration(
+                color: Color(0xFF131823),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                border: Border(
+                  top: BorderSide(color: Color(0xFF232D3F), width: 1.2),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black54,
+                    blurRadius: 25,
+                    offset: Offset(0, -6),
                   ),
                 ],
               ),
-              const SizedBox(height: 18),
-
-              // Saved Links Selection
-              if (availableLinks.isNotEmpty) ...[
-                const Text(
-                  "Choose from your Videos:",
-                  style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  height: 130,
-                  child: ListView.builder(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: availableLinks.length,
-                    itemBuilder: (context, idx) {
-                      final item = availableLinks[idx];
-                      return GestureDetector(
-                        onTap: () async {
-                          Navigator.of(ctx).pop();
-                          _launchWatchParty(
-                            context: context,
-                            partyProvider: partyProvider,
-                            chatProvider: chatProvider,
-                            user: auth.userModel,
-                            otherUid: otherUid,
-                            videoTitle: item.title,
-                            videoUrl: (item.extractedMp4Url != null &&
-                                    item.extractedMp4Url!.isNotEmpty)
-                                ? item.extractedMp4Url!
-                                : item.originalUrl,
-                          );
-                        },
-                        child: Container(
-                          width: 140,
-                          margin: const EdgeInsets.only(right: 10),
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: Colors.black38,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: Colors.white12),
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    left: 20,
+                    right: 20,
+                    top: 12,
+                    bottom: bottomInset + 16,
+                  ),
+                  child: SingleChildScrollView(
+                    physics: const BouncingScrollPhysics(),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Top Drag Handle Bar
+                        Center(
+                          child: Container(
+                            width: 38,
+                            height: 4.5,
+                            decoration: BoxDecoration(
+                              color: Colors.white24,
+                              borderRadius: BorderRadius.circular(2.5),
+                            ),
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Icon(Icons.play_circle_fill_rounded,
-                                  color: Colors.purpleAccent, size: 28),
-                              Text(
-                                item.title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Header with Icon, Title, and Close Button
+                        Row(
+                          children: [
+                            Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: const LinearGradient(
+                                  colors: [Color(0xFFA855F7), Color(0xFF6366F1)],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFFA855F7).withValues(alpha: 0.35),
+                                    blurRadius: 10,
+                                    offset: const Offset(0, 3),
+                                  ),
+                                ],
                               ),
-                              const Text(
-                                "▶ Start Party",
-                                style: TextStyle(
-                                    color: Colors.purpleAccent,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold),
+                              child: const Icon(Icons.live_tv_rounded,
+                                  color: Colors.white, size: 22),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    "Watch Video with $otherName 🎬",
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                      letterSpacing: -0.2,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  const Text(
+                                    "Synchronized real-time playback in chat",
+                                    style: TextStyle(
+                                      color: Color(0xFF94A3B8),
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.close_rounded,
+                                  color: Colors.white60, size: 20),
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(),
+                              onPressed: () => Navigator.of(ctx).pop(),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 18),
+
+                        // Segmented Switcher Pill
+                        Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0F141C),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: const Color(0xFF222B3A)),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: InkWell(
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    setSheetState(() => selectedTab = 0);
+                                  },
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 200),
+                                    padding: const EdgeInsets.symmetric(vertical: 9),
+                                    decoration: BoxDecoration(
+                                      color: selectedTab == 0
+                                          ? const Color(0xFF7C3AED)
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(10),
+                                      boxShadow: selectedTab == 0
+                                          ? [
+                                              BoxShadow(
+                                                color: const Color(0xFF7C3AED).withValues(alpha: 0.35),
+                                                blurRadius: 8,
+                                              ),
+                                            ]
+                                          : null,
+                                    ),
+                                    child: Row(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        Icon(
+                                          Icons.video_library_rounded,
+                                          size: 15,
+                                          color: selectedTab == 0
+                                              ? Colors.white
+                                              : const Color(0xFF94A3B8),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          "My Videos (${availableLinks.length})",
+                                          style: TextStyle(
+                                            color: selectedTab == 0
+                                                ? Colors.white
+                                                : const Color(0xFF94A3B8),
+                                            fontSize: 12.5,
+                                            fontWeight: selectedTab == 0
+                                                ? FontWeight.bold
+                                                : FontWeight.w500,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: InkWell(
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    setSheetState(() => selectedTab = 1);
+                                  },
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 200),
+                                    padding: const EdgeInsets.symmetric(vertical: 9),
+                                    decoration: BoxDecoration(
+                                      color: selectedTab == 1
+                                          ? const Color(0xFF7C3AED)
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(10),
+                                      boxShadow: selectedTab == 1
+                                          ? [
+                                              BoxShadow(
+                                                color: const Color(0xFF7C3AED).withValues(alpha: 0.35),
+                                                blurRadius: 8,
+                                              ),
+                                            ]
+                                          : null,
+                                    ),
+                                    child: Row(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        Icon(
+                                          Icons.link_rounded,
+                                          size: 16,
+                                          color: selectedTab == 1
+                                              ? Colors.white
+                                              : const Color(0xFF94A3B8),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          "Paste Link",
+                                          style: TextStyle(
+                                            color: selectedTab == 1
+                                                ? Colors.white
+                                                : const Color(0xFF94A3B8),
+                                            fontSize: 12.5,
+                                            fontWeight: selectedTab == 1
+                                                ? FontWeight.bold
+                                                : FontWeight.w500,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                               ),
                             ],
                           ),
                         ),
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 14),
-              ],
+                        const SizedBox(height: 16),
 
-              // Custom Video URL Input
-              const Text(
-                "Or paste any Video Link:",
-                style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 6),
-              TextField(
-                controller: customTitleController,
-                style: const TextStyle(color: Colors.white, fontSize: 13),
-                decoration: InputDecoration(
-                  hintText: "Video Title (e.g. Movie / Lecture)",
-                  hintStyle:
-                      TextStyle(color: AppColors.textMuted, fontSize: 12.5),
-                  filled: true,
-                  fillColor: Colors.black38,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(color: Colors.white12),
-                  ),
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 6),
-              TextField(
-                controller: customUrlController,
-                style: const TextStyle(color: Colors.white, fontSize: 13),
-                decoration: InputDecoration(
-                  hintText: "Paste Video MP4 / M3U8 / Stream URL",
-                  hintStyle:
-                      TextStyle(color: AppColors.textMuted, fontSize: 12.5),
-                  filled: true,
-                  fillColor: Colors.black38,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(color: Colors.white12),
-                  ),
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.purpleAccent,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                        // TAB CONTENT
+                        if (selectedTab == 0) ...[
+                          if (availableLinks.isNotEmpty) ...[
+                            SizedBox(
+                              height: 165,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                physics: const BouncingScrollPhysics(),
+                                itemCount: availableLinks.length,
+                                separatorBuilder: (context, index) => const SizedBox(width: 12),
+                                itemBuilder: (context, idx) {
+                                  final item = availableLinks[idx];
+                                  final hasThumb = item.thumbnailUrl.trim().isNotEmpty;
+
+                                  return InkWell(
+                                    onTap: () {
+                                      HapticFeedback.lightImpact();
+                                      Navigator.of(ctx).pop();
+                                      _launchWatchParty(
+                                        context: context,
+                                        partyProvider: partyProvider,
+                                        chatProvider: chatProvider,
+                                        user: auth.userModel,
+                                        otherUid: otherUid,
+                                        videoTitle: item.title,
+                                        videoUrl: (item.extractedMp4Url != null &&
+                                                item.extractedMp4Url!.isNotEmpty)
+                                            ? item.extractedMp4Url!
+                                            : item.originalUrl,
+                                      );
+                                    },
+                                    borderRadius: BorderRadius.circular(14),
+                                    child: Container(
+                                      width: 165,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF0F141C),
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(
+                                          color: const Color(0xFF222B3A),
+                                          width: 1.2,
+                                        ),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          // Video Thumbnail Area
+                                          Stack(
+                                            children: [
+                                              ClipRRect(
+                                                borderRadius: const BorderRadius.vertical(
+                                                    top: Radius.circular(13)),
+                                                child: SizedBox(
+                                                  height: 94,
+                                                  width: double.infinity,
+                                                  child: hasThumb
+                                                      ? CachedNetworkImage(
+                                                          imageUrl: item.thumbnailUrl,
+                                                          fit: BoxFit.cover,
+                                                          placeholder: (context, url) => Container(
+                                                            color: const Color(0xFF1E293B),
+                                                            child: const Center(
+                                                              child: Icon(Icons.movie_rounded,
+                                                                  color: Colors.white24, size: 28),
+                                                            ),
+                                                          ),
+                                                          errorWidget: (context, url, error) => Container(
+                                                            color: const Color(0xFF1E293B),
+                                                            child: const Center(
+                                                              child: Icon(Icons.movie_rounded,
+                                                                  color: Colors.white24, size: 28),
+                                                            ),
+                                                          ),
+                                                        )
+                                                      : Container(
+                                                          decoration: const BoxDecoration(
+                                                            gradient: LinearGradient(
+                                                              colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
+                                                              begin: Alignment.topLeft,
+                                                              end: Alignment.bottomRight,
+                                                            ),
+                                                          ),
+                                                          child: const Center(
+                                                            child: Icon(Icons.play_circle_outline_rounded,
+                                                                color: Colors.white30, size: 36),
+                                                          ),
+                                                        ),
+                                                ),
+                                              ),
+                                              // Play Badge Center Overlay
+                                              Positioned.fill(
+                                                child: Center(
+                                                  child: Container(
+                                                    padding: const EdgeInsets.all(6),
+                                                    decoration: BoxDecoration(
+                                                      color: Colors.black.withValues(alpha: 0.55),
+                                                      shape: BoxShape.circle,
+                                                      border: Border.all(
+                                                        color: Colors.white.withValues(alpha: 0.3),
+                                                        width: 1,
+                                                      ),
+                                                    ),
+                                                    child: const Icon(
+                                                      Icons.play_arrow_rounded,
+                                                      color: Colors.white,
+                                                      size: 18,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                              // Duration badge
+                                              if (item.duration != null && item.duration!.isNotEmpty)
+                                                Positioned(
+                                                  right: 6,
+                                                  bottom: 6,
+                                                  child: Container(
+                                                    padding: const EdgeInsets.symmetric(
+                                                        horizontal: 5, vertical: 2),
+                                                    decoration: BoxDecoration(
+                                                      color: Colors.black87,
+                                                      borderRadius: BorderRadius.circular(4),
+                                                    ),
+                                                    child: Text(
+                                                      item.duration!,
+                                                      style: const TextStyle(
+                                                        color: Colors.white,
+                                                        fontSize: 9.5,
+                                                        fontWeight: FontWeight.bold,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+
+                                          // Video Title & Action
+                                          Padding(
+                                            padding: const EdgeInsets.all(8),
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  item.title,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 5),
+                                                Row(
+                                                  children: const [
+                                                    Icon(Icons.live_tv_rounded,
+                                                        color: Color(0xFFA855F7), size: 12),
+                                                    SizedBox(width: 4),
+                                                    Text(
+                                                      "Start Watch Party",
+                                                      style: TextStyle(
+                                                        color: Color(0xFFA855F7),
+                                                        fontSize: 10.5,
+                                                        fontWeight: FontWeight.bold,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Center(
+                              child: Text(
+                                "💡 Tap any video to start an instant Watch Party with $otherName",
+                                style: const TextStyle(
+                                  color: Color(0xFF64748B),
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ),
+                          ] else ...[
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0F141C),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: const Color(0xFF222B3A)),
+                              ),
+                              child: Column(
+                                children: [
+                                  const Icon(Icons.video_library_outlined,
+                                      size: 38, color: Color(0xFF64748B)),
+                                  const SizedBox(height: 10),
+                                  const Text(
+                                    "No saved videos in library",
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  const Text(
+                                    "Paste a video URL below to stream together",
+                                    style: TextStyle(
+                                      color: Color(0xFF94A3B8),
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 14),
+                                  TextButton.icon(
+                                    onPressed: () {
+                                      setSheetState(() => selectedTab = 1);
+                                    },
+                                    icon: const Icon(Icons.link_rounded, size: 16),
+                                    label: const Text("Paste a Link"),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: const Color(0xFFA855F7),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ] else ...[
+                          // TAB 1: PASTE LINK
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF0F141C),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: const Color(0xFF222B3A)),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                // Title Field
+                                TextField(
+                                  controller: customTitleController,
+                                  style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                                  decoration: InputDecoration(
+                                    prefixIcon: const Icon(Icons.movie_outlined,
+                                        color: Color(0xFFA855F7), size: 18),
+                                    hintText: "Video Title (e.g. Movie / Lecture)",
+                                    hintStyle: const TextStyle(
+                                      color: Color(0xFF64748B),
+                                      fontSize: 12.5,
+                                    ),
+                                    filled: true,
+                                    fillColor: const Color(0xFF131823),
+                                    contentPadding: const EdgeInsets.symmetric(
+                                        horizontal: 14, vertical: 12),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                      borderSide: const BorderSide(color: Color(0xFF2A3649)),
+                                    ),
+                                    focusedBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                      borderSide: const BorderSide(
+                                          color: Color(0xFFA855F7), width: 1.5),
+                                    ),
+                                    isDense: true,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+
+                                // URL Field with Quick Paste Button
+                                TextField(
+                                  controller: customUrlController,
+                                  onChanged: (_) => setSheetState(() {}),
+                                  style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                                  decoration: InputDecoration(
+                                    prefixIcon: const Icon(Icons.link_rounded,
+                                        color: Color(0xFFA855F7), size: 18),
+                                    suffixIcon: InkWell(
+                                      onTap: () async {
+                                        final data = await Clipboard.getData(Clipboard.kTextPlain);
+                                        if (data?.text != null && data!.text!.trim().isNotEmpty) {
+                                          final pastedText = data.text!.trim();
+                                          customUrlController.text = pastedText;
+                                          if (customTitleController.text.trim().isEmpty) {
+                                            // Suggest a clean title from filename or domain
+                                            final uri = Uri.tryParse(pastedText);
+                                            if (uri != null && uri.pathSegments.isNotEmpty) {
+                                              final last = uri.pathSegments.last;
+                                              customTitleController.text = last.replaceAll(RegExp(r'\.[a-zA-Z0-9]+$'), '');
+                                            }
+                                          }
+                                          setSheetState(() {});
+                                          HapticFeedback.lightImpact();
+                                        }
+                                      },
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: Container(
+                                        margin: const EdgeInsets.only(right: 6),
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: const [
+                                            Icon(Icons.content_paste_rounded,
+                                                size: 14, color: Color(0xFFA855F7)),
+                                            SizedBox(width: 4),
+                                            Text(
+                                              "Paste",
+                                              style: TextStyle(
+                                                color: Color(0xFFA855F7),
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    hintText: "Paste Video MP4 / M3U8 / Stream URL",
+                                    hintStyle: const TextStyle(
+                                      color: Color(0xFF64748B),
+                                      fontSize: 12.5,
+                                    ),
+                                    filled: true,
+                                    fillColor: const Color(0xFF131823),
+                                    contentPadding: const EdgeInsets.symmetric(
+                                        horizontal: 14, vertical: 12),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                      borderSide: const BorderSide(color: Color(0xFF2A3649)),
+                                    ),
+                                    focusedBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                      borderSide: const BorderSide(
+                                          color: Color(0xFFA855F7), width: 1.5),
+                                    ),
+                                    isDense: true,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+
+                                // Supported Formats Chips
+                                Row(
+                                  children: [
+                                    _buildFormatBadge("MP4"),
+                                    const SizedBox(width: 6),
+                                    _buildFormatBadge("M3U8 / HLS"),
+                                    const SizedBox(width: 6),
+                                    _buildFormatBadge("Web Stream"),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+
+                          // Launch Button with Gradient
+                          SizedBox(
+                            width: double.infinity,
+                            height: 48,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: hasUrl
+                                    ? const LinearGradient(
+                                        colors: [Color(0xFF7C3AED), Color(0xFFA855F7)],
+                                        begin: Alignment.centerLeft,
+                                        end: Alignment.centerRight,
+                                      )
+                                    : const LinearGradient(
+                                        colors: [Color(0xFF334155), Color(0xFF1E293B)],
+                                      ),
+                                borderRadius: BorderRadius.circular(14),
+                                boxShadow: hasUrl
+                                    ? [
+                                        BoxShadow(
+                                          color: const Color(0xFFA855F7).withValues(alpha: 0.35),
+                                          blurRadius: 12,
+                                          offset: const Offset(0, 4),
+                                        ),
+                                      ]
+                                    : null,
+                              ),
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.transparent,
+                                  shadowColor: Colors.transparent,
+                                  foregroundColor: Colors.white,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                ),
+                                icon: const Icon(Icons.live_tv_rounded, size: 20),
+                                label: const Text(
+                                  "Launch Watch Party & Invite",
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.bold,
+                                    letterSpacing: 0.2,
+                                  ),
+                                ),
+                                onPressed: hasUrl
+                                    ? () {
+                                        final title = customTitleController.text.trim().isNotEmpty
+                                            ? customTitleController.text.trim()
+                                            : "Watch Party";
+                                        final url = customUrlController.text.trim();
+                                        if (url.isEmpty) return;
+
+                                        HapticFeedback.lightImpact();
+                                        Navigator.of(ctx).pop();
+                                        _launchWatchParty(
+                                          context: context,
+                                          partyProvider: partyProvider,
+                                          chatProvider: chatProvider,
+                                          user: auth.userModel,
+                                          otherUid: otherUid,
+                                          videoTitle: title,
+                                          videoUrl: url,
+                                        );
+                                      }
+                                    : null,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                  icon: const Icon(Icons.live_tv_rounded, size: 20),
-                  label: const Text("Launch Watch Party & Invite"),
-                  onPressed: () {
-                    final title = customTitleController.text.trim().isNotEmpty
-                        ? customTitleController.text.trim()
-                        : "Watch Party";
-                    final url = customUrlController.text.trim();
-                    if (url.isEmpty) return;
-
-                    Navigator.of(ctx).pop();
-                    _launchWatchParty(
-                      context: context,
-                      partyProvider: partyProvider,
-                      chatProvider: chatProvider,
-                      user: auth.userModel,
-                      otherUid: otherUid,
-                      videoTitle: title,
-                      videoUrl: url,
-                    );
-                  },
                 ),
               ),
-            ],
-          ),
+            );
+          },
         );
       },
+    );
+  }
+
+  Widget _buildFormatBadge(String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1E293B),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: const Color(0xFF334155), width: 0.8),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          color: Color(0xFF94A3B8),
+          fontSize: 10.5,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
     );
   }
 
@@ -940,7 +1402,6 @@ class _DirectChatScreenState extends State<DirectChatScreen>
       (c) => c.connectionId == widget.connection.connectionId,
       orElse: () => widget.connection,
     );
-
     final otherUid = currentConn.getOtherUserId(myUid);
     final otherName = currentConn.getOtherUserName(myUid);
     final otherPhoto = currentConn.getOtherUserPhoto(myUid);
@@ -962,12 +1423,26 @@ class _DirectChatScreenState extends State<DirectChatScreen>
           _cleanupChatSession();
         }
       },
-      child: Scaffold(
-        backgroundColor: AppColors.background,
-        extendBodyBehindAppBar: true,
-        extendBody: true,
-        body: ChatBackgroundWallpaper(
-        child: Stack(
+      child: AnimatedBuilder(
+        animation: ChatThemeService.instance,
+        builder: (context, _) {
+          final currentTheme = ChatThemeService.instance.currentTheme;
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: SystemUiOverlayStyle(
+              statusBarColor: Colors.transparent,
+              statusBarIconBrightness: currentTheme.isLight ? Brightness.dark : Brightness.light,
+              statusBarBrightness: currentTheme.isLight ? Brightness.light : Brightness.dark,
+              systemNavigationBarColor: currentTheme.isLight
+                  ? currentTheme.podBackground
+                  : currentTheme.gradientColors.last,
+              systemNavigationBarIconBrightness: currentTheme.isLight ? Brightness.dark : Brightness.light,
+            ),
+            child: Scaffold(
+              backgroundColor: currentTheme.gradientColors.first,
+              extendBodyBehindAppBar: true,
+              extendBody: true,
+              body: ChatBackgroundWallpaper(
+              child: Stack(
           children: [
             // 1. Full Screen Messages List (Scrolls completely behind top header island and bottom input island!)
             Positioned.fill(
@@ -994,9 +1469,9 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                               parent: AlwaysScrollableScrollPhysics(),
                             ),
                             // ignore: deprecated_member_use
-                            cacheExtent: 600.0,
-                            addRepaintBoundaries: true,
-                            addAutomaticKeepAlives: true,
+                            cacheExtent: 350.0,
+                            addRepaintBoundaries: false,
+                            addAutomaticKeepAlives: false,
                             padding: EdgeInsets.only(
                               top: MediaQuery.paddingOf(context).top + 62,
                               bottom: (chatProvider.replyingToMessage != null ? 124 : 76) +
@@ -1019,10 +1494,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                               final group = reversedGroups[actualIdx];
                               final msg = group.primaryMessage;
                               final isMe = (myUid.isNotEmpty && msg.senderId == myUid) ||
-                                  (currentConn.user1Id == myUid && msg.senderId == currentConn.user1Id) ||
-                                  (currentConn.user2Id == myUid && msg.senderId == currentConn.user2Id) ||
-                                  (otherUid.isNotEmpty && msg.receiverId == otherUid) ||
-                                  (otherUid.isNotEmpty && msg.senderId != otherUid && msg.senderId.isNotEmpty);
+                                  (otherUid.isNotEmpty && msg.senderId != otherUid && (msg.receiverId == otherUid || msg.senderId == currentConn.user1Id || msg.senderId == currentConn.user2Id) && msg.senderId == myUid);
                               final isBrandNew = !_isFirstLoad &&
                                   !_animatedMessageIds.contains(msg.id);
                               if (isBrandNew) {
@@ -1051,7 +1523,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                                       ChatDatePillWidget(
                                           date: msg.timestamp),
                                     ChatMessageBubbleWidget(
-                                      key: _getMessageKey(msg.id),
+                                      key: ValueKey("bubble_${msg.id}"),
                                       message: msg,
                                       albumMessages: group.albumMessages,
                                       isMe: isMe,
@@ -1183,15 +1655,6 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                         ),
                       ),
 
-                    // Quoted Reply Preview Bar (above input)
-                    if (chatProvider.replyingToMessage != null)
-                      ChatReplyPreviewBar(
-                        replyMessage: chatProvider.replyingToMessage!,
-                        onCancel: () => chatProvider.clearReplyingTo(),
-                        onTap: () => _scrollToAndHighlightMessage(
-                            chatProvider.replyingToMessage!.id),
-                      ),
-
                     // Blocked Banner, Connection Request Action Bar, or Normal Chat Input + Emoji Panel
                     if (currentConn.isBlockedByMe(myUid))
                       _buildBlockedByMeBottomBanner(
@@ -1207,6 +1670,12 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                         children: [
                           ChatInputBarWidget(
                             controller: _textController,
+                            replyMessage: chatProvider.replyingToMessage,
+                            onCancelReply: () => chatProvider.clearReplyingTo(),
+                            onTapReply: chatProvider.replyingToMessage != null
+                                ? () => _scrollToAndHighlightMessage(
+                                    chatProvider.replyingToMessage!.id)
+                                : null,
                             isEmojiPickerOpen: _showEmojiPicker,
                             onToggleEmojiPicker: () {
                               if (_showEmojiPicker) {
@@ -1221,8 +1690,12 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                             onSendText: (text) =>
                                 _handleSendText(otherUid, text),
                             onSendAudio: (audioBytes, durationSecs) {
+                              final myUid = auth.userModel.uid;
+                              final canonicalConnId = (myUid.isNotEmpty && otherUid.isNotEmpty && myUid != otherUid)
+                                  ? DirectConnectionModel.getCanonicalId(myUid, otherUid)
+                                  : DirectConnectionModel.canonicalize(currentConn.connectionId);
                               chatProvider.sendAudioMessage(
-                                connectionId: currentConn.connectionId,
+                                connectionId: canonicalConnId,
                                 receiverId: otherUid,
                                 audioBytes: audioBytes,
                                 durationSeconds: durationSecs,
@@ -1231,12 +1704,17 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                                   const Duration(milliseconds: 100),
                                   _scrollToBottom);
                             },
-                            onSendMediaBatch: (paths, caption) {
+                            onSendMediaBatch: (paths, caption, {ephemeralViewSeconds}) {
+                              final myUid = auth.userModel.uid;
+                              final canonicalConnId = (myUid.isNotEmpty && otherUid.isNotEmpty && myUid != otherUid)
+                                  ? DirectConnectionModel.getCanonicalId(myUid, otherUid)
+                                  : DirectConnectionModel.canonicalize(currentConn.connectionId);
                               chatProvider.sendMultipleImages(
-                                connectionId: currentConn.connectionId,
+                                connectionId: canonicalConnId,
                                 receiverId: otherUid,
                                 filePaths: paths,
                                 caption: caption,
+                                ephemeralViewSeconds: ephemeralViewSeconds,
                               );
                               Future.delayed(
                                   const Duration(milliseconds: 100),
@@ -1346,21 +1824,30 @@ class _DirectChatScreenState extends State<DirectChatScreen>
             ),
 
             // 4. Floating Scroll-To-Bottom (Recent Chats) Button
-            if (_showScrollToBottomBtn)
-              Positioned(
-                right: 16,
-                bottom: (currentConn.isPending ? 100.0 : 75.0) +
-                    (chatProvider.replyingToMessage != null ? 48.0 : 0.0) +
-                    (currentConn.hasDisappearingMessages ? 30.0 : 0.0) +
-                    (_showEmojiPicker ? 260.0 : 0.0) +
-                    MediaQuery.paddingOf(context).bottom,
+            Positioned(
+              right: 16,
+              bottom: (currentConn.isPending ? 100.0 : 75.0) +
+                  (chatProvider.replyingToMessage != null ? 48.0 : 0.0) +
+                  (currentConn.hasDisappearingMessages ? 30.0 : 0.0) +
+                  (_showEmojiPicker ? 260.0 : 0.0) +
+                  MediaQuery.paddingOf(context).bottom,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _showScrollToBottomBtn,
+                builder: (context, show, child) {
+                  if (!show) return const SizedBox.shrink();
+                  return child!;
+                },
                 child: _buildScrollToBottomFloatingButton(),
               ),
+            ),
           ],
         ),
       ),
     ),
-    );
+  );
+},
+),
+);
   }
 
   Widget _buildScrollToBottomFloatingButton() {
@@ -1579,80 +2066,98 @@ class _DirectChatScreenState extends State<DirectChatScreen>
 
   PreferredSizeWidget _buildSearchAppBar() {
     return PreferredSize(
-      preferredSize: const Size.fromHeight(56),
+      preferredSize: const Size.fromHeight(60),
       child: AnimatedBuilder(
         animation: ChatThemeService.instance,
         builder: (context, _) {
           final currentTheme = ChatThemeService.instance.currentTheme;
-          return SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: Container(
-                height: 46,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                decoration: BoxDecoration(
-                  color: currentTheme.podBackground,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(
-                    color: currentTheme.podBorder,
-                    width: 0.8,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: currentTheme.isLight
-                          ? const Color(0x140A1128)
-                          : Colors.black.withValues(alpha: 0.25),
-                      blurRadius: 10,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
+          final isLight = currentTheme.isLight;
+          return Container(
+            decoration: BoxDecoration(
+              color: isLight
+                  ? const Color(0xFFFAF7F2)
+                  : currentTheme.podBackground,
+              border: Border(
+                bottom: BorderSide(
+                  color: isLight
+                      ? const Color(0xFFEDE8DE)
+                      : currentTheme.podBorder.withValues(alpha: 0.6),
+                  width: 0.8,
                 ),
-                child: Row(
-                  children: [
-                    IconButton(
-                      icon: Icon(Icons.arrow_back_rounded,
-                          color: currentTheme.textPrimary, size: 22),
-                      onPressed: () {
-                        setState(() {
-                          _isSearching = false;
-                          _searchQuery = '';
-                          _searchController.clear();
-                        });
-                      },
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: isLight
+                      ? const Color(0x0A000000)
+                      : Colors.black.withValues(alpha: 0.25),
+                  blurRadius: 10,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: SafeArea(
+              bottom: false,
+              child: Container(
+                height: 56,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: BoxDecoration(
+                    color: isLight
+                        ? const Color(0xFFF1F5F9)
+                        : currentTheme.podBackground,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(
+                      color: currentTheme.podBorder,
+                      width: 0.8,
                     ),
-                    Expanded(
-                      child: TextField(
-                        controller: _searchController,
-                        autofocus: true,
-                        style: TextStyle(
-                            color: currentTheme.textPrimary, fontSize: 14.5),
-                        cursorColor: currentTheme.accentColor,
-                        decoration: InputDecoration(
-                          hintText: "Search messages...",
-                          hintStyle: TextStyle(
-                              color: currentTheme.textSecondary, fontSize: 14.5),
-                          border: InputBorder.none,
-                        ),
-                        onChanged: (val) {
-                          setState(() {
-                            _searchQuery = val;
-                          });
-                        },
-                      ),
-                    ),
-                    if (_searchQuery.isNotEmpty)
+                  ),
+                  child: Row(
+                    children: [
                       IconButton(
-                        icon: Icon(Icons.clear_rounded,
-                            color: currentTheme.textSecondary, size: 20),
+                        icon: Icon(Icons.arrow_back_rounded,
+                            color: currentTheme.textPrimary, size: 22),
                         onPressed: () {
                           setState(() {
+                            _isSearching = false;
                             _searchQuery = '';
                             _searchController.clear();
                           });
                         },
                       ),
-                  ],
+                      Expanded(
+                        child: TextField(
+                          controller: _searchController,
+                          autofocus: true,
+                          style: TextStyle(
+                              color: currentTheme.textPrimary, fontSize: 14.5),
+                          cursorColor: currentTheme.accentColor,
+                          decoration: InputDecoration(
+                            hintText: "Search messages...",
+                            hintStyle: TextStyle(
+                                color: currentTheme.textSecondary, fontSize: 14.5),
+                            border: InputBorder.none,
+                          ),
+                          onChanged: (val) {
+                            setState(() {
+                              _searchQuery = val;
+                            });
+                          },
+                        ),
+                      ),
+                      if (_searchQuery.isNotEmpty)
+                        IconButton(
+                          icon: Icon(Icons.clear_rounded,
+                              color: currentTheme.textSecondary, size: 20),
+                          onPressed: () {
+                            setState(() {
+                              _searchQuery = '';
+                              _searchController.clear();
+                            });
+                          },
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1660,6 +2165,416 @@ class _DirectChatScreenState extends State<DirectChatScreen>
         },
       ),
     );
+  }
+
+  PreferredSizeWidget _buildScreenshotStyleAppBar({
+    required BuildContext context,
+    required DirectConnectionModel currentConn,
+    required String myUid,
+    required String otherUid,
+    required String otherName,
+    required String otherPhoto,
+    required bool isOnline,
+    required bool isTyping,
+    required bool isMuted,
+  }) {
+    final currentTheme = ChatThemeService.instance.currentTheme;
+    final isLight = currentTheme.isLight;
+
+    String subtitleText;
+    Color subtitleColor;
+    if (isTyping) {
+      subtitleText = "typing...";
+      subtitleColor = currentTheme.accentColor;
+    } else if (isOnline) {
+      subtitleText = "Online";
+      subtitleColor = const Color(0xFF22C55E);
+    } else {
+      subtitleText = currentConn.getFormattedLastSeen(myUid);
+      subtitleColor = currentTheme.textSecondary;
+    }
+
+    return PreferredSize(
+      preferredSize: const Size.fromHeight(60),
+      child: Container(
+        decoration: BoxDecoration(
+          color: isLight
+              ? const Color(0xFFFAF7F2)
+              : currentTheme.podBackground,
+          border: Border(
+                bottom: BorderSide(
+                  color: isLight
+                      ? const Color(0xFFEDE8DE)
+                      : currentTheme.podBorder.withValues(alpha: 0.6),
+                  width: 0.8,
+                ),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: isLight
+                      ? const Color(0x0A000000)
+                      : Colors.black.withValues(alpha: 0.25),
+                  blurRadius: 10,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: SafeArea(
+              bottom: false,
+              child: Container(
+                height: 56,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Row(
+                  children: [
+                    // 1. Back Arrow
+                    if (!widget.isEmbedded)
+                      IconButton(
+                        icon: Icon(Icons.arrow_back_rounded,
+                            color: currentTheme.textPrimary, size: 24),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+
+                    // 2. Avatar with Online Green Dot
+                    GestureDetector(
+                      onTap: () {
+                        ChatProfileDetailScreen.show(
+                          context,
+                          connection: currentConn,
+                          myUid: myUid,
+                          onOpenWatchParty: () =>
+                              _showWatchTogetherSheet(context, otherUid, otherName),
+                        );
+                      },
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          CircleAvatar(
+                            radius: 20,
+                            backgroundColor: isLight
+                                ? const Color(0xFFE5E7EB)
+                                : currentTheme.accentColor.withValues(alpha: 0.2),
+                            backgroundImage: otherPhoto.isNotEmpty
+                                ? CachedNetworkImageProvider(otherPhoto)
+                                : null,
+                            child: otherPhoto.isEmpty
+                                ? Text(
+                                    otherName.isNotEmpty ? otherName[0].toUpperCase() : 'U',
+                                    style: TextStyle(
+                                      color: isLight
+                                          ? const Color(0xFF374151)
+                                          : currentTheme.textPrimary,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  )
+                                : null,
+                          ),
+                          if (isOnline)
+                            Positioned(
+                              bottom: 0,
+                              right: 0,
+                              child: Container(
+                                width: 10,
+                                height: 10,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF22C55E),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: isLight
+                                        ? Colors.white
+                                        : currentTheme.podBackground,
+                                    width: 2,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+
+                    // 3. Name & Status Column
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () {
+                          ChatProfileDetailScreen.show(
+                            context,
+                            connection: currentConn,
+                            myUid: myUid,
+                            onOpenWatchParty: () =>
+                                _showWatchTogetherSheet(context, otherUid, otherName),
+                          );
+                        },
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    otherName,
+                                    style: TextStyle(
+                                      color: currentTheme.textPrimary,
+                                      fontSize: 16.5,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: -0.2,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                if (isMuted) ...[
+                                  const SizedBox(width: 4),
+                                  Icon(Icons.volume_off_rounded,
+                                      size: 13, color: currentTheme.textSecondary),
+                                ],
+                              ],
+                            ),
+                            const SizedBox(height: 1),
+                            Text(
+                              subtitleText,
+                              style: TextStyle(
+                                color: subtitleColor,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.normal,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    // 4. Phone Audio Call
+                    IconButton(
+                      icon: Icon(Icons.call_outlined,
+                          color: currentTheme.textPrimary, size: 22),
+                      tooltip: "Voice Call",
+                      onPressed: () {
+                        if (currentConn.isBlockedByMe(myUid) ||
+                            currentConn.isBlockedByOther(myUid)) {
+                          return;
+                        }
+                        _startCall(context, otherUid, otherName, otherPhoto,
+                            DirectCallType.audio);
+                      },
+                    ),
+
+                    // 5. Video Call
+                    IconButton(
+                      icon: Icon(Icons.videocam_outlined,
+                          color: currentTheme.textPrimary, size: 25),
+                      tooltip: "Video Call",
+                      onPressed: () {
+                        if (currentConn.isBlockedByMe(myUid) ||
+                            currentConn.isBlockedByOther(myUid)) {
+                          return;
+                        }
+                        _startCall(context, otherUid, otherName, otherPhoto,
+                            DirectCallType.video);
+                      },
+                    ),
+
+                    // 6. 3-Dots Menu
+                    Theme(
+                      data: Theme.of(context).copyWith(
+                        dividerColor: currentTheme.podBorder,
+                      ),
+                      child: PopupMenuButton<String>(
+                        icon: Icon(Icons.more_vert_rounded,
+                            color: currentTheme.textPrimary, size: 23),
+                        color: isLight ? Colors.white : currentTheme.podBackground,
+                        elevation: 8,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          side: BorderSide(
+                            color: isLight
+                                ? const Color(0xFFE5E7EB)
+                                : currentTheme.podBorder,
+                          ),
+                        ),
+                        offset: const Offset(0, 48),
+                        onSelected: (value) {
+                          switch (value) {
+                            case 'search':
+                              setState(() => _isSearching = true);
+                              break;
+                            case 'wallpaper':
+                              ChatThemePickerSheet.show(context);
+                              break;
+                            case 'watch_party':
+                              _showWatchTogetherSheet(
+                                  context, otherUid, otherName);
+                              break;
+                            case 'mute':
+                              _showMuteOptionsSheet(
+                                  context, currentConn.connectionId);
+                              break;
+                            case 'clear_history':
+                              _showClearHistoryDialog(
+                                  context, currentConn.connectionId);
+                              break;
+                            case 'block_user':
+                              _showBlockUserDialog(context, currentConn,
+                                  otherUid, otherName);
+                              break;
+                            case 'unblock_user':
+                              _showUnblockUserDialog(context, currentConn,
+                                  otherUid, otherName);
+                              break;
+                            case 'delete_chat':
+                              _showDeleteChatDialog(context,
+                                  currentConn.connectionId, otherName);
+                              break;
+                          }
+                        },
+                        itemBuilder: (ctx) => [
+                          PopupMenuItem<String>(
+                            value: 'search',
+                            height: 44,
+                            child: Row(
+                              children: [
+                                Icon(Icons.search_rounded,
+                                    color: currentTheme.textSecondary, size: 20),
+                                const SizedBox(width: 12),
+                                Text("Search in chat",
+                                    style: TextStyle(
+                                        color: currentTheme.textPrimary,
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w500)),
+                              ],
+                            ),
+                          ),
+                          PopupMenuItem<String>(
+                            value: 'wallpaper',
+                            height: 44,
+                            child: Row(
+                              children: [
+                                Icon(Icons.wallpaper_rounded,
+                                    color: currentTheme.accentColor, size: 20),
+                                const SizedBox(width: 12),
+                                Text("Theme & Wallpaper",
+                                    style: TextStyle(
+                                        color: currentTheme.textPrimary,
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w500)),
+                              ],
+                            ),
+                          ),
+                          PopupMenuItem<String>(
+                            value: 'watch_party',
+                            height: 44,
+                            child: Row(
+                              children: [
+                                Icon(Icons.movie_creation_outlined,
+                                    color: currentTheme.accentColor, size: 20),
+                                const SizedBox(width: 12),
+                                Text("Watch Party 🎬",
+                                    style: TextStyle(
+                                        color: currentTheme.accentColor,
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w600)),
+                              ],
+                            ),
+                          ),
+                          PopupMenuItem<String>(
+                            value: 'mute',
+                            height: 44,
+                            child: Row(
+                              children: [
+                                Icon(
+                                    isMuted
+                                        ? Icons.notifications_active_rounded
+                                        : Icons.notifications_off_rounded,
+                                    color: currentTheme.textSecondary,
+                                    size: 20),
+                                const SizedBox(width: 12),
+                                Text(isMuted ? "Unmute" : "Mute notifications",
+                                    style: TextStyle(
+                                        color: currentTheme.textPrimary,
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w500)),
+                              ],
+                            ),
+                          ),
+                          PopupMenuItem<String>(
+                            value: 'clear_history',
+                            height: 44,
+                            child: Row(
+                              children: [
+                                Icon(Icons.cleaning_services_rounded,
+                                    color: currentTheme.textSecondary, size: 20),
+                                const SizedBox(width: 12),
+                                Text("Clear chat",
+                                    style: TextStyle(
+                                        color: currentTheme.textPrimary,
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w500)),
+                              ],
+                            ),
+                          ),
+                          const PopupMenuDivider(height: 1),
+                          if (currentConn.isBlockedByMe(myUid))
+                            const PopupMenuItem<String>(
+                              value: 'unblock_user',
+                              height: 44,
+                              child: Row(
+                                children: [
+                                  Icon(Icons.lock_open_rounded,
+                                      color: Color(0xFF10B981), size: 20),
+                                  SizedBox(width: 12),
+                                  Text("Unblock Contact",
+                                      style: TextStyle(
+                                          color: Color(0xFF10B981),
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w500)),
+                                ],
+                              ),
+                            )
+                          else
+                            const PopupMenuItem<String>(
+                              value: 'block_user',
+                              height: 44,
+                              child: Row(
+                                children: [
+                                  Icon(Icons.block_rounded,
+                                      color: Color(0xFFEF4444), size: 20),
+                                  SizedBox(width: 12),
+                                  Text("Block Contact",
+                                      style: TextStyle(
+                                          color: Color(0xFFEF4444),
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w500)),
+                                ],
+                              ),
+                            ),
+                          const PopupMenuItem<String>(
+                            value: 'delete_chat',
+                            height: 44,
+                            child: Row(
+                              children: [
+                                Icon(Icons.delete_outline_rounded,
+                                    color: Color(0xFFEF4444), size: 20),
+                                SizedBox(width: 12),
+                                Text("Delete Chat",
+                                    style: TextStyle(
+                                        color: Color(0xFFEF4444),
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w500)),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      );
   }
 
   PreferredSizeWidget _buildAppBar(
@@ -1675,592 +2590,16 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     final chatProvider = context.watch<DirectChatProvider>();
     final isMuted = chatProvider.isChatMuted(currentConn.connectionId);
 
-    return PreferredSize(
-      preferredSize: const Size.fromHeight(56),
-      child: AnimatedBuilder(
-        animation: ChatThemeService.instance,
-        builder: (context, _) {
-          final currentTheme = ChatThemeService.instance.currentTheme;
-
-          String subtitleText;
-          Color subtitleColor;
-
-          if (isTyping) {
-            subtitleText = "typing...";
-            subtitleColor = currentTheme.accentColor;
-          } else if (isOnline) {
-            subtitleText = "online";
-            subtitleColor = currentTheme.accentColor;
-          } else {
-            subtitleText = currentConn.getFormattedLastSeen(myUid);
-            subtitleColor = currentTheme.textSecondary;
-          }
-
-          return SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: Row(
-                children: [
-                  // 1. Back Pod (Left Circular Floating Glass Island)
-                  if (!widget.isEmbedded) ...[
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: currentTheme.podBackground,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: currentTheme.podBorder,
-                          width: 0.8,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: currentTheme.isLight
-                                ? const Color(0x140A1128)
-                                : Colors.black.withValues(alpha: 0.25),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: IconButton(
-                        padding: EdgeInsets.zero,
-                        icon: Icon(Icons.arrow_back_rounded,
-                            color: currentTheme.textPrimary, size: 22),
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-
-                  // 2. Profile Capsule Pod (Middle Floating Glass Island)
-                  Expanded(
-                    child: Container(
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: currentTheme.podBackground,
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(
-                          color: currentTheme.podBorder,
-                          width: 0.8,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: currentTheme.isLight
-                                ? const Color(0x140A1128)
-                                : Colors.black.withValues(alpha: 0.25),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: Material(
-                        color: Colors.transparent,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(24),
-                          onTap: () {
-                            ChatProfileDetailScreen.show(
-                              context,
-                              connection: currentConn,
-                              myUid: myUid,
-                              onOpenWatchParty: () =>
-                                  _showWatchTogetherSheet(
-                                      context, otherUid, otherName),
-                            );
-                          },
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 5, vertical: 3),
-                            child: Row(
-                              children: [
-                                // Contact Avatar with Gradient / Photo and Hero transition
-                                Hero(
-                                  tag: 'chat_avatar_${currentConn.connectionId}',
-                                  child: Material(
-                                    type: MaterialType.transparency,
-                                    child: Container(
-                                      width: 38,
-                                      height: 38,
-                                      decoration: const BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        gradient: LinearGradient(
-                                          colors: [
-                                            Color(0xFFF59E0B),
-                                            Color(0xFFEF4444)
-                                          ],
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                        ),
-                                      ),
-                                      child: otherPhoto.isNotEmpty
-                                          ? ClipOval(
-                                              child: CachedNetworkImage(
-                                                imageUrl: otherPhoto,
-                                                fit: BoxFit.cover,
-                                                memCacheWidth: 100,
-                                                memCacheHeight: 100,
-                                                placeholder: (context, url) =>
-                                                    Center(
-                                                  child: Text(
-                                                    otherName.isNotEmpty
-                                                        ? otherName[0]
-                                                            .toUpperCase()
-                                                        : 'U',
-                                                    style: const TextStyle(
-                                                      color: Colors.white,
-                                                      fontSize: 16,
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                    ),
-                                                  ),
-                                                ),
-                                                errorWidget:
-                                                    (context, url, error) =>
-                                                        Center(
-                                                  child: Text(
-                                                    otherName.isNotEmpty
-                                                        ? otherName[0]
-                                                            .toUpperCase()
-                                                        : 'U',
-                                                    style: const TextStyle(
-                                                      color: Colors.white,
-                                                      fontSize: 16,
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            )
-                                          : Center(
-                                              child: Text(
-                                                otherName.isNotEmpty
-                                                    ? otherName[0].toUpperCase()
-                                                    : 'U',
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 16,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                            ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 9),
-
-                                // Name and Subtitle
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.center,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Flexible(
-                                            child: Text(
-                                              otherName,
-                                              style: TextStyle(
-                                                color: currentTheme.textPrimary,
-                                                fontSize: 15.5,
-                                                fontWeight:
-                                                    FontWeight.bold,
-                                                letterSpacing: 0.1,
-                                              ),
-                                              maxLines: 1,
-                                              overflow:
-                                                  TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                          if (isMuted) ...[
-                                            const SizedBox(width: 4),
-                                            Icon(
-                                                Icons.volume_off_rounded,
-                                                size: 13,
-                                                color: currentTheme.textSecondary),
-                                          ],
-                                        ],
-                                      ),
-                                      const SizedBox(height: 1),
-                                      Text(
-                                        subtitleText,
-                                        style: TextStyle(
-                                          color: subtitleColor,
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.normal,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-
-                  // 3. Action Capsule Pod (Right Floating Glass Island)
-                  Container(
-                    height: 46,
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    decoration: BoxDecoration(
-                      color: currentTheme.podBackground,
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(
-                        color: currentTheme.podBorder,
-                        width: 0.8,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: currentTheme.isLight
-                              ? const Color(0x140A1128)
-                              : Colors.black.withValues(alpha: 0.25),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // 1. Video Call Button
-                        IconButton(
-                          tooltip: "Video Call",
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(
-                              minWidth: 38, minHeight: 38),
-                          icon: Icon(Icons.videocam_rounded,
-                              color: currentTheme.textPrimary, size: 21),
-                          onPressed: () {
-                            if (currentConn.isBlockedByMe(myUid)) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  backgroundColor: Color(0xFFEF4444),
-                                  content: Text("Unblock contact to make calls"),
-                                  duration: Duration(seconds: 2),
-                                ),
-                              );
-                              return;
-                            }
-                            if (currentConn.isBlockedByOther(myUid)) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  backgroundColor: Color(0xFF1E293B),
-                                  content: Text("User is currently unavailable for calls"),
-                                  duration: Duration(seconds: 2),
-                                ),
-                              );
-                              return;
-                            }
-                            _startCall(context, otherUid, otherName, otherPhoto,
-                                DirectCallType.video);
-                          },
-                        ),
-
-                        // Desktop-only extra quick actions (Voice Call, Search, Watch Together)
-                        if (MediaQuery.of(context).size.width >= 700 || widget.isEmbedded) ...[
-                          // 2. Audio Call Action Button
-                          IconButton(
-                            tooltip: "Voice Call",
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                                minWidth: 38, minHeight: 38),
-                            icon: Icon(Icons.call_rounded,
-                                color: currentTheme.textPrimary, size: 20),
-                            onPressed: () {
-                              if (currentConn.isBlockedByMe(myUid)) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    backgroundColor: Color(0xFFEF4444),
-                                    content: Text("Unblock contact to make calls"),
-                                    duration: Duration(seconds: 2),
-                                  ),
-                                );
-                                return;
-                              }
-                              if (currentConn.isBlockedByOther(myUid)) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    backgroundColor: Color(0xFF1E293B),
-                                    content: Text("User is currently unavailable for calls"),
-                                    duration: Duration(seconds: 2),
-                                  ),
-                                );
-                                return;
-                              }
-                              _startCall(context, otherUid, otherName, otherPhoto,
-                                  DirectCallType.audio);
-                            },
-                          ),
-
-                          // 3. Search in Chat Button
-                          IconButton(
-                            tooltip: "Search in chat",
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                                minWidth: 38, minHeight: 38),
-                            icon: Icon(Icons.search_rounded,
-                                color: currentTheme.textPrimary, size: 21),
-                            onPressed: () {
-                              setState(() => _isSearching = true);
-                            },
-                          ),
-
-                          // 4. Watch Together Button
-                          if (widget.isEmbedded)
-                            IconButton(
-                              tooltip: "Watch Video Together 🎬",
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(
-                                  minWidth: 38, minHeight: 38),
-                              icon: const Icon(Icons.movie_creation_outlined,
-                                  color: Color(0xFFC084FC), size: 20),
-                              onPressed: () {
-                                _showWatchTogetherSheet(context, otherUid, otherName);
-                              },
-                            ),
-                        ],
-
-                        // 5. 3-Dots Popup Menu Button
-                        PopupMenuButton<String>(
-                          tooltip: "More options",
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(
-                              minWidth: 36, minHeight: 38),
-                          icon: Icon(Icons.more_vert_rounded,
-                              color: currentTheme.textPrimary, size: 21),
-                          color: currentTheme.isLight ? Colors.white : const Color(0xFF1F2936),
-                          elevation: currentTheme.isLight ? 6 : 10,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            side: BorderSide(
-                                color: currentTheme.podBorder),
-                          ),
-                          offset: const Offset(0, 48),
-                          onSelected: (value) {
-                            switch (value) {
-                              case 'mute':
-                                _showMuteOptionsSheet(
-                                    context, currentConn.connectionId);
-                                break;
-                              case 'search':
-                                setState(() => _isSearching = true);
-                                break;
-                              case 'wallpaper':
-                                ChatThemePickerSheet.show(context);
-                                break;
-                              case 'watch_party':
-                                _showWatchTogetherSheet(
-                                    context, otherUid, otherName);
-                                break;
-                              case 'clear_history':
-                                _showClearHistoryDialog(
-                                    context, currentConn.connectionId);
-                                break;
-                              case 'block_user':
-                                _showBlockUserDialog(context, currentConn,
-                                    otherUid, otherName);
-                                break;
-                              case 'unblock_user':
-                                _showUnblockUserDialog(context, currentConn,
-                                    otherUid, otherName);
-                                break;
-                              case 'delete_chat':
-                                _showDeleteChatDialog(context,
-                                    currentConn.connectionId, otherName);
-                                break;
-                            }
-                          },
-                          itemBuilder: (ctx) => [
-                            // 1. Mute
-                            PopupMenuItem<String>(
-                              value: 'mute',
-                              height: 46,
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    isMuted
-                                        ? Icons.volume_off_rounded
-                                        : Icons.volume_up_outlined,
-                                    color: currentTheme.textPrimary,
-                                    size: 21,
-                                  ),
-                                  const SizedBox(width: 14),
-                                  Expanded(
-                                    child: Text(
-                                      isMuted ? "Unmute" : "Mute",
-                                      style: TextStyle(
-                                        color: currentTheme.textPrimary,
-                                        fontSize: 14.5,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ),
-                                  Icon(Icons.chevron_right_rounded,
-                                      color: currentTheme.textSecondary, size: 20),
-                                ],
-                              ),
-                            ),
-                            // 2. Search
-                            PopupMenuItem<String>(
-                              value: 'search',
-                              height: 46,
-                              child: Row(
-                                children: [
-                                  Icon(Icons.search_rounded,
-                                      color: currentTheme.textPrimary, size: 21),
-                                  const SizedBox(width: 14),
-                                  Text(
-                                    "Search",
-                                    style: TextStyle(
-                                      color: currentTheme.textPrimary,
-                                      fontSize: 14.5,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            // 3. Change Wallpaper
-                            PopupMenuItem<String>(
-                              value: 'wallpaper',
-                              height: 46,
-                              child: Row(
-                                children: [
-                                  Icon(Icons.image_outlined,
-                                      color: currentTheme.textPrimary, size: 21),
-                                  const SizedBox(width: 14),
-                                  Text(
-                                    "Change Wallpaper",
-                                    style: TextStyle(
-                                      color: currentTheme.textPrimary,
-                                      fontSize: 14.5,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            // 4. Watch Together 🎬
-                            const PopupMenuItem<String>(
-                              value: 'watch_party',
-                              height: 46,
-                              child: Row(
-                                children: [
-                                  Icon(Icons.live_tv_rounded,
-                                      color: Color(0xFF9333EA), size: 21),
-                                  SizedBox(width: 14),
-                                  Text(
-                                    "Watch Together 🎬",
-                                    style: TextStyle(
-                                      color: Color(0xFF9333EA),
-                                      fontSize: 14.5,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            // 5. Clear History
-                            PopupMenuItem<String>(
-                              value: 'clear_history',
-                              height: 46,
-                              child: Row(
-                                children: [
-                                  Icon(Icons.cleaning_services_outlined,
-                                      color: currentTheme.textPrimary, size: 21),
-                                  const SizedBox(width: 14),
-                                  Text(
-                                    "Clear History",
-                                    style: TextStyle(
-                                      color: currentTheme.textPrimary,
-                                      fontSize: 14.5,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            // 6. Block / Unblock Contact
-                            if (currentConn.isBlockedByMe(myUid))
-                              const PopupMenuItem<String>(
-                                value: 'unblock_user',
-                                height: 46,
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.lock_open_rounded,
-                                        color: Color(0xFF10B981), size: 21),
-                                    SizedBox(width: 14),
-                                    Text(
-                                      "Unblock Contact",
-                                      style: TextStyle(
-                                        color: Color(0xFF10B981),
-                                        fontSize: 14.5,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              )
-                            else
-                              const PopupMenuItem<String>(
-                                value: 'block_user',
-                                height: 46,
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.block_rounded,
-                                        color: Color(0xFFEF4444), size: 21),
-                                    SizedBox(width: 14),
-                                    Text(
-                                      "Block Contact",
-                                      style: TextStyle(
-                                        color: Color(0xFFEF4444),
-                                        fontSize: 14.5,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            // 7. Delete Chat
-                            const PopupMenuItem<String>(
-                              value: 'delete_chat',
-                              height: 46,
-                              child: Row(
-                                children: [
-                                  Icon(Icons.delete_outline_rounded,
-                                      color: Color(0xFFEF4444), size: 21),
-                                  SizedBox(width: 14),
-                                  Text(
-                                    "Delete Chat",
-                                    style: TextStyle(
-                                      color: Color(0xFFEF4444),
-                                      fontSize: 14.5,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
+    return _buildScreenshotStyleAppBar(
+      context: context,
+      currentConn: currentConn,
+      myUid: myUid,
+      otherUid: otherUid,
+      otherName: otherName,
+      otherPhoto: otherPhoto,
+      isOnline: isOnline,
+      isTyping: isTyping,
+      isMuted: isMuted,
     );
   }
 

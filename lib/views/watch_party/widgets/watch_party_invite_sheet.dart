@@ -5,6 +5,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../../models/watch_party_room_model.dart';
 import '../../../providers/watch_party_provider.dart';
+import '../../../providers/theme_provider.dart';
 import '../../../services/deep_link_service.dart';
 import '../../../utils/constants.dart';
 
@@ -113,12 +114,14 @@ class _WatchPartyInviteSheetState extends State<WatchPartyInviteSheet> {
           maxHeight: MediaQuery.of(context).size.height * 0.88,
         ),
         decoration: BoxDecoration(
-          color: const Color(0xFF13151B).withValues(alpha: 0.96),
+          color: AppColors.surface,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+          border: Border.all(color: AppColors.glassBorder),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.6),
+              color: ThemeProvider.isCurrentLight
+                  ? Colors.black.withValues(alpha: 0.1)
+                  : Colors.black.withValues(alpha: 0.6),
               blurRadius: 30,
               spreadRadius: 5,
             ),
@@ -137,7 +140,7 @@ class _WatchPartyInviteSheetState extends State<WatchPartyInviteSheet> {
                   width: 38,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: Colors.white24,
+                    color: AppColors.textMuted.withValues(alpha: 0.3),
                     borderRadius: BorderRadius.circular(4),
                   ),
                 ),
@@ -150,20 +153,20 @@ class _WatchPartyInviteSheetState extends State<WatchPartyInviteSheet> {
                   Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFA855F7).withValues(alpha: 0.18),
+                      color: AppColors.primary.withValues(alpha: 0.18),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: const Icon(Icons.group_add_rounded, color: Color(0xFFA855F7), size: 20),
+                    child: Icon(Icons.group_add_rounded, color: AppColors.primary, size: 20),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           "Watch Party Invitation",
                           style: TextStyle(
-                            color: Colors.white,
+                            color: AppColors.textPrimary,
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
                           ),
@@ -171,7 +174,7 @@ class _WatchPartyInviteSheetState extends State<WatchPartyInviteSheet> {
                         Text(
                           "Room #${widget.room.roomCode} • Direct App Entry",
                           style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.6),
+                            color: AppColors.textSecondary,
                             fontSize: 11.5,
                           ),
                         ),
@@ -179,7 +182,7 @@ class _WatchPartyInviteSheetState extends State<WatchPartyInviteSheet> {
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close_rounded, color: Colors.white54, size: 20),
+                    icon: Icon(Icons.close_rounded, color: AppColors.textSecondary, size: 20),
                     onPressed: () => Navigator.pop(context),
                   ),
                 ],

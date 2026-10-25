@@ -1,15 +1,17 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../widgets/video_thumbnail_widget.dart';
+import '../../../services/chat_theme_service.dart';
 
 class ChatAttachmentPickerSheet extends StatefulWidget {
   final VoidCallback onPickGallery;
   final VoidCallback onPickCamera;
   final VoidCallback onPickVideo;
   final VoidCallback onWatchTogether;
-  final Function(List<String> paths, String caption)? onSendMediaBatch;
+  final Function(List<String> paths, String caption, {int? ephemeralViewSeconds})? onSendMediaBatch;
   final Function(String text)? onSendText;
 
   const ChatAttachmentPickerSheet({
@@ -28,7 +30,7 @@ class ChatAttachmentPickerSheet extends StatefulWidget {
     required VoidCallback onPickCamera,
     required VoidCallback onPickVideo,
     required VoidCallback onWatchTogether,
-    Function(List<String> paths, String caption)? onSendMediaBatch,
+    Function(List<String> paths, String caption, {int? ephemeralViewSeconds})? onSendMediaBatch,
     Function(String text)? onSendText,
   }) {
     HapticFeedback.lightImpact();
@@ -119,6 +121,8 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
   final TextEditingController _audioSearchController = TextEditingController();
 
   final List<String> _selectedPaths = [];
+  // Ephemeral view duration in seconds: 0 = Normal, 1 = 1 View (One view), 10 = 10s view, 30 = 30s view
+  int _ephemeralDurationSeconds = 0;
   List<_MediaPreviewItem> _deviceMediaList = [];
   List<_DeviceFileItem> _deviceFileList = [];
   List<_ContactItem> _allContacts = [];
@@ -133,6 +137,10 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
 
   // Active Tab: 0: Gallery, 1: File, 2: Location, 3: Watch party, 4: Contact, 5: Audio
   int _activeTabIndex = 0;
+
+  // Smooth in-sheet toast for coming soon / notifications
+  String? _inSheetToastMessage;
+  Timer? _inSheetToastTimer;
 
   @override
   void initState() {
@@ -149,6 +157,7 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
 
   @override
   void dispose() {
+    _inSheetToastTimer?.cancel();
     _captionController.dispose();
     _contactSearchController.dispose();
     _audioSearchController.dispose();
@@ -418,6 +427,9 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
       } else {
         _selectedPaths.add(path);
       }
+      if (_selectedPaths.length != 1) {
+        _ephemeralDurationSeconds = 0;
+      }
     });
   }
 
@@ -450,10 +462,17 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
     if (_selectedPaths.isEmpty) return;
     final pathsToSend = List<String>.from(_selectedPaths);
     final caption = _captionController.text.trim();
+    final ephemeralSecs = (_selectedPaths.length == 1 && _ephemeralDurationSeconds > 0)
+        ? _ephemeralDurationSeconds
+        : null;
 
     Navigator.of(context).pop();
     if (widget.onSendMediaBatch != null) {
-      widget.onSendMediaBatch!(pathsToSend, caption);
+      widget.onSendMediaBatch!(
+        pathsToSend,
+        caption,
+        ephemeralViewSeconds: ephemeralSecs,
+      );
     }
   }
 
@@ -491,83 +510,417 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
   }
 
   void _showComingSoon(String feature) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text("📍 $feature is coming soon!"),
-        backgroundColor: const Color(0xFF1E293B),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
-      ),
-    );
+    HapticFeedback.lightImpact();
+    _inSheetToastTimer?.cancel();
+    setState(() {
+      _activeTabIndex = 2;
+      _inSheetToastMessage = "This feature is coming soon";
+    });
+    _inSheetToastTimer = Timer(const Duration(milliseconds: 2600), () {
+      if (mounted) {
+        setState(() {
+          _inSheetToastMessage = null;
+        });
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-    final screenHeight = MediaQuery.of(context).size.height;
-    final sheetHeight = (screenHeight * 0.60).clamp(420.0, 620.0);
+    return AnimatedBuilder(
+      animation: ChatThemeService.instance,
+      builder: (context, _) {
+        final currentTheme = ChatThemeService.instance.currentTheme;
+        final isLight = currentTheme.isLight;
+        final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+        final isKeyboardOpen = bottomInset > 0;
+        final screenHeight = MediaQuery.of(context).size.height;
+        final sheetHeight = isKeyboardOpen
+            ? (screenHeight * 0.72).clamp(480.0, 740.0)
+            : (screenHeight * 0.60).clamp(420.0, 620.0);
 
-    return Container(
-      height: sheetHeight + bottomInset,
-      padding: EdgeInsets.only(bottom: bottomInset),
-      decoration: const BoxDecoration(
-        color: Color(0xFF17212B),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          children: [
-            // Top Drag Handle Bar
-            const SizedBox(height: 8),
-            Center(
-              child: Container(
-                width: 38,
-                height: 4.5,
-                decoration: BoxDecoration(
-                  color: Colors.white24,
-                  borderRadius: BorderRadius.circular(2.5),
+        return Container(
+          height: sheetHeight + bottomInset,
+          padding: EdgeInsets.only(bottom: bottomInset),
+          decoration: BoxDecoration(
+            color: isLight ? const Color(0xFFFFFFFF) : currentTheme.podBackground,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isLight ? 0.08 : 0.40),
+                blurRadius: 16,
+                offset: const Offset(0, -4),
+              ),
+            ],
+          ),
+          child: SafeArea(
+            top: false,
+            child: Stack(
+              alignment: Alignment.topCenter,
+              children: [
+                Column(
+                  children: [
+                    // Top Drag Handle Bar
+                    const SizedBox(height: 8),
+                    Center(
+                      child: Container(
+                        width: 38,
+                        height: 4.5,
+                        decoration: BoxDecoration(
+                          color: isLight ? Colors.black26 : Colors.white24,
+                          borderRadius: BorderRadius.circular(2.5),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+
+                    // Selection Header Pill Bar (Shown when media items are selected in Gallery)
+                    if (_activeTabIndex == 0 && _selectedPaths.isNotEmpty)
+                      _buildSelectionHeader(currentTheme, isLight),
+
+                    // Active Tab Content View
+                    Expanded(
+                      child: _buildCurrentTabView(currentTheme, isLight),
+                    ),
+
+                    // Caption & Send Bar (Shown when media items are selected in Gallery tab)
+                    if (_activeTabIndex == 0 && _selectedPaths.isNotEmpty)
+                      _buildCaptionBar(currentTheme, isLight),
+
+                    // Bottom Category Tab Bar (Shown ONLY when NO media items are selected and keyboard is closed)
+                    if (_selectedPaths.isEmpty && !isKeyboardOpen)
+                      _buildBottomTabBar(currentTheme, isLight),
+                  ],
                 ),
+
+                // Floating in-sheet smooth toast notification
+                _buildSmoothToastBanner(currentTheme, isLight),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildSmoothToastBanner(ChatThemeModel currentTheme, bool isLight) {
+    return Positioned(
+      top: 14,
+      left: 20,
+      right: 20,
+      child: Center(
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 280),
+          reverseDuration: const Duration(milliseconds: 240),
+          transitionBuilder: (child, animation) {
+            return SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, -0.6),
+                end: Offset.zero,
+              ).animate(
+                CurvedAnimation(
+                  parent: animation,
+                  curve: Curves.easeOutBack,
+                  reverseCurve: Curves.easeInCubic,
+                ),
+              ),
+              child: FadeTransition(
+                opacity: CurvedAnimation(
+                  parent: animation,
+                  curve: Curves.easeOut,
+                ),
+                child: child,
+              ),
+            );
+          },
+          child: _inSheetToastMessage != null
+              ? Material(
+                  color: Colors.transparent,
+                  elevation: 8,
+                  shadowColor: Colors.black.withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(24),
+                  child: Container(
+                    key: ValueKey(_inSheetToastMessage),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: isLight
+                          ? const Color(0xFF0F172A)
+                          : const Color(0xFF1E293B),
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(
+                        color: currentTheme.accentColor.withValues(alpha: 0.5),
+                        width: 1.2,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.location_on_rounded,
+                          size: 16,
+                          color: currentTheme.accentColor,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          _inSheetToastMessage!,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -0.1,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSelectionHeader(ChatThemeModel currentTheme, bool isLight) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      margin: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: currentTheme.accentColor.withValues(alpha: isLight ? 0.12 : 0.22),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.check_circle_rounded,
+                    color: currentTheme.accentColor, size: 15),
+                const SizedBox(width: 6),
+                Text(
+                  "${_selectedPaths.length} selected",
+                  style: TextStyle(
+                    color: currentTheme.accentColor,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Spacer(),
+          InkWell(
+            onTap: () {
+              setState(() {
+                _selectedPaths.clear();
+                _ephemeralDurationSeconds = 0;
+              });
+            },
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.close_rounded,
+                    color: isLight ? const Color(0xFF64748B) : currentTheme.textSecondary,
+                    size: 15,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    "Clear",
+                    style: TextStyle(
+                      color: isLight ? const Color(0xFF64748B) : currentTheme.textSecondary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCurrentTabView(ChatThemeModel currentTheme, bool isLight) {
+    switch (_activeTabIndex) {
+      case 0:
+        return _buildGalleryView(currentTheme, isLight);
+      case 1:
+        return _buildFileView(currentTheme, isLight);
+      case 2:
+        return _buildLocationView(currentTheme, isLight);
+      case 4:
+        return _buildContactView(currentTheme, isLight);
+      case 5:
+        return _buildAudioView(currentTheme, isLight);
+      default:
+        return _buildGalleryView(currentTheme, isLight);
+    }
+  }
+
+  // -------------------------------------------------------------
+  // TAB 2: LOCATION VIEW (Smooth Coming Soon Empty State)
+  // -------------------------------------------------------------
+  Widget _buildLocationView(ChatThemeModel currentTheme, bool isLight) {
+    return Center(
+      child: SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            // Glowing Pin Icon Circle
+            Container(
+              width: 86,
+              height: 86,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    currentTheme.accentColor.withValues(alpha: 0.22),
+                    currentTheme.accentColor.withValues(alpha: 0.05),
+                  ],
+                ),
+                border: Border.all(
+                  color: currentTheme.accentColor.withValues(alpha: 0.35),
+                  width: 2,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: currentTheme.accentColor.withValues(alpha: 0.15),
+                    blurRadius: 20,
+                    spreadRadius: 2,
+                  ),
+                ],
+              ),
+              child: Center(
+                child: Container(
+                  width: 54,
+                  height: 54,
+                  decoration: BoxDecoration(
+                    color: currentTheme.accentColor,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.location_on_rounded,
+                    size: 32,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+
+            // Feature Name
+            Text(
+              "Share Location",
+              style: TextStyle(
+                color: isLight ? const Color(0xFF0F172A) : Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.2,
               ),
             ),
             const SizedBox(height: 8),
 
-            // Active Tab Content View
-            Expanded(
-              child: _buildCurrentTabView(),
+            // Status Badge
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4.5),
+              decoration: BoxDecoration(
+                color: currentTheme.accentColor.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: currentTheme.accentColor.withValues(alpha: 0.3),
+                  width: 1,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.access_time_filled_rounded,
+                    size: 13,
+                    color: currentTheme.accentColor,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    "This feature is coming soon",
+                    style: TextStyle(
+                      color: currentTheme.accentColor,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
             ),
+            const SizedBox(height: 14),
 
-            // Caption & Send Bar (Shown when media items are selected in Gallery tab)
-            if (_activeTabIndex == 0 && _selectedPaths.isNotEmpty)
-              _buildCaptionBar(),
+            // Description
+            Text(
+              "Real-time live location and nearby places sharing will be available in an upcoming update.",
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: isLight ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
+                fontSize: 13,
+                height: 1.45,
+              ),
+            ),
+            const SizedBox(height: 22),
 
-            // Bottom Category Tab Bar
-            _buildBottomTabBar(),
+            // Back to gallery button
+            InkWell(
+              onTap: () {
+                HapticFeedback.selectionClick();
+                setState(() => _activeTabIndex = 0);
+              },
+              borderRadius: BorderRadius.circular(24),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8.5),
+                decoration: BoxDecoration(
+                  color: isLight ? const Color(0xFFF1F5F9) : const Color(0xFF1E293B),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(
+                    color: isLight ? const Color(0xFFE2E8F0) : const Color(0xFF334155),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.arrow_back_rounded,
+                      size: 15,
+                      color: isLight ? const Color(0xFF475569) : const Color(0xFFCBD5E1),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      "Back to Gallery",
+                      style: TextStyle(
+                        color: isLight ? const Color(0xFF475569) : const Color(0xFFCBD5E1),
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildCurrentTabView() {
-    switch (_activeTabIndex) {
-      case 0:
-        return _buildGalleryView();
-      case 1:
-        return _buildFileView();
-      case 4:
-        return _buildContactView();
-      case 5:
-        return _buildAudioView();
-      default:
-        return _buildGalleryView();
-    }
-  }
-
   // -------------------------------------------------------------
   // TAB 0: GALLERY VIEW (Zero Lag, Fast GPU Texture Cache)
   // -------------------------------------------------------------
-  Widget _buildGalleryView() {
+  Widget _buildGalleryView(ChatThemeModel currentTheme, bool isLight) {
     final itemCount =
         1 + (_deviceMediaList.isNotEmpty ? _deviceMediaList.length : 0);
 
@@ -586,7 +939,7 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
       itemBuilder: (context, index) {
         // Tile 0: Live Camera Tile
         if (index == 0) {
-          return _buildCameraGridTile();
+          return _buildCameraGridTile(currentTheme, isLight);
         }
 
         final mediaIdx = index - 1;
@@ -594,7 +947,8 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
           final item = _deviceMediaList[mediaIdx];
           final isSelected = _selectedPaths.contains(item.path);
           final selectNum = _selectedPaths.indexOf(item.path) + 1;
-          return _buildRealPhotoGridTile(item, isSelected, selectNum);
+          return _buildRealPhotoGridTile(
+              item, isSelected, selectNum, currentTheme, isLight);
         }
 
         return const SizedBox();
@@ -602,36 +956,36 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
     );
   }
 
-  Widget _buildCameraGridTile() {
+  Widget _buildCameraGridTile(ChatThemeModel currentTheme, bool isLight) {
     return GestureDetector(
       onTap: () {
         Navigator.of(context).pop();
         widget.onPickCamera();
       },
       child: Container(
-        color: const Color(0xFF242F3D),
+        color: isLight ? const Color(0xFFF1F5F9) : const Color(0xFF242F3D),
         child: Stack(
           children: [
             Center(
               child: Container(
                 padding: const EdgeInsets.all(13),
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: Color(0xFF17212B),
+                  color: isLight ? const Color(0xFFE2E8F0) : const Color(0xFF17212B),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.camera_alt_rounded,
-                  color: Colors.white,
+                  color: isLight ? currentTheme.accentColor : Colors.white,
                   size: 28,
                 ),
               ),
             ),
-            const Positioned(
+            Positioned(
               top: 6,
               right: 6,
               child: Icon(
                 Icons.camera_alt_outlined,
-                color: Colors.white70,
+                color: isLight ? const Color(0xFF94A3B8) : Colors.white70,
                 size: 20,
               ),
             ),
@@ -641,8 +995,8 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
     );
   }
 
-  Widget _buildRealPhotoGridTile(
-      _MediaPreviewItem item, bool isSelected, int selectNum) {
+  Widget _buildRealPhotoGridTile(_MediaPreviewItem item, bool isSelected,
+      int selectNum, ChatThemeModel currentTheme, bool isLight) {
     final isVideo = item.isVideo ||
         ['.mp4', '.mov', '.mkv', '.webm', '.3gp', '.avi']
             .any((ext) => item.path.toLowerCase().endsWith(ext));
@@ -697,9 +1051,10 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
               filterQuality: FilterQuality.medium,
               gaplessPlayback: true,
               errorBuilder: (ctx, err, stack) => Container(
-                color: const Color(0xFF242F3D),
-                child: const Icon(Icons.image_rounded,
-                    color: Colors.white24, size: 28),
+                color: isLight ? const Color(0xFFF1F5F9) : const Color(0xFF242F3D),
+                child: Icon(Icons.image_rounded,
+                    color: isLight ? const Color(0xFF94A3B8) : Colors.white24,
+                    size: 28),
               ),
             ),
 
@@ -718,7 +1073,7 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
               height: 24,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: isSelected ? const Color(0xFF2AABEE) : Colors.black38,
+                color: isSelected ? currentTheme.accentColor : Colors.black38,
                 border: Border.all(
                   color: Colors.white,
                   width: 1.8,
@@ -775,59 +1130,126 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
     );
   }
 
-  Widget _buildCaptionBar() {
+  Widget _buildCaptionBar(ChatThemeModel currentTheme, bool isLight) {
+    final textColor = isLight ? const Color(0xFF0F172A) : Colors.white;
+    final hintColor = isLight ? const Color(0xFF64748B) : const Color(0xFF94A3B8);
+    final inputBg = isLight ? const Color(0xFFF1F5F9) : const Color(0xFF242F3D);
+    final borderColor = isLight ? const Color(0xFFE2E8F0) : Colors.white12;
+
     return Container(
-      margin: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-      padding: const EdgeInsets.fromLTRB(10, 4, 6, 4),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
       decoration: BoxDecoration(
-        color: const Color(0xFF242F3D),
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: Colors.white12),
+        color: isLight ? const Color(0xFFFFFFFF) : currentTheme.podBackground,
+        border: Border(
+          top: BorderSide(
+            color: isLight
+                ? const Color(0xFFE2E8F0)
+                : currentTheme.podBorder.withValues(alpha: 0.6),
+            width: 0.8,
+          ),
+        ),
       ),
       child: Row(
         children: [
-          const Icon(Icons.sentiment_satisfied_alt_outlined,
-              color: Color(0xFF7E90A2), size: 24),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TextField(
-              controller: _captionController,
-              textCapitalization: TextCapitalization.sentences,
-              style: const TextStyle(color: Colors.white, fontSize: 15),
-              decoration: const InputDecoration(
-                hintText: "Add a caption...",
-                hintStyle: TextStyle(
-                  color: Color(0xFF7E90A2),
-                  fontSize: 15,
+          // Emoji button
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () {},
+              child: Padding(
+                padding: const EdgeInsets.all(6),
+                child: Icon(
+                  Icons.sentiment_satisfied_alt_outlined,
+                  color: isLight ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
+                  size: 24,
                 ),
-                border: InputBorder.none,
-                isDense: true,
-                contentPadding: EdgeInsets.symmetric(vertical: 8),
               ),
             ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 4),
+
+          // Caption Text Field Pill (with explicit filled: false to override global ThemeData)
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.only(left: 14, right: 6),
+              decoration: BoxDecoration(
+                color: inputBg,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: borderColor, width: 0.8),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _captionController,
+                      textCapitalization: TextCapitalization.sentences,
+                      style: TextStyle(
+                        color: textColor,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      cursorColor: currentTheme.accentColor,
+                      decoration: InputDecoration(
+                        hintText: "Add a caption...",
+                        hintStyle: TextStyle(
+                          color: hintColor,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.normal,
+                        ),
+                        filled: false,
+                        fillColor: Colors.transparent,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        errorBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 9),
+                      ),
+                    ),
+                  ),
+                  // ⏱️ Ephemeral View Mode (1 View, 10s, 30s) - ONLY shown when EXACTLY 1 image is selected
+                  if (_selectedPaths.length == 1)
+                    _buildEphemeralViewOptionButton(currentTheme, isLight),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+
+          // Send Button
           GestureDetector(
             onTap: _handleSendSelected,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(
-                color: const Color(0xFF2AABEE),
-                borderRadius: BorderRadius.circular(20),
+                color: currentTheme.accentColor,
+                borderRadius: BorderRadius.circular(22),
+                boxShadow: [
+                  BoxShadow(
+                    color: currentTheme.accentColor.withValues(alpha: 0.35),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    "Send ${_selectedPaths.length > 1 ? '(${_selectedPaths.length})' : ''}",
+                    _selectedPaths.length > 1
+                        ? "Send (${_selectedPaths.length})"
+                        : "Send",
                     style: const TextStyle(
                       color: Colors.white,
-                      fontWeight: FontWeight.bold,
+                      fontWeight: FontWeight.w700,
                       fontSize: 13.5,
+                      letterSpacing: -0.2,
                     ),
                   ),
-                  const SizedBox(width: 4),
-                  const Icon(Icons.send_rounded, color: Colors.white, size: 16),
+                  const SizedBox(width: 5),
+                  const Icon(Icons.send_rounded, color: Colors.white, size: 15),
                 ],
               ),
             ),
@@ -838,9 +1260,295 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
   }
 
   // -------------------------------------------------------------
+  // EPHEMERAL VIEW OPTIONS (1 View, 10s, 30s)
+  // -------------------------------------------------------------
+  Widget _buildEphemeralViewOptionButton(ChatThemeModel currentTheme, bool isLight) {
+    final isSelected = _ephemeralDurationSeconds > 0;
+    final activeColor = currentTheme.accentColor;
+    final inactiveColor = isLight ? const Color(0xFF64748B) : const Color(0xFF94A3B8);
+
+    String label = "";
+    if (_ephemeralDurationSeconds == 1) {
+      label = "1";
+    } else if (_ephemeralDurationSeconds == 10) {
+      label = "10s";
+    } else if (_ephemeralDurationSeconds == 30) {
+      label = "30s";
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () {
+            HapticFeedback.lightImpact();
+            _showEphemeralViewOptionsSheet(currentTheme, isLight);
+          },
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: EdgeInsets.symmetric(
+              horizontal: isSelected ? 8 : 6,
+              vertical: 4,
+            ),
+            decoration: BoxDecoration(
+              color: isSelected ? activeColor.withValues(alpha: 0.15) : Colors.transparent,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: isSelected ? activeColor : inactiveColor.withValues(alpha: 0.4),
+                width: isSelected ? 1.4 : 1.0,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  isSelected ? Icons.timer_outlined : Icons.timer_outlined,
+                  size: 17,
+                  color: isSelected ? activeColor : inactiveColor,
+                ),
+                if (label.isNotEmpty) ...[
+                  const SizedBox(width: 3),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: activeColor,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showEphemeralViewOptionsSheet(ChatThemeModel currentTheme, bool isLight) {
+    final bgColor = isLight ? Colors.white : const Color(0xFF1E293B);
+    final textColor = isLight ? const Color(0xFF0F172A) : Colors.white;
+    final subtitleColor = isLight ? const Color(0xFF64748B) : const Color(0xFF94A3B8);
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return Container(
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.35),
+                blurRadius: 20,
+                offset: const Offset(0, -4),
+              ),
+            ],
+          ),
+          padding: EdgeInsets.only(
+            top: 12,
+            bottom: MediaQuery.of(ctx).padding.bottom + 16,
+            left: 18,
+            right: 18,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Top drag pill
+              Container(
+                width: 38,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 16),
+                decoration: BoxDecoration(
+                  color: isLight ? const Color(0xFFCBD5E1) : Colors.white24,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: currentTheme.accentColor.withValues(alpha: 0.15),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.timer_rounded,
+                      color: currentTheme.accentColor,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          "Media View Timer",
+                          style: TextStyle(
+                            color: textColor,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          "Recipient can only view media for selected duration",
+                          style: TextStyle(
+                            color: subtitleColor,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              const Divider(height: 1, thickness: 0.6),
+              const SizedBox(height: 6),
+              _buildEphemeralOptionTile(
+                title: "Off (Normal)",
+                subtitle: "Recipient can view and keep the photo normally",
+                icon: Icons.all_inclusive_rounded,
+                seconds: 0,
+                currentTheme: currentTheme,
+                isLight: isLight,
+              ),
+              _buildEphemeralOptionTile(
+                title: "1 View (View Once)",
+                subtitle: "Photo closes and disappears right after viewing once",
+                icon: Icons.looks_one_rounded,
+                seconds: 1,
+                currentTheme: currentTheme,
+                isLight: isLight,
+              ),
+              _buildEphemeralOptionTile(
+                title: "10 Seconds View",
+                subtitle: "Photo auto-closes and expires after 10 seconds",
+                icon: Icons.timer_outlined,
+                badge: "10s",
+                seconds: 10,
+                currentTheme: currentTheme,
+                isLight: isLight,
+              ),
+              _buildEphemeralOptionTile(
+                title: "30 Seconds View",
+                subtitle: "Photo auto-closes and expires after 30 seconds",
+                icon: Icons.timer_outlined,
+                badge: "30s",
+                seconds: 30,
+                currentTheme: currentTheme,
+                isLight: isLight,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildEphemeralOptionTile({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    String? badge,
+    required int seconds,
+    required ChatThemeModel currentTheme,
+    required bool isLight,
+  }) {
+    final isSelected = _ephemeralDurationSeconds == seconds;
+    final textColor = isLight ? const Color(0xFF0F172A) : Colors.white;
+    final subtitleColor = isLight ? const Color(0xFF64748B) : const Color(0xFF94A3B8);
+
+    return InkWell(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        setState(() {
+          _ephemeralDurationSeconds = seconds;
+        });
+        Navigator.of(context).pop();
+      },
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+        child: Row(
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? currentTheme.accentColor.withValues(alpha: 0.15)
+                    : (isLight ? const Color(0xFFF1F5F9) : const Color(0xFF334155)),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Center(
+                child: badge != null
+                    ? Text(
+                        badge,
+                        style: TextStyle(
+                          color: isSelected ? currentTheme.accentColor : textColor,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12.5,
+                        ),
+                      )
+                    : Icon(
+                        icon,
+                        color: isSelected ? currentTheme.accentColor : textColor,
+                        size: 20,
+                      ),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      color: textColor,
+                      fontSize: 14.5,
+                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      color: subtitleColor,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (isSelected)
+              Icon(
+                Icons.check_circle_rounded,
+                color: currentTheme.accentColor,
+                size: 22,
+              )
+            else
+              Icon(
+                Icons.radio_button_unchecked_rounded,
+                color: subtitleColor.withValues(alpha: 0.5),
+                size: 20,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // -------------------------------------------------------------
   // TAB 1: FILE VIEW
   // -------------------------------------------------------------
-  Widget _buildFileView() {
+  Widget _buildFileView(ChatThemeModel currentTheme, bool isLight) {
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       children: [
@@ -850,6 +1558,8 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
           iconBgColor: const Color(0xFF22C55E),
           title: "Internal Storage",
           subtitle: "Browse your file system",
+          currentTheme: currentTheme,
+          isLight: isLight,
           onTap: () {
             _handlePickFromGalleryMulti();
           },
@@ -859,9 +1569,11 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
         // 2. App Storage Option (Cyan)
         _buildFileOptionRow(
           icon: Icons.folder_rounded,
-          iconBgColor: const Color(0xFF2AABEE),
+          iconBgColor: currentTheme.accentColor,
           title: "App Storage",
           subtitle: "Browse downloaded & saved files",
+          currentTheme: currentTheme,
+          isLight: isLight,
           onTap: () {
             _loadDeviceFilesAsync();
           },
@@ -874,6 +1586,8 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
           iconBgColor: const Color(0xFFF59E0B),
           title: "Gallery",
           subtitle: "To send images without compression",
+          currentTheme: currentTheme,
+          isLight: isLight,
           onTap: () {
             _handlePickFromGalleryMulti();
           },
@@ -881,11 +1595,11 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
 
         const SizedBox(height: 20),
 
-        // Recent Files Section Header (Cyan text)
-        const Text(
+        // Recent Files Section Header
+        Text(
           "Recent files",
           style: TextStyle(
-            color: Color(0xFF539EE2),
+            color: currentTheme.accentColor,
             fontSize: 14.5,
             fontWeight: FontWeight.w600,
           ),
@@ -894,17 +1608,20 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
 
         // Recent Files List
         if (_deviceFileList.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
             child: Center(
               child: Text(
                 "Loading recent files...",
-                style: TextStyle(color: Color(0xFF7E90A2), fontSize: 13.5),
+                style: TextStyle(
+                  color: isLight ? const Color(0xFF64748B) : const Color(0xFF7E90A2),
+                  fontSize: 13.5,
+                ),
               ),
             ),
           )
         else
-          ..._deviceFileList.map((item) => _buildRecentFileTile(item)),
+          ..._deviceFileList.map((item) => _buildRecentFileTile(item, currentTheme, isLight)),
       ],
     );
   }
@@ -914,6 +1631,8 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
     required Color iconBgColor,
     required String title,
     required String subtitle,
+    required ChatThemeModel currentTheme,
+    required bool isLight,
     required VoidCallback onTap,
   }) {
     return InkWell(
@@ -939,8 +1658,8 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: isLight ? const Color(0xFF0F172A) : Colors.white,
                       fontSize: 15.5,
                       fontWeight: FontWeight.w500,
                     ),
@@ -948,8 +1667,8 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
                   const SizedBox(height: 2),
                   Text(
                     subtitle,
-                    style: const TextStyle(
-                      color: Color(0xFF7E90A2),
+                    style: TextStyle(
+                      color: isLight ? const Color(0xFF64748B) : const Color(0xFF7E90A2),
                       fontSize: 13,
                     ),
                   ),
@@ -962,7 +1681,7 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
     );
   }
 
-  Widget _buildRecentFileTile(_DeviceFileItem file) {
+  Widget _buildRecentFileTile(_DeviceFileItem file, ChatThemeModel currentTheme, bool isLight) {
     Color badgeColor = const Color(0xFF22C55E); // Green default for mp4/media
     if (file.extension == 'PDF') {
       badgeColor = const Color(0xFFEF4444);
@@ -1011,8 +1730,8 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
                 children: [
                   Text(
                     file.name,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: isLight ? const Color(0xFF0F172A) : Colors.white,
                       fontSize: 14.5,
                       fontWeight: FontWeight.w500,
                     ),
@@ -1022,8 +1741,8 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
                   const SizedBox(height: 3),
                   Text(
                     file.sizeFormatted,
-                    style: const TextStyle(
-                      color: Color(0xFF7E90A2),
+                    style: TextStyle(
+                      color: isLight ? const Color(0xFF64748B) : const Color(0xFF7E90A2),
                       fontSize: 12.5,
                     ),
                   ),
@@ -1039,7 +1758,7 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
   // -------------------------------------------------------------
   // TAB 4: CONTACT VIEW
   // -------------------------------------------------------------
-  Widget _buildContactView() {
+  Widget _buildContactView(ChatThemeModel currentTheme, bool isLight) {
     return Column(
       children: [
         // Search Contacts Bar
@@ -1049,25 +1768,38 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
             height: 42,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
-              color: const Color(0xFF242F3D),
+              color: isLight ? const Color(0xFFF1F5F9) : const Color(0xFF242F3D),
               borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: isLight ? const Color(0xFFE2E8F0) : Colors.white10,
+                width: 0.8,
+              ),
             ),
             child: Row(
               children: [
-                const Icon(Icons.search_rounded,
-                    color: Color(0xFF7E90A2), size: 20),
+                Icon(Icons.search_rounded,
+                    color: isLight ? const Color(0xFF64748B) : const Color(0xFF7E90A2),
+                    size: 20),
                 const SizedBox(width: 8),
                 Expanded(
                   child: TextField(
                     controller: _contactSearchController,
-                    style: const TextStyle(color: Colors.white, fontSize: 14.5),
-                    decoration: const InputDecoration(
+                    style: TextStyle(
+                      color: isLight ? const Color(0xFF0F172A) : Colors.white,
+                      fontSize: 14.5,
+                    ),
+                    cursorColor: currentTheme.accentColor,
+                    decoration: InputDecoration(
                       hintText: "Search contacts",
                       hintStyle: TextStyle(
-                        color: Color(0xFF7E90A2),
+                        color: isLight ? const Color(0xFF64748B) : const Color(0xFF7E90A2),
                         fontSize: 14.5,
                       ),
+                      filled: false,
+                      fillColor: Colors.transparent,
                       border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
                       isDense: true,
                     ),
                   ),
@@ -1075,8 +1807,9 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
                 if (_contactSearchController.text.isNotEmpty)
                   GestureDetector(
                     onTap: () => _contactSearchController.clear(),
-                    child: const Icon(Icons.close_rounded,
-                        color: Color(0xFF7E90A2), size: 18),
+                    child: Icon(Icons.close_rounded,
+                        color: isLight ? const Color(0xFF64748B) : const Color(0xFF7E90A2),
+                        size: 18),
                   ),
               ],
             ),
@@ -1086,10 +1819,13 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
         // Contacts List
         Expanded(
           child: _filteredContacts.isEmpty
-              ? const Center(
+              ? Center(
                   child: Text(
                     "No contacts found",
-                    style: TextStyle(color: Color(0xFF7E90A2), fontSize: 14),
+                    style: TextStyle(
+                      color: isLight ? const Color(0xFF64748B) : const Color(0xFF7E90A2),
+                      fontSize: 14,
+                    ),
                   ),
                 )
               : ListView.builder(
@@ -1097,7 +1833,7 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
                   itemCount: _filteredContacts.length,
                   itemBuilder: (context, index) {
                     final c = _filteredContacts[index];
-                    return _buildContactTile(c);
+                    return _buildContactTile(c, currentTheme, isLight);
                   },
                 ),
         ),
@@ -1105,7 +1841,7 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
     );
   }
 
-  Widget _buildContactTile(_ContactItem contact) {
+  Widget _buildContactTile(_ContactItem contact, ChatThemeModel currentTheme, bool isLight) {
     return InkWell(
       onTap: () => _handleSendContact(contact),
       borderRadius: BorderRadius.circular(10),
@@ -1133,8 +1869,8 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
                 children: [
                   Text(
                     contact.name,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: isLight ? const Color(0xFF0F172A) : Colors.white,
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
                     ),
@@ -1142,8 +1878,8 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
                   const SizedBox(height: 2),
                   Text(
                     contact.phone,
-                    style: const TextStyle(
-                      color: Color(0xFF7E90A2),
+                    style: TextStyle(
+                      color: isLight ? const Color(0xFF64748B) : const Color(0xFF7E90A2),
                       fontSize: 13,
                     ),
                   ),
@@ -1159,7 +1895,7 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
   // -------------------------------------------------------------
   // TAB 5: AUDIO VIEW
   // -------------------------------------------------------------
-  Widget _buildAudioView() {
+  Widget _buildAudioView(ChatThemeModel currentTheme, bool isLight) {
     return Column(
       children: [
         // Search Audio Bar
@@ -1169,25 +1905,38 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
             height: 42,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
-              color: const Color(0xFF242F3D),
+              color: isLight ? const Color(0xFFF1F5F9) : const Color(0xFF242F3D),
               borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: isLight ? const Color(0xFFE2E8F0) : Colors.white10,
+                width: 0.8,
+              ),
             ),
             child: Row(
               children: [
-                const Icon(Icons.search_rounded,
-                    color: Color(0xFF7E90A2), size: 20),
+                Icon(Icons.search_rounded,
+                    color: isLight ? const Color(0xFF64748B) : const Color(0xFF7E90A2),
+                    size: 20),
                 const SizedBox(width: 8),
                 Expanded(
                   child: TextField(
                     controller: _audioSearchController,
-                    style: const TextStyle(color: Colors.white, fontSize: 14.5),
-                    decoration: const InputDecoration(
+                    style: TextStyle(
+                      color: isLight ? const Color(0xFF0F172A) : Colors.white,
+                      fontSize: 14.5,
+                    ),
+                    cursorColor: currentTheme.accentColor,
+                    decoration: InputDecoration(
                       hintText: "Search audio & music",
                       hintStyle: TextStyle(
-                        color: Color(0xFF7E90A2),
+                        color: isLight ? const Color(0xFF64748B) : const Color(0xFF7E90A2),
                         fontSize: 14.5,
                       ),
+                      filled: false,
+                      fillColor: Colors.transparent,
                       border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
                       isDense: true,
                     ),
                   ),
@@ -1200,10 +1949,13 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
         // Audio List
         Expanded(
           child: _filteredAudioList.isEmpty
-              ? const Center(
+              ? Center(
                   child: Text(
                     "No audio files found",
-                    style: TextStyle(color: Color(0xFF7E90A2), fontSize: 14),
+                    style: TextStyle(
+                      color: isLight ? const Color(0xFF64748B) : const Color(0xFF7E90A2),
+                      fontSize: 14,
+                    ),
                   ),
                 )
               : ListView.builder(
@@ -1235,8 +1987,8 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
                                 children: [
                                   Text(
                                     audio.title,
-                                    style: const TextStyle(
-                                      color: Colors.white,
+                                    style: TextStyle(
+                                      color: isLight ? const Color(0xFF0F172A) : Colors.white,
                                       fontSize: 14.5,
                                       fontWeight: FontWeight.w500,
                                     ),
@@ -1246,8 +1998,8 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
                                   const SizedBox(height: 3),
                                   Text(
                                     "${audio.duration} • ${audio.sizeFormatted}",
-                                    style: const TextStyle(
-                                      color: Color(0xFF7E90A2),
+                                    style: TextStyle(
+                                      color: isLight ? const Color(0xFF64748B) : const Color(0xFF7E90A2),
                                       fontSize: 12.5,
                                     ),
                                   ),
@@ -1255,8 +2007,8 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
                               ),
                             ),
                             IconButton(
-                              icon: const Icon(Icons.send_rounded,
-                                  color: Color(0xFF2AABEE), size: 20),
+                              icon: Icon(Icons.send_rounded,
+                                  color: currentTheme.accentColor, size: 20),
                               onPressed: () => _handleSendAudio(audio),
                             ),
                           ],
@@ -1273,13 +2025,18 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
   // -------------------------------------------------------------
   // BOTTOM TAB BAR
   // -------------------------------------------------------------
-  Widget _buildBottomTabBar() {
+  Widget _buildBottomTabBar(ChatThemeModel currentTheme, bool isLight) {
     return Container(
       height: 56,
-      decoration: const BoxDecoration(
-        color: Color(0xFF17212B),
+      decoration: BoxDecoration(
+        color: isLight ? const Color(0xFFFFFFFF) : currentTheme.podBackground,
         border: Border(
-          top: BorderSide(color: Color(0xFF1C2733), width: 1.0),
+          top: BorderSide(
+            color: isLight
+                ? const Color(0xFFE2E8F0)
+                : currentTheme.podBorder.withValues(alpha: 0.6),
+            width: 1.0,
+          ),
         ),
       ),
       child: Row(
@@ -1289,6 +2046,8 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
             index: 0,
             icon: Icons.photo_library_rounded,
             label: "Gallery",
+            currentTheme: currentTheme,
+            isLight: isLight,
             onTap: () {
               if (_activeTabIndex == 0) {
                 _handlePickFromGalleryMulti();
@@ -1301,6 +2060,8 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
             index: 1,
             icon: Icons.insert_drive_file_outlined,
             label: "File",
+            currentTheme: currentTheme,
+            isLight: isLight,
             onTap: () {
               setState(() => _activeTabIndex = 1);
               _loadDeviceFilesAsync();
@@ -1308,8 +2069,12 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
           ),
           _buildBottomTab(
             index: 2,
-            icon: Icons.location_on_outlined,
+            icon: _activeTabIndex == 2
+                ? Icons.location_on_rounded
+                : Icons.location_on_outlined,
             label: "Location",
+            currentTheme: currentTheme,
+            isLight: isLight,
             onTap: () {
               _showComingSoon("Location");
             },
@@ -1319,6 +2084,8 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
             icon: Icons.live_tv_rounded,
             label: "Watch party",
             hasStarBadge: true,
+            currentTheme: currentTheme,
+            isLight: isLight,
             onTap: () {
               Navigator.of(context).pop();
               widget.onWatchTogether();
@@ -1328,6 +2095,8 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
             index: 4,
             icon: Icons.person_outline_rounded,
             label: "Contact",
+            currentTheme: currentTheme,
+            isLight: isLight,
             onTap: () {
               setState(() => _activeTabIndex = 4);
               _loadDeviceContactsAsync();
@@ -1337,6 +2106,8 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
             index: 5,
             icon: Icons.headphones_rounded,
             label: "Audio",
+            currentTheme: currentTheme,
+            isLight: isLight,
             onTap: () {
               setState(() => _activeTabIndex = 5);
               _loadDeviceAudioAsync();
@@ -1351,15 +2122,19 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
     required int index,
     required IconData icon,
     required String label,
+    required ChatThemeModel currentTheme,
+    required bool isLight,
     bool hasStarBadge = false,
     required VoidCallback onTap,
   }) {
     final isSelected = _activeTabIndex == index;
-    final color =
-        isSelected ? const Color(0xFF2AABEE) : const Color(0xFF7E90A2);
+    final color = isSelected
+        ? currentTheme.accentColor
+        : (isLight ? const Color(0xFF64748B) : const Color(0xFF7E90A2));
 
     return InkWell(
       onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
         child: Column(

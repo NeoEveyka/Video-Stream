@@ -432,26 +432,31 @@ class AppLockSettingsScreen extends StatelessWidget {
                             width: 0.8,
                           ),
                         ),
-                        child: ListTile(
-                          title: Text(
-                            item['label'] as String,
-                            style: TextStyle(
-                              color: isSelected ? AppColors.accent : AppColors.textPrimary,
-                              fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                              fontSize: 13.5,
+                        child: Material(
+                          color: Colors.transparent,
+                          borderRadius: BorderRadius.circular(12),
+                          clipBehavior: Clip.antiAlias,
+                          child: ListTile(
+                            title: Text(
+                              item['label'] as String,
+                              style: TextStyle(
+                                color: isSelected ? AppColors.accent : AppColors.textPrimary,
+                                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                                fontSize: 13.5,
+                              ),
                             ),
+                            subtitle: Text(
+                              item['desc'] as String,
+                              style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
+                            ),
+                            trailing: isSelected
+                                ? Icon(Icons.check_circle_rounded, color: AppColors.accent, size: 20)
+                                : null,
+                            onTap: () {
+                              lockProvider.setLockDelaySeconds(seconds);
+                              Navigator.pop(ctx);
+                            },
                           ),
-                          subtitle: Text(
-                            item['desc'] as String,
-                            style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
-                          ),
-                          trailing: isSelected
-                              ? Icon(Icons.check_circle_rounded, color: AppColors.accent, size: 20)
-                              : null,
-                          onTap: () {
-                            lockProvider.setLockDelaySeconds(seconds);
-                            Navigator.pop(ctx);
-                          },
                         ),
                       );
                     },

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../../../models/watch_party_message_model.dart';
 import '../../../providers/watch_party_provider.dart';
+import '../../../providers/theme_provider.dart';
 import '../../../utils/constants.dart';
 
 class WatchPartyChatWidget extends StatefulWidget {
@@ -99,12 +100,14 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
 
         return Container(
           decoration: BoxDecoration(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.95),
+            color: AppColors.surface,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+            border: Border.all(color: AppColors.glassBorder),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.5),
+                color: ThemeProvider.isCurrentLight
+                    ? Colors.black.withValues(alpha: 0.05)
+                    : Colors.black.withValues(alpha: 0.35),
                 blurRadius: 18,
                 offset: const Offset(0, 4),
               ),
@@ -121,21 +124,23 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                     vertical: isCompact ? 6 : 9,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.25),
-                    border: Border(bottom: BorderSide(color: Colors.white.withValues(alpha: 0.06))),
+                    color: ThemeProvider.isCurrentLight
+                        ? const Color(0xFFF8FAFC)
+                        : Colors.black.withValues(alpha: 0.25),
+                    border: Border(bottom: BorderSide(color: AppColors.glassBorder)),
                   ),
                   child: Row(
                     children: [
                       Container(
                         padding: const EdgeInsets.all(5),
                         decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: 0.2),
+                          color: AppColors.primary.withValues(alpha: 0.15),
                           shape: BoxShape.circle,
                         ),
                         child: Icon(
                           Icons.chat_bubble_rounded,
                           size: 13,
-                          color: AppColors.primaryLight,
+                          color: AppColors.primary,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -151,13 +156,14 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.08),
+                          color: AppColors.surfaceLight,
                           borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: AppColors.glassBorder, width: 0.6),
                         ),
                         child: Text(
                           '${messages.where((m) => m.type == MessageType.chat).length}',
                           style: TextStyle(
-                            color: AppColors.textMuted,
+                            color: AppColors.textSecondary,
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
                           ),
@@ -173,10 +179,10 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                           child: Container(
                             padding: const EdgeInsets.all(4),
                             decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.1),
+                              color: AppColors.surfaceLight,
                               shape: BoxShape.circle,
                             ),
-                            child: const Icon(Icons.close_rounded, color: Colors.white70, size: 15),
+                            child: Icon(Icons.close_rounded, color: AppColors.textSecondary, size: 15),
                           ),
                         ),
                     ],
@@ -190,17 +196,25 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
-                              Icons.forum_outlined,
-                              size: 24,
-                              color: AppColors.textMuted.withValues(alpha: 0.4),
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: AppColors.primary.withValues(alpha: 0.1),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                Icons.forum_outlined,
+                                size: 26,
+                                color: AppColors.primary.withValues(alpha: 0.7),
+                              ),
                             ),
-                            const SizedBox(height: 5),
+                            const SizedBox(height: 8),
                             Text(
                               'No messages yet. Say hi! 👋',
                               style: TextStyle(
-                                color: AppColors.textMuted,
-                                fontSize: 11.5,
+                                color: AppColors.textSecondary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
                           ],
@@ -226,7 +240,7 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
               // 3. Quick Emoji Reactions
               if (!isCompact)
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
@@ -234,14 +248,17 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                         return Padding(
                           padding: const EdgeInsets.only(right: 6),
                           child: InkWell(
-                            onTap: () => widget.provider.sendEmojiReaction(emoji),
+                            onTap: () {
+                              HapticFeedback.lightImpact();
+                              widget.provider.sendEmojiReaction(emoji);
+                            },
                             borderRadius: BorderRadius.circular(14),
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
                               decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.06),
+                                color: AppColors.surfaceLight,
                                 borderRadius: BorderRadius.circular(14),
-                                border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                                border: Border.all(color: AppColors.glassBorder),
                               ),
                               child: Text(emoji, style: const TextStyle(fontSize: 15)),
                             ),
@@ -254,7 +271,7 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
 
               // 4. Input Row + Push-to-Talk Mic
               Padding(
-                padding: EdgeInsets.fromLTRB(10, 2, 10, isCompact ? 6 : 8),
+                padding: EdgeInsets.fromLTRB(10, 3, 10, isCompact ? 6 : 8),
                 child: Row(
                   children: [
                     // Text Input
@@ -262,9 +279,14 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                       child: Container(
                         height: 38,
                         decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.45),
+                          color: ThemeProvider.isCurrentLight
+                              ? const Color(0xFFF1F5F9)
+                              : Colors.black.withValues(alpha: 0.35),
                           borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: isTalking ? Colors.greenAccent : Colors.white.withValues(alpha: 0.12)),
+                          border: Border.all(
+                            color: isTalking ? AppColors.success : AppColors.glassBorder,
+                            width: isTalking ? 1.5 : 0.8,
+                          ),
                         ),
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                         child: isTalking
@@ -284,9 +306,9 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                                     },
                                   ),
                                   const SizedBox(width: 8),
-                                  const Text(
+                                  Text(
                                     "🎙️ Transmitting voice...",
-                                    style: TextStyle(color: Colors.greenAccent, fontSize: 12, fontWeight: FontWeight.bold),
+                                    style: TextStyle(color: AppColors.success, fontSize: 12, fontWeight: FontWeight.bold),
                                   ),
                                 ],
                               )
@@ -296,7 +318,7 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                                 style: TextStyle(color: AppColors.textPrimary, fontSize: 12.5),
                                 decoration: InputDecoration(
                                   hintText: 'Type a message...',
-                                  hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 11.5),
+                                  hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 12),
                                   border: InputBorder.none,
                                   isDense: true,
                                   contentPadding: const EdgeInsets.symmetric(vertical: 9),
@@ -342,30 +364,26 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                               shape: BoxShape.circle,
                               gradient: isMicActive
                                   ? const LinearGradient(colors: [Color(0xFF10B981), Color(0xFF059669)])
-                                  : LinearGradient(
-                                      colors: [
-                                        Colors.white.withValues(alpha: 0.1),
-                                        Colors.white.withValues(alpha: 0.05),
-                                      ],
-                                    ),
+                                  : null,
+                              color: isMicActive ? null : AppColors.surfaceLight,
                               border: Border.all(
-                                color: isMicActive ? Colors.greenAccent : Colors.white24,
-                                width: isMicActive ? 2 : 1,
+                                color: isMicActive ? AppColors.success : AppColors.glassBorder,
+                                width: isMicActive ? 2 : 0.8,
                               ),
                               boxShadow: isMicActive
                                   ? [
                                       BoxShadow(
-                                        color: Colors.greenAccent.withValues(alpha: 0.4 + (_pulseController.value * 0.4)),
-                                        blurRadius: 12,
-                                        spreadRadius: 2,
+                                        color: AppColors.success.withValues(alpha: 0.4 + (_pulseController.value * 0.4)),
+                                        blurRadius: 10,
+                                        spreadRadius: 1.5,
                                       ),
                                     ]
                                   : null,
                             ),
                             child: Icon(
                               isMicActive ? Icons.mic_rounded : Icons.mic_off_rounded,
-                              color: isMicActive ? Colors.white : Colors.white60,
-                              size: 18,
+                              color: isMicActive ? Colors.white : AppColors.textSecondary,
+                              size: 17,
                             ),
                           );
                         },
@@ -408,16 +426,16 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
     return Center(
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3.5),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.08),
+          color: AppColors.surfaceLight,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: Colors.white12),
+          border: Border.all(color: AppColors.glassBorder),
         ),
         child: Text(
           msg.text,
-          style: const TextStyle(
-            color: Colors.amberAccent,
+          style: TextStyle(
+            color: ThemeProvider.isCurrentLight ? const Color(0xFFD97706) : Colors.amberAccent,
             fontSize: 10.5,
             fontWeight: FontWeight.w600,
           ),
@@ -469,8 +487,10 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                         isMe ? 'You' : msg.senderName,
                         style: TextStyle(
                           color: isMe
-                              ? AppColors.primaryLight
-                              : (isHost ? const Color(0xFFFBBF24) : Colors.white),
+                              ? AppColors.primary
+                              : (isHost
+                                  ? (ThemeProvider.isCurrentLight ? const Color(0xFFD97706) : const Color(0xFFFBBF24))
+                                  : AppColors.textPrimary),
                           fontSize: 10.5,
                           fontWeight: FontWeight.bold,
                         ),
@@ -480,12 +500,16 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFF59E0B).withValues(alpha: 0.25),
+                            color: const Color(0xFFF59E0B).withValues(alpha: 0.2),
                             borderRadius: BorderRadius.circular(4),
                           ),
-                          child: const Text(
+                          child: Text(
                             "👑 Host",
-                            style: TextStyle(color: Color(0xFFFBBF24), fontSize: 8, fontWeight: FontWeight.bold),
+                            style: TextStyle(
+                              color: ThemeProvider.isCurrentLight ? const Color(0xFFB45309) : const Color(0xFFFBBF24),
+                              fontSize: 8,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                       ],
@@ -493,7 +517,7 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                       Text(
                         _formatTime(msg.timestamp),
                         style: TextStyle(
-                          color: AppColors.textMuted.withValues(alpha: 0.65),
+                          color: AppColors.textMuted,
                           fontSize: 9,
                         ),
                       ),
@@ -506,11 +530,13 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                   padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
                   decoration: BoxDecoration(
                     gradient: isMe
-                        ? const LinearGradient(
-                            colors: [Color(0xFF8B5CF6), Color(0xFF6366F1)],
-                          )
+                        ? AppColors.primaryGradient
                         : null,
-                    color: isMe ? null : Colors.white.withValues(alpha: 0.1),
+                    color: isMe
+                        ? null
+                        : (ThemeProvider.isCurrentLight
+                            ? const Color(0xFFF1F5F9)
+                            : Colors.white.withValues(alpha: 0.08)),
                     borderRadius: BorderRadius.only(
                       topLeft: const Radius.circular(14),
                       topRight: const Radius.circular(14),
@@ -519,14 +545,23 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                     ),
                     border: Border.all(
                       color: isMe
-                          ? Colors.white.withValues(alpha: 0.2)
-                          : Colors.white.withValues(alpha: 0.08),
+                          ? Colors.transparent
+                          : AppColors.glassBorder,
                     ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: isMe
+                            ? AppColors.primary.withValues(alpha: 0.2)
+                            : (ThemeProvider.isCurrentLight ? Colors.black.withValues(alpha: 0.03) : Colors.transparent),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
                   ),
                   child: Text(
                     msg.text,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: isMe ? Colors.white : AppColors.textPrimary,
                       fontSize: 12.5,
                       height: 1.3,
                     ),

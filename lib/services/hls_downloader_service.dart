@@ -381,13 +381,15 @@ class HlsDownloaderService {
         savedPath = filePath;
 
         // Trigger MediaScanner with explicit video/mp4 MIME type for instant Gallery thumbnail generation
-        try {
-          const MethodChannel('video.play.in.link_saver/media_scanner')
-              .invokeMethod('scanFile', {
-            'path': filePath,
-            'mimeType': 'video/mp4',
-          });
-        } catch (_) {}
+        if (Platform.isAndroid) {
+          try {
+            const MethodChannel('video.play.in.link_saver/media_scanner')
+                .invokeMethod('scanFile', {
+              'path': filePath,
+              'mimeType': 'video/mp4',
+            }).catchError((_) => null);
+          } catch (_) {}
+        }
 
         break;
       } catch (_) {}
@@ -404,13 +406,15 @@ class HlsDownloaderService {
     } else if (fileOrBytes is List<int>) {
       await fallbackFile.writeAsBytes(Uint8List.fromList(fileOrBytes), flush: true);
     }
-    try {
-      const MethodChannel('video.play.in.link_saver/media_scanner')
-          .invokeMethod('scanFile', {
-        'path': fallbackFile.path,
-        'mimeType': 'video/mp4',
-      });
-    } catch (_) {}
+    if (Platform.isAndroid) {
+      try {
+        const MethodChannel('video.play.in.link_saver/media_scanner')
+            .invokeMethod('scanFile', {
+          'path': fallbackFile.path,
+          'mimeType': 'video/mp4',
+        }).catchError((_) => null);
+      } catch (_) {}
+    }
     return fallbackFile.path;
   }
 }

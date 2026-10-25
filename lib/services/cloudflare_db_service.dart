@@ -560,6 +560,33 @@ class CloudflareDbService {
     return [];
   }
 
+  /// Fetch conversation messages from Cloudflare D1
+  Future<List<Map<String, dynamic>>> fetchDirectMessagesCloud({
+    required String chatId,
+    String? userId,
+    int limit = 100,
+  }) async {
+    if (chatId.isEmpty && (userId == null || userId.isEmpty)) return [];
+    var url = "$_baseUrl/api/chat/messages?chatId=${Uri.encodeComponent(chatId)}&limit=$limit";
+    if (userId != null && userId.isNotEmpty) {
+      url += "&userId=${Uri.encodeComponent(userId)}";
+    }
+    final uri = Uri.parse(url);
+    try {
+      final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 8));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        final list = (data['messages'] as List? ?? [])
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList();
+        return list;
+      }
+    } catch (e) {
+      debugPrint("CloudflareDbService fetchDirectMessagesCloud error: $e");
+    }
+    return [];
+  }
+
   /// Mark messages as delivered in Cloudflare D1 (Turns message into double-tick)
   Future<bool> markMessagesDelivered(List<String> messageIds) async {
     if (messageIds.isEmpty) return true;

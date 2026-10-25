@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../models/channel_model.dart';
 import '../../models/link_model.dart';
@@ -13,6 +13,7 @@ import '../../providers/album_provider.dart';
 import '../../providers/favourite_channels_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../providers/direct_chat_provider.dart';
+import '../../providers/hd_movies_provider.dart';
 import '../../services/cloudflare_db_service.dart';
 import '../../services/watch_history_service.dart';
 import '../../utils/constants.dart';
@@ -23,6 +24,7 @@ import '../../widgets/edit_link_dialog.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../../widgets/fast_network_image.dart';
 import '../../widgets/in_app_notification.dart';
+import '../../widgets/cnevoz_brand_header.dart';
 import '../live_tv/live_tv_player_screen.dart';
 import '../live_tv/live_tv_screen.dart';
 import '../albums/albums_screen.dart';
@@ -30,6 +32,7 @@ import '../profile/sub_screens/extracted_links_screen.dart';
 import '../player/video_player_screen.dart';
 import '../watch_party/watch_party_lobby_screen.dart';
 import '../chat/direct_chat_list_screen.dart';
+import '../notifications/notifications_screen.dart';
 import '../hd_movies/hd_movies_screen.dart';
 import '../hd_movies/widgets/hd_episode_quality_sheet.dart';
 import '../../models/hd_media_model.dart';
@@ -47,7 +50,11 @@ import '../plugins/gaiaflix/gaiaflix_explorer_screen.dart';
 import '../plugins/gaiaflix/gaiaflix_detail_screen.dart';
 import '../../services/gaiaflix_service.dart';
 import '../../models/gaiaflix_model.dart';
+import '../../models/plugin_model.dart';
+import '../../services/plugin_service.dart';
+import '../../widgets/plugin_feed_card.dart';
 import 'history_screen.dart';
+import 'dart:math';
 
 class HomeFeedScreen extends StatefulWidget {
   final void Function(int)? onSelectTab;
@@ -68,19 +75,128 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
   double _lastScrollOffset = 0;
   Timer? _scrollStopTimer;
 
-  // â”€â”€ Public Feed Pinning â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Public Feed Pinning ──────────────────────────────────────────────
   final CloudflareDbService _dbService = CloudflareDbService.instance;
   List<String> _pinnedFeedIds = [];
   StreamSubscription<List<String>>? _pinnedSub;
+  List<WatchEntry> _localHistory = [];
+
+  // ── Multi-Plugin Mixed Feed & Category Sub-Header State ─────────────
+  String _selectedFeedFilter = 'all'; // 'all', 'public_posts', or plugin.id
+  final Map<String, List<PluginMediaItem>> _pluginFeedItems = {};
+  bool _isLoadingPlugins = false;
+  final Set<String> _loadedPluginIds = {};
+  final bool _feedShuffled = false;
+  final int _shuffleSeed = 0;
 
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    _loadLocalHistory();
+    WatchHistoryService.onHistoryChanged.addListener(_onWatchHistoryChanged);
     // Subscribe to pinned public feed IDs from database
     _pinnedSub = _dbService.getPinnedPublicFeedItemIdsStream().listen((ids) {
       if (mounted) setState(() => _pinnedFeedIds = ids);
     });
+    // Pre-load HDHub movies so trending is ready immediately & fetch active plugins
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final hdProv = context.read<HdMoviesProvider>();
+      if (hdProv.catalog.isEmpty) {
+        hdProv.loadCatalog();
+      }
+      _loadEnabledPluginsFeed();
+    });
+  }
+
+  void _onWatchHistoryChanged() {
+    if (mounted) {
+      setState(() {
+        _localHistory = WatchHistoryService.getDedupedEntriesSync(
+          includeTemp: true,
+        );
+      });
+      _loadLocalHistory();
+    }
+  }
+
+  Future<void> _loadLocalHistory() async {
+    try {
+      final entries = await WatchHistoryService.loadDeduped(includeTemp: true);
+      if (mounted) {
+        setState(() => _localHistory = entries);
+      }
+    } catch (e) {
+      debugPrint("HomeFeedScreen _loadLocalHistory note: $e");
+    }
+  }
+
+  /// Fetches media catalog from all currently enabled plugins in parallel
+  Future<void> _loadEnabledPluginsFeed({bool force = false}) async {
+    if (!mounted) return;
+    final pluginProv = context.read<PluginProvider>();
+    final active = pluginProv.activePlugins
+        .where((p) => !p.isDailyMotion && !p.isArchiveOrg)
+        .toList();
+    if (active.isEmpty) return;
+
+    // Seed HDHub4u movies immediately from HdMoviesProvider if ready
+    final hdProv = context.read<HdMoviesProvider>();
+    if (hdProv.catalog.isNotEmpty &&
+        (_pluginFeedItems['in.stream.hdhub4u'] == null || force)) {
+      final hdList = hdProv.catalog
+          .map(
+            (m) => PluginMediaItem(
+              id: 'hd_${m.id}',
+              pluginId: 'in.stream.hdhub4u',
+              title: m.cleanTitle.isNotEmpty ? m.cleanTitle : m.title,
+              originalUrl: m.postUrl,
+              thumbnailUrl: m.posterUrl,
+              description: "${m.category} • ${m.year} • ${m.rating} ★",
+              category: m.category,
+              extra: {'hdMediaItem': m.toJson()},
+            ),
+          )
+          .toList();
+      _pluginFeedItems['in.stream.hdhub4u'] = hdList;
+      _loadedPluginIds.add('in.stream.hdhub4u');
+    }
+
+    final pluginsToFetch = active
+        .where(
+          (p) =>
+              force ||
+              !_loadedPluginIds.contains(p.id) ||
+              (_pluginFeedItems[p.id]?.isEmpty ?? true),
+        )
+        .toList();
+
+    if (pluginsToFetch.isEmpty) {
+      if (mounted) setState(() {});
+      return;
+    }
+
+    if (mounted) setState(() => _isLoadingPlugins = true);
+
+    await Future.wait(
+      pluginsToFetch.map((plugin) async {
+        try {
+          final items = await PluginService.instance
+              .fetchCatalog(plugin, page: 1)
+              .timeout(const Duration(seconds: 8));
+          if (items.isNotEmpty) {
+            _pluginFeedItems[plugin.id] = items;
+            _loadedPluginIds.add(plugin.id);
+          }
+        } catch (e) {
+          debugPrint("Plugin feed fetch note for ${plugin.name}: $e");
+        }
+      }),
+    );
+
+    if (mounted) {
+      setState(() => _isLoadingPlugins = false);
+    }
   }
 
   void _onScroll() {
@@ -122,15 +238,24 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
         context,
         title: result.success ? "Extraction Complete" : "Extraction Failed",
         message: result.message,
-        type: result.success ? NotificationType.success : NotificationType.error,
+        type: result.success
+            ? NotificationType.success
+            : NotificationType.error,
       );
     }
   }
 
   void _openPlayer(BuildContext context, LinkModel link) {
-    Navigator.push(
+    Navigator.push(context, VideoPlayerScreen.route(link: link));
+  }
+
+  void _showComingSoonNotice(BuildContext context, String categoryName) {
+    HapticFeedback.lightImpact();
+    InAppNotification.show(
       context,
-      VideoPlayerScreen.route(link: link),
+      title: "Coming Soon 🚀",
+      message: "$categoryName: This feature is coming soon!",
+      type: NotificationType.info,
     );
   }
 
@@ -140,9 +265,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
       MaterialPageRoute(
         builder: (_) => LiveTvPlayerScreen(
           channel: channel,
-          channelList: context
-              .read<FavouriteChannelsProvider>()
-              .favourites,
+          channelList: context.read<FavouriteChannelsProvider>().favourites,
         ),
       ),
     );
@@ -150,6 +273,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
 
   @override
   void dispose() {
+    WatchHistoryService.onHistoryChanged.removeListener(_onWatchHistoryChanged);
     _scrollStopTimer?.cancel();
     _pinnedSub?.cancel();
     _searchController.dispose();
@@ -166,7 +290,10 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text(
           "Delete Uploaded Link?",
-          style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold),
+          style: TextStyle(
+            color: AppColors.textPrimary,
+            fontWeight: FontWeight.bold,
+          ),
         ),
         content: Text(
           "Are you sure you want to delete '${item.title}'? This action cannot be undone.",
@@ -180,7 +307,9 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.danger,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
             ),
             child: const Text("Delete", style: TextStyle(color: Colors.white)),
             onPressed: () {
@@ -207,25 +336,55 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
     final authUser = context.watch<AuthProvider>().userModel;
     final isAdmin = context.watch<AuthProvider>().isAdmin;
     final publicLinks = linkProvider.filteredPublicLinks;
-    final history = linkProvider.watchHistoryLinks.take(10).toList();
 
-    final favouriteChannels =
-        context.watch<FavouriteChannelsProvider>().favourites;
+    // Merge real local WatchHistoryService entries + Cloudflare/Firestore watch history
+    final syncLocal = WatchHistoryService.getDedupedEntriesSync(
+      includeTemp: true,
+    );
+    // If watch history was deleted/cleared in WatchHistoryService and provider is also empty, ensure empty list
+    final activeLocal =
+        (syncLocal.isEmpty && linkProvider.watchHistoryLinks.isEmpty)
+        ? <WatchEntry>[]
+        : (_localHistory.isNotEmpty ? _localHistory : syncLocal);
+
+    final Map<String, LinkModel> mergedHistoryMap = {};
+    for (final e in activeLocal) {
+      if (e.title.isNotEmpty || e.originalUrl.isNotEmpty) {
+        final lm = e.toLinkModel();
+        final key = lm.id.isNotEmpty ? lm.id : lm.originalUrl;
+        if (key.isNotEmpty) mergedHistoryMap[key] = lm;
+      }
+    }
+    for (final l in linkProvider.watchHistoryLinks) {
+      final key = l.id.isNotEmpty ? l.id : l.originalUrl;
+      if (key.isNotEmpty && !mergedHistoryMap.containsKey(key)) {
+        mergedHistoryMap[key] = l;
+      }
+    }
+    final history = mergedHistoryMap.values.take(12).toList();
+
+    final favouriteChannels = context
+        .watch<FavouriteChannelsProvider>()
+        .favourites;
     final albumProvider = context.watch<AlbumProvider>();
     final theme = context.watch<ThemeProvider>();
     final isDesktop = ResponsiveUtil.isDesktop(context);
-    final bool isSearchActive = linkProvider.searchQuery.isNotEmpty ||
+    final bool isSearchActive =
+        linkProvider.searchQuery.isNotEmpty ||
         (_isSearching && _searchController.text.trim().isNotEmpty);
 
     // Filter root public albums (excluding sub-albums) by search query if active and deduplicate by ID
     final Set<String> seenAlbumIds = {};
     final List<AlbumModel> filteredPublicAlbums = [];
-    for (final album in albumProvider.getFilteredRootPublicAlbums(linkProvider.allRawLinks)) {
+    for (final album in albumProvider.getFilteredRootPublicAlbums(
+      linkProvider.allRawLinks,
+    )) {
       if (!seenAlbumIds.contains(album.id)) {
         seenAlbumIds.add(album.id);
         if (linkProvider.searchQuery.isNotEmpty) {
           final query = linkProvider.searchQuery.toLowerCase();
-          final matches = album.title.toLowerCase().contains(query) ||
+          final matches =
+              album.title.toLowerCase().contains(query) ||
               album.userName.toLowerCase().contains(query) ||
               album.description.toLowerCase().contains(query);
           if (matches) filteredPublicAlbums.add(album);
@@ -243,7 +402,9 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
       if (aPinned && !bPinned) return -1;
       if (!aPinned && bPinned) return 1;
       if (aPinned && bPinned) {
-        return _pinnedFeedIds.indexOf(a.id).compareTo(_pinnedFeedIds.indexOf(b.id));
+        return _pinnedFeedIds
+            .indexOf(a.id)
+            .compareTo(_pinnedFeedIds.indexOf(b.id));
       }
       return 0;
     });
@@ -255,35 +416,185 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
       if (aPinned && !bPinned) return -1;
       if (!aPinned && bPinned) return 1;
       if (aPinned && bPinned) {
-        return _pinnedFeedIds.indexOf(a.id).compareTo(_pinnedFeedIds.indexOf(b.id));
+        return _pinnedFeedIds
+            .indexOf(a.id)
+            .compareTo(_pinnedFeedIds.indexOf(b.id));
       }
       return 0;
     });
 
-    // Build interleaved feed items (videos + public albums)
+    final pluginProv = context.watch<PluginProvider>();
+    final activePlugins = pluginProv.activePlugins
+        .where((p) => !p.isDailyMotion && !p.isArchiveOrg)
+        .toList();
+
+    // Trigger background load if newly activated plugins need fetching
+    final hasNewActivePlugins = activePlugins.any(
+      (p) => !_loadedPluginIds.contains(p.id),
+    );
+    if (hasNewActivePlugins && !_isLoadingPlugins) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadEnabledPluginsFeed();
+      });
+    }
+
+    // Build feed entries according to selected filter
     final List<_FeedEntry> feedEntries = [];
-    int linkIdx = 0;
-    int albumIdx = 0;
-    while (linkIdx < sortedLinks.length || albumIdx < sortedAlbums.length) {
-      for (int i = 0; i < 3 && linkIdx < sortedLinks.length; i++) {
-        feedEntries.add(_FeedEntry(link: sortedLinks[linkIdx++]));
+
+    if (_selectedFeedFilter == 'public_posts') {
+      // ── Show only user public links and albums ──
+      int linkIdx = 0;
+      int albumIdx = 0;
+      while (linkIdx < sortedLinks.length || albumIdx < sortedAlbums.length) {
+        for (int i = 0; i < 3 && linkIdx < sortedLinks.length; i++) {
+          feedEntries.add(_FeedEntry(link: sortedLinks[linkIdx++]));
+        }
+        if (albumIdx < sortedAlbums.length) {
+          feedEntries.add(_FeedEntry(album: sortedAlbums[albumIdx++]));
+        }
+        if (linkIdx >= sortedLinks.length && albumIdx < sortedAlbums.length) {
+          feedEntries.add(_FeedEntry(album: sortedAlbums[albumIdx++]));
+        }
       }
-      if (albumIdx < sortedAlbums.length) {
-        feedEntries.add(_FeedEntry(album: sortedAlbums[albumIdx++]));
+    } else if (_selectedFeedFilter != 'all') {
+      // ── Show only items from the selected enabled plugin ──
+      PluginModel? targetPlugin;
+      for (final p in activePlugins) {
+        if (p.id == _selectedFeedFilter) {
+          targetPlugin = p;
+          break;
+        }
       }
-      if (linkIdx >= sortedLinks.length && albumIdx < sortedAlbums.length) {
-        feedEntries.add(_FeedEntry(album: sortedAlbums[albumIdx++]));
+      if (targetPlugin != null) {
+        final rawItems = _pluginFeedItems[targetPlugin.id] ?? [];
+        final items = isSearchActive
+            ? rawItems.where((it) {
+                final q = linkProvider.searchQuery.toLowerCase();
+                return it.title.toLowerCase().contains(q) ||
+                    it.category.toLowerCase().contains(q) ||
+                    it.description.toLowerCase().contains(q);
+              }).toList()
+            : rawItems;
+
+        for (final it in items) {
+          feedEntries.add(_FeedEntry(pluginItem: it, plugin: targetPlugin));
+        }
       }
+    } else {
+      // ── "All" Mode: SAAB MIXED HOKR DIKHEGA ──
+      final List<List<PluginMediaItem>> activePluginQueues = [];
+      final List<PluginModel> activePluginQueueModels = [];
+
+      for (final p in activePlugins) {
+        final rawItems = _pluginFeedItems[p.id];
+        if (rawItems != null && rawItems.isNotEmpty) {
+          final items = isSearchActive
+              ? rawItems.where((it) {
+                  final q = linkProvider.searchQuery.toLowerCase();
+                  return it.title.toLowerCase().contains(q) ||
+                      it.category.toLowerCase().contains(q) ||
+                      it.description.toLowerCase().contains(q);
+                }).toList()
+              : rawItems;
+
+          if (items.isNotEmpty) {
+            activePluginQueues.add(items);
+            activePluginQueueModels.add(p);
+          }
+        }
+      }
+
+      int linkIdx = 0;
+      int albumIdx = 0;
+      final List<int> pluginPointers = List.filled(
+        activePluginQueues.length,
+        0,
+      );
+      int rotatingPluginIdx = 0;
+
+      bool hasMore() {
+        if (linkIdx < sortedLinks.length) return true;
+        if (albumIdx < sortedAlbums.length) return true;
+        for (int i = 0; i < activePluginQueues.length; i++) {
+          if (pluginPointers[i] < activePluginQueues[i].length) return true;
+        }
+        return false;
+      }
+
+      while (hasMore()) {
+        // Interleave 2 user links
+        for (int i = 0; i < 2 && linkIdx < sortedLinks.length; i++) {
+          feedEntries.add(_FeedEntry(link: sortedLinks[linkIdx++]));
+        }
+
+        // Interleave 1 item from rotating active plugin
+        if (activePluginQueues.isNotEmpty) {
+          int attempts = 0;
+          while (attempts < activePluginQueues.length) {
+            final pIdx = rotatingPluginIdx % activePluginQueues.length;
+            rotatingPluginIdx++;
+            attempts++;
+            if (pluginPointers[pIdx] < activePluginQueues[pIdx].length) {
+              final item = activePluginQueues[pIdx][pluginPointers[pIdx]++];
+              final plugin = activePluginQueueModels[pIdx];
+              feedEntries.add(_FeedEntry(pluginItem: item, plugin: plugin));
+              break;
+            }
+          }
+        }
+
+        // Interleave 1 public album
+        if (albumIdx < sortedAlbums.length) {
+          feedEntries.add(_FeedEntry(album: sortedAlbums[albumIdx++]));
+        }
+
+        // If user links are exhausted, continue adding plugin items
+        if (linkIdx >= sortedLinks.length && activePluginQueues.isNotEmpty) {
+          int attempts = 0;
+          while (attempts < activePluginQueues.length) {
+            final pIdx = rotatingPluginIdx % activePluginQueues.length;
+            rotatingPluginIdx++;
+            attempts++;
+            if (pluginPointers[pIdx] < activePluginQueues[pIdx].length) {
+              final item = activePluginQueues[pIdx][pluginPointers[pIdx]++];
+              final plugin = activePluginQueueModels[pIdx];
+              feedEntries.add(_FeedEntry(pluginItem: item, plugin: plugin));
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    if (_feedShuffled && feedEntries.isNotEmpty) {
+      // Keep pinned items at top, shuffle the remainder
+      final pinnedEntries = feedEntries.where((e) {
+        if (e.link != null) return _pinnedFeedIds.contains(e.link!.id);
+        if (e.album != null) return _pinnedFeedIds.contains(e.album!.id);
+        return false;
+      }).toList();
+      final nonPinned = feedEntries
+          .where((e) => !pinnedEntries.contains(e))
+          .toList();
+      nonPinned.shuffle(Random(_shuffleSeed));
+      feedEntries.clear();
+      feedEntries.addAll(pinnedEntries);
+      feedEntries.addAll(nonPinned);
     }
 
     final int columns = ResponsiveUtil.getFeedGridColumns(context);
     final double hPad = ResponsiveUtil.horizontalPadding(context);
 
     return PopScope(
-      canPop: !_isSearching && linkProvider.searchQuery.isEmpty && _searchController.text.trim().isEmpty,
+      canPop:
+          !_isSearching &&
+          linkProvider.searchQuery.isEmpty &&
+          _searchController.text.trim().isEmpty,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
-        if (_isSearching || linkProvider.searchQuery.isNotEmpty || _searchController.text.trim().isNotEmpty) {
+        if (_isSearching ||
+            linkProvider.searchQuery.isNotEmpty ||
+            _searchController.text.trim().isNotEmpty) {
           FocusScope.of(context).unfocus();
           setState(() {
             _isSearching = false;
@@ -294,20 +605,22 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
       },
       child: Scaffold(
         backgroundColor: theme.backgroundColor,
-        body: SafeArea(
-          child: Stack(
+        body: Stack(
           children: [
             // ── Scrollable Feed ──────────────────────────────────────────
             NotificationListener<ScrollNotification>(
               onNotification: (scrollNotification) {
                 if (scrollNotification is ScrollEndNotification) {
                   _scrollStopTimer?.cancel();
-                  _scrollStopTimer = Timer(const Duration(milliseconds: 150), () {
-                    if (mounted && !_headerVisibleNotifier.value) {
-                      _headerVisibleNotifier.value = true;
-                      scrollBarVisible.value = true;
-                    }
-                  });
+                  _scrollStopTimer = Timer(
+                    const Duration(milliseconds: 150),
+                    () {
+                      if (mounted && !_headerVisibleNotifier.value) {
+                        _headerVisibleNotifier.value = true;
+                        scrollBarVisible.value = true;
+                      }
+                    },
+                  );
                 }
                 return false;
               },
@@ -315,724 +628,952 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
                 scrollCacheExtent: const ScrollCacheExtent.pixels(1000.0),
                 controller: _scrollController,
                 slivers: [
-                // Spacer for normal top header on mobile, or compact top spacing on desktop
-                SliverToBoxAdapter(child: SizedBox(height: isDesktop ? 16 : 70)),
-
-                // ── Stationary Desktop Category Pills Bar ──────────────────
-                if (isDesktop && !isSearchActive)
+                  // Spacer for normal top header on mobile, or compact top spacing on desktop
                   SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: AppConstants.categories.map((cat) {
-                            final isSelected = linkProvider.selectedCategory == cat;
-                            return Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: MouseRegion(
-                                cursor: SystemMouseCursors.click,
-                                child: GestureDetector(
-                                  onTap: () => linkProvider.setCategory(cat),
-                                  child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 180),
-                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-                                    decoration: BoxDecoration(
-                                      color: isSelected
-                                          ? AppColors.primary
-                                          : theme.cardBgColor,
-                                      borderRadius: BorderRadius.circular(20),
-                                      border: Border.all(
-                                        color: isSelected
-                                            ? AppColors.secondary
-                                            : theme.glassBorderColor,
-                                        width: isSelected ? 1.4 : 1.0,
+                    child: SizedBox(
+                      height: isDesktop
+                          ? 16
+                          : (64.0 + MediaQuery.of(context).padding.top),
+                    ),
+                  ),
+
+                  // ── Stationary Desktop Category Pills Bar ──────────────────
+                  if (isDesktop && !isSearchActive)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: AppConstants.categories.map((cat) {
+                              final isSelected =
+                                  linkProvider.selectedCategory == cat;
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: MouseRegion(
+                                  cursor: SystemMouseCursors.click,
+                                  child: GestureDetector(
+                                    onTap: () {
+                                      if (cat == "Movies") {
+                                        Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                const HdMoviesScreen(),
+                                          ),
+                                        );
+                                      } else if (cat == "Live") {
+                                        Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                const LiveTvScreen(),
+                                          ),
+                                        );
+                                      } else if (cat == "Party") {
+                                        Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                const WatchPartyLobbyScreen(),
+                                          ),
+                                        );
+                                      } else if (cat == "Series" ||
+                                          cat == "Anime") {
+                                        _showComingSoonNotice(context, cat);
+                                      } else {
+                                        linkProvider.setCategory(cat);
+                                      }
+                                    },
+                                    child: AnimatedContainer(
+                                      duration: const Duration(
+                                        milliseconds: 180,
                                       ),
-                                      boxShadow: isSelected ? AppColors.glowShadow : null,
-                                    ),
-                                    child: Text(
-                                      cat,
-                                      style: TextStyle(
-                                        color: isSelected ? Colors.white : AppColors.textSecondary,
-                                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                                        fontSize: 13,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 16,
+                                        vertical: 7,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isSelected
+                                            ? AppColors.primary
+                                            : theme.cardBgColor,
+                                        borderRadius: BorderRadius.circular(20),
+                                        border: Border.all(
+                                          color: isSelected
+                                              ? AppColors.secondary
+                                              : theme.glassBorderColor,
+                                          width: isSelected ? 1.4 : 1.0,
+                                        ),
+                                        boxShadow: isSelected
+                                            ? AppColors.glowShadow
+                                            : null,
+                                      ),
+                                      child: Text(
+                                        cat,
+                                        style: TextStyle(
+                                          color: isSelected
+                                              ? Colors.white
+                                              : AppColors.textSecondary,
+                                          fontWeight: isSelected
+                                              ? FontWeight.bold
+                                              : FontWeight.w600,
+                                          fontSize: 13,
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
-                              ),
-                            );
-                          }).toList(),
+                              );
+                            }).toList(),
+                          ),
                         ),
                       ),
                     ),
-                  ),
 
-                // ── Instagram-Style Story Bar (YouTube & Live TV Channels) ──
-                if (!isSearchActive)
-                  const SliverToBoxAdapter(
-                    child: _InstagramStoryBar(),
-                  ),
-
-                // ── Quick Feature Navigation Grid (Albums & My Recent Added) ──
-                if (!isSearchActive) ...[
-                  SliverToBoxAdapter(
-                    child: _HomeNavigationGrid(onSelectTab: widget.onSelectTab),
-                  ),
-                  const SliverToBoxAdapter(child: SizedBox(height: 4)),
-                ],
-
-
-                // ── Favourite Channels Section ──────────────────────────────
-                if (!isSearchActive && favouriteChannels.isNotEmpty) ...[
-                  SliverToBoxAdapter(
-                    child: _SectionHeader(
-                      icon: Icons.favorite_rounded,
-                      title: "Favourite Channels",
-                      subtitle: "${favouriteChannels.length} saved channels",
-                      color: const Color(0xFFF43F5E),
+                  // ── Desktop Features Navigation Grid ───────────────────────
+                  if (isDesktop && !isSearchActive)
+                    SliverToBoxAdapter(
+                      child: _HomeNavigationGrid(
+                        onSelectTab: widget.onSelectTab,
+                      ),
                     ),
-                  ),
-                  SliverToBoxAdapter(
-                    child: SizedBox(
-                      height: 110,
-                      child: ListView.builder(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.only(left: 14, right: 6),
-                        itemCount: favouriteChannels.length,
-                        itemBuilder: (context, index) {
-                          final ch = favouriteChannels[index];
-                          return _FavChannelCard(
-                            channel: ch,
-                            onTap: () => _openChannel(context, ch),
-                          );
+
+                  // ── CNEVOZ Homepage Sections Matching Screenshot 3 ────────
+                  if (!isSearchActive) ...[
+                    // 1. Categories Icons Row (All, Movies, Series, Anime, Live, Party)
+                    SliverToBoxAdapter(
+                      child: _CnevozCategoryIconsRow(
+                        selectedCategory: linkProvider.selectedCategory,
+                        onSelectCategory: (cat) {
+                          if (cat == "Movies") {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const HdMoviesScreen(),
+                              ),
+                            );
+                          } else if (cat == "Live") {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const LiveTvScreen(),
+                              ),
+                            );
+                          } else if (cat == "Party") {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const WatchPartyLobbyScreen(),
+                              ),
+                            );
+                          } else if (cat == "Series" || cat == "Anime") {
+                            _showComingSoonNotice(context, cat);
+                          } else {
+                            linkProvider.setCategory(cat);
+                          }
                         },
                       ),
                     ),
-                  ),
-                  const SliverToBoxAdapter(child: SizedBox(height: 6)),
-                ],
 
-                // ── History Section ──────────────────────────────────────────
-                if (!isSearchActive && history.isNotEmpty) ...[
-                  SliverToBoxAdapter(
-                    child: _SectionHeader(
-                      icon: Icons.history_rounded,
-                      title: "Recently Viewed",
-                      subtitle: "${history.length} recent streams",
-                      color: const Color(0xFF818CF8),
-                      actionLabel: "History",
-                      actionIcon: Icons.history_rounded,
-                      onViewAll: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const HistoryScreen(),
+                    // 2. Continue Watching Section (only rendered when user has items in watch history)
+                    if (history.isNotEmpty) ...[
+                      const SliverToBoxAdapter(child: SizedBox(height: 18)),
+                      SliverToBoxAdapter(
+                        child: _CnevozContinueWatchingSection(
+                          history: history,
+                          onOpenLink: (link) => _openPlayer(context, link),
+                          onRefreshHistory: _loadLocalHistory,
                         ),
                       ),
+                    ],
+
+                    const SliverToBoxAdapter(child: SizedBox(height: 18)),
+
+                    // 3. Trending Now Section
+                    const SliverToBoxAdapter(
+                      child: _CnevozTrendingNowSection(),
                     ),
-                  ),
-                  SliverToBoxAdapter(
-                    child: SizedBox(
-                      height: 220,
-                      child: ListView.builder(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.only(left: 14, right: 6),
-                        itemCount: history.length,
-                        itemBuilder: (context, index) => _HorizontalCard(
-                          link: history[index],
-                          badge: "RECENT",
-                          badgeIcon: Icons.history_rounded,
-                          badgeColor: const Color(0xFF818CF8),
-                          onTap: () => _openPlayer(context, history[index]),
-                        ),
+                  ],
+
+                  // ── Favourite Channels Section ──────────────────────────────
+                  if (!isSearchActive && favouriteChannels.isNotEmpty) ...[
+                    SliverToBoxAdapter(
+                      child: _SectionHeader(
+                        icon: Icons.favorite_rounded,
+                        title: "Favourite Channels",
+                        subtitle: "${favouriteChannels.length} saved channels",
+                        color: const Color(0xFFF43F5E),
                       ),
                     ),
-                  ),
-                  const SliverToBoxAdapter(child: SizedBox(height: 6)),
-                ],
-
-                // ── All Links / Search Results Section Header ────────────────────────
-                SliverToBoxAdapter(
-                  child: _SectionHeader(
-                    icon: isSearchActive ? Icons.search_rounded : Icons.public_rounded,
-                    title: isSearchActive ? "Search Results" : "Public Feed",
-                    subtitle: isSearchActive
-                        ? "Showing ${publicLinks.length} items matching '${linkProvider.searchQuery}'"
-                        : "${publicLinks.length} items • Fresh Stream Mix",
-                    color: const Color(0xFF38BDF8),
-                    actionLabel: isSearchActive ? null : "Shuffle",
-                    actionIcon: isSearchActive ? null : Icons.shuffle_rounded,
-                    onViewAll: isSearchActive
-                        ? null
-                        : () {
-                            context.read<LinkProvider>().shufflePublicFeed();
-                            InAppNotification.show(
-                              context,
-                              title: "Randomized Feed",
-                              message: "Public Feed shuffled with fresh random links!",
-                              type: NotificationType.info,
+                    SliverToBoxAdapter(
+                      child: SizedBox(
+                        height: 110,
+                        child: ListView.builder(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.only(left: 14, right: 6),
+                          itemCount: favouriteChannels.length,
+                          itemBuilder: (context, index) {
+                            final ch = favouriteChannels[index];
+                            return _FavChannelCard(
+                              channel: ch,
+                              onTap: () => _openChannel(context, ch),
                             );
                           },
-                  ),
-                ),
+                        ),
+                      ),
+                    ),
+                    const SliverToBoxAdapter(child: SizedBox(height: 6)),
+                  ],
 
-                // ── Public Feed List (Video Links + Public Albums Interspersed) ──
-                if (linkProvider.isLoading && publicLinks.isEmpty && filteredPublicAlbums.isEmpty)
-                  SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    sliver: SliverList(
-                      delegate: SliverChildListDelegate(
-                        const [
+                  // ── History Section (Desktop Only) ──────────────────────────
+                  if (isDesktop && !isSearchActive && history.isNotEmpty) ...[
+                    SliverToBoxAdapter(
+                      child: _SectionHeader(
+                        icon: Icons.history_rounded,
+                        title: "Recently Viewed",
+                        subtitle: "${history.length} recent streams",
+                        color: const Color(0xFF818CF8),
+                        actionLabel: "History",
+                        actionIcon: Icons.history_rounded,
+                        onViewAll: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const HistoryScreen(),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SliverToBoxAdapter(
+                      child: SizedBox(
+                        height: 220,
+                        child: ListView.builder(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.only(left: 14, right: 6),
+                          itemCount: history.length,
+                          itemBuilder: (context, index) => _HorizontalCard(
+                            link: history[index],
+                            badge: "RECENT",
+                            badgeIcon: Icons.history_rounded,
+                            badgeColor: const Color(0xFF818CF8),
+                            onTap: () => _openPlayer(context, history[index]),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SliverToBoxAdapter(child: SizedBox(height: 6)),
+                  ],
+
+                  // ── All Links / Search Results Section Header ────────────────────────
+                  SliverToBoxAdapter(
+                    child: _SectionHeader(
+                      icon: isSearchActive
+                          ? Icons.search_rounded
+                          : Icons.public_rounded,
+                      title: isSearchActive ? "Search Results" : "Public Feed",
+                      subtitle: isSearchActive
+                          ? "Showing ${feedEntries.length} items matching '${linkProvider.searchQuery}'"
+                          : "",
+                      color: theme.primaryColor,
+                      actionLabel: null,
+                      actionIcon: null,
+                      onViewAll: null,
+                    ),
+                  ),
+
+                  // ── Public Feed Categories & Active Plugins Sub-Header ──
+                  SliverToBoxAdapter(
+                    child: _PublicFeedPluginsSubHeader(
+                      activePlugins: activePlugins,
+                      selectedFilter: _selectedFeedFilter,
+                      isLoadingPlugins: _isLoadingPlugins,
+                      onSelectFilter: (filterId) {
+                        setState(() => _selectedFeedFilter = filterId);
+                      },
+                      onManagePlugins: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const PluginsScreen(),
+                          ),
+                        ).then((_) {
+                          if (mounted) _loadEnabledPluginsFeed();
+                        });
+                      },
+                    ),
+                  ),
+
+                  // ── Public Feed List (Video Links + Public Albums + Plugins Interspersed) ──
+                  if ((linkProvider.isLoading || _isLoadingPlugins) &&
+                      feedEntries.isEmpty)
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      sliver: SliverList(
+                        delegate: SliverChildListDelegate(const [
                           SkeletonLinkCard(),
                           SkeletonAlbumCard(),
                           SkeletonLinkCard(),
                           SkeletonLinkCard(),
-                        ],
+                        ]),
                       ),
-                    ),
-                  )
-                else if (feedEntries.isEmpty)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: isDesktop ? hPad : 16,
-                        vertical: isDesktop ? 32 : 36,
-                      ),
-                      child: Center(
-                        child: Container(
-                          constraints: const BoxConstraints(maxWidth: 540),
-                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
-                          decoration: BoxDecoration(
-                            color: AppColors.cardBg,
-                            borderRadius: BorderRadius.circular(24),
-                            border: Border.all(
-                              color: AppColors.glassBorder,
-                              width: 1.2,
+                    )
+                  else if (feedEntries.isEmpty)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: isDesktop ? hPad : 16,
+                          vertical: isDesktop ? 32 : 36,
+                        ),
+                        child: Center(
+                          child: Container(
+                            constraints: const BoxConstraints(maxWidth: 540),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 24,
+                              vertical: 28,
                             ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.shadowColor,
-                                blurRadius: 20,
-                                offset: const Offset(0, 8),
+                            decoration: BoxDecoration(
+                              color: AppColors.cardBg,
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(
+                                color: AppColors.glassBorder,
+                                width: 1.2,
                               ),
-                            ],
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 64,
-                                height: 64,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  gradient: LinearGradient(
-                                    colors: [
-                                      const Color(0xFF38BDF8).withValues(alpha: 0.2),
-                                      const Color(0xFF0284C7).withValues(alpha: 0.08),
-                                    ],
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                  ),
-                                  border: Border.all(
-                                    color: const Color(0xFF38BDF8).withValues(alpha: 0.35),
-                                    width: 1.2,
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: const Color(0xFF38BDF8).withValues(alpha: 0.2),
-                                      blurRadius: 16,
-                                      spreadRadius: 1,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppColors.shadowColor,
+                                  blurRadius: 20,
+                                  offset: const Offset(0, 8),
+                                ),
+                              ],
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 64,
+                                  height: 64,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    gradient: LinearGradient(
+                                      colors: [
+                                        AppColors.primary.withValues(
+                                          alpha: 0.25,
+                                        ),
+                                        AppColors.primaryLight.withValues(
+                                          alpha: 0.10,
+                                        ),
+                                      ],
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
                                     ),
+                                    border: Border.all(
+                                      color: AppColors.primary.withValues(
+                                        alpha: 0.35,
+                                      ),
+                                      width: 1.2,
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: AppColors.primary.withValues(
+                                          alpha: 0.25,
+                                        ),
+                                        blurRadius: 16,
+                                        spreadRadius: 1,
+                                      ),
+                                    ],
+                                  ),
+                                  child: Center(
+                                    child: Icon(
+                                      Icons.play_circle_outline_rounded,
+                                      size: 32,
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 16),
+                                Text(
+                                  "No items available in '${linkProvider.selectedCategory}'",
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: AppColors.textPrimary,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.2,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  "Explore HD Movies, stream Live TV channels, or extract your own video streams to get started.",
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: AppColors.textSecondary,
+                                    fontSize: 13,
+                                    height: 1.45,
+                                  ),
+                                ),
+                                const SizedBox(height: 22),
+                                Wrap(
+                                  spacing: 12,
+                                  runSpacing: 10,
+                                  alignment: WrapAlignment.center,
+                                  children: [
+                                    ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: const Color(
+                                          0xFFE50914,
+                                        ),
+                                        foregroundColor: Colors.white,
+                                        elevation: 4,
+                                        shadowColor: const Color(
+                                          0xFFE50914,
+                                        ).withValues(alpha: 0.4),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 18,
+                                          vertical: 11,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
+                                        ),
+                                      ),
+                                      icon: const Icon(
+                                        Icons.movie_filter_rounded,
+                                        size: 18,
+                                      ),
+                                      label: const Text(
+                                        "HD Movies",
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                      onPressed: () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              const HdMoviesScreen(),
+                                        ),
+                                      ),
+                                    ),
+                                    ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: const Color(
+                                          0xFFFF8C00,
+                                        ),
+                                        foregroundColor: Colors.white,
+                                        elevation: 4,
+                                        shadowColor: const Color(
+                                          0xFFFF8C00,
+                                        ).withValues(alpha: 0.4),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 18,
+                                          vertical: 11,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
+                                        ),
+                                      ),
+                                      icon: const Icon(
+                                        Icons.live_tv_rounded,
+                                        size: 18,
+                                      ),
+                                      label: const Text(
+                                        "Live TV",
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                      onPressed: () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => const LiveTvScreen(),
+                                        ),
+                                      ),
+                                    ),
+                                    ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: const Color(
+                                          0xFF6366F1,
+                                        ),
+                                        foregroundColor: Colors.white,
+                                        elevation: 4,
+                                        shadowColor: const Color(
+                                          0xFF6366F1,
+                                        ).withValues(alpha: 0.4),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 18,
+                                          vertical: 11,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
+                                        ),
+                                      ),
+                                      icon: const Icon(
+                                        Icons.extension_rounded,
+                                        size: 18,
+                                      ),
+                                      label: const Text(
+                                        "Plugins",
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                      onPressed: () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => const PluginsScreen(),
+                                        ),
+                                      ),
+                                    ),
+                                    if (linkProvider.selectedCategory != "All")
+                                      OutlinedButton.icon(
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: AppColors.primary,
+                                          side: BorderSide(
+                                            color: AppColors.primary,
+                                            width: 1.2,
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 16,
+                                            vertical: 11,
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(
+                                              14,
+                                            ),
+                                          ),
+                                        ),
+                                        icon: const Icon(
+                                          Icons.refresh_rounded,
+                                          size: 17,
+                                        ),
+                                        label: const Text(
+                                          "Show All",
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                        onPressed: () =>
+                                            linkProvider.setCategory("All"),
+                                      ),
                                   ],
                                 ),
-                                child: const Center(
-                                  child: Icon(
-                                    Icons.play_circle_outline_rounded,
-                                    size: 32,
-                                    color: Color(0xFF38BDF8),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 16),
-                              Text(
-                                "No items available in '${linkProvider.selectedCategory}'",
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: AppColors.textPrimary,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.2,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                "Explore HD Movies, stream Live TV channels, or extract your own video streams to get started.",
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: AppColors.textSecondary,
-                                  fontSize: 13,
-                                  height: 1.45,
-                                ),
-                              ),
-                              const SizedBox(height: 22),
-                              Wrap(
-                                spacing: 12,
-                                runSpacing: 10,
-                                alignment: WrapAlignment.center,
-                                children: [
-                                  ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: const Color(0xFFE50914),
-                                      foregroundColor: Colors.white,
-                                      elevation: 4,
-                                      shadowColor: const Color(0xFFE50914).withValues(alpha: 0.4),
-                                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                                    ),
-                                    icon: const Icon(Icons.movie_filter_rounded, size: 18),
-                                    label: const Text(
-                                      "HD Movies",
-                                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                                    ),
-                                    onPressed: () => Navigator.push(
-                                      context,
-                                      MaterialPageRoute(builder: (_) => const HdMoviesScreen()),
-                                    ),
-                                  ),
-                                  ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: const Color(0xFFFF8C00),
-                                      foregroundColor: Colors.white,
-                                      elevation: 4,
-                                      shadowColor: const Color(0xFFFF8C00).withValues(alpha: 0.4),
-                                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                                    ),
-                                    icon: const Icon(Icons.live_tv_rounded, size: 18),
-                                    label: const Text(
-                                      "Live TV",
-                                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                                    ),
-                                    onPressed: () => Navigator.push(
-                                      context,
-                                      MaterialPageRoute(builder: (_) => const LiveTvScreen()),
-                                    ),
-                                  ),
-                                  ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: const Color(0xFF6366F1),
-                                      foregroundColor: Colors.white,
-                                      elevation: 4,
-                                      shadowColor: const Color(0xFF6366F1).withValues(alpha: 0.4),
-                                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                                    ),
-                                    icon: const Icon(Icons.extension_rounded, size: 18),
-                                    label: const Text(
-                                      "Plugins",
-                                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                                    ),
-                                    onPressed: () => Navigator.push(
-                                      context,
-                                      MaterialPageRoute(builder: (_) => const PluginsScreen()),
-                                    ),
-                                  ),
-                                  if (linkProvider.selectedCategory != "All")
-                                    OutlinedButton.icon(
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor: const Color(0xFF38BDF8),
-                                        side: const BorderSide(color: Color(0xFF38BDF8), width: 1.2),
-                                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                                      ),
-                                      icon: const Icon(Icons.refresh_rounded, size: 17),
-                                      label: const Text(
-                                        "Show All",
-                                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                                      ),
-                                      onPressed: () => linkProvider.setCategory("All"),
-                                    ),
-                                ],
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  )
-                else if (columns > 1)
-                  SliverPadding(
-                    padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 8),
-                    sliver: SliverGrid(
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: columns,
-                        crossAxisSpacing: 16,
-                        mainAxisSpacing: 16,
-                        mainAxisExtent: ResponsiveUtil.getFeedCardMainAxisExtent(context),
+                    )
+                  else if (columns > 1)
+                    SliverPadding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: hPad,
+                        vertical: 8,
                       ),
-                      delegate: SliverChildBuilderDelegate(
-                        (context, index) {
-                          final entry = feedEntries[index];
-                          Widget child;
-                          if (entry.link != null) {
-                            final item = entry.link!;
-                            final isPinned = _pinnedFeedIds.contains(item.id);
-                            final isOwner = item.userId == authUser.uid;
-                            child = LinkCard(
-                              link: item,
-                              inGrid: true,
-                              isOwner: isOwner,
-                              showManagementOptions: isOwner,
-                              onExtractTap: () => _triggerExtract(context, item),
-                              onEditTap: isOwner ? () => showEditLinkDialog(context, item) : null,
-                              onDeleteTap: isOwner ? () => _confirmDeleteLink(context, item) : null,
-                              showPublicPinOption: isAdmin,
-                              isPublicPinned: isPinned,
-                              onTogglePublicPin: isAdmin
-                                  ? () => _togglePinFeedItem(context, item.id)
-                                  : null,
+                      sliver: SliverGrid(
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: columns,
+                          crossAxisSpacing: 16,
+                          mainAxisSpacing: 16,
+                          mainAxisExtent:
+                              ResponsiveUtil.getFeedCardMainAxisExtent(context),
+                        ),
+                        delegate: SliverChildBuilderDelegate(
+                          (context, index) {
+                            final entry = feedEntries[index];
+                            Widget child;
+                            if (entry.link != null) {
+                              final item = entry.link!;
+                              final isPinned = _pinnedFeedIds.contains(item.id);
+                              final isOwner = item.userId == authUser.uid;
+                              child = LinkCard(
+                                link: item,
+                                inGrid: true,
+                                isOwner: isOwner,
+                                showManagementOptions: isOwner,
+                                onExtractTap: () =>
+                                    _triggerExtract(context, item),
+                                onEditTap: isOwner
+                                    ? () => showEditLinkDialog(context, item)
+                                    : null,
+                                onDeleteTap: isOwner
+                                    ? () => _confirmDeleteLink(context, item)
+                                    : null,
+                                showPublicPinOption: isAdmin,
+                                isPublicPinned: isPinned,
+                                onTogglePublicPin: isAdmin
+                                    ? () => _togglePinFeedItem(context, item.id)
+                                    : null,
+                              );
+                            } else if (entry.album != null) {
+                              final album = entry.album!;
+                              final isPinned = _pinnedFeedIds.contains(
+                                album.id,
+                              );
+                              child = AlbumCard(
+                                album: album,
+                                isGrid: true,
+                                showPublicPinOption: isAdmin,
+                                isPublicPinned: isPinned,
+                                onTogglePublicPin: isAdmin
+                                    ? () =>
+                                          _togglePinFeedItem(context, album.id)
+                                    : null,
+                              );
+                            } else {
+                              child = PluginFeedCard(
+                                item: entry.pluginItem!,
+                                plugin: entry.plugin,
+                                inGrid: true,
+                              );
+                            }
+                            return _FeedItemAnimator(
+                              index: index,
+                              child: child,
                             );
-                          } else {
-                            final album = entry.album!;
-                            final isPinned = _pinnedFeedIds.contains(album.id);
-                            child = AlbumCard(
-                              album: album,
-                              isGrid: true,
-                              showPublicPinOption: isAdmin,
-                              isPublicPinned: isPinned,
-                              onTogglePublicPin: isAdmin
-                                  ? () => _togglePinFeedItem(context, album.id)
-                                  : null,
-                            );
-                          }
-                          return _FeedItemAnimator(
-                            index: index,
-                            child: child,
-                          );
-                        },
-                        childCount: feedEntries.length,
-                        addAutomaticKeepAlives: true,
-                        addRepaintBoundaries: true,
+                          },
+                          childCount: feedEntries.length,
+                          addAutomaticKeepAlives: true,
+                          addRepaintBoundaries: true,
+                        ),
                       ),
-                    ),
-                  )
-                else
-                  SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                    sliver: SliverList(
-                      delegate: SliverChildBuilderDelegate(
-                        (context, index) {
-                          final entry = feedEntries[index];
-                          Widget child;
-                          if (entry.link != null) {
-                            final item = entry.link!;
-                            final isPinned = _pinnedFeedIds.contains(item.id);
-                            final isOwner = item.userId == authUser.uid;
-                            child = LinkCard(
-                              link: item,
-                              isOwner: isOwner,
-                              showManagementOptions: isOwner,
-                              onExtractTap: () => _triggerExtract(context, item),
-                              onEditTap: isOwner ? () => showEditLinkDialog(context, item) : null,
-                              onDeleteTap: isOwner ? () => _confirmDeleteLink(context, item) : null,
-                              showPublicPinOption: isAdmin,
-                              isPublicPinned: isPinned,
-                              onTogglePublicPin: isAdmin
-                                  ? () => _togglePinFeedItem(context, item.id)
-                                  : null,
-                            );
-                          } else {
-                            final album = entry.album!;
-                            final isPinned = _pinnedFeedIds.contains(album.id);
-                            child = Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
-                              child: AlbumCard(
+                    )
+                  else
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 4,
+                      ),
+                      sliver: SliverList(
+                        delegate: SliverChildBuilderDelegate(
+                          (context, index) {
+                            final entry = feedEntries[index];
+                            Widget child;
+                            if (entry.link != null) {
+                              final item = entry.link!;
+                              final isPinned = _pinnedFeedIds.contains(item.id);
+                              final isOwner = item.userId == authUser.uid;
+                              child = LinkCard(
+                                link: item,
+                                isOwner: isOwner,
+                                showManagementOptions: isOwner,
+                                onExtractTap: () =>
+                                    _triggerExtract(context, item),
+                                onEditTap: isOwner
+                                    ? () => showEditLinkDialog(context, item)
+                                    : null,
+                                onDeleteTap: isOwner
+                                    ? () => _confirmDeleteLink(context, item)
+                                    : null,
+                                showPublicPinOption: isAdmin,
+                                isPublicPinned: isPinned,
+                                onTogglePublicPin: isAdmin
+                                    ? () => _togglePinFeedItem(context, item.id)
+                                    : null,
+                              );
+                            } else if (entry.album != null) {
+                              final album = entry.album!;
+                              final isPinned = _pinnedFeedIds.contains(
+                                album.id,
+                              );
+                              child = AlbumCard(
                                 album: album,
                                 showPublicPinOption: isAdmin,
                                 isPublicPinned: isPinned,
                                 onTogglePublicPin: isAdmin
-                                    ? () => _togglePinFeedItem(context, album.id)
+                                    ? () => _togglePinFeedItem(
+                                        context,
+                                        album.id,
+                                      )
                                     : null,
-                              ),
+                              );
+                            } else {
+                              child = PluginFeedCard(
+                                item: entry.pluginItem!,
+                                plugin: entry.plugin,
+                                inGrid: false,
+                              );
+                            }
+                            return _FeedItemAnimator(
+                              index: index,
+                              child: child,
                             );
-                          }
-                          return _FeedItemAnimator(
-                            index: index,
-                            child: child,
-                          );
-                        },
-                        childCount: feedEntries.length,
-                        addAutomaticKeepAlives: true,
-                        addRepaintBoundaries: true,
+                          },
+                          childCount: feedEntries.length,
+                          addAutomaticKeepAlives: true,
+                          addRepaintBoundaries: true,
+                        ),
                       ),
                     ),
-                  ),
 
-                const SliverToBoxAdapter(child: SizedBox(height: 20)),
-              ],
+                  const SliverToBoxAdapter(child: SizedBox(height: 80)),
+                ],
+              ),
             ),
-          ),
 
             // ── Standard Full-Width Top Header (Mobile Only) ────────
             if (!isDesktop)
               ValueListenableBuilder<bool>(
                 valueListenable: _headerVisibleNotifier,
                 builder: (context, isHeaderVisible, child) {
+                  final topPadding = MediaQuery.of(context).padding.top;
+                  final totalHeight = 58.0 + topPadding;
                   return AnimatedPositioned(
                     duration: const Duration(milliseconds: 220),
                     curve: Curves.easeInOut,
-                    top: isHeaderVisible ? 0 : -75,
+                    top: isHeaderVisible ? 0 : -totalHeight,
                     left: 0,
                     right: 0,
                     child: child!,
                   );
                 },
-                child: ClipRect(
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-                    child: Container(
-                      height: 62,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: theme.backgroundColor.withValues(alpha: 0.82),
-                        border: Border(
-                          bottom: BorderSide(
-                            color: AppColors.glassBorderHighlight,
-                            width: 1.0,
+                child: Builder(
+                  builder: (context) {
+                    final topPadding = MediaQuery.of(context).padding.top;
+                    final isLight = theme.isLightTheme;
+                    return ClipRect(
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                        child: Container(
+                          height: 58.0 + topPadding,
+                          padding: EdgeInsets.fromLTRB(
+                            16,
+                            topPadding + 4,
+                            16,
+                            6,
                           ),
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          AnimatedSwitcher(
+                          decoration: BoxDecoration(
+                            color: isLight
+                                ? Colors.white.withValues(alpha: 0.96)
+                                : theme.surfaceColor.withValues(alpha: 0.95),
+                            border: Border(
+                              bottom: BorderSide(
+                                color: isLight
+                                    ? const Color(0xFFE2E8F0)
+                                    : theme.glassBorderColor,
+                                width: 1.0,
+                              ),
+                            ),
+                          ),
+                          child: AnimatedSwitcher(
                             duration: const Duration(milliseconds: 220),
-                            transitionBuilder: (Widget child, Animation<double> animation) {
-                              return FadeTransition(
-                                opacity: animation,
-                                child: SizeTransition(
-                                  sizeFactor: animation,
-                                  alignment: Alignment.center,
-                                  child: child,
-                                ),
-                              );
-                            },
+                            transitionBuilder:
+                                (Widget child, Animation<double> animation) {
+                                  return FadeTransition(
+                                    opacity: animation,
+                                    child: SizeTransition(
+                                      sizeFactor: animation,
+                                      alignment: Alignment.center,
+                                      child: child,
+                                    ),
+                                  );
+                                },
                             child: _isSearching
                                 ? KeyedSubtree(
                                     key: const ValueKey('search_active'),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(vertical: 2),
-                                      child: Row(
-                                        children: [
-                                          Padding(
-                                            padding: const EdgeInsets.only(left: 2, right: 8),
-                                            child: Icon(
-                                              Icons.search_rounded,
-                                              color: theme.primaryColor,
-                                              size: 20,
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Container(
+                                            height: 38,
+                                            decoration: BoxDecoration(
+                                              color: isLight
+                                                  ? const Color(0xFFF1F5F9)
+                                                  : const Color(0xFF1E293B),
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                              border: Border.all(
+                                                color: isLight
+                                                    ? const Color(0xFFE2E8F0)
+                                                    : const Color(0xFF334155),
+                                                width: 1.0,
+                                              ),
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                Icon(
+                                                  Icons.search_rounded,
+                                                  color: AppColors.primary,
+                                                  size: 19,
+                                                ),
+                                                const SizedBox(width: 8),
+                                                Expanded(
+                                                  child: TextField(
+                                                    controller:
+                                                        _searchController,
+                                                    autofocus: true,
+                                                    onChanged: (val) {
+                                                      setState(() {
+                                                        linkProvider
+                                                            .setSearchQuery(
+                                                              val,
+                                                            );
+                                                      });
+                                                      if (val
+                                                              .trim()
+                                                              .isNotEmpty &&
+                                                          _scrollController
+                                                              .hasClients &&
+                                                          _scrollController
+                                                                  .offset >
+                                                              0) {
+                                                        _scrollController
+                                                            .animateTo(
+                                                              0,
+                                                              duration:
+                                                                  const Duration(
+                                                                    milliseconds:
+                                                                        250,
+                                                                  ),
+                                                              curve: Curves
+                                                                  .easeOut,
+                                                            );
+                                                      }
+                                                    },
+                                                    style: TextStyle(
+                                                      color: theme
+                                                          .textPrimaryColor,
+                                                      fontSize: 13.5,
+                                                      fontWeight:
+                                                          FontWeight.w500,
+                                                    ),
+                                                    decoration: InputDecoration(
+                                                      hintText:
+                                                          "Search videos, MP4 links, albums...",
+                                                      hintStyle: TextStyle(
+                                                        color: theme
+                                                            .textMutedColor,
+                                                        fontSize: 13,
+                                                      ),
+                                                      border: InputBorder.none,
+                                                      enabledBorder:
+                                                          InputBorder.none,
+                                                      focusedBorder:
+                                                          InputBorder.none,
+                                                      isDense: true,
+                                                      contentPadding:
+                                                          const EdgeInsets.symmetric(
+                                                            vertical: 8,
+                                                          ),
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (_searchController
+                                                    .text
+                                                    .isNotEmpty)
+                                                  GestureDetector(
+                                                    onTap: () {
+                                                      _searchController.clear();
+                                                      linkProvider
+                                                          .setSearchQuery("");
+                                                      setState(() {});
+                                                    },
+                                                    child: Padding(
+                                                      padding:
+                                                          const EdgeInsets.all(
+                                                            4,
+                                                          ),
+                                                      child: Icon(
+                                                        Icons.close_rounded,
+                                                        color: theme
+                                                            .textMutedColor,
+                                                        size: 16,
+                                                      ),
+                                                    ),
+                                                  ),
+                                              ],
                                             ),
                                           ),
-                                          Expanded(
-                                            child: TextField(
-                                              controller: _searchController,
-                                              autofocus: true,
-                                              onChanged: (val) {
-                                                setState(() {
-                                                  linkProvider.setSearchQuery(val);
-                                                });
-                                                if (val.trim().isNotEmpty &&
-                                                    _scrollController.hasClients &&
-                                                    _scrollController.offset > 0) {
-                                                  _scrollController.animateTo(
-                                                    0,
-                                                    duration: const Duration(milliseconds: 250),
-                                                    curve: Curves.easeOut,
-                                                  );
-                                                }
-                                              },
+                                        ),
+                                        const SizedBox(width: 8),
+                                        GestureDetector(
+                                          onTap: () {
+                                            FocusScope.of(context).unfocus();
+                                            setState(() {
+                                              _isSearching = false;
+                                              _searchController.clear();
+                                            });
+                                            linkProvider.setSearchQuery("");
+                                          },
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 8,
+                                            ),
+                                            child: Text(
+                                              "Cancel",
                                               style: TextStyle(
-                                                color: AppColors.textPrimary,
-                                                fontSize: 14,
-                                                fontWeight: FontWeight.w500,
-                                              ),
-                                              decoration: InputDecoration(
-                                                hintText: "Search videos, MP4 links, albums...",
-                                                hintStyle: TextStyle(
-                                                  color: AppColors.textMuted,
-                                                  fontSize: 13,
-                                                ),
-                                                border: InputBorder.none,
-                                                enabledBorder: InputBorder.none,
-                                                focusedBorder: InputBorder.none,
-                                                isDense: true,
-                                                contentPadding: const EdgeInsets.symmetric(vertical: 6),
+                                                color: AppColors.primary,
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w700,
                                               ),
                                             ),
                                           ),
-                                          if (_searchController.text.isNotEmpty)
-                                            GestureDetector(
-                                              onTap: () {
-                                                _searchController.clear();
-                                                linkProvider.setSearchQuery("");
-                                                setState(() {});
-                                              },
-                                              child: Padding(
-                                                padding: const EdgeInsets.symmetric(horizontal: 6),
-                                                child: Icon(
-                                                  Icons.close_rounded,
-                                                  color: AppColors.textMuted,
-                                                  size: 18,
-                                                ),
-                                              ),
-                                            ),
-                                          const SizedBox(width: 4),
-                                          GestureDetector(
-                                            onTap: () {
-                                              FocusScope.of(context).unfocus();
-                                              setState(() {
-                                                _isSearching = false;
-                                                _searchController.clear();
-                                              });
-                                              linkProvider.setSearchQuery("");
-                                            },
-                                            child: Padding(
-                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                              child: Text(
-                                                "Cancel",
-                                                style: TextStyle(
-                                                  color: theme.primaryColor,
-                                                  fontSize: 13,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
+                                        ),
+                                      ],
                                     ),
                                   )
                                 : KeyedSubtree(
                                     key: const ValueKey('header_normal'),
                                     child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.center,
                                       children: [
-                                        const _StylishHeyEVTitle(),
+                                        const CnevozBrandHeader(
+                                          iconSize: 36,
+                                          fontSize: 19,
+                                          showBadge: true,
+                                          showTag: true,
+                                          showSubtitle: true,
+                                          subtitle: "Watch Anywhere",
+                                        ),
                                         const Spacer(),
                                         // Search Button
-                                        GestureDetector(
-                                          onTap: () => setState(() => _isSearching = true),
-                                          child: Container(
-                                            width: 38,
-                                            height: 38,
-                                            margin: const EdgeInsets.only(right: 8),
-                                            decoration: BoxDecoration(
-                                              color: theme.cardBgColor,
-                                              borderRadius: BorderRadius.circular(12),
-                                              border: Border.all(
-                                                color: theme.glassBorderColor,
-                                                width: 1.0,
-                                              ),
-                                              boxShadow: [
-                                                BoxShadow(
-                                                  color: theme.primaryColor.withValues(alpha: 0.12),
-                                                  blurRadius: 8,
-                                                  offset: const Offset(0, 2),
-                                                ),
-                                              ],
-                                            ),
-                                            child: Center(
-                                              child: Icon(
-                                                Icons.search_rounded,
-                                                color: theme.primaryColor,
-                                                size: 20,
-                                              ),
-                                            ),
+                                        _HeaderActionButton(
+                                          icon: Icons.search_rounded,
+                                          tooltip: "Search",
+                                          onTap: () => setState(
+                                            () => _isSearching = true,
                                           ),
                                         ),
-                                        // Direct Chat Button with Realtime Unread Count Badge
+                                        const SizedBox(width: 8),
+                                        // Notification Bell with Realtime Count Badge
                                         Consumer<DirectChatProvider>(
                                           builder: (context, chatProv, _) {
-                                            final unreadCount = chatProv.getTotalUnreadCount(authUser.uid);
-                                            return GestureDetector(
+                                            final incomingCount = chatProv
+                                                .getPendingRequestsCount(
+                                                  authUser.uid,
+                                                );
+                                            final unreadCount = chatProv
+                                                .getTotalUnreadCount(
+                                                  authUser.uid,
+                                                );
+                                            final totalNotifs =
+                                                incomingCount + unreadCount;
+                                            return _HeaderActionButton(
+                                              icon: Icons
+                                                  .notifications_none_rounded,
+                                              tooltip:
+                                                  "Notifications & Requests",
+                                              badgeCount: totalNotifs,
                                               onTap: () {
                                                 Navigator.of(context).push(
                                                   MaterialPageRoute(
-                                                    builder: (_) => const DirectChatListScreen(),
+                                                    builder: (_) =>
+                                                        const NotificationsScreen(),
                                                   ),
                                                 );
                                               },
-                                              child: Stack(
-                                                clipBehavior: Clip.none,
-                                                children: [
-                                                  Container(
-                                                    width: 38,
-                                                    height: 38,
-                                                    decoration: BoxDecoration(
-                                                      color: theme.cardBgColor,
-                                                      borderRadius: BorderRadius.circular(12),
-                                                      border: Border.all(
-                                                        color: theme.glassBorderColor,
-                                                        width: 1.0,
-                                                      ),
-                                                      boxShadow: [
-                                                        BoxShadow(
-                                                          color: theme.primaryColor.withValues(alpha: 0.12),
-                                                          blurRadius: 8,
-                                                          offset: const Offset(0, 2),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                    child: Center(
-                                                      child: Icon(
-                                                        Icons.chat_bubble_rounded,
-                                                        color: theme.primaryColor,
-                                                        size: 19,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  if (unreadCount > 0)
-                                                    Positioned(
-                                                      top: -2,
-                                                      right: -2,
-                                                      child: Container(
-                                                        constraints: const BoxConstraints(
-                                                          minWidth: 18,
-                                                          minHeight: 18,
-                                                        ),
-                                                        padding: EdgeInsets.symmetric(
-                                                          horizontal: unreadCount > 9 ? 5 : 2,
-                                                          vertical: 1,
-                                                        ),
-                                                        decoration: BoxDecoration(
-                                                          color: const Color(0xFFEF4444),
-                                                          shape: unreadCount > 9 ? BoxShape.rectangle : BoxShape.circle,
-                                                          borderRadius: unreadCount > 9 ? BorderRadius.circular(10) : null,
-                                                          border: Border.all(
-                                                            color: theme.backgroundColor,
-                                                            width: 1.5,
-                                                          ),
-                                                          boxShadow: [
-                                                            BoxShadow(
-                                                              color: const Color(0xFFEF4444).withValues(alpha: 0.55),
-                                                              blurRadius: 6,
-                                                              offset: const Offset(0, 1),
-                                                            ),
-                                                          ],
-                                                        ),
-                                                        alignment: Alignment.center,
-                                                        child: Text(
-                                                          unreadCount > 99 ? "99+" : "$unreadCount",
-                                                          textAlign: TextAlign.center,
-                                                          style: const TextStyle(
-                                                            color: Colors.white,
-                                                            fontSize: 9.5,
-                                                            fontWeight: FontWeight.w900,
-                                                            height: 1.0,
-                                                          ),
-                                                        ),
-                                                      ),
-                                                    ),
-                                                ],
-                                              ),
                                             );
                                           },
                                         ),
@@ -1040,18 +1581,17 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
                                     ),
                                   ),
                           ),
-                        ],
+                        ),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
               ),
-            ],
-          ),
+          ],
+        ),
       ),
-    ),
-  );
-}
+    );
+  }
 
   void _togglePinFeedItem(BuildContext context, String itemId) async {
     try {
@@ -1080,11 +1620,391 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
   }
 }
 
-// â”€â”€ Feed Entry Data Class â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+/// Structured circular/squircle action button for Header actions (Search, Notifications)
+class _HeaderActionButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  final int badgeCount;
+
+  const _HeaderActionButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.badgeCount = 0,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.watch<ThemeProvider>();
+    final isLight = theme.isLightTheme;
+
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Ink(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: isLight
+                  ? const Color(0xFFF1F5F9)
+                  : const Color(0xFF1E293B),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: isLight
+                    ? const Color(0xFFE2E8F0)
+                    : const Color(0xFF334155),
+                width: 1,
+              ),
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              clipBehavior: Clip.none,
+              children: [
+                Icon(
+                  icon,
+                  color: isLight
+                      ? const Color(0xFF1E293B)
+                      : const Color(0xFFF1F5F9),
+                  size: 20,
+                ),
+                if (badgeCount > 0)
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1689D5),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: isLight
+                              ? Colors.white
+                              : const Color(0xFF1E293B),
+                          width: 1.5,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Feed Entry Data Class ──────────────────────────────────────────────────
 class _FeedEntry {
   final LinkModel? link;
   final AlbumModel? album;
-  _FeedEntry({this.link, this.album}) : assert(link != null || album != null);
+  final PluginMediaItem? pluginItem;
+  final PluginModel? plugin;
+
+  _FeedEntry({this.link, this.album, this.pluginItem, this.plugin})
+    : assert(link != null || album != null || pluginItem != null);
+}
+
+// ── Public Feed Active Plugins Sub-Header Widget ───────────────────────────
+class _PublicFeedPluginsSubHeader extends StatelessWidget {
+  final List<PluginModel> activePlugins;
+  final String selectedFilter;
+  final bool isLoadingPlugins;
+  final ValueChanged<String> onSelectFilter;
+  final VoidCallback onManagePlugins;
+
+  const _PublicFeedPluginsSubHeader({
+    required this.activePlugins,
+    required this.selectedFilter,
+    required this.isLoadingPlugins,
+    required this.onSelectFilter,
+    required this.onManagePlugins,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.watch<ThemeProvider>();
+    final isDesktop = ResponsiveUtil.isDesktop(context);
+    final visiblePlugins = activePlugins
+        .where((p) => !p.isDailyMotion && !p.isArchiveOrg)
+        .toList();
+
+    return Container(
+      margin: const EdgeInsets.only(top: 0, bottom: 8),
+      height: 33,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.symmetric(
+          horizontal: isDesktop
+              ? ResponsiveUtil.horizontalPadding(context)
+              : 14,
+        ),
+        physics: const BouncingScrollPhysics(),
+        children: [
+          // 1. "All" Pill
+          _buildPill(
+            context: context,
+            theme: theme,
+            id: 'all',
+            label: "All",
+            icon: Icons.auto_awesome_rounded,
+            isSelected: selectedFilter == 'all',
+            accentColor: theme.primaryColor,
+            onTap: () => onSelectFilter('all'),
+          ),
+
+          const SizedBox(width: 6),
+
+          // 2. "Public Posts" Pill
+          _buildPill(
+            context: context,
+            theme: theme,
+            id: 'public_posts',
+            label: "Public Posts",
+            icon: Icons.public_rounded,
+            isSelected: selectedFilter == 'public_posts',
+            accentColor: const Color(0xFF06B6D4),
+            onTap: () => onSelectFilter('public_posts'),
+          ),
+
+          const SizedBox(width: 6),
+
+          // 3. Each Enabled Plugin Pill (excluding Dailymotion & Archive.org)
+          for (final plugin in visiblePlugins) ...[
+            _buildPluginPill(
+              context: context,
+              theme: theme,
+              plugin: plugin,
+              isSelected: selectedFilter == plugin.id,
+              onTap: () => onSelectFilter(plugin.id),
+            ),
+            const SizedBox(width: 6),
+          ],
+
+          // 4. Manage Plugins Button / Shortcut
+          _buildManagePill(context, theme),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPill({
+    required BuildContext context,
+    required ThemeProvider theme,
+    required String id,
+    required String label,
+    required IconData icon,
+    required bool isSelected,
+    required Color accentColor,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? accentColor.withValues(alpha: 0.22)
+              : theme.cardBgColor,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isSelected
+                ? accentColor.withValues(alpha: 0.9)
+                : theme.glassBorderColor.withValues(alpha: 0.6),
+            width: isSelected ? 1.4 : 1.0,
+          ),
+          boxShadow: isSelected
+              ? [
+                  BoxShadow(
+                    color: accentColor.withValues(alpha: 0.3),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 12.5,
+              color: isSelected ? accentColor : AppColors.textSecondary,
+            ),
+            const SizedBox(width: 4.5),
+            Text(
+              label,
+              style: TextStyle(
+                color: isSelected ? Colors.white : AppColors.textSecondary,
+                fontSize: 11,
+                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                letterSpacing: 0.1,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPluginPill({
+    required BuildContext context,
+    required ThemeProvider theme,
+    required PluginModel plugin,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    Color accentColor = theme.primaryColor;
+    IconData icon = Icons.extension_rounded;
+
+    if (plugin.isHdhub) {
+      accentColor = const Color(0xFFE50914);
+      icon = Icons.movie_filter_rounded;
+    } else if (plugin.isIptv) {
+      accentColor = const Color(0xFF10B981);
+      icon = Icons.live_tv_rounded;
+    } else if (plugin.isVegaMovies) {
+      accentColor = const Color(0xFF6366F1);
+      icon = Icons.hd_rounded;
+    } else if (plugin.isGaiaFlix) {
+      accentColor = const Color(0xFF8B5CF6);
+      icon = Icons.video_library_rounded;
+    } else if (plugin.isHotPic) {
+      accentColor = const Color(0xFFEC4899);
+      icon = Icons.photo_library_rounded;
+    } else if (plugin.isKamaBaba) {
+      accentColor = const Color(0xFFFF6D00);
+      icon = Icons.play_circle_fill_rounded;
+    } else if (plugin.isPWStudy) {
+      accentColor = const Color(0xFF3B82F6);
+      icon = Icons.school_rounded;
+    }
+
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? accentColor.withValues(alpha: 0.22)
+              : theme.cardBgColor,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isSelected
+                ? accentColor.withValues(alpha: 0.9)
+                : theme.glassBorderColor.withValues(alpha: 0.6),
+            width: isSelected ? 1.4 : 1.0,
+          ),
+          boxShadow: isSelected
+              ? [
+                  BoxShadow(
+                    color: accentColor.withValues(alpha: 0.3),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Live dot indicator
+            Container(
+              width: 5,
+              height: 5,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: accentColor,
+                boxShadow: [
+                  BoxShadow(
+                    color: accentColor.withValues(alpha: 0.6),
+                    blurRadius: 3,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 5),
+            Icon(
+              icon,
+              size: 12.5,
+              color: isSelected ? accentColor : AppColors.textSecondary,
+            ),
+            const SizedBox(width: 4.5),
+            Text(
+              plugin.cleanDisplayName,
+              style: TextStyle(
+                color: isSelected ? Colors.white : AppColors.textSecondary,
+                fontSize: 11,
+                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                letterSpacing: 0.1,
+              ),
+            ),
+            if (isLoadingPlugins) ...[
+              const SizedBox(width: 4.5),
+              SizedBox(
+                width: 9,
+                height: 9,
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.2,
+                  valueColor: AlwaysStoppedAnimation<Color>(accentColor),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildManagePill(BuildContext context, ThemeProvider theme) {
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.lightImpact();
+        onManagePlugins();
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
+        decoration: BoxDecoration(
+          color: theme.cardBgColor.withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: theme.glassBorderColor.withValues(alpha: 0.4),
+            width: 1.0,
+            style: BorderStyle.solid,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.tune_rounded, size: 12, color: AppColors.textMuted),
+            const SizedBox(width: 4),
+            Text(
+              "Manage",
+              style: TextStyle(
+                color: AppColors.textMuted,
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 // â”€â”€ Staggered Fade+Slide Animation Wrapper â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -1114,8 +2034,10 @@ class _FeedItemAnimatorState extends State<_FeedItemAnimator>
         duration: const Duration(milliseconds: 240),
       );
       _opacity = CurvedAnimation(parent: _ctrl!, curve: Curves.easeOut);
-      _slide = Tween<Offset>(begin: const Offset(0, 0.04), end: Offset.zero)
-          .animate(CurvedAnimation(parent: _ctrl!, curve: Curves.easeOutQuad));
+      _slide = Tween<Offset>(
+        begin: const Offset(0, 0.04),
+        end: Offset.zero,
+      ).animate(CurvedAnimation(parent: _ctrl!, curve: Curves.easeOutQuad));
       Future.delayed(delay, () {
         if (mounted && _ctrl != null) _ctrl!.forward();
       });
@@ -1136,11 +2058,852 @@ class _FeedItemAnimatorState extends State<_FeedItemAnimator>
     return RepaintBoundary(
       child: FadeTransition(
         opacity: _opacity!,
-        child: SlideTransition(
-          position: _slide!,
-          child: widget.child,
-        ),
+        child: SlideTransition(position: _slide!, child: widget.child),
       ),
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// CNEVOZ SCREENSHOT 3 EXACT SYSTEMATIC HOME SCREEN WIDGETS
+// ═══════════════════════════════════════════════════════════════════════════
+
+class _CategoryItem {
+  final String id;
+  final String label;
+  final IconData icon;
+  final bool isSelected;
+
+  const _CategoryItem({
+    required this.id,
+    required this.label,
+    required this.icon,
+    required this.isSelected,
+  });
+}
+
+/// 1. Categories Icons Row (All, Movies, Series, Anime, Live, Party)
+class _CnevozCategoryIconsRow extends StatelessWidget {
+  final String selectedCategory;
+  final ValueChanged<String> onSelectCategory;
+
+  const _CnevozCategoryIconsRow({
+    required this.selectedCategory,
+    required this.onSelectCategory,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.watch<ThemeProvider>();
+    final items = [
+      _CategoryItem(
+        id: "All",
+        label: "Home",
+        icon: Icons.home_rounded,
+        isSelected: selectedCategory == "All",
+      ),
+      _CategoryItem(
+        id: "Movies",
+        label: "Movies",
+        icon: Icons.movie_creation_outlined,
+        isSelected: selectedCategory == "Movies",
+      ),
+      _CategoryItem(
+        id: "Series",
+        label: "Series",
+        icon: Icons.tv_rounded,
+        isSelected: selectedCategory == "Series",
+      ),
+      _CategoryItem(
+        id: "Anime",
+        label: "Anime",
+        icon: Icons.sports_esports_outlined,
+        isSelected: selectedCategory == "Anime",
+      ),
+      _CategoryItem(
+        id: "Live",
+        label: "Live",
+        icon: Icons.live_tv_outlined,
+        isSelected: selectedCategory == "Live",
+      ),
+      _CategoryItem(
+        id: "Party",
+        label: "Party",
+        icon: Icons.celebration_rounded,
+        isSelected: selectedCategory == "Party",
+      ),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: items.map((item) {
+          final isSelected = item.isSelected;
+          final activeBg = theme.isLightTheme
+              ? theme.primaryColor.withValues(alpha: 0.16)
+              : theme.primaryColor.withValues(alpha: 0.22);
+          final inactiveBg = theme.isLightTheme
+              ? Colors.white
+              : theme.cardBgColor;
+          final activeBorder = theme.isLightTheme
+              ? theme.primaryColor.withValues(alpha: 0.40)
+              : theme.primaryColor.withValues(alpha: 0.55);
+          final inactiveBorder = theme.isLightTheme
+              ? const Color(0xFFE5E7EB)
+              : theme.glassBorderColor;
+          final activeColor = theme.primaryColor;
+          final inactiveColor = theme.isLightTheme
+              ? const Color(0xFF4B5563)
+              : theme.textSecondaryColor;
+          final textColor = isSelected
+              ? (theme.isLightTheme
+                    ? const Color(0xFF111827)
+                    : theme.textPrimaryColor)
+              : (theme.isLightTheme
+                    ? const Color(0xFF4B5563)
+                    : theme.textSecondaryColor);
+
+          return GestureDetector(
+            onTap: () {
+              HapticFeedback.lightImpact();
+              onSelectCategory(item.id);
+            },
+            behavior: HitTestBehavior.opaque,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  width: 50,
+                  height: 50,
+                  decoration: BoxDecoration(
+                    color: isSelected ? activeBg : inactiveBg,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: isSelected ? activeBorder : inactiveBorder,
+                      width: isSelected ? 1.4 : 1.0,
+                    ),
+                    boxShadow: theme.isLightTheme
+                        ? [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.04),
+                              blurRadius: 6,
+                              offset: const Offset(0, 2),
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: Center(
+                    child: Icon(
+                      item.icon,
+                      color: isSelected ? activeColor : inactiveColor,
+                      size: isSelected ? 23 : 21,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  item.label,
+                  style: TextStyle(
+                    color: textColor,
+                    fontSize: 11.5,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+}
+
+class _ContinueWatchingData {
+  final String title;
+  final String subtitle;
+  final double progress;
+  final String imageUrl;
+  final String? videoUrl;
+  final LinkModel? link;
+
+  const _ContinueWatchingData({
+    required this.title,
+    required this.subtitle,
+    required this.progress,
+    required this.imageUrl,
+    this.videoUrl,
+    this.link,
+  });
+}
+
+/// 2. Continue Watching Horizontal Cards Section (Bound to Real User Watch History)
+class _CnevozContinueWatchingSection extends StatelessWidget {
+  final List<LinkModel> history;
+  final ValueChanged<LinkModel> onOpenLink;
+  final VoidCallback? onRefreshHistory;
+
+  const _CnevozContinueWatchingSection({
+    required this.history,
+    required this.onOpenLink,
+    this.onRefreshHistory,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (history.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final theme = context.watch<ThemeProvider>();
+
+    // Process real user watch history items systematically
+    final List<_ContinueWatchingData> cards = [];
+
+    for (final link in history) {
+      final entry = WatchHistoryService.getCachedEntry(
+        link.id,
+        originalUrl: link.originalUrl,
+      );
+
+      final displayTitle = link.cleanTitle.isNotEmpty
+          ? link.cleanTitle
+          : link.title;
+
+      String subtitle = "Continue watching";
+      double progress = 0.45;
+
+      if (entry != null && entry.totalDurationMs > 0) {
+        final leftMs = entry.totalDurationMs - entry.positionMs;
+        if (leftMs > 0) {
+          final leftMins = (leftMs / 60000).ceil();
+          subtitle = "$leftMins min left";
+        } else {
+          subtitle = "Completed";
+        }
+        progress = (entry.positionMs / entry.totalDurationMs).clamp(0.04, 1.0);
+      } else if (link.duration != null && link.duration!.trim().isNotEmpty) {
+        subtitle = "${link.duration!.trim()} • Resume";
+      }
+
+      // Try extracting Season/Episode from title if present (e.g. S1 E2, Ep 4, etc.)
+      final epRegex = RegExp(r'(S\d+\s*E\d+|EP?\s*\d+)', caseSensitive: false);
+      final match = epRegex.firstMatch(displayTitle);
+      if (match != null) {
+        subtitle = "${match.group(0)!.toUpperCase()} • $subtitle";
+      }
+
+      cards.add(
+        _ContinueWatchingData(
+          title: displayTitle,
+          subtitle: subtitle,
+          progress: progress,
+          imageUrl: link.thumbnailUrl,
+          videoUrl: link.extractedMp4Url ?? link.originalUrl,
+          link: link,
+        ),
+      );
+    }
+
+    if (cards.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final accentActionColor = theme.primaryColor;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Section Header Row
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                "Continue Watching",
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: theme.textPrimaryColor,
+                  letterSpacing: -0.2,
+                ),
+              ),
+              GestureDetector(
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const HistoryScreen()),
+                  ).then((_) => onRefreshHistory?.call());
+                },
+                behavior: HitTestBehavior.opaque,
+                child: Row(
+                  children: [
+                    Text(
+                      "See All",
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: accentActionColor,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: accentActionColor,
+                      size: 16,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 12),
+
+        // Cards horizontal scroll
+        SizedBox(
+          height: 162,
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: cards.length,
+            itemBuilder: (context, index) {
+              final item = cards[index];
+              return GestureDetector(
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  if (item.link != null) {
+                    onOpenLink(item.link!);
+                  }
+                },
+                behavior: HitTestBehavior.opaque,
+                child: Container(
+                  width: 260,
+                  margin: const EdgeInsets.only(right: 14),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    color: const Color(0xFF111827),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.16),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        FastNetworkImage(
+                          imageUrl: item.imageUrl,
+                          videoUrl: item.videoUrl,
+                          fit: BoxFit.contain,
+                          showFullWithBlur: true,
+                          memCacheWidth: 600,
+                        ),
+                        Positioned.fill(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Colors.black.withValues(alpha: 0.30),
+                                  Colors.transparent,
+                                  Colors.black.withValues(alpha: 0.65),
+                                  Colors.black.withValues(alpha: 0.94),
+                                ],
+                                stops: const [0.0, 0.35, 0.65, 1.0],
+                              ),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          top: 10,
+                          right: 10,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.65),
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.2),
+                                width: 0.5,
+                              ),
+                            ),
+                            child: const Text(
+                              "HD",
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          bottom: 10,
+                          right: 12,
+                          child: Container(
+                            width: 32,
+                            height: 32,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: AppColors.primary.withValues(alpha: 0.9),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Colors.black45,
+                                  blurRadius: 6,
+                                  offset: Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: const Icon(
+                              Icons.play_arrow_rounded,
+                              color: Colors.white,
+                              size: 18,
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          bottom: 10,
+                          left: 12,
+                          right: 12,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                item.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.1,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                item.subtitle,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.80),
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              const SizedBox(height: 7),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(2),
+                                child: Container(
+                                  height: 3,
+                                  color: Colors.white24,
+                                  child: FractionallySizedBox(
+                                    alignment: Alignment.centerLeft,
+                                    widthFactor: item.progress,
+                                    child: Container(
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 3. Trending Now Section (Directly Powered by HDHub4u / HdMoviesProvider)
+class _CnevozTrendingNowSection extends StatelessWidget {
+  const _CnevozTrendingNowSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.watch<ThemeProvider>();
+    final hdProv = context.watch<HdMoviesProvider>();
+    final items = hdProv.trending.isNotEmpty
+        ? hdProv.trending
+        : hdProv.catalog.take(12).toList();
+
+    final accentActionColor = theme.primaryColor;
+
+    final isDesktop = ResponsiveUtil.isDesktop(context);
+    final cardWidth = isDesktop ? 144.0 : 126.0;
+    final posterHeight = isDesktop ? 204.0 : 178.0;
+    final listHeight = isDesktop ? 258.0 : 228.0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Section Header Row
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                "Trending Now",
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: theme.textPrimaryColor,
+                  letterSpacing: -0.2,
+                ),
+              ),
+              GestureDetector(
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const HdMoviesScreen()),
+                  );
+                },
+                behavior: HitTestBehavior.opaque,
+                child: Row(
+                  children: [
+                    Text(
+                      "See All",
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: accentActionColor,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: accentActionColor,
+                      size: 16,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 12),
+
+        // Trending Items or Loading Shimmer
+        if (hdProv.isLoading && items.isEmpty)
+          SizedBox(
+            height: listHeight,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: 5,
+              itemBuilder: (context, index) {
+                return Container(
+                  width: cardWidth,
+                  margin: const EdgeInsets.only(right: 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        height: posterHeight,
+                        width: cardWidth,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          color: theme.isLightTheme
+                              ? const Color(0xFFE5E7EB)
+                              : theme.cardBgColor,
+                        ),
+                      ),
+                      const SizedBox(height: 7),
+                      Container(
+                        height: 12,
+                        width: cardWidth * 0.75,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(4),
+                          color: theme.isLightTheme
+                              ? const Color(0xFFE5E7EB)
+                              : theme.cardBgColor,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Container(
+                        height: 10,
+                        width: cardWidth * 0.45,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(4),
+                          color: theme.isLightTheme
+                              ? const Color(0xFFF3F4F6)
+                              : theme.glassBorderColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          )
+        else if (items.isNotEmpty)
+          SizedBox(
+            height: listHeight,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: items.length,
+              itemBuilder: (context, index) {
+                final item = items[index];
+                return GestureDetector(
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    HdEpisodeQualitySheet.show(context, item);
+                  },
+                  behavior: HitTestBehavior.opaque,
+                  child: Container(
+                    width: cardWidth,
+                    margin: const EdgeInsets.only(right: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Fixed Size Poster Card
+                        Container(
+                          height: posterHeight,
+                          width: cardWidth,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(14),
+                            color: const Color(0xFF1F2937),
+                            border: Border.all(
+                              color: theme.isLightTheme
+                                  ? const Color(0xFFE5E7EB)
+                                  : theme.glassBorderColor,
+                              width: 1.0,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.14),
+                                blurRadius: 8,
+                                offset: const Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(13),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                FastNetworkImage(
+                                  imageUrl: item.posterUrl,
+                                  fit: BoxFit.contain,
+                                  showFullWithBlur: true,
+                                  memCacheWidth: 400,
+                                ),
+                                Positioned.fill(
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: [
+                                          Colors.transparent,
+                                          Colors.black.withValues(alpha: 0.65),
+                                        ],
+                                        stops: const [0.55, 1.0],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  top: 6,
+                                  right: 6,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 5,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(
+                                        alpha: 0.70,
+                                      ),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: const Text(
+                                      "HD",
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                if (item.rating.isNotEmpty)
+                                  Positioned(
+                                    top: 6,
+                                    left: 6,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                        vertical: 1.5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(
+                                          0xFFD97706,
+                                        ).withValues(alpha: 0.88),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(
+                                            Icons.star_rounded,
+                                            size: 10,
+                                            color: Colors.white,
+                                          ),
+                                          const SizedBox(width: 1.5),
+                                          Text(
+                                            item.rating,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 8.5,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        // 1-line clean title directly above year/category
+                        Text(
+                          item.cleanTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: theme.textPrimaryColor,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.1,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        // Tightly positioned Year & Category
+                        Row(
+                          children: [
+                            if (item.year.isNotEmpty) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4.5,
+                                  vertical: 1.2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: theme.isLightTheme
+                                      ? const Color(0xFFE2E8F0)
+                                      : Colors.white.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  item.year,
+                                  style: TextStyle(
+                                    color: theme.isLightTheme
+                                        ? const Color(0xFF334155)
+                                        : Colors.white.withValues(alpha: 0.90),
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.2,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                            ],
+                            Expanded(
+                              child: Text(
+                                item.category.isNotEmpty
+                                    ? item.category
+                                    : (item.audioLanguage.isNotEmpty
+                                          ? item.audioLanguage
+                                          : "HD Movie"),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: theme.textSecondaryColor,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          )
+        else
+          // Fallback if catalog failed to load
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: theme.isLightTheme ? Colors.white : theme.cardBgColor,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: theme.isLightTheme
+                      ? const Color(0xFFE5E7EB)
+                      : theme.glassBorderColor,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.movie_filter_rounded,
+                    color: accentActionColor,
+                    size: 28,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      "Explore trending movies and series on HDHub",
+                      style: TextStyle(
+                        color: theme.textSecondaryColor,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      hdProv.loadCatalog(refresh: true);
+                    },
+                    child: Text(
+                      "Retry",
+                      style: TextStyle(
+                        color: accentActionColor,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -1194,9 +2957,7 @@ class _SectionHeader extends StatelessWidget {
                 width: 1,
               ),
             ),
-            child: Center(
-              child: Icon(icon, color: color, size: 16),
-            ),
+            child: Center(child: Icon(icon, color: color, size: 16)),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -1229,7 +2990,9 @@ class _SectionHeader extends StatelessWidget {
               ],
             ),
           ),
-          if (onViewAll != null && ((actionLabel != null && actionLabel!.isNotEmpty) || actionIcon != null))
+          if (onViewAll != null &&
+              ((actionLabel != null && actionLabel!.isNotEmpty) ||
+                  actionIcon != null))
             GestureDetector(
               onTap: onViewAll,
               child: Container(
@@ -1238,7 +3001,9 @@ class _SectionHeader extends StatelessWidget {
                     : const EdgeInsets.all(6),
                 decoration: BoxDecoration(
                   color: AppColors.cardBg,
-                  borderRadius: BorderRadius.circular((actionLabel != null && actionLabel!.isNotEmpty) ? 18 : 12),
+                  borderRadius: BorderRadius.circular(
+                    (actionLabel != null && actionLabel!.isNotEmpty) ? 18 : 12,
+                  ),
                   border: Border.all(
                     color: color.withValues(alpha: 0.35),
                     width: 1,
@@ -1255,8 +3020,15 @@ class _SectionHeader extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (actionIcon != null && !isTrailingActionIcon) ...[
-                      Icon(actionIcon, color: color, size: (actionLabel != null && actionLabel!.isNotEmpty) ? 13 : 18),
-                      if (actionLabel != null && actionLabel!.isNotEmpty) const SizedBox(width: 5),
+                      Icon(
+                        actionIcon,
+                        color: color,
+                        size: (actionLabel != null && actionLabel!.isNotEmpty)
+                            ? 13
+                            : 18,
+                      ),
+                      if (actionLabel != null && actionLabel!.isNotEmpty)
+                        const SizedBox(width: 5),
                     ],
                     if (actionLabel != null && actionLabel!.isNotEmpty)
                       Text(
@@ -1268,9 +3040,17 @@ class _SectionHeader extends StatelessWidget {
                         ),
                       ),
                     if (actionIcon != null && isTrailingActionIcon) ...[
-                      if (actionLabel != null && actionLabel!.isNotEmpty) const SizedBox(width: 4),
-                      Icon(actionIcon, color: color, size: (actionLabel != null && actionLabel!.isNotEmpty) ? 16 : 18),
-                    ] else if (actionIcon == null && (actionLabel != null && actionLabel!.isNotEmpty)) ...[
+                      if (actionLabel != null && actionLabel!.isNotEmpty)
+                        const SizedBox(width: 4),
+                      Icon(
+                        actionIcon,
+                        color: color,
+                        size: (actionLabel != null && actionLabel!.isNotEmpty)
+                            ? 16
+                            : 18,
+                      ),
+                    ] else if (actionIcon == null &&
+                        (actionLabel != null && actionLabel!.isNotEmpty)) ...[
                       const SizedBox(width: 4),
                       Icon(Icons.chevron_right_rounded, color: color, size: 15),
                     ],
@@ -1335,7 +3115,9 @@ class _HorizontalCardState extends State<_HorizontalCard> {
       durationStr = link.duration!.trim();
     }
 
-    final displayTitle = link.cleanTitle.isNotEmpty ? link.cleanTitle : link.title;
+    final displayTitle = link.cleanTitle.isNotEmpty
+        ? link.cleanTitle
+        : link.title;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -1379,7 +3161,8 @@ class _HorizontalCardState extends State<_HorizontalCard> {
                   hasThumb
                       ? FastNetworkImage(
                           imageUrl: link.thumbnailUrl,
-                          fit: BoxFit.cover,
+                          fit: BoxFit.contain,
+                          showFullWithBlur: true,
                           memCacheWidth: 400,
                         )
                       : _PlaceholderThumb(
@@ -1414,7 +3197,9 @@ class _HorizontalCardState extends State<_HorizontalCard> {
                     child: hasProgress
                         ? Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 3),
+                              horizontal: 6,
+                              vertical: 3,
+                            ),
                             decoration: BoxDecoration(
                               gradient: const LinearGradient(
                                 colors: [Color(0xFF818CF8), Color(0xFF6366F1)],
@@ -1422,16 +3207,20 @@ class _HorizontalCardState extends State<_HorizontalCard> {
                               borderRadius: BorderRadius.circular(6),
                               boxShadow: const [
                                 BoxShadow(
-                                    color: Colors.black45,
-                                    blurRadius: 4,
-                                    offset: Offset(0, 1)),
+                                  color: Colors.black45,
+                                  blurRadius: 4,
+                                  offset: Offset(0, 1),
+                                ),
                               ],
                             ),
                             child: const Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.play_arrow_rounded,
-                                    color: Colors.white, size: 10),
+                                Icon(
+                                  Icons.play_arrow_rounded,
+                                  color: Colors.white,
+                                  size: 10,
+                                ),
                                 SizedBox(width: 2),
                                 Text(
                                   "RESUME",
@@ -1447,15 +3236,18 @@ class _HorizontalCardState extends State<_HorizontalCard> {
                           )
                         : Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 3),
+                              horizontal: 6,
+                              vertical: 3,
+                            ),
                             decoration: BoxDecoration(
                               color: widget.badgeColor.withValues(alpha: 0.9),
                               borderRadius: BorderRadius.circular(6),
                               boxShadow: const [
                                 BoxShadow(
-                                    color: Colors.black45,
-                                    blurRadius: 4,
-                                    offset: Offset(0, 1)),
+                                  color: Colors.black45,
+                                  blurRadius: 4,
+                                  offset: Offset(0, 1),
+                                ),
                               ],
                             ),
                             child: Row(
@@ -1488,7 +3280,9 @@ class _HorizontalCardState extends State<_HorizontalCard> {
                       right: 7,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 5, vertical: 2.5),
+                          horizontal: 5,
+                          vertical: 2.5,
+                        ),
                         decoration: BoxDecoration(
                           color: Colors.black.withValues(alpha: 0.65),
                           borderRadius: BorderRadius.circular(6),
@@ -1510,36 +3304,35 @@ class _HorizontalCardState extends State<_HorizontalCard> {
                       ),
                     ),
 
-                  // 4. Center Frosted Play Icon
-                  Center(
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      width: _isHovered ? 40 : 36,
-                      height: _isHovered ? 40 : 36,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: _isHovered
-                            ? const Color(0xFF818CF8).withValues(alpha: 0.9)
-                            : Colors.black.withValues(alpha: 0.5),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.4),
-                          width: 1.2,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.4),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
+                  // 4. Smooth Hover-Only Play Indicator (Keeps Poster Artwork Clean)
+                  if (_isHovered)
+                    Center(
+                      child: AnimatedScale(
+                        scale: 1.05,
+                        duration: const Duration(milliseconds: 180),
+                        child: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: AppColors.primary.withValues(alpha: 0.90),
+                            border: Border.all(color: Colors.white, width: 1.2),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.4),
+                                blurRadius: 8,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                      child: const Icon(
-                        Icons.play_arrow_rounded,
-                        color: Colors.white,
-                        size: 20,
+                          child: const Icon(
+                            Icons.play_arrow_rounded,
+                            color: Colors.white,
+                            size: 22,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
 
                   // 5. Bottom Metadata Block (Title + Watch Progress / Category)
                   Positioned(
@@ -1562,9 +3355,10 @@ class _HorizontalCardState extends State<_HorizontalCard> {
                             letterSpacing: 0.1,
                             shadows: [
                               Shadow(
-                                  color: Colors.black,
-                                  blurRadius: 4,
-                                  offset: Offset(0, 1)),
+                                color: Colors.black,
+                                blurRadius: 4,
+                                offset: Offset(0, 1),
+                              ),
                             ],
                           ),
                         ),
@@ -1577,7 +3371,8 @@ class _HorizontalCardState extends State<_HorizontalCard> {
                               minHeight: 3,
                               backgroundColor: Colors.white24,
                               valueColor: const AlwaysStoppedAnimation<Color>(
-                                  Color(0xFF818CF8)),
+                                Color(0xFF818CF8),
+                              ),
                             ),
                           ),
                           const SizedBox(height: 3),
@@ -1762,7 +3557,10 @@ class _FavChannelCardState extends State<_FavChannelCard> {
             child: Stack(
               children: [
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 10,
+                  ),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -1794,7 +3592,9 @@ class _FavChannelCardState extends State<_FavChannelCard> {
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          color: _isHovered ? Colors.orangeAccent : AppColors.textPrimary,
+                          color: _isHovered
+                              ? Colors.orangeAccent
+                              : AppColors.textPrimary,
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                         ),
@@ -1806,7 +3606,10 @@ class _FavChannelCardState extends State<_FavChannelCard> {
                   top: 6,
                   right: 6,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
                         colors: [Color(0xFFFF2A2A), Color(0xFFB70000)],
@@ -1876,7 +3679,8 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
         : linkProvider.extractedVideos.length;
 
     final pluginProv = context.watch<PluginProvider>();
-    final isPWStudyActive = pluginProv.isPluginActive('in.stream.pwstudy') ||
+    final isPWStudyActive =
+        pluginProv.isPluginActive('in.stream.pwstudy') ||
         pluginProv.activePlugins.any((p) => p.isPWStudy);
 
     // 1. Primary 2 Default Feature Cards (HD Movies & Direct Chats)
@@ -1889,9 +3693,7 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
       onTap: () {
         Navigator.push(
           context,
-          MaterialPageRoute(
-            builder: (_) => const HdMoviesScreen(),
-          ),
+          MaterialPageRoute(builder: (_) => const HdMoviesScreen()),
         );
       },
     );
@@ -1908,9 +3710,7 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
         } else {
           Navigator.push(
             context,
-            MaterialPageRoute(
-              builder: (_) => const DirectChatListScreen(),
-            ),
+            MaterialPageRoute(builder: (_) => const DirectChatListScreen()),
           );
         }
       },
@@ -1926,9 +3726,7 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
       onTap: () {
         Navigator.push(
           context,
-          MaterialPageRoute(
-            builder: (_) => const StudyHomeScreen(),
-          ),
+          MaterialPageRoute(builder: (_) => const StudyHomeScreen()),
         );
       },
     );
@@ -1942,9 +3740,7 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
       onTap: () {
         Navigator.push(
           context,
-          MaterialPageRoute(
-            builder: (_) => const AlbumsScreen(),
-          ),
+          MaterialPageRoute(builder: (_) => const AlbumsScreen()),
         );
       },
     );
@@ -1961,9 +3757,7 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
         } else {
           Navigator.push(
             context,
-            MaterialPageRoute(
-              builder: (_) => const ExtractedLinksScreen(),
-            ),
+            MaterialPageRoute(builder: (_) => const ExtractedLinksScreen()),
           );
         }
       },
@@ -1972,15 +3766,13 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
     final watchPartyCard = _BigFeatureCard(
       title: "Watch Party",
       subtitle: "Live Stream Sync",
-      icon: Icons.groups_rounded,
+      icon: Icons.celebration_rounded,
       badgeText: "Party Room",
       gradientColors: const [Color(0xFFF97316)],
       onTap: () {
         Navigator.push(
           context,
-          MaterialPageRoute(
-            builder: (_) => const WatchPartyLobbyScreen(),
-          ),
+          MaterialPageRoute(builder: (_) => const WatchPartyLobbyScreen()),
         );
       },
     );
@@ -1994,9 +3786,7 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
       onTap: () {
         Navigator.push(
           context,
-          MaterialPageRoute(
-            builder: (_) => const LiveTvScreen(),
-          ),
+          MaterialPageRoute(builder: (_) => const LiveTvScreen()),
         );
       },
     );
@@ -2010,9 +3800,7 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
       onTap: () {
         Navigator.push(
           context,
-          MaterialPageRoute(
-            builder: (_) => const PluginsScreen(),
-          ),
+          MaterialPageRoute(builder: (_) => const PluginsScreen()),
         );
       },
     );
@@ -2045,7 +3833,7 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
               subtitle: _isExpanded
                   ? "All 7 features & direct shortcuts"
                   : "Quick access features & shortcuts",
-              color: const Color(0xFF38BDF8),
+              color: AppColors.primary,
               actionLabel: null,
               actionIcon: _isExpanded
                   ? Icons.keyboard_arrow_up_rounded
@@ -2081,7 +3869,7 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
             icon: Icons.widgets_rounded,
             title: "Quick Library & Features",
             subtitle: "Access saved collections & shortcuts",
-            color: const Color(0xFF38BDF8),
+            color: AppColors.primary,
             actionLabel: null,
             actionIcon: _isExpanded
                 ? Icons.keyboard_arrow_up_rounded
@@ -2129,11 +3917,7 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(child: liveTvCard),
-                    ],
-                  ),
+                  Row(children: [Expanded(child: liveTvCard)]),
                 ] else ...[
                   Row(
                     children: [
@@ -2159,11 +3943,17 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
                       setState(() => _isExpanded = false);
                     },
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 6,
+                      ),
                       decoration: BoxDecoration(
                         color: AppColors.surfaceLight.withValues(alpha: 0.6),
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppColors.glassBorder, width: 1),
+                        border: Border.all(
+                          color: AppColors.glassBorder,
+                          width: 1,
+                        ),
                       ),
                       child: Icon(
                         Icons.keyboard_arrow_up_rounded,
@@ -2272,7 +4062,10 @@ class _BigFeatureCardState extends State<_BigFeatureCard> {
                     ),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2.5,
+                    ),
                     decoration: BoxDecoration(
                       color: color.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(8),
@@ -2330,7 +4123,6 @@ class _BigFeatureCardState extends State<_BigFeatureCard> {
   }
 }
 
-
 // ── Instagram-Style Story Bar Component ──────────────────────────────
 class _InstagramStoryBar extends StatefulWidget {
   const _InstagramStoryBar();
@@ -2362,7 +4154,9 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
   }
 
   String _cleanStoryTitle(String title) {
-    var t = title.replaceAll(RegExp(r'^Download\s+', caseSensitive: false), '').trim();
+    var t = title
+        .replaceAll(RegExp(r'^Download\s+', caseSensitive: false), '')
+        .trim();
     final match = RegExp(r'^(.*?\(\d{4}\))').firstMatch(t);
     if (match != null) {
       return match.group(1)!.trim();
@@ -2372,7 +4166,10 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
 
   Future<void> _loadFeaturedMovies() async {
     try {
-      final movies = await HdMoviesService.instance.fetchCatalog(page: 1, category: 'All');
+      final movies = await HdMoviesService.instance.fetchCatalog(
+        page: 1,
+        category: 'All',
+      );
       if (mounted) {
         setState(() {
           _featuredMovies = movies.take(5).toList();
@@ -2433,16 +4230,21 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
   @override
   Widget build(BuildContext context) {
     final pluginProv = context.watch<PluginProvider>();
-    final isHotPicActive = pluginProv.isPluginActive('com.community.hotpic') ||
+    final isHotPicActive =
+        pluginProv.isPluginActive('com.community.hotpic') ||
         pluginProv.activePlugins.any((p) => p.isHotPic);
-    final isKamaBabaActive = pluginProv.isPluginActive('com.community.kamababa') ||
+    final isKamaBabaActive =
+        pluginProv.isPluginActive('com.community.kamababa') ||
         pluginProv.activePlugins.any((p) => p.isKamaBaba);
-    final isPWStudyActive = pluginProv.isPluginActive('in.stream.pwstudy') ||
+    final isPWStudyActive =
+        pluginProv.isPluginActive('in.stream.pwstudy') ||
         pluginProv.activePlugins.any((p) => p.isPWStudy);
-    final isVegaMoviesActive = pluginProv.isPluginActive('in.stream.vegamovies') ||
+    final isVegaMoviesActive =
+        pluginProv.isPluginActive('in.stream.vegamovies') ||
         pluginProv.activePlugins.any((p) => p.isVegaMovies) ||
         pluginProv.installedPlugins.any((p) => p.isVegaMovies && p.isEnabled);
-    final isGaiaFlixActive = pluginProv.isPluginActive('in.stream.gaiaflix') ||
+    final isGaiaFlixActive =
+        pluginProv.isPluginActive('in.stream.gaiaflix') ||
         pluginProv.activePlugins.any((p) => p.isGaiaFlix) ||
         pluginProv.installedPlugins.any((p) => p.isGaiaFlix && p.isEnabled);
 
@@ -2469,7 +4271,7 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
           // 1. Watch Party Story Avatar (PARTY Badge)
           _StoryAvatar(
             title: "Party",
-            icon: Icons.groups_rounded,
+            icon: Icons.celebration_rounded,
             badgeText: "PARTY",
             badgeGradientColors: const [Color(0xFF8B5CF6), Color(0xFFEC4899)],
             gradientColors: const [Color(0xFF8B5CF6), Color(0xFFEC4899)],
@@ -2494,9 +4296,7 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
             onTap: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(
-                  builder: (_) => const HdMoviesScreen(),
-                ),
+                MaterialPageRoute(builder: (_) => const HdMoviesScreen()),
               );
             },
           ),
@@ -2600,9 +4400,7 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
               onTap: () {
                 Navigator.push(
                   context,
-                  MaterialPageRoute(
-                    builder: (_) => const StudyHomeScreen(),
-                  ),
+                  MaterialPageRoute(builder: (_) => const StudyHomeScreen()),
                 );
               },
             ),
@@ -2612,7 +4410,9 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
             ..._vegaFeaturedMovies.map((movie) {
               return _StoryAvatar(
                 title: _cleanStoryTitle(movie.title),
-                imageUrl: VegaMoviesService.getDisplayPosterUrl(movie.posterUrl),
+                imageUrl: VegaMoviesService.getDisplayPosterUrl(
+                  movie.posterUrl,
+                ),
                 isMovie: true,
                 badgeText: "VEGA",
                 badgeGradientColors: const [
@@ -2733,7 +4533,8 @@ class _StoryAvatar extends StatefulWidget {
   State<_StoryAvatar> createState() => _StoryAvatarState();
 }
 
-class _StoryAvatarState extends State<_StoryAvatar> with SingleTickerProviderStateMixin {
+class _StoryAvatarState extends State<_StoryAvatar>
+    with SingleTickerProviderStateMixin {
   late AnimationController _pulseController;
   late Animation<double> _pulseAnimation;
   bool _isPressed = false;
@@ -2758,10 +4559,12 @@ class _StoryAvatarState extends State<_StoryAvatar> with SingleTickerProviderSta
 
   @override
   Widget build(BuildContext context) {
-    final hasImage = widget.imageUrl != null && widget.imageUrl!.trim().isNotEmpty;
+    final hasImage =
+        widget.imageUrl != null && widget.imageUrl!.trim().isNotEmpty;
     final isLiveTvAll = widget.title == "Live TV";
     final isLiveBadge = widget.badgeText == "LIVE";
-    final hasBadge = widget.badgeText != null && widget.badgeText!.trim().isNotEmpty;
+    final hasBadge =
+        widget.badgeText != null && widget.badgeText!.trim().isNotEmpty;
 
     return GestureDetector(
       onTapDown: (_) => setState(() => _isPressed = true),
@@ -2791,7 +4594,9 @@ class _StoryAvatarState extends State<_StoryAvatar> with SingleTickerProviderSta
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: widget.gradientColors.first.withValues(alpha: 0.4),
+                          color: widget.gradientColors.first.withValues(
+                            alpha: 0.4,
+                          ),
                           blurRadius: 8,
                           spreadRadius: 1,
                         ),
@@ -2815,13 +4620,18 @@ class _StoryAvatarState extends State<_StoryAvatar> with SingleTickerProviderSta
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
                                   gradient: const LinearGradient(
-                                    colors: [Color(0xFF8B5CF6), Color(0xFFEC4899)],
+                                    colors: [
+                                      Color(0xFF8B5CF6),
+                                      Color(0xFFEC4899),
+                                    ],
                                     begin: Alignment.topLeft,
                                     end: Alignment.bottomRight,
                                   ),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: const Color(0xFFEC4899).withValues(alpha: 0.45),
+                                      color: const Color(
+                                        0xFFEC4899,
+                                      ).withValues(alpha: 0.45),
                                       blurRadius: 8,
                                     ),
                                   ],
@@ -2835,55 +4645,59 @@ class _StoryAvatarState extends State<_StoryAvatar> with SingleTickerProviderSta
                                 ),
                               )
                             : isLiveTvAll
-                                ? ClipOval(
-                                    child: Container(
-                                      color: Colors.white.withValues(alpha: 0.12),
-                                      child: Image.asset(
-                                        'assets/images/Live_TV.png',
-                                        width: 52,
-                                        height: 52,
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (context, error, stackTrace) {
-                                          return Container(
-                                            width: 38,
-                                            height: 38,
-                                            decoration: BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              gradient: LinearGradient(
-                                                colors: [
-                                                  Colors.orange.withValues(alpha: 0.3),
-                                                  Colors.deepOrange.withValues(alpha: 0.1),
-                                                ],
+                            ? ClipOval(
+                                child: Container(
+                                  color: Colors.white.withValues(alpha: 0.12),
+                                  child: Image.asset(
+                                    'assets/images/Live_TV.png',
+                                    width: 52,
+                                    height: 52,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (context, error, stackTrace) {
+                                      return Container(
+                                        width: 38,
+                                        height: 38,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          gradient: LinearGradient(
+                                            colors: [
+                                              Colors.orange.withValues(
+                                                alpha: 0.3,
                                               ),
-                                            ),
-                                            child: const Icon(
-                                              Icons.live_tv_rounded,
-                                              color: Colors.orangeAccent,
-                                              size: 24,
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                    ),
-                                  )
-                                : hasImage
-                                    ? ClipOval(
-                                        child: Container(
-                                          color: Colors.white.withValues(alpha: 0.12),
-                                          child: FastNetworkImage(
-                                            imageUrl: widget.imageUrl!,
-                                            width: 52,
-                                            height: 52,
-                                            memCacheWidth: 120,
-                                            fit: BoxFit.cover,
+                                              Colors.deepOrange.withValues(
+                                                alpha: 0.1,
+                                              ),
+                                            ],
                                           ),
                                         ),
-                                      )
-                                    : Icon(
-                                        widget.icon ?? Icons.tv_rounded,
-                                        color: Colors.orangeAccent,
-                                        size: 24,
-                                      ),
+                                        child: const Icon(
+                                          Icons.live_tv_rounded,
+                                          color: Colors.orangeAccent,
+                                          size: 24,
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                              )
+                            : hasImage
+                            ? ClipOval(
+                                child: Container(
+                                  color: Colors.white.withValues(alpha: 0.12),
+                                  child: FastNetworkImage(
+                                    imageUrl: widget.imageUrl!,
+                                    width: 52,
+                                    height: 52,
+                                    memCacheWidth: 120,
+                                    fit: BoxFit.cover,
+                                  ),
+                                ),
+                              )
+                            : Icon(
+                                widget.icon ?? Icons.tv_rounded,
+                                color: Colors.orangeAccent,
+                                size: 24,
+                              ),
                       ),
                     ),
                   ),
@@ -2896,18 +4710,27 @@ class _StoryAvatarState extends State<_StoryAvatar> with SingleTickerProviderSta
                               animation: _pulseAnimation,
                               builder: (context, child) {
                                 return Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 2,
+                                  ),
                                   decoration: BoxDecoration(
                                     gradient: LinearGradient(
                                       colors: [
                                         Colors.redAccent,
-                                        Color.lerp(Colors.redAccent, Colors.red[900], _pulseAnimation.value)!,
+                                        Color.lerp(
+                                          Colors.redAccent,
+                                          Colors.red[900],
+                                          _pulseAnimation.value,
+                                        )!,
                                       ],
                                     ),
                                     borderRadius: BorderRadius.circular(6),
                                     boxShadow: [
                                       BoxShadow(
-                                        color: Colors.redAccent.withValues(alpha: 0.4 * _pulseAnimation.value),
+                                        color: Colors.redAccent.withValues(
+                                          alpha: 0.4 * _pulseAnimation.value,
+                                        ),
                                         blurRadius: 6 * _pulseAnimation.value,
                                         spreadRadius: 0.5,
                                       ),
@@ -2918,7 +4741,11 @@ class _StoryAvatarState extends State<_StoryAvatar> with SingleTickerProviderSta
                                     children: [
                                       Opacity(
                                         opacity: _pulseAnimation.value,
-                                        child: const Icon(Icons.circle, color: Colors.white, size: 4),
+                                        child: const Icon(
+                                          Icons.circle,
+                                          color: Colors.white,
+                                          size: 4,
+                                        ),
                                       ),
                                       const SizedBox(width: 2.5),
                                       const Text(
@@ -2936,18 +4763,23 @@ class _StoryAvatarState extends State<_StoryAvatar> with SingleTickerProviderSta
                               },
                             )
                           : Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 2,
+                              ),
                               decoration: BoxDecoration(
                                 gradient: LinearGradient(
-                                  colors: widget.badgeGradientColors ??
+                                  colors:
+                                      widget.badgeGradientColors ??
                                       widget.gradientColors,
                                 ),
                                 borderRadius: BorderRadius.circular(6),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: (widget.badgeGradientColors?.first ??
-                                            widget.gradientColors.first)
-                                        .withValues(alpha: 0.5),
+                                    color:
+                                        (widget.badgeGradientColors?.first ??
+                                                widget.gradientColors.first)
+                                            .withValues(alpha: 0.5),
                                     blurRadius: 4,
                                     spreadRadius: 0.5,
                                   ),
@@ -2986,22 +4818,3 @@ class _StoryAvatarState extends State<_StoryAvatar> with SingleTickerProviderSta
     );
   }
 }
-
-/// Stylish "HeyEV" Title in Header
-class _StylishHeyEVTitle extends StatelessWidget {
-  const _StylishHeyEVTitle();
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      "HeyEV",
-      style: GoogleFonts.originalSurfer(
-        fontSize: 24,
-        fontWeight: FontWeight.bold,
-        letterSpacing: 0.5,
-        color: AppColors.textPrimary,
-      ),
-    );
-  }
-}
-

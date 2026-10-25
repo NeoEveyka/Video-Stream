@@ -7,8 +7,11 @@ import '../../../models/call_session_model.dart';
 import '../../../models/direct_chat_message_model.dart';
 import '../../../models/direct_connection_model.dart';
 import '../../../models/link_model.dart';
+import '../../../models/user_model.dart';
 import '../../../providers/direct_chat_provider.dart';
 import '../../../providers/direct_call_provider.dart';
+import '../../../providers/theme_provider.dart';
+import '../../../widgets/cnevoz_brand_header.dart';
 import '../../player/video_player_screen.dart';
 import '../widgets/chat_media_viewer_dialog.dart';
 import '../widgets/chat_qr_connect_sheet.dart';
@@ -112,7 +115,7 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
       context: context,
       builder: (ctx) {
         return AlertDialog(
-          backgroundColor: const Color(0xFF1E293B),
+          backgroundColor: AppColors.cardBg,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           title: Row(
@@ -120,7 +123,7 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFEF4444).withValues(alpha: 0.2),
+                  color: const Color(0xFFEF4444).withValues(alpha: 0.15),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(Icons.block_rounded,
@@ -130,24 +133,29 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
               Expanded(
                 child: Text(
                   "Block $otherName?",
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16),
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                  ),
                 ),
               ),
             ],
           ),
           content: Text(
             "Blocked contacts will no longer be able to send you messages or start audio/video calls with you.",
-            style: const TextStyle(color: Colors.white70, fontSize: 13.5),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 13.5),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text("Cancel",
-                  style: TextStyle(
-                      color: Color(0xFF7E90A2), fontWeight: FontWeight.bold)),
+              child: Text(
+                "Cancel",
+                style: TextStyle(
+                  color: AppColors.textSecondary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
@@ -198,7 +206,7 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
       context: context,
       builder: (ctx) {
         return AlertDialog(
-          backgroundColor: const Color(0xFF1E293B),
+          backgroundColor: AppColors.cardBg,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           title: Row(
@@ -206,7 +214,7 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF10B981).withValues(alpha: 0.2),
+                  color: const Color(0xFF10B981).withValues(alpha: 0.15),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(Icons.lock_open_rounded,
@@ -216,24 +224,29 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
               Expanded(
                 child: Text(
                   "Unblock $otherName?",
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16),
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                  ),
                 ),
               ),
             ],
           ),
           content: Text(
             "Are you sure you want to unblock $otherName? They will be able to send you messages and call you again.",
-            style: const TextStyle(color: Colors.white70, fontSize: 13.5),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 13.5),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text("Cancel",
-                  style: TextStyle(
-                      color: Color(0xFF7E90A2), fontWeight: FontWeight.bold)),
+              child: Text(
+                "Cancel",
+                style: TextStyle(
+                  color: AppColors.textSecondary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
@@ -276,24 +289,31 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
       context: context,
       builder: (ctx) {
         return AlertDialog(
-          backgroundColor: const Color(0xFF1F2936),
+          backgroundColor: AppColors.cardBg,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-          title: const Text("Clear history?",
-              style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 17)),
-          content: const Text(
+          title: Text(
+            "Clear history?",
+            style: TextStyle(
+              color: AppColors.textPrimary,
+              fontWeight: FontWeight.bold,
+              fontSize: 17,
+            ),
+          ),
+          content: Text(
             "Are you sure you want to clear chat history? This action cannot be undone.",
-            style: TextStyle(color: Colors.white70, fontSize: 13.5),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 13.5),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text("Cancel",
-                  style: TextStyle(
-                      color: Color(0xFF7E90A2), fontWeight: FontWeight.bold)),
+              child: Text(
+                "Cancel",
+                style: TextStyle(
+                  color: AppColors.textSecondary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ),
             TextButton(
               onPressed: () async {
@@ -310,9 +330,13 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
                   ),
                 );
               },
-              child: const Text("Clear History",
-                  style: TextStyle(
-                      color: Color(0xFFEF4444), fontWeight: FontWeight.bold)),
+              child: const Text(
+                "Clear History",
+                style: TextStyle(
+                  color: Color(0xFFEF4444),
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
           ],
         );
@@ -326,24 +350,31 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
       context: context,
       builder: (ctx) {
         return AlertDialog(
-          backgroundColor: const Color(0xFF1F2936),
+          backgroundColor: AppColors.cardBg,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-          title: Text("Delete contact $otherName?",
-              style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 17)),
-          content: const Text(
+          title: Text(
+            "Delete contact $otherName?",
+            style: TextStyle(
+              color: AppColors.textPrimary,
+              fontWeight: FontWeight.bold,
+              fontSize: 17,
+            ),
+          ),
+          content: Text(
             "Are you sure you want to delete this contact and all chat messages?",
-            style: TextStyle(color: Colors.white70, fontSize: 13.5),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 13.5),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text("Cancel",
-                  style: TextStyle(
-                      color: Color(0xFF7E90A2), fontWeight: FontWeight.bold)),
+              child: Text(
+                "Cancel",
+                style: TextStyle(
+                  color: AppColors.textSecondary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ),
             TextButton(
               onPressed: () async {
@@ -354,9 +385,13 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
                     .deleteChatConnection(connectionId);
                 navigator.pop();
               },
-              child: const Text("Delete Contact",
-                  style: TextStyle(
-                      color: Color(0xFFEF4444), fontWeight: FontWeight.bold)),
+              child: const Text(
+                "Delete Contact",
+                style: TextStyle(
+                  color: Color(0xFFEF4444),
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
           ],
         );
@@ -367,7 +402,7 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
   void _showCallOptionsModal(BuildContext context) {
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF1F2936),
+      backgroundColor: AppColors.cardBg,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -382,7 +417,7 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
                   width: 38,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: Colors.white24,
+                    color: AppColors.textSecondary.withValues(alpha: 0.3),
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -391,17 +426,24 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
                   leading: Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF10B981).withValues(alpha: 0.2),
+                      color: const Color(0xFF10B981).withValues(alpha: 0.15),
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(Icons.phone_rounded,
                         color: Color(0xFF10B981), size: 22),
                   ),
-                  title: const Text("Voice Call",
-                      style: TextStyle(
-                          color: Colors.white, fontWeight: FontWeight.bold)),
-                  subtitle: const Text("Free encrypted audio call",
-                      style: TextStyle(color: Colors.white60, fontSize: 12)),
+                  title: Text(
+                    "Voice Call",
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  subtitle: Text(
+                    "Free encrypted audio call",
+                    style: TextStyle(
+                        color: AppColors.textSecondary, fontSize: 12),
+                  ),
                   onTap: () {
                     Navigator.of(ctx).pop();
                     _startDirectCall(context, false);
@@ -412,17 +454,24 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
                   leading: Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF00B0FF).withValues(alpha: 0.2),
+                      color: const Color(0xFF0284C7).withValues(alpha: 0.15),
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(Icons.videocam_rounded,
-                        color: Color(0xFF00B0FF), size: 22),
+                        color: Color(0xFF0284C7), size: 22),
                   ),
-                  title: const Text("Video Call",
-                      style: TextStyle(
-                          color: Colors.white, fontWeight: FontWeight.bold)),
-                  subtitle: const Text("HD encrypted WebRTC video call",
-                      style: TextStyle(color: Colors.white60, fontSize: 12)),
+                  title: Text(
+                    "Video Call",
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  subtitle: Text(
+                    "HD encrypted WebRTC video call",
+                    style: TextStyle(
+                        color: AppColors.textSecondary, fontSize: 12),
+                  ),
                   onTap: () {
                     Navigator.of(ctx).pop();
                     _startDirectCall(context, true);
@@ -442,7 +491,7 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
 
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF1F2936),
+      backgroundColor: AppColors.cardBg,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -459,20 +508,28 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
                     width: 38,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: Colors.white24,
+                      color: AppColors.textSecondary.withValues(alpha: 0.3),
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
                 ),
                 const SizedBox(height: 16),
-                const Row(
+                Row(
                   children: [
-                    Icon(Icons.timer_outlined, color: Colors.amber, size: 22),
-                    SizedBox(width: 10),
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.withValues(alpha: 0.15),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.timer_outlined,
+                          color: Colors.amber, size: 22),
+                    ),
+                    const SizedBox(width: 10),
                     Text(
                       "Disappearing Messages",
                       style: TextStyle(
-                        color: Colors.white,
+                        color: AppColors.textPrimary,
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
                       ),
@@ -480,9 +537,10 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
                   ],
                 ),
                 const SizedBox(height: 8),
-                const Text(
+                Text(
                   "For privacy, new messages will disappear from this chat after the set time.",
-                  style: TextStyle(color: Colors.white60, fontSize: 12),
+                  style:
+                      TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
                 ),
                 const SizedBox(height: 18),
                 _buildTimerOption(ctx, "Off", 0, currentTimer, () {
@@ -498,6 +556,11 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
                 _buildTimerOption(ctx, "7 Days", 168, currentTimer, () {
                   chatProvider.setDisappearingMessages(
                       widget.connection.connectionId, 168);
+                  Navigator.of(ctx).pop();
+                }),
+                _buildTimerOption(ctx, "90 Days", 2160, currentTimer, () {
+                  chatProvider.setDisappearingMessages(
+                      widget.connection.connectionId, 2160);
                   Navigator.of(ctx).pop();
                 }),
               ],
@@ -516,19 +579,22 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
     VoidCallback onTap,
   ) {
     final isSelected = hours == currentSelected;
+    final primaryAccent = const Color(0xFF0284C7);
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
-        margin: const EdgeInsets.only(bottom: 6),
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+        margin: const EdgeInsets.only(bottom: 8),
         decoration: BoxDecoration(
           color: isSelected
-              ? const Color(0xFF2AABEE).withValues(alpha: 0.15)
-              : Colors.transparent,
+              ? primaryAccent.withValues(alpha: 0.12)
+              : AppColors.surface.withValues(alpha: 0.4),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isSelected ? const Color(0xFF2AABEE) : Colors.transparent,
+            color: isSelected
+                ? primaryAccent
+                : AppColors.cardBorder.withValues(alpha: 0.5),
           ),
         ),
         child: Row(
@@ -536,15 +602,18 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
             Text(
               label,
               style: TextStyle(
-                color: isSelected ? const Color(0xFF2AABEE) : Colors.white,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                color: isSelected ? primaryAccent : AppColors.textPrimary,
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                 fontSize: 14,
               ),
             ),
             const Spacer(),
             if (isSelected)
-              const Icon(Icons.check_rounded,
-                  color: Color(0xFF2AABEE), size: 18),
+              Icon(Icons.check_circle_rounded, color: primaryAccent, size: 20)
+            else
+              Icon(Icons.circle_outlined,
+                  color: AppColors.textSecondary.withValues(alpha: 0.5),
+                  size: 20),
           ],
         ),
       ),
@@ -581,36 +650,42 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
 
     String subtitleText;
     if (isOnline) {
-      subtitleText = "online";
+      subtitleText = "Online";
     } else {
       subtitleText = currentConn.getFormattedLastSeen(widget.myUid);
     }
 
-    // Format phone / handle
-    final phoneDisplay = otherUid.length >= 10
-        ? "+91 ${otherUid.substring(otherUid.length - 10)}"
-        : "+91 6001102901";
-    final cleanHandle = otherName.replaceAll(' ', '').replaceAll('❤️', '');
+    // Clean username handle (@user)
+    final cleanHandle = otherName
+        .replaceAll(' ', '')
+        .replaceAll('❤️', '')
+        .replaceAll(RegExp(r'[^\w]'), '');
     final usernameDisplay =
         "@${cleanHandle.isNotEmpty ? cleanHandle.toLowerCase() : 'user'}";
+
+    final isLight = ThemeProvider.isCurrentLight;
+    final primaryBlue = const Color(0xFF0284C7);
 
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: AppColors.surface,
+        backgroundColor: Colors.transparent,
         elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: true,
         leading: IconButton(
           icon: Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary),
           onPressed: () => Navigator.of(context).pop(),
         ),
+        title: const CnevozBrandHeader(iconSize: 26, fontSize: 16),
         actions: [
           PopupMenuButton<String>(
-            icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
-            color: const Color(0xFF1E293B),
+            icon: Icon(Icons.more_vert_rounded, color: AppColors.textPrimary),
+            color: AppColors.cardBg,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
               side: BorderSide(
-                color: Colors.white.withValues(alpha: 0.1),
+                color: AppColors.cardBorder.withValues(alpha: 0.6),
               ),
             ),
             onSelected: (value) {
@@ -658,30 +733,40 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
                   ],
                 ),
               ),
-              const PopupMenuDivider(),
-              const PopupMenuItem(
+              PopupMenuDivider(
+                color: AppColors.divider.withValues(alpha: 0.5),
+              ),
+              PopupMenuItem(
                 value: 'clear',
                 child: Row(
                   children: [
                     Icon(Icons.cleaning_services_rounded,
-                        color: Colors.white70, size: 20),
-                    SizedBox(width: 12),
-                    Text("Clear Chat History",
-                        style: TextStyle(color: Colors.white)),
+                        color: AppColors.textSecondary, size: 20),
+                    const SizedBox(width: 12),
+                    Text(
+                      "Clear Chat History",
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
                   ],
                 ),
               ),
-              const PopupMenuItem(
+              PopupMenuItem(
                 value: 'delete',
                 child: Row(
-                  children: [
+                  children: const [
                     Icon(Icons.delete_outline_rounded,
                         color: Color(0xFFEF4444), size: 20),
                     SizedBox(width: 12),
-                    Text("Delete Contact",
-                        style: TextStyle(
-                            color: Color(0xFFEF4444),
-                            fontWeight: FontWeight.w600)),
+                    Text(
+                      "Delete Contact",
+                      style: TextStyle(
+                        color: Color(0xFFEF4444),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -690,17 +775,19 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
         ],
       ),
       body: SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
         child: Column(
           children: [
-            const SizedBox(height: 10),
+            const SizedBox(height: 6),
 
-            // 1. Large Circular Avatar (matching Screenshot 3)
+            // 1. Large Circular Avatar with warm gradient & status badge
             Center(
               child: Stack(
+                clipBehavior: Clip.none,
                 children: [
                   Container(
-                    width: 104,
-                    height: 104,
+                    width: 106,
+                    height: 106,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       gradient: const LinearGradient(
@@ -710,9 +797,9 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: const Color(0xFFFF7043).withValues(alpha: 0.3),
-                          blurRadius: 18,
-                          offset: const Offset(0, 4),
+                          color: const Color(0xFFFF7043).withValues(alpha: 0.32),
+                          blurRadius: 20,
+                          offset: const Offset(0, 6),
                         ),
                       ],
                     ),
@@ -730,16 +817,17 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
                                 Text(
                                   otherName.isNotEmpty
                                       ? otherName[0].toUpperCase()
-                                      : 'L',
+                                      : 'U',
                                   style: const TextStyle(
                                     color: Colors.white,
                                     fontSize: 38,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
+                                const SizedBox(width: 2),
                                 const Text(
                                   "❤️",
-                                  style: TextStyle(fontSize: 28),
+                                  style: TextStyle(fontSize: 26),
                                 ),
                               ],
                             ),
@@ -756,7 +844,16 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
                           color: const Color(0xFF10B981),
                           shape: BoxShape.circle,
                           border: Border.all(
-                              color: const Color(0xFF0E1621), width: 3),
+                            color: isLight ? Colors.white : const Color(0xFF101820),
+                            width: 3,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF10B981).withValues(alpha: 0.4),
+                              blurRadius: 6,
+                              offset: const Offset(0, 1),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -764,13 +861,13 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
               ),
             ),
 
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
 
-            // 2. User Name (e.g. "Love ❤️") & Subtitle
+            // 2. User Name & Status
             Text(
               otherName,
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: AppColors.textPrimary,
                 fontSize: 22,
                 fontWeight: FontWeight.bold,
                 letterSpacing: 0.2,
@@ -781,16 +878,16 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
               subtitleText,
               style: TextStyle(
                 color: isOnline
-                    ? const Color(0xFF2AABEE)
-                    : const Color(0xFF7E90A2),
+                    ? const Color(0xFF10B981)
+                    : AppColors.textSecondary,
                 fontSize: 13,
                 fontWeight: isOnline ? FontWeight.w600 : FontWeight.normal,
               ),
             ),
 
-            const SizedBox(height: 22),
+            const SizedBox(height: 20),
 
-            // 3. Row of 4 Large Action Cards (matching Screenshot 3)
+            // 3. Row of 4 Action Cards
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(
@@ -807,6 +904,7 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
                         : Icons.notifications_none_rounded,
                     label: isMuted ? "Unmute" : "Mute",
                     onTap: () {
+                      HapticFeedback.lightImpact();
                       if (isMuted) {
                         chatProvider.unmuteChat(currentConn.connectionId);
                       } else {
@@ -832,117 +930,163 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
               ),
             ),
 
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
 
-            // 4. Info Section Box (Mobile, Username with QR Code button - matching Screenshot 3)
+            // 4. Info Section Box (ONLY Username - Mobile number removed as requested)
             Container(
               margin: const EdgeInsets.symmetric(horizontal: 16),
               decoration: BoxDecoration(
-                color: const Color(0xFF17212B),
+                color: AppColors.cardBg,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.05)),
-              ),
-              child: Column(
-                children: [
-                  // Mobile
-                  ListTile(
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 18, vertical: 2),
-                    title: Text(
-                      phoneDisplay,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    subtitle: const Text(
-                      "Mobile",
-                      style: TextStyle(
-                        color: Color(0xFF7E90A2),
-                        fontSize: 12,
-                      ),
-                    ),
-                    onTap: () {
-                      Clipboard.setData(ClipboardData(text: phoneDisplay));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text("Phone number copied to clipboard"),
-                          duration: Duration(seconds: 1),
-                        ),
-                      );
-                    },
-                  ),
-
-                  Divider(color: Colors.white.withValues(alpha: 0.06), height: 1),
-
-                  // Username + QR Code Button
-                  ListTile(
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 18, vertical: 2),
-                    title: Text(
-                      usernameDisplay,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    subtitle: const Text(
-                      "Username",
-                      style: TextStyle(
-                        color: Color(0xFF7E90A2),
-                        fontSize: 12,
-                      ),
-                    ),
-                    trailing: IconButton(
-                      icon: const Icon(
-                        Icons.qr_code_2_rounded,
-                        color: Color(0xFF2AABEE),
-                        size: 26,
-                      ),
-                      onPressed: () {
-                        HapticFeedback.lightImpact();
-                        ChatQrConnectSheet.show(context);
-                      },
-                    ),
-                    onTap: () {
-                      Clipboard.setData(ClipboardData(text: usernameDisplay));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text("Username copied to clipboard"),
-                          duration: Duration(seconds: 1),
-                        ),
-                      );
-                    },
+                border: Border.all(
+                  color: AppColors.cardBorder.withValues(alpha: 0.6),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isLight ? 0.03 : 0.2),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
                   ),
                 ],
               ),
+              child: Material(
+                color: Colors.transparent,
+                borderRadius: BorderRadius.circular(16),
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                leading: Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: primaryBlue.withValues(alpha: 0.12),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.alternate_email_rounded,
+                    color: primaryBlue,
+                    size: 22,
+                  ),
+                ),
+                title: Text(
+                  usernameDisplay,
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  "Username",
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+                trailing: IconButton(
+                  icon: Icon(
+                    Icons.qr_code_2_rounded,
+                    color: primaryBlue,
+                    size: 26,
+                  ),
+                  tooltip: "Scan or Share QR",
+                  onPressed: () {
+                    HapticFeedback.lightImpact();
+                    ChatQrConnectSheet.show(
+                      context,
+                      targetUser: UserModel(
+                        uid: otherUid,
+                        email: '',
+                        displayName: otherName,
+                        photoUrl: otherPhoto,
+                        createdAt: DateTime.now(),
+                      ),
+                      targetUsername: usernameDisplay,
+                    );
+                  },
+                ),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  Clipboard.setData(ClipboardData(text: usernameDisplay));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      backgroundColor: AppColors.cardBg,
+                      behavior: SnackBarBehavior.floating,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        side: BorderSide(
+                          color: AppColors.cardBorder.withValues(alpha: 0.5),
+                        ),
+                      ),
+                      content: Row(
+                        children: [
+                          Icon(Icons.check_circle_rounded,
+                              color: const Color(0xFF10B981), size: 18),
+                          const SizedBox(width: 8),
+                          Text(
+                            "Username copied to clipboard",
+                            style: TextStyle(
+                              color: AppColors.textPrimary,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                      duration: const Duration(seconds: 1),
+                    ),
+                  );
+                },
+              ),
+              ),
             ),
 
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
 
-            // 5. Settings Card (Disappearing Messages & Theme)
+            // 5. Settings Card (Disappearing Messages, Chat Wallpaper & Themes, Block Contact)
             Container(
               margin: const EdgeInsets.symmetric(horizontal: 16),
               decoration: BoxDecoration(
-                color: const Color(0xFF17212B),
+                color: AppColors.cardBg,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.05)),
+                border: Border.all(
+                  color: AppColors.cardBorder.withValues(alpha: 0.6),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isLight ? 0.03 : 0.2),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
               ),
-              child: Column(
+              child: Material(
+                color: Colors.transparent,
+                borderRadius: BorderRadius.circular(16),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
                 children: [
+                  // Disappearing Messages
                   ListTile(
                     contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 18, vertical: 2),
-                    leading: const Icon(Icons.timer_outlined,
-                        color: Colors.amber, size: 22),
-                    title: const Text(
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                    leading: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: Colors.amber.withValues(alpha: 0.12),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.timer_outlined,
+                          color: Colors.amber, size: 21),
+                    ),
+                    title: Text(
                       "Disappearing Messages",
                       style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w600),
+                        color: AppColors.textPrimary,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -952,55 +1096,93 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
                               ? "Off"
                               : currentConn.disappearingTimerHours == 24
                                   ? "24h"
-                                  : "7d",
+                                  : currentConn.disappearingTimerHours == 168
+                                      ? "7d"
+                                      : "${currentConn.disappearingTimerHours}h",
                           style: TextStyle(
                             color: currentConn.hasDisappearingMessages
                                 ? Colors.amber
-                                : const Color(0xFF7E90A2),
+                                : AppColors.textSecondary,
                             fontSize: 13,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
                         const SizedBox(width: 4),
-                        const Icon(Icons.chevron_right_rounded,
-                            color: Color(0xFF7E90A2), size: 18),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          color: AppColors.textSecondary,
+                          size: 18,
+                        ),
                       ],
                     ),
                     onTap: () => _showDisappearingMessagesDialog(context),
                   ),
 
-                  Divider(color: Colors.white.withValues(alpha: 0.06), height: 1),
+                  Divider(
+                    color: AppColors.divider.withValues(alpha: 0.5),
+                    height: 1,
+                    indent: 68,
+                  ),
 
+                  // Chat Wallpaper & Themes
                   ListTile(
                     contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 18, vertical: 2),
-                    leading: const Icon(Icons.wallpaper_rounded,
-                        color: Color(0xFF2AABEE), size: 22),
-                    title: const Text(
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                    leading: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: primaryBlue.withValues(alpha: 0.12),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(Icons.image_outlined,
+                          color: primaryBlue, size: 21),
+                    ),
+                    title: Text(
                       "Chat Wallpaper & Themes",
                       style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w600),
+                        color: AppColors.textPrimary,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                    trailing: const Icon(Icons.chevron_right_rounded,
-                        color: Color(0xFF7E90A2), size: 18),
+                    trailing: Icon(
+                      Icons.chevron_right_rounded,
+                      color: AppColors.textSecondary,
+                      size: 18,
+                    ),
                     onTap: () => ChatThemePickerSheet.show(context),
                   ),
 
-                  Divider(color: Colors.white.withValues(alpha: 0.06), height: 1),
+                  Divider(
+                    color: AppColors.divider.withValues(alpha: 0.5),
+                    height: 1,
+                    indent: 68,
+                  ),
 
+                  // Block Contact
                   ListTile(
                     contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 18, vertical: 2),
-                    leading: Icon(
-                      currentConn.isBlockedByMe(widget.myUid)
-                          ? Icons.lock_open_rounded
-                          : Icons.block_rounded,
-                      color: currentConn.isBlockedByMe(widget.myUid)
-                          ? const Color(0xFF10B981)
-                          : const Color(0xFFEF4444),
-                      size: 22,
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                    leading: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: (currentConn.isBlockedByMe(widget.myUid)
+                                ? const Color(0xFF10B981)
+                                : const Color(0xFFEF4444))
+                            .withValues(alpha: 0.12),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        currentConn.isBlockedByMe(widget.myUid)
+                            ? Icons.lock_open_rounded
+                            : Icons.block_rounded,
+                        color: currentConn.isBlockedByMe(widget.myUid)
+                            ? const Color(0xFF10B981)
+                            : const Color(0xFFEF4444),
+                        size: 21,
+                      ),
                     ),
                     title: Text(
                       currentConn.isBlockedByMe(widget.myUid)
@@ -1018,10 +1200,15 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
                       currentConn.isBlockedByMe(widget.myUid)
                           ? "You have blocked this contact"
                           : "Block messages and calls from this user",
-                      style: const TextStyle(
-                        color: Color(0xFF7E90A2),
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
                         fontSize: 12,
                       ),
+                    ),
+                    trailing: Icon(
+                      Icons.chevron_right_rounded,
+                      color: AppColors.textSecondary,
+                      size: 18,
                     ),
                     onTap: () {
                       if (currentConn.isBlockedByMe(widget.myUid)) {
@@ -1035,28 +1222,40 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
                   ),
                 ],
               ),
+              ),
             ),
 
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
 
-            // 6. Shared Media Tabs (Photos, Videos, Links)
+            // 6. Shared Media Pill Tabs (Photos, Videos, Links)
             Container(
               margin: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
-                color: const Color(0xFF17212B),
+                color: AppColors.cardBg,
                 borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: AppColors.cardBorder.withValues(alpha: 0.6),
+                ),
               ),
               child: TabBar(
                 controller: _tabController,
                 indicator: BoxDecoration(
-                  color: const Color(0xFF2AABEE),
-                  borderRadius: BorderRadius.circular(12),
+                  color: primaryBlue,
+                  borderRadius: BorderRadius.circular(10),
                 ),
                 indicatorSize: TabBarIndicatorSize.tab,
                 labelColor: Colors.white,
-                unselectedLabelColor: const Color(0xFF7E90A2),
-                labelStyle:
-                    const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                unselectedLabelColor: AppColors.textSecondary,
+                labelStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                ),
+                unselectedLabelStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+                dividerColor: Colors.transparent,
                 tabs: [
                   Tab(text: "Photos (${photos.length})"),
                   Tab(text: "Videos (${videos.length})"),
@@ -1065,21 +1264,22 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
               ),
             ),
 
-            const SizedBox(height: 10),
+            const SizedBox(height: 14),
 
+            // Media Content Container with Systematic Empty States
             SizedBox(
-              height: 280,
+              height: 220,
               child: TabBarView(
                 controller: _tabController,
                 children: [
-                  _buildPhotosGrid(photos),
-                  _buildVideosGrid(videos),
-                  _buildLinksList(links),
+                  _buildPhotosSection(photos),
+                  _buildVideosSection(videos),
+                  _buildLinksSection(links),
                 ],
               ),
             ),
 
-            const SizedBox(height: 20),
+            const SizedBox(height: 24),
           ],
         ),
       ),
@@ -1092,18 +1292,34 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
     String? badge,
     required VoidCallback onTap,
   }) {
+    final isLight = ThemeProvider.isCurrentLight;
+    final primaryBlue = const Color(0xFF0284C7);
+    final cardWidth = (MediaQuery.of(context).size.width - 64) / 4;
+
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
+        onTap: () {
+          HapticFeedback.lightImpact();
+          onTap();
+        },
+        borderRadius: BorderRadius.circular(16),
         child: Container(
-          width: (MediaQuery.of(context).size.width - 64) / 4,
+          width: cardWidth,
           padding: const EdgeInsets.symmetric(vertical: 14),
           decoration: BoxDecoration(
-            color: const Color(0xFF17212B),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.05)),
+            color: AppColors.cardBg,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: AppColors.cardBorder.withValues(alpha: 0.6),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isLight ? 0.03 : 0.2),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1111,22 +1327,22 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
               Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  Icon(icon, color: const Color(0xFF2AABEE), size: 22),
+                  Icon(icon, color: primaryBlue, size: 24),
                   if (badge != null)
                     Positioned(
                       top: -6,
                       right: -10,
-                      child: Text(badge, style: const TextStyle(fontSize: 11)),
+                      child: Text(badge, style: const TextStyle(fontSize: 12)),
                     ),
                 ],
               ),
-              const SizedBox(height: 7),
+              const SizedBox(height: 8),
               Text(
                 label,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: AppColors.textPrimary,
                   fontSize: 12,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w600,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -1138,19 +1354,45 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
     );
   }
 
-  Widget _buildPhotosGrid(List<DirectChatMessageModel> photos) {
+  Widget _buildPhotosSection(List<DirectChatMessageModel> photos) {
     if (photos.isEmpty) {
-      return const Center(
-        child: Text("No shared photos",
-            style: TextStyle(color: Color(0xFF7E90A2), fontSize: 13)),
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.image_outlined,
+              size: 52,
+              color: AppColors.textSecondary.withValues(alpha: 0.35),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              "No Photos Yet",
+              style: TextStyle(
+                color: AppColors.textPrimary,
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              "Shared photos will appear here.",
+              style: TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 12.5,
+              ),
+            ),
+          ],
+        ),
       );
     }
     return GridView.builder(
       padding: const EdgeInsets.symmetric(horizontal: 16),
+      physics: const BouncingScrollPhysics(),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 3,
-        crossAxisSpacing: 6,
-        mainAxisSpacing: 6,
+        crossAxisSpacing: 8,
+        mainAxisSpacing: 8,
       ),
       itemCount: photos.length,
       itemBuilder: (ctx, i) {
@@ -1159,12 +1401,13 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
         return InkWell(
           onTap: () {
             if (url.isNotEmpty) {
-              ChatMediaViewerDialog.show(context, mediaUrl: url, title: 'Photo');
+              ChatMediaViewerDialog.show(context,
+                  mediaUrl: url, title: 'Photo');
             }
           },
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(10),
             child: CachedNetworkImage(
               imageUrl: url,
               fit: BoxFit.cover,
@@ -1175,19 +1418,45 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
     );
   }
 
-  Widget _buildVideosGrid(List<DirectChatMessageModel> videos) {
+  Widget _buildVideosSection(List<DirectChatMessageModel> videos) {
     if (videos.isEmpty) {
-      return const Center(
-        child: Text("No shared videos",
-            style: TextStyle(color: Color(0xFF7E90A2), fontSize: 13)),
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.smart_display_outlined,
+              size: 52,
+              color: AppColors.textSecondary.withValues(alpha: 0.35),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              "No Videos Yet",
+              style: TextStyle(
+                color: AppColors.textPrimary,
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              "Shared videos will appear here.",
+              style: TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 12.5,
+              ),
+            ),
+          ],
+        ),
       );
     }
     return GridView.builder(
       padding: const EdgeInsets.symmetric(horizontal: 16),
+      physics: const BouncingScrollPhysics(),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 3,
-        crossAxisSpacing: 6,
-        mainAxisSpacing: 6,
+        crossAxisSpacing: 8,
+        mainAxisSpacing: 8,
       ),
       itemCount: videos.length,
       itemBuilder: (ctx, i) {
@@ -1212,15 +1481,18 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
               );
             }
           },
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
           child: Container(
             decoration: BoxDecoration(
-              color: const Color(0xFF1E2938),
-              borderRadius: BorderRadius.circular(8),
+              color: AppColors.cardBg,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: AppColors.cardBorder.withValues(alpha: 0.5),
+              ),
             ),
             child: const Center(
               child: Icon(Icons.play_circle_fill_rounded,
-                  color: Color(0xFF2AABEE), size: 36),
+                  color: Color(0xFF0284C7), size: 36),
             ),
           ),
         );
@@ -1228,15 +1500,41 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
     );
   }
 
-  Widget _buildLinksList(List<DirectChatMessageModel> links) {
+  Widget _buildLinksSection(List<DirectChatMessageModel> links) {
     if (links.isEmpty) {
-      return const Center(
-        child: Text("No shared links",
-            style: TextStyle(color: Color(0xFF7E90A2), fontSize: 13)),
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.link_rounded,
+              size: 52,
+              color: AppColors.textSecondary.withValues(alpha: 0.35),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              "No Links Yet",
+              style: TextStyle(
+                color: AppColors.textPrimary,
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              "Shared links will appear here.",
+              style: TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 12.5,
+              ),
+            ),
+          ],
+        ),
       );
     }
     return ListView.builder(
       padding: const EdgeInsets.symmetric(horizontal: 16),
+      physics: const BouncingScrollPhysics(),
       itemCount: links.length,
       itemBuilder: (ctx, i) {
         final l = links[i];
@@ -1244,17 +1542,32 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
           margin: const EdgeInsets.only(bottom: 8),
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: const Color(0xFF17212B),
+            color: AppColors.cardBg,
             borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: AppColors.cardBorder.withValues(alpha: 0.5),
+            ),
           ),
           child: Row(
             children: [
-              const Icon(Icons.link_rounded, color: Color(0xFF2AABEE), size: 22),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0284C7).withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.link_rounded,
+                    color: Color(0xFF0284C7), size: 18),
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   l.text,
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),

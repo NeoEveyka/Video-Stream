@@ -2067,6 +2067,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         } else if (cleanUrl.contains('gaiaflix') || origUrl.contains('gaiaflix') || cleanUrl.contains('rousav')) {
           referer = 'https://gaiaflix.live/';
           origin = 'https://gaiaflix.live';
+        } else if (cleanUrl.contains('vidlink') || origUrl.contains('vidlink')) {
+          referer = 'https://vidlink.pro/';
+          origin = 'https://vidlink.pro';
+        } else if (cleanUrl.contains('vidsrc') || origUrl.contains('vidsrc')) {
+          referer = 'https://vidsrc.cc/';
+          origin = 'https://vidsrc.cc';
         } else if (cleanUrl.contains('acek-cdn.com') || cleanUrl.contains('hdstream')) {
           referer = origUrl.contains('/file/')
               ? origUrl.replaceAll('/file/', '/embed/')
@@ -4067,9 +4073,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   void _scanFileForGallery(String path) {
+    if (!Platform.isAndroid) return;
     try {
       const MethodChannel('video.play.in.link_saver/media_scanner')
-          .invokeMethod('scanFile', {'path': path});
+          .invokeMethod('scanFile', {'path': path})
+          .catchError((_) => null);
     } catch (_) {}
   }
 
@@ -4214,9 +4222,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   Widget _buildYouTubeLikeDislikePill() {
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surfaceLight,
+        color: AppColors.cardBg,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: AppColors.glassBorder),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.shadowColor,
+            blurRadius: 4,
+            offset: const Offset(0, 1),
+          ),
+        ],
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -4283,19 +4298,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 14),
           decoration: BoxDecoration(
             gradient: gradient,
-            color: gradient == null ? AppColors.surfaceLight : null,
+            color: gradient == null ? AppColors.cardBg : null,
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
               color: gradient == null ? AppColors.glassBorder : Colors.transparent,
               width: 1,
             ),
-            boxShadow: gradient != null ? [
+            boxShadow: [
               BoxShadow(
-                color: const Color(0xFF8B5CF6).withValues(alpha: 0.35),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
+                color: gradient != null
+                    ? AppColors.primary.withValues(alpha: 0.3)
+                    : AppColors.shadowColor,
+                blurRadius: gradient != null ? 6 : 3,
+                offset: const Offset(0, 1),
               ),
-            ] : null,
+            ],
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -6138,8 +6155,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       child: Text(
                         _statusMessage,
                         textAlign: TextAlign.center,
-                        style: TextStyle(
-                            color: AppColors.textSecondary, fontSize: 13),
+                        style: const TextStyle(
+                            color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w500),
                       ),
                     ),
                   ],
@@ -6171,13 +6188,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         Icon(Icons.broken_image_outlined,
                             color: AppColors.danger, size: 28),
                         const SizedBox(height: 6),
-                        Text(
+                        const Text(
                           "Video Playback Failed!\nPlease Retry.",
                           textAlign: TextAlign.center,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                              color: AppColors.textSecondary, fontSize: 13, fontWeight: FontWeight.w600),
+                              color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600),
                         ),
                         const SizedBox(height: 12),
                         Wrap(
@@ -6251,7 +6268,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     const SizedBox(height: 12),
                     Text(
                       _statusMessage.isNotEmpty ? _statusMessage : "Initializing video player...",
-                      style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                      style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w500),
                     ),
                   ],
                 ),
@@ -6887,7 +6904,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             // Divider
             Container(
               width: 1,
-              color: Colors.white12,
+              color: AppColors.glassBorder,
             ),
 
             // Right Sidebar (~32% width): Recommendations
@@ -6899,14 +6916,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Row(
+                    Row(
                       children: [
-                        Icon(Icons.video_library_rounded, color: Colors.cyanAccent, size: 20),
-                        SizedBox(width: 8),
+                        Icon(Icons.video_library_rounded, color: AppColors.primary, size: 20),
+                        const SizedBox(width: 8),
                         Text(
                           "Recommendations",
                           style: TextStyle(
-                            color: Colors.white,
+                            color: AppColors.textPrimary,
                             fontSize: 15,
                             fontWeight: FontWeight.bold,
                           ),
@@ -7370,7 +7387,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               backgroundImage: _currentLink.userAvatar.isNotEmpty
                                   ? CachedNetworkImageProvider(_currentLink.userAvatar)
                                   : null,
-                              onBackgroundImageError: (_, _) {},
+                              onBackgroundImageError: _currentLink.userAvatar.isNotEmpty ? (_, _) {} : null,
                               child: _currentLink.userAvatar.isEmpty
                                   ? Text(
                                       _currentLink.userName.isNotEmpty
@@ -7670,15 +7687,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 style: TextStyle(color: AppColors.textMuted, fontSize: 12),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(4),
+                  color: AppColors.primary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(5),
+                  border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
                 ),
                 child: Text(
                   _isYouTube ? "YouTube" : (_currentLink.isExtracted ? "Stream HD" : "Web Stream"),
                   style: TextStyle(
-                    color: _isYouTube ? Colors.redAccent : AppColors.primaryLight,
+                    color: _isYouTube ? Colors.redAccent : AppColors.primary,
                     fontSize: 10.5,
                     fontWeight: FontWeight.bold,
                   ),
@@ -7686,10 +7704,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               ),
               const SizedBox(width: 6),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(4),
+                  color: AppColors.cardBg,
+                  borderRadius: BorderRadius.circular(5),
+                  border: Border.all(color: AppColors.glassBorder),
                 ),
                 child: Text(
                   _selectedQuality.replaceAll("Auto (Adaptive)", "Auto"),
@@ -7708,9 +7727,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           Container(
             constraints: const BoxConstraints(minHeight: 52),
             decoration: BoxDecoration(
-              color: AppColors.surfaceLight.withValues(alpha: 0.45),
+              color: AppColors.cardBg,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.glassBorder.withValues(alpha: 0.5)),
+              border: Border.all(color: AppColors.glassBorder),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.shadowColor,
+                  blurRadius: 6,
+                  offset: const Offset(0, 1.5),
+                ),
+              ],
             ),
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
             child: Row(
@@ -7725,18 +7751,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         children: [
                           CircleAvatar(
                             radius: 17,
-                            backgroundColor: AppColors.primary.withValues(alpha: 0.2),
+                            backgroundColor: AppColors.primary.withValues(alpha: 0.15),
                             backgroundImage: _currentLink.userAvatar.isNotEmpty
                                 ? CachedNetworkImageProvider(_currentLink.userAvatar)
                                 : null,
-                            onBackgroundImageError: (_, _) {},
+                            onBackgroundImageError: _currentLink.userAvatar.isNotEmpty ? (_, _) {} : null,
                             child: _currentLink.userAvatar.isEmpty
                                 ? Text(
                                     creatorDisplayName.isNotEmpty
                                         ? creatorDisplayName[0].toUpperCase()
                                         : "V",
                                     style: TextStyle(
-                                      color: AppColors.primaryLight,
+                                      color: AppColors.primary,
                                       fontWeight: FontWeight.bold,
                                       fontSize: 13,
                                     ),
@@ -7765,7 +7791,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                       ),
                                     ),
                                     const SizedBox(width: 4),
-                                    Icon(Icons.check_circle_rounded, size: 14, color: AppColors.primaryLight),
+                                    Icon(Icons.check_circle_rounded, size: 14, color: AppColors.primary),
                                   ],
                                 ),
                                 const SizedBox(height: 1),
@@ -7812,7 +7838,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     decoration: BoxDecoration(
                       color: isSaved
                           ? AppColors.primary.withValues(alpha: 0.15)
-                          : AppColors.surfaceLight,
+                          : AppColors.cardBg,
                       borderRadius: BorderRadius.circular(18),
                       border: Border.all(
                         color: isSaved ? AppColors.primary.withValues(alpha: 0.5) : AppColors.glassBorder,
@@ -7862,9 +7888,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 _buildActionButton(
                   icon: Icons.groups_rounded,
                   label: "Party 🎬",
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF8B5CF6), Color(0xFFEC4899)],
-                  ),
+                  gradient: AppColors.primaryGradient,
                   onTap: () => _openWatchParty(context),
                 ),
                 const SizedBox(width: 8),
@@ -7931,7 +7955,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: AppColors.surfaceLight,
+                color: AppColors.cardBg,
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: AppColors.glassBorder),
                 boxShadow: [
@@ -7960,7 +7984,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
-                            color: AppColors.primary.withValues(alpha: 0.15),
+                            color: AppColors.primary.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Text(
@@ -7968,7 +7992,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: AppColors.primaryLight,
+                              color: AppColors.primary,
                               fontSize: 10.5,
                               fontWeight: FontWeight.bold,
                             ),
@@ -7998,7 +8022,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         TextSpan(
                           text: " ...more",
                           style: TextStyle(
-                            color: AppColors.primaryLight,
+                            color: AppColors.primary,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -8203,9 +8227,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           Container(
             padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.03),
+              color: AppColors.cardBg,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+              border: Border.all(color: AppColors.glassBorder),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.shadowColor,
+                  blurRadius: 4,
+                  offset: const Offset(0, 1),
+                ),
+              ],
             ),
             child: Row(
               children: [
@@ -8252,6 +8283,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
     filters.addAll(['Recently Added', 'Popular']);
 
+    final isLight = ThemeProvider.isCurrentLight;
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -8262,6 +8295,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             child: Row(
               children: filters.map((pill) {
                 final isSelected = _activeRecommendationFilter == pill;
+                final pillBg = isSelected
+                    ? (isLight ? AppColors.textPrimary : Colors.white)
+                    : AppColors.cardBg;
+                final pillTextColor = isSelected
+                    ? (isLight ? Colors.white : const Color(0xFF101820))
+                    : AppColors.textPrimary;
+                final pillBorder = isSelected
+                    ? Border.all(color: isLight ? AppColors.textPrimary : Colors.white, width: 1)
+                    : Border.all(color: AppColors.glassBorder, width: 1);
+
                 return Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: InkWell(
@@ -8276,16 +8319,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       duration: const Duration(milliseconds: 180),
                       padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6.5),
                       decoration: BoxDecoration(
-                        color: isSelected
-                            ? Colors.white
-                            : Colors.white.withValues(alpha: 0.08),
+                        color: pillBg,
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: isSelected
-                              ? Colors.white
-                              : Colors.white.withValues(alpha: 0.12),
-                          width: 1,
-                        ),
+                        border: pillBorder,
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.shadowColor,
+                            blurRadius: 3,
+                            offset: const Offset(0, 1),
+                          ),
+                        ],
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -8301,7 +8344,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           Text(
                             pill,
                             style: TextStyle(
-                              color: isSelected ? const Color(0xFF0F0F0F) : const Color(0xFFF1F1F1),
+                              color: pillTextColor,
                               fontSize: 12,
                               fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                               letterSpacing: 0.1,
@@ -8343,24 +8386,30 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
                 color: isAutoPlay
-                    ? AppColors.primary.withValues(alpha: 0.16)
-                    : AppColors.surfaceLight,
+                    ? AppColors.primary.withValues(alpha: 0.14)
+                    : AppColors.cardBg,
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(
                   color: isAutoPlay
-                      ? AppColors.primary.withValues(alpha: 0.55)
+                      ? AppColors.primary.withValues(alpha: 0.5)
                       : AppColors.glassBorder,
                   width: 1,
                 ),
                 boxShadow: isAutoPlay
                     ? [
                         BoxShadow(
-                          color: AppColors.primary.withValues(alpha: 0.28),
-                          blurRadius: 8,
-                          offset: const Offset(0, 1.5),
+                          color: AppColors.primary.withValues(alpha: 0.22),
+                          blurRadius: 6,
+                          offset: const Offset(0, 1),
                         ),
                       ]
-                    : null,
+                    : [
+                        BoxShadow(
+                          color: AppColors.shadowColor,
+                          blurRadius: 3,
+                          offset: const Offset(0, 1),
+                        ),
+                      ],
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -8368,7 +8417,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   Text(
                     "Autoplay",
                     style: TextStyle(
-                      color: isAutoPlay ? AppColors.primaryLight : AppColors.textSecondary,
+                      color: isAutoPlay ? AppColors.primary : AppColors.textSecondary,
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 0.2,
@@ -8385,11 +8434,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(12),
                       color: isAutoPlay
-                          ? AppColors.primary.withValues(alpha: 0.85)
+                          ? AppColors.primary
                           : AppColors.textMuted.withValues(alpha: 0.25),
                       border: Border.all(
                         color: isAutoPlay
-                            ? AppColors.primaryLight.withValues(alpha: 0.5)
+                            ? AppColors.primary
                             : AppColors.glassBorder,
                         width: 0.5,
                       ),
@@ -8406,7 +8455,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           color: Colors.white,
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.4),
+                              color: Colors.black.withValues(alpha: 0.3),
                               blurRadius: 2.5,
                               offset: const Offset(0, 0.8),
                             ),
@@ -8416,7 +8465,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           child: Icon(
                             isAutoPlay ? Icons.play_arrow_rounded : Icons.pause_rounded,
                             size: 10.5,
-                            color: isAutoPlay ? AppColors.primary : const Color(0xFF424242),
+                            color: isAutoPlay ? AppColors.primary : const Color(0xFF616161),
                           ),
                         ),
                       ),
@@ -8443,9 +8492,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF181818),
+        color: AppColors.cardBg,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        border: Border.all(color: AppColors.glassBorder),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.shadowColor,
+            blurRadius: 4,
+            offset: const Offset(0, 1),
+          ),
+        ],
       ),
       child: Column(
         children: [
@@ -8480,23 +8536,23 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               isKamaBaba
                                   ? "KamaBaba Playlist"
                                   : (isHotPic ? "HotPic Album" : "Playlist Queue"),
-                              style: const TextStyle(
-                                color: Colors.white,
+                              style: TextStyle(
+                                color: AppColors.textPrimary,
                                 fontSize: 13,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
                             const SizedBox(width: 6),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                               decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.1),
+                                color: AppColors.surfaceLight,
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Text(
                                 "${_playlistIndex + 1}/${_playlist.length}",
-                                style: const TextStyle(
-                                  color: Colors.white70,
+                                style: TextStyle(
+                                  color: AppColors.textSecondary,
                                   fontSize: 10,
                                   fontWeight: FontWeight.bold,
                                 ),
@@ -8521,7 +8577,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     _isPlaylistQueueExpanded
                         ? Icons.keyboard_arrow_up_rounded
                         : Icons.keyboard_arrow_down_rounded,
-                    color: Colors.white70,
+                    color: AppColors.textSecondary,
                     size: 22,
                   ),
                 ],
@@ -8531,7 +8587,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
           // Expanded Queue Items
           if (_isPlaylistQueueExpanded) ...[
-            Divider(height: 1, color: Colors.white.withValues(alpha: 0.08)),
+            Divider(height: 1, color: AppColors.glassBorder),
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 280),
               child: ListView.separated(
@@ -8567,8 +8623,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                 : Text(
                                     "${index + 1}",
                                     textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      color: Colors.white38,
+                                    style: TextStyle(
+                                      color: AppColors.textMuted,
                                       fontSize: 11,
                                       fontWeight: FontWeight.bold,
                                     ),
@@ -8619,7 +8675,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    color: isCurrentPlaying ? themeColor : Colors.white,
+                                    color: isCurrentPlaying ? themeColor : AppColors.textPrimary,
                                     fontSize: 12.5,
                                     fontWeight: isCurrentPlaying ? FontWeight.w700 : FontWeight.w500,
                                   ),
@@ -8628,7 +8684,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                 Text(
                                   isCurrentPlaying ? "Currently playing" : _extractChannelName(item),
                                   style: TextStyle(
-                                    color: isCurrentPlaying ? themeColor.withValues(alpha: 0.85) : Colors.white38,
+                                    color: isCurrentPlaying ? themeColor.withValues(alpha: 0.85) : AppColors.textSecondary,
                                     fontSize: 10,
                                     fontWeight: isCurrentPlaying ? FontWeight.w600 : FontWeight.normal,
                                   ),
@@ -8823,8 +8879,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: isPlaying
-                                ? (isHp ? const Color(0xFFFF1744) : const Color(0xFFFF5252))
-                                : const Color(0xFFF1F1F1),
+                                ? (isHp ? const Color(0xFFFF1744) : AppColors.primary)
+                                : AppColors.textPrimary,
                             fontSize: 13,
                             fontWeight: isPlaying ? FontWeight.w700 : FontWeight.w600,
                             height: 1.25,
@@ -8835,9 +8891,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       InkWell(
                         onTap: () => _showYouTubeVideoOptionsSheet(context, video),
                         borderRadius: BorderRadius.circular(16),
-                        child: const Padding(
-                          padding: EdgeInsets.only(left: 4, top: 1, bottom: 4, right: 2),
-                          child: Icon(Icons.more_vert_rounded, size: 16, color: Colors.white38),
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 4, top: 1, bottom: 4, right: 2),
+                          child: Icon(Icons.more_vert_rounded, size: 16, color: AppColors.textMuted),
                         ),
                       ),
                     ],
@@ -8852,15 +8908,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           channelName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xFFAAAAAA),
+                          style: TextStyle(
+                            color: AppColors.textSecondary,
                             fontSize: 11,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
                       ),
                       const SizedBox(width: 4),
-                      const Icon(Icons.check_circle_rounded, size: 11, color: Color(0xFFAAAAAA)),
+                      Icon(Icons.check_circle_rounded, size: 11, color: AppColors.textSecondary),
                     ],
                   ),
                   const SizedBox(height: 2),
@@ -8870,8 +8926,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     "$viewCount • $relativeTime",
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFF717171),
+                    style: TextStyle(
+                      color: AppColors.textMuted,
                       fontSize: 10.5,
                       fontWeight: FontWeight.normal,
                     ),
@@ -9388,7 +9444,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                             Text(
                               "UP NEXT",
                               style: TextStyle(
-                                color: AppColors.primaryLight,
+                                color: AppColors.primary,
                                 fontSize: 10,
                                 fontWeight: FontWeight.bold,
                                 letterSpacing: 0.5,
@@ -9428,7 +9484,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     child: Text(
                       "Play Next",
                       style: TextStyle(
-                        color: AppColors.primaryLight,
+                        color: AppColors.primary,
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
                       ),

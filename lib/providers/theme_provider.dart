@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/chat_theme_service.dart';
-import '../utils/constants.dart';
 import '../utils/app_theme.dart';
 
 class ThemePreset {
@@ -57,67 +56,69 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   static const List<ThemePreset> themes = [
     ThemePreset(
-      name: "Liquid Obsidian Glass (Default)",
-      background: Color(0xFF0C0D12),
-      surface: Color(0xFF14151E),
-      cardBg: Color(0xFF161822),
-      glassBorder: Color(0x2EFFFFFF),
-      desc: "Luxury frosted obsidian glass with luminous edge highlights & crystal sheen",
+      name: "CNEVOZ Deep Navy (Dark Default)",
+      background: Color(0xFF101820),
+      surface: Color(0xFF182632),
+      cardBg: Color(0xFF182632),
+      glassBorder: Color(0xFF34414D),
+      desc:
+          "Premium CNEVOZ deep navy surfaces with bronze branding & sky-blue accents",
     ),
     ThemePreset(
-      name: "OLED Frosted Glass",
+      name: "CNEVOZ OLED Black",
       background: Color(0xFF000000),
-      surface: Color(0xFF0E0E12),
-      cardBg: Color(0xFF121217),
-      glassBorder: Color(0x28FFFFFF),
-      desc: "Pure OLED black with translucent floating glass accents & deep contrast",
+      surface: Color(0xFF101820),
+      cardBg: Color(0xFF182632),
+      glassBorder: Color(0xFF34414D),
+      desc:
+          "Pure OLED black with translucent navy floating cards & deep contrast",
     ),
     ThemePreset(
-      name: "Midnight Cobalt Glass",
-      background: Color(0xFF080C18),
-      surface: Color(0xFF0F172C),
-      cardBg: Color(0xFF121D36),
-      glassBorder: Color(0x3838BDF8),
-      desc: "Deep celestial blue frosted glass with neon ambient aura",
+      name: "CNEVOZ Midnight Slate",
+      background: Color(0xFF0D131A),
+      surface: Color(0xFF141D26),
+      cardBg: Color(0xFF1C2834),
+      glassBorder: Color(0xFF2F3E4D),
+      desc: "Deep celestial slate frosted glass with refined border contrast",
     ),
     ThemePreset(
-      name: "Cyberpunk Aurora Glass",
-      background: Color(0xFF0B0616),
-      surface: Color(0xFF160B2A),
-      cardBg: Color(0xFF1D0E38),
-      glassBorder: Color(0x3EA855F7),
-      desc: "Futuristic violet glow glass with vibrant neon edges",
+      name: "CNEVOZ Cyberpunk Navy",
+      background: Color(0xFF0A1017),
+      surface: Color(0xFF121B24),
+      cardBg: Color(0xFF1A2633),
+      glassBorder: Color(0x3893D5FF),
+      desc: "Deep navy glass with luminous cyan highlights & modern glow",
     ),
     ThemePreset(
-      name: "Clean Slate Glass (Light)",
-      background: Color(0xFFF6F8FA),
+      name: "CNEVOZ Modern Light (Light Default)",
+      background: Color(0xFFF8FAFC),
       surface: Color(0xFFFFFFFF),
       cardBg: Color(0xFFFFFFFF),
       glassBorder: Color(0xFFE2E8F0),
-      desc: "Eye-comfort clean slate studio with anti-glare tone and crisp contrast",
+      desc: "Clean light backgrounds, white cards, and vibrant blue accents",
     ),
   ];
 
   static const List<ColorPreset> colorPresets = [
     ColorPreset(
-      name: "Rose Mauve (Default)",
-      primary: Color(0xFFC86D9C),
-      primaryLight: Color(0xFFE49EC6),
+      name: "CNEVOZ Blue (Default)",
+      primary: Color(0xFF1689D5),
+      primaryLight: Color(0xFF93D5FF),
     ),
     ColorPreset(
-      name: "Royal Blue",
-      primary: Color(0xFF0047AB),
-      primaryLight: Color(0xFF2563EB),
+      name: "CNEVOZ Brand Bronze & Brown",
+      primary: Color(0xFF6B4636),
+      primaryLight: Color(0xFFC18A65),
     ),
     ColorPreset(
-      name: "Electric Cyan",
+      name: "Electric Sky",
       primary: Color(0xFF0284C7),
       primaryLight: Color(0xFF38BDF8),
     ),
     ColorPreset(
       name: "Emerald Green",
       primary: Color(0xFF059669),
-      primaryLight: Color(0xFF10B981),
+      primaryLight: Color(0xFF22C55E),
     ),
     ColorPreset(
       name: "Sunset Violet",
@@ -133,25 +134,29 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   // Static Active Properties for instant AppColors & AppConstants binding
   static bool isCurrentLight = false;
-  static Color currentBackground = const Color(0xFF0F1014);
-  static Color currentSurface = const Color(0xFF17181F);
-  static Color currentSurfaceLight = const Color(0xFF22242D);
-  static Color currentCardBg = const Color(0xFF17181F);
-  static Color currentGlassBorder = const Color(0xFF2B2D38);
-  static Color currentGlassBorderHighlight = const Color(0x40FFFFFF);
-  static Color currentGlassSurface = const Color(0x1AFFFFFF);
-  static Color currentGlassSurfaceSubtle = const Color(0x0DFFFFFF);
+  static Color currentBrand = const Color(0xFF1689D5);
+  static Color currentBackground = const Color(0xFF101820);
+  static Color currentSurface = const Color(0xFF182632);
+  static Color currentSurfaceLight = const Color(0xFF253746);
+  static Color currentSecondaryBg = const Color(0xFF253746);
+  static Color currentBlueHighlight = const Color(0xFF3A8EDB);
+  static Color currentDivider = const Color(0xFF34414D);
+  static Color currentCardBg = const Color(0xFF182632);
+  static Color currentGlassBorder = const Color(0xFF34414D);
+  static Color currentGlassBorderHighlight = const Color(0xFF34414D);
+  static Color currentGlassSurface = const Color(0xFF182632);
+  static Color currentGlassSurfaceSubtle = const Color(0xFF253746);
   static Color currentShadowColor = const Color(0x66000000);
-  static Color currentNavBarBg = const Color(0xEE17181F);
+  static Color currentNavBarBg = const Color(0xFA182632);
 
-  static Color currentPrimary = const Color(0xFFC86D9C);
-  static Color currentPrimaryLight = const Color(0xFFE49EC6);
-  static Color currentPrimaryAccent = const Color(0xFFF3B8DB);
-  static Color currentSecondary = const Color(0xFFE49EC6);
+  static Color currentPrimary = const Color(0xFF93D5FF);
+  static Color currentPrimaryLight = const Color(0xFF3A8EDB);
+  static Color currentPrimaryAccent = const Color(0xFF93D5FF);
+  static Color currentSecondary = const Color(0xFF3A8EDB);
 
-  static Color currentTextPrimary = const Color(0xFFF9FAFB);
-  static Color currentTextSecondary = const Color(0xFF9CA3AF);
-  static Color currentTextMuted = const Color(0xFF6B7280);
+  static Color currentTextPrimary = const Color(0xFFF5F7FA);
+  static Color currentTextSecondary = const Color(0xFFA3AFBC);
+  static Color currentTextMuted = const Color(0xFFA3AFBC);
 
   static double currentCornerRadius = 14.0;
   static bool currentEnableAnimations = true;
@@ -162,54 +167,75 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
     final isLight = isLightTheme;
     isCurrentLight = isLight;
 
+    // Dynamic Accent Integration: Automatically adapts to the chosen accent highlight color
+    currentBrand = isLight ? accent.primary : accent.primaryLight;
+    currentSecondaryBg = isLight
+        ? const Color(0xFFF1F5F9)
+        : const Color(0xFF253746);
+    currentBlueHighlight = accent.primaryLight;
+    currentDivider = isLight
+        ? const Color(0xFFE2E8F0)
+        : const Color(0xFF34414D);
+
     currentBackground = themePreset.background;
     currentSurface = themePreset.surface;
     currentSurfaceLight = isLight
-        ? const Color(0xFFEDF2F7)  // Soft neutral cool slate for chips/inputs
-        : (Color.lerp(themePreset.surface, Colors.white, 0.08) ?? const Color(0xFF22242D));
+        ? const Color(0xFFF1F5F9)
+        : (Color.lerp(themePreset.surface, Colors.white, 0.08) ??
+              const Color(0xFF253746));
     currentCardBg = themePreset.cardBg;
     currentGlassBorder = themePreset.glassBorder;
     currentGlassBorderHighlight = isLight
         ? const Color(0xFFE2E8F0)
-        : Colors.white.withValues(alpha: 0.25);
-    // Translucent frosted glass surfaces with subtle luminous alpha
+        : const Color(0xFF34414D);
     currentGlassSurface = isLight
-        ? Colors.white.withValues(alpha: 0.88)
-        : Colors.white.withValues(alpha: 0.08);
+        ? Colors.white.withValues(alpha: 0.95)
+        : const Color(0xFF182632).withValues(alpha: 0.95);
     currentGlassSurfaceSubtle = isLight
-        ? const Color(0xFFF1F5F9).withValues(alpha: 0.70)
-        : Colors.white.withValues(alpha: 0.04);
+        ? const Color(0xFFF1F5F9).withValues(alpha: 0.75)
+        : const Color(0xFF253746).withValues(alpha: 0.75);
     currentShadowColor = isLight
         ? const Color(0x0C0F172A)
         : const Color(0x66000000);
     currentNavBarBg = isLight
-        ? const Color(0xF5FFFFFF)  // Frosted Clean White nav bar
-        : themePreset.surface.withValues(alpha: 0.88);
+        ? const Color(0xFFFFFFFF)
+        : const Color(0xFA182632);
 
-    currentPrimary = accent.primary;
-    // Light mode: use rich primary
-    // Dark mode: use primaryLight (bright luminous accent on dark background)
-    currentPrimaryLight = isLight ? accent.primary : accent.primaryLight;
+    // Accent: Adapts fully to the selected ColorPreset
+    currentPrimary = isLight ? accent.primary : accent.primaryLight;
+    currentPrimaryLight = accent.primaryLight;
     currentPrimaryAccent = isLight
         ? accent.primary
-        : (Color.lerp(accent.primaryLight, Colors.white, 0.15) ?? accent.primaryLight);
-    currentSecondary = isLight ? accent.primary : accent.primaryLight;
+        : (Color.lerp(accent.primaryLight, Colors.white, 0.15) ??
+              accent.primaryLight);
+    currentSecondary = accent.primary;
 
-    // Proper high-contrast text for each mode
-    currentTextPrimary   = isLight ? const Color(0xFF0F172A) : const Color(0xFFF9FAFB);
-    currentTextSecondary = isLight ? const Color(0xFF475569) : const Color(0xFF9CA3AF);
-    currentTextMuted     = isLight ? const Color(0xFF64748B) : const Color(0xFF6B7280);
+    // High-contrast typography
+    currentTextPrimary = isLight
+        ? const Color(0xFF0F172A)
+        : const Color(0xFFF5F7FA);
+    currentTextSecondary = isLight
+        ? const Color(0xFF64748B)
+        : const Color(0xFFA3AFBC);
+    currentTextMuted = isLight
+        ? const Color(0xFF64748B)
+        : const Color(0xFFA3AFBC);
 
     currentCornerRadius = _cornerRadius;
     currentEnableAnimations = _enableAnimations;
 
     try {
-      SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: isLight ? Brightness.dark : Brightness.light,
-        systemNavigationBarColor: themePreset.background,
-        systemNavigationBarIconBrightness: isLight ? Brightness.dark : Brightness.light,
-      ));
+      SystemChrome.setSystemUIOverlayStyle(
+        SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: isLight ? Brightness.dark : Brightness.light,
+          statusBarBrightness: isLight ? Brightness.light : Brightness.dark,
+          systemNavigationBarColor: themePreset.background,
+          systemNavigationBarIconBrightness: isLight
+              ? Brightness.dark
+              : Brightness.light,
+        ),
+      );
     } catch (_) {}
 
     try {
@@ -243,9 +269,10 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   ThemePreset get currentThemePreset {
     if (_themeMode == ThemeMode.system) {
-      final brightness = WidgetsBinding.instance.platformDispatcher.platformBrightness;
+      final brightness =
+          WidgetsBinding.instance.platformDispatcher.platformBrightness;
       if (brightness == Brightness.light) {
-        return themes[4]; // Royal Cream & Blue (Light)
+        return themes[4]; // Warm Ivory (Light)
       } else {
         final darkIdx = (_selectedThemeIndex == 4) ? 0 : _selectedThemeIndex;
         return themes[darkIdx.clamp(0, themes.length - 1)];
@@ -261,23 +288,32 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
   ColorPreset get currentColorPreset =>
       colorPresets[_selectedColorIndex.clamp(0, colorPresets.length - 1)];
 
+  Color get brandColor => currentBrand;
   Color get backgroundColor => currentThemePreset.background;
   Color get surfaceColor => currentThemePreset.surface;
   Color get cardBgColor => currentThemePreset.cardBg;
+  Color get secondaryBackgroundColor => currentSecondaryBg;
   Color get glassBorderColor => currentThemePreset.glassBorder;
-  Color get primaryColor => currentColorPreset.primary;
-  Color get primaryLightColor => isLightTheme ? currentColorPreset.primary : currentColorPreset.primaryLight;
+  Color get primaryColor => isLightTheme
+      ? currentColorPreset.primary
+      : currentColorPreset.primaryLight;
+  Color get primaryLightColor =>
+      isLightTheme ? currentBlueHighlight : currentColorPreset.primaryLight;
 
   bool get isLightTheme {
     if (_themeMode == ThemeMode.light) return true;
     if (_themeMode == ThemeMode.dark) return false;
-    final brightness = WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    final brightness =
+        WidgetsBinding.instance.platformDispatcher.platformBrightness;
     return brightness == Brightness.light;
   }
 
-  Color get textPrimaryColor => isLightTheme ? const Color(0xFF0A1128) : const Color(0xFFF8FAFC);
-  Color get textSecondaryColor => isLightTheme ? const Color(0xFF334155) : const Color(0xFF94A3B8);
-  Color get textMutedColor => isLightTheme ? const Color(0xFF64748B) : const Color(0xFF64748B);
+  Color get textPrimaryColor =>
+      isLightTheme ? const Color(0xFF241A16) : const Color(0xFFF5F7FA);
+  Color get textSecondaryColor =>
+      isLightTheme ? const Color(0xFF7B8490) : const Color(0xFFA3AFBC);
+  Color get textMutedColor =>
+      isLightTheme ? const Color(0xFF7B8490) : const Color(0xFFA3AFBC);
 
   Future<void> _loadFromPrefs() async {
     try {
@@ -357,151 +393,177 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   // ── Public theme getters used by MaterialApp ────────────────────────────
   ThemeData get lightThemeData => _buildThemeData(isLight: true);
-  ThemeData get darkThemeData  => _buildThemeData(isLight: false);
+  ThemeData get darkThemeData => _buildThemeData(isLight: false);
 
-  /// Legacy alias — returns the theme matching the *current* mode.
-  /// Kept so any existing code that calls themeProvider.themeData still compiles.
   ThemeData get themeData => _buildThemeData(isLight: isLightTheme);
 
   ThemeData _buildThemeData({required bool isLight}) {
-    // For light, always use the "Royal Cream & Blue" preset.
-    // For dark, use the user-selected dark preset.
+    if (_selectedColorIndex == 0) {
+      return isLight ? AppTheme.lightTheme : AppTheme.darkTheme;
+    }
+
     final ThemePreset themePreset = isLight
         ? themes[4]
-        : themes[(_selectedThemeIndex == 4 ? 0 : _selectedThemeIndex).clamp(0, themes.length - 1)];
+        : themes[(_selectedThemeIndex == 4 ? 0 : _selectedThemeIndex).clamp(
+            0,
+            themes.length - 1,
+          )];
     final accent = currentColorPreset;
     final brightness = isLight ? Brightness.light : Brightness.dark;
 
-    // Text colors
-    final Color primaryTxt   = isLight ? const Color(0xFF0F172A) : const Color(0xFFF9FAFB);
-    final Color secondaryTxt = isLight ? const Color(0xFF475569) : const Color(0xFF9CA3AF);
-    final Color mutedTxt     = isLight ? const Color(0xFF64748B) : const Color(0xFF6B7280);
+    final Color primaryTxt = isLight
+        ? const Color(0xFF241A16)
+        : const Color(0xFFF5F7FA);
+    final Color secondaryTxt = isLight
+        ? const Color(0xFF7B8490)
+        : const Color(0xFFA3AFBC);
+    final Color mutedTxt = isLight
+        ? const Color(0xFF7B8490)
+        : const Color(0xFFA3AFBC);
 
-    // Accent: in light mode keep primary (rich tone), in dark use primaryLight (glows on dark)
-    final Color accentMain  = accent.primary;
-    final Color accentLight = isLight ? accent.primary : accent.primaryLight;
+    final Color accentMain = isLight ? accent.primary : accent.primaryLight;
+    final Color accentLight = isLight
+        ? const Color(0xFF4FC3FF)
+        : const Color(0xFF3A8EDB);
 
-    // Surface colours
-    final Color scaffoldBg     = themePreset.background;
-    final Color surfaceColor   = themePreset.surface;
-    final Color cardColor      = themePreset.cardBg;
-    final Color borderColor    = themePreset.glassBorder;
-    // surfaceContainerLow / High — used by Material3 widgets (Drawer, Dialog, etc.)
-    final Color surfaceLow  = isLight ? const Color(0xFFF8FAFC) : const Color(0xFF13141A);
-    final Color surfaceHigh = isLight ? const Color(0xFFE2E8F0) : const Color(0xFF22242D);
+    final Color scaffoldBg = themePreset.background;
+    final Color surfaceColor = themePreset.surface;
+    final Color cardColor = themePreset.cardBg;
+    final Color borderColor = themePreset.glassBorder;
+    final Color secondaryBg = isLight
+        ? const Color(0xFFEAF5FF)
+        : const Color(0xFF253746);
+    final Color surfaceLow = isLight
+        ? const Color(0xFFFFFDF9)
+        : const Color(0xFF141F2B);
+    final Color surfaceHigh = secondaryBg;
 
-    // Input fill: soft neutral slate tint in light, dark surface in dark
-    final Color inputFill = isLight
-        ? const Color(0xFFEDF2F7)
-        : const Color(0xFF1E2028);
-
+    final Color inputFill = secondaryBg;
     final double r = _cornerRadius;
-    final double inputR = r > 12 ? 10 : r;
+    final double inputR = r > 12 ? 12 : r;
 
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
       scaffoldBackgroundColor: scaffoldBg,
       primaryColor: accentMain,
-      // ── Full Material3 ColorScheme ─────────────────────────────────────
+      extensions: [
+        isLight ? CnevozThemeExtension.light : CnevozThemeExtension.dark,
+      ],
       colorScheme: ColorScheme(
         brightness: brightness,
         primary: accentMain,
-        onPrimary: Colors.white,
-        primaryContainer: isLight
-            ? const Color(0xFFE0E7FF)
-            : Color.lerp(accentMain, Colors.black, 0.50)!,
-        onPrimaryContainer: isLight ? const Color(0xFF1E3A8A) : accentLight,
+        onPrimary: isLight ? Colors.white : const Color(0xFF101820),
+        primaryContainer: secondaryBg,
+        onPrimaryContainer: accentMain,
         secondary: accentLight,
         onSecondary: Colors.white,
-        secondaryContainer: isLight
-            ? const Color(0xFFEEF2F6)
-            : Color.lerp(accentLight, Colors.black, 0.50)!,
-        onSecondaryContainer: isLight ? const Color(0xFF1E293B) : accentLight,
+        secondaryContainer: secondaryBg,
+        onSecondaryContainer: isLight
+            ? const Color(0xFF6B4636)
+            : const Color(0xFFC18A65),
         surface: surfaceColor,
         onSurface: primaryTxt,
         surfaceContainerLowest: scaffoldBg,
         surfaceContainerLow: surfaceLow,
-        surfaceContainer: isLight ? const Color(0xFFF1F5F9) : themePreset.surface,
+        surfaceContainer: surfaceColor,
         surfaceContainerHigh: surfaceHigh,
-        surfaceContainerHighest: isLight ? const Color(0xFFCBD5E1) : surfaceHigh,
+        surfaceContainerHighest: isLight
+            ? const Color(0xFFE8DED2)
+            : const Color(0xFF34414D),
         onSurfaceVariant: secondaryTxt,
         outline: borderColor,
-        outlineVariant: isLight
-            ? const Color(0xFFE2E8F0)
-            : Color.lerp(borderColor, Colors.white, 0.08)!,
-        error: AppColors.danger,
+        outlineVariant: borderColor,
+        error: const Color(0xFFF04452),
         onError: Colors.white,
-        shadow: isLight ? const Color(0x0C0F172A) : Colors.black,
+        shadow: isLight ? const Color(0x0C241A16) : Colors.black,
         scrim: Colors.black,
       ),
-      // ── TextTheme ───────────────────────────────────────────────────────
-      textTheme: (isLight
-              ? GoogleFonts.interTextTheme()
-              : GoogleFonts.interTextTheme(ThemeData.dark().textTheme))
-          .copyWith(
-        displayLarge: GoogleFonts.outfit(
-            color: primaryTxt, fontWeight: FontWeight.bold, fontSize: 26),
-        titleLarge: GoogleFonts.outfit(
-            color: primaryTxt, fontWeight: FontWeight.w600, fontSize: 18),
-        titleMedium: GoogleFonts.inter(
-            color: primaryTxt, fontWeight: FontWeight.w500, fontSize: 15),
-        bodyLarge:  GoogleFonts.inter(color: primaryTxt,   fontSize: 14),
-        bodyMedium: GoogleFonts.inter(color: secondaryTxt, fontSize: 12),
-        bodySmall:  GoogleFonts.inter(color: mutedTxt,     fontSize: 11),
-        labelSmall: GoogleFonts.inter(color: mutedTxt,     fontSize: 10),
-      ),
-      // ── AppBar ──────────────────────────────────────────────────────────
+      textTheme:
+          (isLight
+                  ? GoogleFonts.interTextTheme()
+                  : GoogleFonts.interTextTheme(ThemeData.dark().textTheme))
+              .copyWith(
+                displayLarge: GoogleFonts.outfit(
+                  color: primaryTxt,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 26,
+                ),
+                titleLarge: GoogleFonts.outfit(
+                  color: primaryTxt,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 18,
+                ),
+                titleMedium: GoogleFonts.inter(
+                  color: primaryTxt,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 15,
+                ),
+                bodyLarge: GoogleFonts.inter(color: primaryTxt, fontSize: 14),
+                bodyMedium: GoogleFonts.inter(
+                  color: secondaryTxt,
+                  fontSize: 12.5,
+                ),
+                bodySmall: GoogleFonts.inter(color: mutedTxt, fontSize: 11),
+                labelSmall: GoogleFonts.inter(color: mutedTxt, fontSize: 10),
+              ),
       appBarTheme: AppBarTheme(
         backgroundColor: surfaceColor,
         foregroundColor: primaryTxt,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
-        toolbarHeight: 50,
+        toolbarHeight: 52,
         titleTextStyle: GoogleFonts.outfit(
-            color: primaryTxt, fontSize: 17,
-            fontWeight: FontWeight.bold, letterSpacing: 0.2),
-        iconTheme: IconThemeData(color: primaryTxt, size: 18),
-        actionsIconTheme: IconThemeData(color: primaryTxt, size: 18),
+          color: primaryTxt,
+          fontSize: 18,
+          fontWeight: FontWeight.bold,
+          letterSpacing: 0.2,
+        ),
+        iconTheme: IconThemeData(color: primaryTxt, size: 20),
+        actionsIconTheme: IconThemeData(color: primaryTxt, size: 20),
       ),
-      // ── Card ────────────────────────────────────────────────────────────
       cardTheme: CardThemeData(
         color: cardColor,
-        elevation: isLight ? 1 : 2,
+        elevation: isLight ? 1 : 0,
         shadowColor: isLight
-            ? const Color(0x0C0F172A)
+            ? const Color(0x0C241A16)
             : Colors.black.withValues(alpha: 0.30),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(r),
           side: BorderSide(color: borderColor, width: 1),
         ),
       ),
-      // ── Input / TextField ───────────────────────────────────────────────
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: inputFill,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
+        ),
         hintStyle: TextStyle(color: mutedTxt, fontSize: 13),
         labelStyle: TextStyle(color: secondaryTxt, fontSize: 13),
         border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(inputR),
-            borderSide: BorderSide(color: borderColor)),
+          borderRadius: BorderRadius.circular(inputR),
+          borderSide: BorderSide(color: borderColor),
+        ),
         enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(inputR),
-            borderSide: BorderSide(color: borderColor)),
+          borderRadius: BorderRadius.circular(inputR),
+          borderSide: BorderSide(color: borderColor),
+        ),
         focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(inputR),
-            borderSide: BorderSide(color: accentLight, width: 1.5)),
+          borderRadius: BorderRadius.circular(inputR),
+          borderSide: BorderSide(color: accentMain, width: 1.5),
+        ),
         errorBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(inputR),
-            borderSide: BorderSide(color: AppColors.danger, width: 1.2)),
+          borderRadius: BorderRadius.circular(inputR),
+          borderSide: const BorderSide(color: Color(0xFFF04452), width: 1.2),
+        ),
         focusedErrorBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(inputR),
-            borderSide: BorderSide(color: AppColors.danger, width: 1.5)),
+          borderRadius: BorderRadius.circular(inputR),
+          borderSide: const BorderSide(color: Color(0xFFF04452), width: 1.5),
+        ),
       ),
-      // ── Bottom Navigation Bar ────────────────────────────────────────────
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
         backgroundColor: isLight ? const Color(0xFFFFFFFF) : surfaceColor,
         selectedItemColor: accentMain,
@@ -509,10 +571,9 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
         type: BottomNavigationBarType.fixed,
         elevation: 8,
       ),
-      // ── NavigationBar (Material3) ─────────────────────────────────────────
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: isLight ? const Color(0xFFFFFFFF) : surfaceColor,
-        indicatorColor: accentMain.withValues(alpha: isLight ? 0.15 : 0.25),
+        indicatorColor: secondaryBg,
         iconTheme: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
             return IconThemeData(color: accentMain, size: 22);
@@ -522,24 +583,30 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
             return GoogleFonts.inter(
-                color: accentMain, fontSize: 11, fontWeight: FontWeight.w600);
+              color: accentMain,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            );
           }
           return GoogleFonts.inter(color: mutedTxt, fontSize: 11);
         }),
       ),
-      // ── Dialog ──────────────────────────────────────────────────────────
       dialogTheme: DialogThemeData(
         backgroundColor: surfaceColor,
         titleTextStyle: GoogleFonts.outfit(
-            color: primaryTxt, fontWeight: FontWeight.bold, fontSize: 18),
-        contentTextStyle:
-            GoogleFonts.inter(color: secondaryTxt, fontSize: 13.5),
+          color: primaryTxt,
+          fontWeight: FontWeight.bold,
+          fontSize: 18,
+        ),
+        contentTextStyle: GoogleFonts.inter(
+          color: secondaryTxt,
+          fontSize: 13.5,
+        ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(r + 4),
           side: BorderSide(color: borderColor),
         ),
       ),
-      // ── Popup Menu ──────────────────────────────────────────────────────
       popupMenuTheme: PopupMenuThemeData(
         color: surfaceColor,
         elevation: isLight ? 4 : 8,
@@ -551,9 +618,11 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
           side: BorderSide(color: borderColor, width: 1),
         ),
         textStyle: GoogleFonts.inter(
-            color: primaryTxt, fontSize: 13, fontWeight: FontWeight.w500),
+          color: primaryTxt,
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+        ),
       ),
-      // ── Bottom Sheet ─────────────────────────────────────────────────────
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: surfaceColor,
         modalBackgroundColor: surfaceColor,
@@ -561,18 +630,19 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
           borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
         ),
       ),
-      // ── Divider ──────────────────────────────────────────────────────────
       dividerTheme: DividerThemeData(
-          color: borderColor, thickness: 1, space: 1),
-      // ── Switch / Checkbox / Radio ─────────────────────────────────────────
+        color: borderColor,
+        thickness: 1,
+        space: 1,
+      ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) return Colors.white;
-          return isLight ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+          return isLight ? const Color(0xFF7B8490) : const Color(0xFFA3AFBC);
         }),
         trackColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) return accentMain;
-          return isLight ? const Color(0xFFCBD5E1) : const Color(0xFF334155);
+          return isLight ? const Color(0xFFE8DED2) : const Color(0xFF34414D);
         }),
       ),
       checkboxTheme: CheckboxThemeData(
@@ -582,53 +652,48 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
         }),
         checkColor: WidgetStateProperty.all(Colors.white),
         side: BorderSide(
-            color: isLight ? const Color(0xFF94A3B8) : const Color(0xFF475569),
-            width: 1.5),
+          color: isLight ? const Color(0xFF7B8490) : const Color(0xFFA3AFBC),
+          width: 1.5,
+        ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
       ),
       radioTheme: RadioThemeData(
         fillColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) return accentMain;
-          return isLight ? const Color(0xFF94A3B8) : const Color(0xFF475569);
+          return isLight ? const Color(0xFF7B8490) : const Color(0xFFA3AFBC);
         }),
       ),
-      // ── ListTile ─────────────────────────────────────────────────────────
       listTileTheme: ListTileThemeData(
         tileColor: Colors.transparent,
         iconColor: secondaryTxt,
         textColor: primaryTxt,
         subtitleTextStyle: GoogleFonts.inter(color: mutedTxt, fontSize: 12),
       ),
-      // ── Chip ────────────────────────────────────────────────────────────
       chipTheme: ChipThemeData(
-        backgroundColor:
-            isLight ? const Color(0xFFF0EAE0) : surfaceHigh,
+        backgroundColor: secondaryBg,
         labelStyle: GoogleFonts.inter(color: primaryTxt, fontSize: 12),
         side: BorderSide(color: borderColor),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        selectedColor: accentMain.withValues(alpha: 0.20),
+        selectedColor: accentMain.withValues(alpha: 0.15),
         checkmarkColor: accentMain,
       ),
-      // ── Snack Bar ────────────────────────────────────────────────────────
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: isLight ? const Color(0xFF0A1128) : const Color(0xFFF8FAFC),
+        backgroundColor: isLight ? primaryTxt : secondaryBg,
         contentTextStyle: GoogleFonts.inter(
-            color: isLight ? Colors.white : const Color(0xFF0F172A),
-            fontSize: 13),
-        actionTextColor: isLight ? const Color(0xFF60A5FA) : accentLight,
+          color: isLight ? Colors.white : primaryTxt,
+          fontSize: 13,
+        ),
+        actionTextColor: accentMain,
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
-      // ── Progress Indicator ────────────────────────────────────────────────
       progressIndicatorTheme: ProgressIndicatorThemeData(
         color: accentMain,
         linearTrackColor: isLight
-            ? const Color(0xFFE5DFD3)
-            : const Color(0xFF334155),
+            ? const Color(0xFFE8DED2)
+            : const Color(0xFF34414D),
       ),
-      // ── Icon ─────────────────────────────────────────────────────────────
       iconTheme: IconThemeData(color: secondaryTxt, size: 20),
-      // ── Smooth Page Transitions ──────────────────────────────────────────
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
           TargetPlatform.android: AppPageTransitionsBuilder(),

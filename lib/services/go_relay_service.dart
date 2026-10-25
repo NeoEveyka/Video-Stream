@@ -100,6 +100,7 @@ class GoRelayService {
           _socket = await WebSocket.connect(
             uri.toString(),
           ).timeout(const Duration(seconds: 4));
+          _socket?.pingInterval = const Duration(seconds: 25);
 
           isConnectedNotifier.value = true;
           _isConnecting = false;

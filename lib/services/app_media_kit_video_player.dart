@@ -346,12 +346,14 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
         player.stream.playing.listen(
           (event) async {
             await completer.future;
-            streamController.add(
-              VideoEvent(
-                eventType: VideoEventType.isPlayingStateUpdate,
-                isPlaying: event,
-              ),
-            );
+            if (!streamController.isClosed) {
+              streamController.add(
+                VideoEvent(
+                  eventType: VideoEventType.isPlayingStateUpdate,
+                  isPlaying: event,
+                ),
+              );
+            }
           },
         ),
       );
@@ -359,7 +361,7 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
         player.stream.completed.listen(
           (event) async {
             await completer.future;
-            if (event) {
+            if (event && !streamController.isClosed) {
               streamController.add(
                 VideoEvent(
                   eventType: VideoEventType.completed,
@@ -373,13 +375,15 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
         player.stream.buffering.listen(
           (event) async {
             await completer.future;
-            streamController.add(
-              VideoEvent(
-                eventType: event
-                    ? VideoEventType.bufferingStart
-                    : VideoEventType.bufferingEnd,
-              ),
-            );
+            if (!streamController.isClosed) {
+              streamController.add(
+                VideoEvent(
+                  eventType: event
+                      ? VideoEventType.bufferingStart
+                      : VideoEventType.bufferingEnd,
+                ),
+              );
+            }
           },
         ),
       );
@@ -387,17 +391,19 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
         player.stream.buffer.listen(
           (event) async {
             await completer.future;
-            streamController.add(
-              VideoEvent(
-                eventType: VideoEventType.bufferingUpdate,
-                buffered: [
-                  DurationRange(
-                    Duration.zero,
-                    event,
-                  ),
-                ],
-              ),
-            );
+            if (!streamController.isClosed) {
+              streamController.add(
+                VideoEvent(
+                  eventType: VideoEventType.bufferingUpdate,
+                  buffered: [
+                    DurationRange(
+                      Duration.zero,
+                      event,
+                    ),
+                  ],
+                ),
+              );
+            }
           },
         ),
       );
@@ -405,12 +411,14 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
         player.stream.error.listen(
           (event) async {
             await completer.future;
-            streamController.addError(
-              PlatformException(
-                code: '',
-                message: event,
-              ),
-            );
+            if (!streamController.isClosed) {
+              streamController.addError(
+                PlatformException(
+                  code: '',
+                  message: event,
+                ),
+              );
+            }
           },
         ),
       );

@@ -58,34 +58,40 @@ class GaiaFlixStreamExtractor {
   static const List<GaiaFlixServer> servers = [
     GaiaFlixServer(
       id: 1,
-      name: "Server 1 (Zen Direct MP4)",
-      badge: "1080p • Direct",
-      description: "Direct high-speed MP4 streams with zero buffer & hardware acceleration",
+      name: "Server 1 (VidLink Pro Cinema)",
+      badge: "VIP Stream • 1080p",
+      description: "Ad-free ultra-fast responsive streaming player with auto-play",
       isDefault: true,
     ),
     GaiaFlixServer(
       id: 2,
-      name: "Server 2 (Aether HLS Master)",
-      badge: "Full HD HLS",
-      description: "Original master HLS playlist with multi-audio & subtitles",
+      name: "Server 2 (VidSrc CC v2)",
+      badge: "Full HD Master",
+      description: "High-speed master mirror with multi-audio & subtitles",
     ),
     GaiaFlixServer(
       id: 3,
-      name: "Server 3 (Flixer Adaptive)",
+      name: "Server 3 (SuperEmbed Prime)",
       badge: "Adaptive CDN",
-      description: "Dynamic multi-bitrate HLS and MP4 fallback mirror",
+      description: "Fast multi-bitrate server with global fallback links",
     ),
     GaiaFlixServer(
       id: 4,
-      name: "Server 4 (Raven Mirror)",
-      badge: "VIP High Speed",
-      description: "Fast mirror for popular movies and web series",
+      name: "Server 4 (EmbedWave Multi-Audio)",
+      badge: "Multi-Language",
+      description: "Worldwide backup mirror with multi-language audio",
     ),
     GaiaFlixServer(
       id: 5,
-      name: "Server 5 (Vidstuck Mirror)",
-      badge: "Universal Backup",
-      description: "Worldwide fallback mirror with universal coverage",
+      name: "Server 5 (2Embed Cinema)",
+      badge: "Universal Mirror",
+      description: "Universal high-speed streaming backup mirror",
+    ),
+    GaiaFlixServer(
+      id: 6,
+      name: "Server 6 (VidSrc VIP Fallback)",
+      badge: "Backup VIP",
+      description: "Global fallback streaming mirror",
     ),
   ];
 
@@ -103,17 +109,45 @@ class GaiaFlixStreamExtractor {
 
     switch (serverId) {
       case 1:
-      case 2:
-      case 3:
-      case 4:
-      case 5:
-        // Vidstuck (Default GaiaFlix Fallback Embed)
+        // VidLink Pro (Fast, modern, zero-ad player)
         return isTv
-            ? "https://vidstuck.xyz/embed/tv/$tmdbId/$s/$ep?color=e50914&autoplay=false"
-            : "https://vidstuck.xyz/embed/movie/$tmdbId?color=e50914&autoplay=false";
+            ? "https://vidlink.pro/tv/$tmdbId/$s/$ep?autoplay=true"
+            : "https://vidlink.pro/movie/$tmdbId?autoplay=true";
+
+      case 2:
+        // VidSrc CC v2
+        return isTv
+            ? "https://vidsrc.cc/v2/embed/tv/$tmdbId/$s/$ep?autoPlay=true"
+            : "https://vidsrc.cc/v2/embed/movie/$tmdbId?autoPlay=true";
+
+      case 3:
+        // SuperEmbed
+        return isTv
+            ? "https://multiembed.mov/?video_id=$tmdbId&tmdb=1&s=$s&e=$ep"
+            : "https://multiembed.mov/?video_id=$tmdbId&tmdb=1";
+
+      case 4:
+        // EmbedWave
+        return isTv
+            ? "https://embedwave.cc/embed/tv/$tmdbId/$s/$ep"
+            : "https://embedwave.cc/embed/movie/$tmdbId";
+
+      case 5:
+        // 2Embed
+        return isTv
+            ? "https://www.2embed.cc/embedtv/$tmdbId&s=$s&e=$ep"
+            : "https://www.2embed.cc/embed/$tmdbId";
+
+      case 6:
+        // VidSrc.me fallback
+        return isTv
+            ? "https://vidsrc.me/embed/tv?tmdb=$tmdbId&season=$s&episode=$ep"
+            : "https://vidsrc.me/embed/movie?tmdb=$tmdbId";
 
       default:
-        return "https://vidstuck.xyz/embed/$mediaType/$tmdbId";
+        return isTv
+            ? "https://vidlink.pro/tv/$tmdbId/$s/$ep?autoplay=true"
+            : "https://vidlink.pro/movie/$tmdbId?autoplay=true";
     }
   }
 
@@ -134,7 +168,7 @@ class GaiaFlixStreamExtractor {
     );
 
     // =========================================================================
-    // 1. Go Backend Microservice Extraction (Highest Priority)
+    // 1. Go Backend Microservice Extraction (Highest Priority - Full Native Playback)
     // =========================================================================
     final gaiaUrl = mediaType == 'tv'
         ? "$_gaiaflixBase/tv/$tmdbId?s=${season ?? 1}&ep=${episode ?? 1}"
@@ -142,7 +176,7 @@ class GaiaFlixStreamExtractor {
 
     try {
       final ext = await BackendExtractorService.extract(gaiaUrl).timeout(
-        const Duration(seconds: 4),
+        const Duration(seconds: 12),
       );
       if (ext.success && ext.extractedMp4Url != null && ext.extractedMp4Url!.isNotEmpty) {
         final stream = ext.extractedMp4Url!;
@@ -152,7 +186,7 @@ class GaiaFlixStreamExtractor {
             url: proxied,
             isDirectMedia: true,
             serverId: selectedServer.id,
-            serverName: "${selectedServer.name} (Go Engine)",
+            serverName: "${selectedServer.name} (Direct Engine)",
             quality: ext.qualities?.keys.firstOrNull ?? "1080p",
             headers: ext.headers ?? {'Referer': 'https://gaiaflix.live/'},
           );
@@ -163,31 +197,12 @@ class GaiaFlixStreamExtractor {
     }
 
     // =========================================================================
-    // 2. Direct Edge Server Resolution (Zen, Flixer, Raven, Aether)
-    // =========================================================================
-    try {
-      final directResult = await _resolveDirectStream(
-        requestedServerId: serverId,
-        mediaType: mediaType,
-        tmdbId: tmdbId,
-        season: season,
-        episode: episode,
-      ).timeout(const Duration(seconds: 4));
-
-      if (directResult != null && directResult.isDirectMedia) {
-        return directResult;
-      }
-    } catch (e) {
-      debugPrint("GaiaFlix direct edge stream resolution error: $e");
-    }
-
-    // =========================================================================
-    // 3. Direct Movie/HLS Source Resolution (Aether HLS Master)
+    // 2. Direct Movie/HLS Source Resolution (Aether HLS Master from Origin)
     // =========================================================================
     if (mediaType == 'movie') {
       try {
         final aetherResult = await _resolveGaiaflixMovieSource(tmdbId).timeout(
-          const Duration(seconds: 4),
+          const Duration(seconds: 6),
         );
         if (aetherResult != null) {
           return aetherResult;
@@ -198,9 +213,28 @@ class GaiaFlixStreamExtractor {
     }
 
     // =========================================================================
+    // 3. Direct Edge Server Resolution (Zen, Flixer, Raven, Aether)
+    // =========================================================================
+    try {
+      final directResult = await _resolveDirectStream(
+        requestedServerId: serverId,
+        mediaType: mediaType,
+        tmdbId: tmdbId,
+        season: season,
+        episode: episode,
+      ).timeout(const Duration(seconds: 5));
+
+      if (directResult != null && directResult.isDirectMedia) {
+        return directResult;
+      }
+    } catch (e) {
+      debugPrint("GaiaFlix direct edge stream resolution error: $e");
+    }
+
+    // =========================================================================
     // 4. Fallback across all other direct Edge sources (Zen, Flixer, Raven)
     // =========================================================================
-    const fallbackEdges = ['edge-4k9', 'edge-7h2', 'edge-7d6'];
+    const fallbackEdges = ['edge-7h2', 'edge-4k9', 'edge-7d6'];
     for (final edge in fallbackEdges) {
       try {
         final res = await _resolveDirectEdgeSource(
@@ -209,7 +243,7 @@ class GaiaFlixStreamExtractor {
           tmdbId: tmdbId,
           season: season,
           episode: episode,
-        ).timeout(const Duration(seconds: 3));
+        ).timeout(const Duration(seconds: 4));
 
         if (res != null) {
           return res;
@@ -230,7 +264,7 @@ class GaiaFlixStreamExtractor {
     // =========================================================================
     try {
       final ext = await BackendExtractorService.extract(embedUrl).timeout(
-        const Duration(seconds: 3),
+        const Duration(seconds: 5),
       );
       if (ext.success && ext.extractedMp4Url != null && ext.extractedMp4Url!.isNotEmpty) {
         final stream = ext.extractedMp4Url!;
@@ -491,6 +525,8 @@ class GaiaFlixStreamExtractor {
         lower.contains('.mkv') ||
         lower.contains('.webm') ||
         lower.contains('googlevideo.com') ||
+        lower.contains('/umbrella/media/') ||
+        lower.contains('/proxy?url=') ||
         lower.contains('manifest.mpd');
   }
 

@@ -52,7 +52,7 @@ class ChatThemeService extends ChangeNotifier {
   static const String _prefCustomImageKey = 'chat_theme_custom_image_path';
   static const String _prefWallpaperDimKey = 'chat_theme_wallpaper_dim';
 
-  String _currentThemeId = 'obsidian_mauve';
+  String _currentThemeId = 'cnevoz_light';
   bool _hasCustomUserSelection = false;
   bool _isDoodleEnabled = true;
   double _doodleOpacity = 0.025;
@@ -66,6 +66,52 @@ class ChatThemeService extends ChangeNotifier {
   double get wallpaperDim => _wallpaperDim;
 
   static final List<ChatThemeModel> themes = [
+    const ChatThemeModel(
+      id: 'cnevoz_dark',
+      name: 'CNEVOZ Dark (Deep Navy)',
+      gradientColors: [
+        Color(0xFF101820),
+        Color(0xFF101820),
+        Color(0xFF182632),
+        Color(0xFF101820),
+      ],
+      primaryGlow: Color(0xFF93D5FF),
+      secondaryGlow: Color(0xFF3A8EDB),
+      accentColor: Color(0xFF93D5FF),
+      bubbleColorMe: Color(0xFF253746),
+      bubbleColorOther: Color(0xFF182632),
+      bubbleTextMe: Color(0xFFF5F7FA),
+      bubbleTextOther: Color(0xFFF5F7FA),
+      textPrimary: Color(0xFFF5F7FA),
+      textSecondary: Color(0xFFA3AFBC),
+      podBackground: Color(0xFF182632),
+      podBorder: Color(0xFF34414D),
+      icon: Icons.dark_mode_rounded,
+      isLight: false,
+    ),
+    const ChatThemeModel(
+      id: 'cnevoz_light',
+      name: 'CNEVOZ Light (Warm Ivory)',
+      gradientColors: [
+        Color(0xFFFAF7F2),
+        Color(0xFFFAF7F2),
+        Color(0xFFFAF7F2),
+        Color(0xFFFAF7F2),
+      ],
+      primaryGlow: Color(0xFF0084FF),
+      secondaryGlow: Color(0xFF38BDF8),
+      accentColor: Color(0xFF0084FF),
+      bubbleColorMe: Color(0xFFD4E9FD),
+      bubbleColorOther: Color(0xFFFFFFFF),
+      bubbleTextMe: Color(0xFF0F172A),
+      bubbleTextOther: Color(0xFF1F2937),
+      textPrimary: Color(0xFF111827),
+      textSecondary: Color(0xFF9CA3AF),
+      podBackground: Color(0xFFFFFFFF),
+      podBorder: Color(0xFFEDE8DE),
+      icon: Icons.light_mode_rounded,
+      isLight: true,
+    ),
     const ChatThemeModel(
       id: 'obsidian_mauve',
       name: 'Obsidian Mauve (Helios Dark)',
@@ -284,7 +330,7 @@ class ChatThemeService extends ChangeNotifier {
 
   void syncWithAppTheme(bool isDarkMode) {
     if (_hasCustomUserSelection) return;
-    final targetThemeId = isDarkMode ? 'obsidian_mauve' : 'light_cream';
+    final targetThemeId = isDarkMode ? 'cnevoz_dark' : 'cnevoz_light';
     if (_currentThemeId != targetThemeId) {
       _currentThemeId = targetThemeId;
       notifyListeners();
@@ -299,7 +345,7 @@ class ChatThemeService extends ChangeNotifier {
         _currentThemeId = savedTheme;
         _hasCustomUserSelection = true;
       } else if (isDarkMode != null) {
-        _currentThemeId = isDarkMode ? 'obsidian_mauve' : 'light_cream';
+        _currentThemeId = isDarkMode ? 'cnevoz_dark' : 'cnevoz_light';
       }
       _isDoodleEnabled = sp.getBool(_prefDoodleKey) ?? true;
       _doodleOpacity = sp.getDouble(_prefDoodleOpacityKey) ?? 0.025;
