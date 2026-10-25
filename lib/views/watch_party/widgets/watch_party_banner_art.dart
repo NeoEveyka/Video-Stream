@@ -6,11 +6,13 @@ import 'package:flutter/material.dart';
 class WatchPartyBannerArt extends StatelessWidget {
   final double width;
   final double height;
+  final bool isDark;
 
   const WatchPartyBannerArt({
     super.key,
     this.width = 115,
     this.height = 100,
+    this.isDark = false,
   });
 
   @override
@@ -19,13 +21,17 @@ class WatchPartyBannerArt extends StatelessWidget {
       width: width,
       height: height,
       child: CustomPaint(
-        painter: _WatchPartyArtPainter(),
+        painter: _WatchPartyArtPainter(isDark: isDark),
       ),
     );
   }
 }
 
 class _WatchPartyArtPainter extends CustomPainter {
+  final bool isDark;
+
+  _WatchPartyArtPainter({this.isDark = false});
+
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width;
@@ -33,7 +39,9 @@ class _WatchPartyArtPainter extends CustomPainter {
 
     // 1. Soft Warm Pastel Background glow/arc
     final bgPaint = Paint()
-      ..color = const Color(0xFFFDE8D7).withValues(alpha: 0.65)
+      ..color = isDark
+          ? const Color(0xFFFDE8D7).withValues(alpha: 0.15)
+          : const Color(0xFFFDE8D7).withValues(alpha: 0.65)
       ..style = PaintingStyle.fill;
     final bgPath = Path()
       ..moveTo(w * 0.1, h * 0.5)

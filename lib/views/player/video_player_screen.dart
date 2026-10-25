@@ -2714,7 +2714,65 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final originalUrl = _currentLink.originalUrl;
     final startPosition = _lastKnownPosition;
 
-    // 1. YouTube Direct Fast-Path
+    // 1. HD Movies & HubStream Dedicated In-Player Fast-Path
+    final isHdLink = _currentHdMediaItem != null ||
+        _currentLink.id.startsWith("hd_") ||
+        _currentLink.userId == "system_hd_movies" ||
+        _currentLink.userName == "HD Hub Movies";
+
+    if (isHdLink) {
+      final candidate = _currentLink.extractedMp4Url;
+      if (candidate != null && candidate.isNotEmpty && isDirectMediaUrl(candidate)) {
+        if (!mounted) return;
+        setState(() => _statusMessage = "Connecting to $_selectedQuality High-Speed Stream...");
+        final ok = await _tryPlay(candidate, startAtPosition: startPosition);
+        if (ok) return;
+      }
+
+      // If candidate is not already a direct playable URL, resolve live inside the player
+      if (!mounted) return;
+      setState(() {
+        _isExtractingInBackground = true;
+        _statusMessage = "Connecting to $_selectedQuality Stream...\nBypassing HubCloud Cloudflare";
+      });
+
+      try {
+        final hdService = HdMoviesService.instance;
+        final epLabel = _currentHdEpisode != null ? " - ${_currentHdEpisode!.title}" : "";
+        final targetTitle = "${_currentHdMediaItem?.cleanTitle ?? _currentLink.title}$epLabel ($_selectedQuality)";
+
+        // Find matching quality option to get serverUrls
+        final availableHd = _getAvailableHdQualities();
+        final matchOpt = availableHd.where((q) =>
+            q.quality.toLowerCase() == _selectedQuality.toLowerCase() ||
+            q.url == originalUrl
+        ).firstOrNull;
+
+        final targetUrl = matchOpt?.url ?? originalUrl;
+        final serverUrls = matchOpt?.serverUrls ?? [targetUrl];
+
+        final resolvedUrl = await hdService.resolvePlayableStreamUrl(
+          targetUrl,
+          title: targetTitle,
+          serverUrls: serverUrls,
+        );
+
+        if (!mounted) return;
+        setState(() => _isExtractingInBackground = false);
+
+        if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
+          _healLinkWithWorkingUrl(resolvedUrl);
+          setState(() => _statusMessage = "Buffering $_selectedQuality video stream...");
+          final ok = await _tryPlay(resolvedUrl, startAtPosition: startPosition);
+          if (ok) return;
+        }
+      } catch (e) {
+        debugPrint("Player HD resolve error: $e");
+        if (mounted) setState(() => _isExtractingInBackground = false);
+      }
+    }
+
+    // 1a. YouTube Direct Fast-Path
     if (isYouTubeUrl(originalUrl)) {
       final videoId = extractYouTubeId(originalUrl);
       if (videoId != null && videoId.isNotEmpty) {
@@ -10377,34 +10435,6 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                               crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
                                 // PREVIOUS VIDEO BUTTON
-                                if (widget.hasPrevious)
-                                  Material(
-                                    color: Colors.transparent,
-                                    child: InkWell(
-                                      onTap: () {
-                                        _startHideTimer();
-                                        widget.onPrevious?.call();
-                                      },
-                                      borderRadius: BorderRadius.circular(24),
-                                      child: Container(
-                                        width: 40,
-                                        height: 40,
-                                        decoration: BoxDecoration(
-                                          color: Colors.black.withValues(alpha: 0.50),
-                                          shape: BoxShape.circle,
-                                          border: Border.all(color: Colors.white24, width: 1),
-                                        ),
-                                        child: const Icon(
-                                          Icons.skip_previous_rounded,
-                                          color: Colors.white,
-                                          size: 24,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-
-                                if (widget.hasPrevious) const SizedBox(width: 18),
-
                                 // REPLAY -10s BUTTON (Spaced systematically with glass backdrop)
                                 Material(
                                   color: Colors.transparent,
@@ -10439,8 +10469,8 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                                   ),
                                 ),
 
-                                // Generous 28px spacing between Skip -10 and Play/Pause
-                                const SizedBox(width: 28),
+                                // Generous 32px spacing between Skip -10 and Play/Pause
+                                const SizedBox(width: 32),
 
                                 // PLAY / PAUSE / REPLAY CENTER BUTTON
                                 Material(
@@ -10496,8 +10526,8 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                                   ),
                                 ),
 
-                                // Generous 28px spacing between Play/Pause and Skip +10
-                                const SizedBox(width: 28),
+                                // Generous 32px spacing between Play/Pause and Skip +10
+                                const SizedBox(width: 32),
 
                                 // FORWARD +10s BUTTON (Spaced systematically with glass backdrop)
                                 Material(
@@ -10533,35 +10563,6 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                                     ),
                                   ),
                                 ),
-
-                                if (widget.hasNext) const SizedBox(width: 18),
-
-                                // NEXT VIDEO BUTTON
-                                if (widget.hasNext)
-                                  Material(
-                                    color: Colors.transparent,
-                                    child: InkWell(
-                                      onTap: () {
-                                        _startHideTimer();
-                                        widget.onNext?.call();
-                                      },
-                                      borderRadius: BorderRadius.circular(24),
-                                      child: Container(
-                                        width: 40,
-                                        height: 40,
-                                        decoration: BoxDecoration(
-                                          color: Colors.black.withValues(alpha: 0.50),
-                                          shape: BoxShape.circle,
-                                          border: Border.all(color: Colors.white24, width: 1),
-                                        ),
-                                        child: const Icon(
-                                          Icons.skip_next_rounded,
-                                          color: Colors.white,
-                                          size: 24,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
                               ],
                             ),
                     ),

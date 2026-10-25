@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../models/hd_media_model.dart';
@@ -46,7 +45,7 @@ class HdEpisodeQualitySheet extends StatefulWidget {
 
     if (result != null && context.mounted) {
       final provider = context.read<HdMoviesProvider>();
-      await provider.resolveAndPlayStream(
+      provider.resolveAndPlayStream(
         context,
         mediaItem: result.mediaItem,
         quality: result.quality,
@@ -178,34 +177,32 @@ class _HdEpisodeQualitySheetState extends State<HdEpisodeQualitySheet> {
     final screenWidth = MediaQuery.of(context).size.width;
     final isDesktop = screenWidth >= 700;
 
-    return BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-      child: Center(
-        child: Container(
-          constraints: BoxConstraints(
-            maxWidth: isDesktop ? 680 : double.infinity,
-            maxHeight: MediaQuery.of(context).size.height * 0.88,
+    return Center(
+      child: Container(
+        constraints: BoxConstraints(
+          maxWidth: isDesktop ? 680 : double.infinity,
+          maxHeight: MediaQuery.of(context).size.height * 0.88,
+        ),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF111420) : Colors.white,
+          borderRadius: isDesktop
+              ? BorderRadius.circular(24)
+              : const BorderRadius.vertical(top: Radius.circular(28)),
+          border: Border.all(
+            color: isDark ? Colors.white.withValues(alpha: 0.12) : Colors.grey.shade300,
+            width: 1.2,
           ),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF0F131E) : Colors.white,
-            borderRadius: isDesktop
-                ? BorderRadius.circular(24)
-                : const BorderRadius.vertical(top: Radius.circular(28)),
-            border: Border.all(
-              color: isDark ? Colors.white.withValues(alpha: 0.12) : Colors.grey.shade300,
-              width: 1.2,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.65 : 0.2),
+              blurRadius: 32,
+              spreadRadius: 2,
             ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.55 : 0.15),
-                blurRadius: 36,
-                spreadRadius: 4,
-              ),
-            ],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
               // Drag handle indicator
               Center(
                 child: Container(
@@ -359,8 +356,7 @@ class _HdEpisodeQualitySheetState extends State<HdEpisodeQualitySheet> {
             ],
           ),
         ),
-      ),
-    );
+      );
   }
 
   Widget _buildPill({

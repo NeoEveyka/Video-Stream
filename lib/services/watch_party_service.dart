@@ -425,7 +425,7 @@ class WatchPartyService {
       playableUrl = rawUrl;
     } else {
       try {
-        final extraction = await UrlExtractorService.extractMediaUrl(rawUrl).timeout(const Duration(seconds: 8));
+        final extraction = await UrlExtractorService.extractMediaUrl(rawUrl).timeout(const Duration(seconds: 3));
         if (extraction.success && extraction.hasDirectStream && extraction.extractedMp4Url != null) {
           playableUrl = extraction.extractedMp4Url!;
           if (extraction.title != null && extraction.title!.isNotEmpty && customTitle.isEmpty) {
@@ -433,7 +433,10 @@ class WatchPartyService {
           }
           videoType = (playableUrl.toLowerCase().contains('.m3u8') || playableUrl.toLowerCase().contains('hls')) ? 'hls' : 'mp4';
         }
-      } catch (_) {}
+      } catch (_) {
+        // Fallback directly to rawUrl if extraction times out or fails
+        playableUrl = rawUrl;
+      }
     }
 
     final newRoom = WatchPartyRoomModel(

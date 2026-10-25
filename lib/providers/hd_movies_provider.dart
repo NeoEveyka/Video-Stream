@@ -5,7 +5,6 @@ import '../models/hd_media_model.dart';
 import '../models/link_model.dart';
 import '../services/hd_movies_service.dart';
 import '../views/player/video_player_screen.dart';
-import '../widgets/in_app_notification.dart';
 
 class HdMoviesProvider extends ChangeNotifier {
   final HdMoviesService _service = HdMoviesService.instance;
@@ -218,85 +217,46 @@ class HdMoviesProvider extends ChangeNotifier {
     required HdQualityOption quality,
     HdEpisodeItem? episode,
   }) async {
-    _isResolvingStream = true;
     final epLabel = episode != null ? " - ${episode.title}" : "";
-    _resolvingTitle = "${mediaItem.title}$epLabel";
-    _resolvingQuality = quality.quality;
-    notifyListeners();
+    final mediaTitle = "${mediaItem.title}$epLabel [${quality.quality}]";
 
-    try {
-      // 1. Resolve direct playable stream URL (Races all candidate servers)
-      final resolvedUrl = await _service.resolvePlayableStreamUrl(
-        quality.url,
-        title: "$_resolvingTitle (${quality.quality})",
-        serverUrls: quality.serverUrls,
-      );
+    // Build immediate LinkModel for VideoPlayerScreen
+    final linkModel = LinkModel(
+      id: "hd_${mediaItem.id}_${DateTime.now().millisecondsSinceEpoch}",
+      userId: "system_hd_movies",
+      userName: "HD Hub Movies",
+      title: mediaTitle,
+      originalUrl: quality.url,
+      // If quality.url is already direct media (.mp4, .m3u8), pass it, else let player resolve live
+      extractedMp4Url: null,
+      thumbnailUrl: mediaItem.posterUrl,
+      category: mediaItem.category,
+      description: "${quality.quality} • ${quality.audio} • ${quality.size} • ${quality.sourceName}",
+      createdAt: DateTime.now(),
+    );
 
-      _isResolvingStream = false;
-      notifyListeners();
-
-      if (resolvedUrl == null || resolvedUrl.isEmpty) {
-        if (context.mounted) {
-          InAppNotification.show(
-            context,
-            title: "Stream Unavailable",
-            message: "Unable to parse stream for ${quality.quality}. Try another quality server.",
-            type: NotificationType.error,
-          );
-        }
-        return false;
-      }
-
-      // 2. Build LinkModel for VideoPlayerScreen
-      final mediaTitle = "${mediaItem.title}$epLabel [${quality.quality}]";
-      final linkModel = LinkModel(
-        id: "hd_${mediaItem.id}_${DateTime.now().millisecondsSinceEpoch}",
-        userId: "system_hd_movies",
-        userName: "HD Hub Movies",
-        title: mediaTitle,
-        originalUrl: quality.url,
-        extractedMp4Url: resolvedUrl,
-        thumbnailUrl: mediaItem.posterUrl,
-        category: mediaItem.category,
-        description: "${quality.quality} • ${quality.audio} • ${quality.size} • ${quality.sourceName}",
-        createdAt: DateTime.now(),
-      );
-
-      final initialQualitiesMap = <String, String>{};
-      final qualitiesList = episode != null && episode.qualities.isNotEmpty
-          ? episode.qualities
-          : mediaItem.qualities;
-      for (final q in qualitiesList) {
-        initialQualitiesMap[q.quality] = q.url;
-      }
-
-      // 3. Launch VideoPlayerScreen
-      if (context.mounted) {
-        Navigator.push(
-          context,
-          VideoPlayerScreen.route(
-            link: linkModel,
-            isTempPlayback: true,
-            hdMediaItem: mediaItem,
-            currentHdEpisode: episode,
-            initialQualities: initialQualitiesMap.isNotEmpty ? initialQualitiesMap : null,
-          ),
-        );
-      }
-      return true;
-    } catch (e) {
-      debugPrint("resolveAndPlayStream error: $e");
-      _isResolvingStream = false;
-      notifyListeners();
-      if (context.mounted) {
-        InAppNotification.show(
-          context,
-          title: "Playback Error",
-          message: "Could not open stream: $e",
-          type: NotificationType.error,
-        );
-      }
-      return false;
+    final initialQualitiesMap = <String, String>{};
+    final qualitiesList = episode != null && episode.qualities.isNotEmpty
+        ? episode.qualities
+        : mediaItem.qualities;
+    for (final q in qualitiesList) {
+      initialQualitiesMap[q.quality] = q.url;
     }
+
+    // Immediately navigate to player with smooth transition
+    if (context.mounted) {
+      Navigator.push(
+        context,
+        VideoPlayerScreen.route(
+          link: linkModel,
+          isTempPlayback: true,
+          hdMediaItem: mediaItem,
+          currentHdEpisode: episode,
+          initialQualities: initialQualitiesMap.isNotEmpty ? initialQualitiesMap : null,
+        ),
+      );
+      return true;
+    }
+    return false;
   }
 }

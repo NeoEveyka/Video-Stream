@@ -2414,15 +2414,6 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                         return Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            if (widget.hasPrevious) ...[
-                              IconButton(
-                                padding: const EdgeInsets.all(8),
-                                icon: const Icon(Icons.skip_previous_rounded, color: Colors.white, size: 36),
-                                onPressed: widget.onPrevious,
-                                tooltip: "Previous Video",
-                              ),
-                              const SizedBox(width: 20),
-                            ],
                             IconButton(
                               padding: const EdgeInsets.all(12),
                               icon: const Icon(Icons.replay_10_rounded, color: Colors.white, size: 40),
@@ -2474,15 +2465,6 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                                 widget.controller.seekTo(clamped);
                               },
                             ),
-                            if (widget.hasNext) ...[
-                              const SizedBox(width: 20),
-                              IconButton(
-                                padding: const EdgeInsets.all(8),
-                                icon: const Icon(Icons.skip_next_rounded, color: Colors.white, size: 36),
-                                onPressed: widget.onNext,
-                                tooltip: "Next Video",
-                              ),
-                            ],
                           ],
                         );
                       },

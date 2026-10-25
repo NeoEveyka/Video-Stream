@@ -48,6 +48,7 @@ class _CreateWatchPartyScreenState extends State<CreateWatchPartyScreen> {
   // Party Settings State
   late final TextEditingController _titleController;
   late final TextEditingController _codeController;
+  late final TextEditingController _urlController;
   final TextEditingController _passwordController = TextEditingController();
   final TextEditingController _customTimeController = TextEditingController(text: "00:00");
 
@@ -78,12 +79,14 @@ class _CreateWatchPartyScreenState extends State<CreateWatchPartyScreen> {
           : '',
     );
     _codeController = TextEditingController(text: _generateRandomPin());
+    _urlController = TextEditingController(text: _selectedUrl);
   }
 
   @override
   void dispose() {
     _titleController.dispose();
     _codeController.dispose();
+    _urlController.dispose();
     _passwordController.dispose();
     _customTimeController.dispose();
     super.dispose();
@@ -107,6 +110,7 @@ class _CreateWatchPartyScreenState extends State<CreateWatchPartyScreen> {
     if (selected != null && mounted) {
       setState(() {
         _selectedUrl = selected.url;
+        _urlController.text = selected.url;
         _selectedTitle = selected.title.isNotEmpty ? selected.title : 'Selected Video';
         if (selected.thumbnailUrl != null && selected.thumbnailUrl!.isNotEmpty) {
           _selectedThumbnail = selected.thumbnailUrl!;
@@ -125,17 +129,61 @@ class _CreateWatchPartyScreenState extends State<CreateWatchPartyScreen> {
     }
   }
 
+  void _onDirectUrlChanged(String val) {
+    final clean = val.trim();
+    setState(() {
+      _selectedUrl = clean;
+      if (clean.isNotEmpty && _titleController.text.trim().isEmpty) {
+        // Derive friendly title from URL
+        final derived = _deriveTitleFromUrl(clean);
+        _selectedTitle = derived;
+        _titleController.text = derived;
+      }
+    });
+  }
+
+  String _deriveTitleFromUrl(String url) {
+    try {
+      final uri = Uri.parse(url);
+      if (uri.pathSegments.isNotEmpty) {
+        final last = uri.pathSegments.last;
+        final clean = last.replaceAll(RegExp(r'\.(mp4|m3u8|webm|mkv|mov|avi)$', caseSensitive: false), '')
+                          .replaceAll(RegExp(r'[_-]'), ' ');
+        if (clean.isNotEmpty) {
+          return clean[0].toUpperCase() + clean.substring(1);
+        }
+      }
+    } catch (_) {}
+    return "Watch Party Stream";
+  }
+
+  Future<void> _pasteFromClipboard() async {
+    HapticFeedback.selectionClick();
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text?.trim() ?? '';
+    if (text.isNotEmpty) {
+      _urlController.text = text;
+      _onDirectUrlChanged(text);
+    }
+  }
+
   Future<void> _handleCreateParty() async {
     HapticFeedback.mediumImpact();
-    if (_selectedUrl.trim().isEmpty) {
-      _showErrorSnackBar("Please choose a video to stream first");
+    // Prefer urlController if user typed/pasted directly
+    final currentUrl = _urlController.text.trim().isNotEmpty 
+        ? _urlController.text.trim() 
+        : _selectedUrl.trim();
+
+    if (currentUrl.isEmpty) {
+      _showErrorSnackBar("Please select or paste a video URL first");
       return;
     }
+    _selectedUrl = currentUrl;
 
-    final title = _titleController.text.trim();
+    var title = _titleController.text.trim();
     if (title.isEmpty) {
-      _showErrorSnackBar("Please enter a party title");
-      return;
+      title = _deriveTitleFromUrl(_selectedUrl);
+      _titleController.text = title;
     }
 
     final auth = context.read<AuthProvider>();
@@ -521,184 +569,262 @@ class _CreateWatchPartyScreenState extends State<CreateWatchPartyScreen> {
 
   Widget _buildContentCard(bool isLight) {
     final hasContent = _selectedUrl.isNotEmpty;
-    return InkWell(
-      onTap: _openContentPicker,
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        decoration: BoxDecoration(
-          color: AppColors.surface,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkWell(
+          onTap: _openContentPicker,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: hasContent ? AppColors.glassBorder : AppColors.primary.withValues(alpha: 0.45),
-            width: hasContent ? 1 : 1.5,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: hasContent
-                  ? Colors.black.withValues(alpha: isLight ? 0.03 : 0.25)
-                  : AppColors.primary.withValues(alpha: 0.1),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
+          child: Container(
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: hasContent ? AppColors.glassBorder : AppColors.primary.withValues(alpha: 0.45),
+                width: hasContent ? 1 : 1.5,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: hasContent
+                      ? Colors.black.withValues(alpha: isLight ? 0.03 : 0.25)
+                      : AppColors.primary.withValues(alpha: 0.1),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
             ),
-          ],
-        ),
-        padding: const EdgeInsets.all(12),
-        child: hasContent
-            ? Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        _selectedThumbnail.isNotEmpty
-                            ? CachedNetworkImage(
-                                imageUrl: _selectedThumbnail,
-                                width: 110,
-                                height: 76,
-                                fit: BoxFit.cover,
-                                placeholder: (context, url) => Container(color: AppColors.surfaceLight),
-                                errorWidget: (context, url, error) => Container(
-                                  color: AppColors.surfaceLight,
-                                  width: 110,
-                                  height: 76,
-                                  child: Icon(Icons.movie_rounded, color: AppColors.textMuted),
-                                ),
-                              )
-                            : Container(
-                                width: 110,
-                                height: 76,
-                                color: AppColors.surfaceLight,
-                                child: Icon(Icons.movie_rounded, color: AppColors.textMuted),
-                              ),
-                        Container(
-                          width: 32,
-                          height: 32,
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.55),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 20),
-                        ),
-                        if (_selectedDuration.isNotEmpty)
-                          Positioned(
-                            bottom: 5,
-                            right: 5,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+            padding: const EdgeInsets.all(12),
+            child: hasContent
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            _selectedThumbnail.isNotEmpty
+                                ? CachedNetworkImage(
+                                    imageUrl: _selectedThumbnail,
+                                    width: 110,
+                                    height: 76,
+                                    fit: BoxFit.cover,
+                                    placeholder: (context, url) => Container(color: AppColors.surfaceLight),
+                                    errorWidget: (context, url, error) => Container(
+                                      color: AppColors.surfaceLight,
+                                      width: 110,
+                                      height: 76,
+                                      child: Icon(Icons.movie_rounded, color: AppColors.textMuted),
+                                    ),
+                                  )
+                                : Container(
+                                    width: 110,
+                                    height: 76,
+                                    color: AppColors.surfaceLight,
+                                    child: Icon(Icons.movie_rounded, color: AppColors.textMuted),
+                                  ),
+                            Container(
+                              width: 32,
+                              height: 32,
                               decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.75),
-                                borderRadius: BorderRadius.circular(5),
+                                color: Colors.black.withValues(alpha: 0.55),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 20),
+                            ),
+                            if (_selectedDuration.isNotEmpty)
+                              Positioned(
+                                bottom: 5,
+                                right: 5,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.75),
+                                    borderRadius: BorderRadius.circular(5),
+                                  ),
+                                  child: Text(
+                                    _selectedDuration,
+                                    style: GoogleFonts.inter(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+
+                      // Metadata
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _selectedTitle.isNotEmpty ? _selectedTitle : "Selected Video",
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.outfit(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: AppColors.surfaceLight,
+                                borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
-                                _selectedDuration,
+                                _selectedCategory,
                                 style: GoogleFonts.inter(
-                                  fontSize: 9.5,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w600,
-                                  color: Colors.white,
+                                  color: AppColors.textSecondary,
                                 ),
                               ),
                             ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-
-                  // Metadata
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _selectedTitle.isNotEmpty ? _selectedTitle : "Selected Video",
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.outfit(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppColors.surfaceLight,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            _selectedCategory,
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Icon(Icons.swap_horiz_rounded, size: 15, color: AppColors.primary),
-                            const SizedBox(width: 4),
-                            Text(
-                              "Change Video",
-                              style: GoogleFonts.inter(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.primary,
-                              ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Icon(Icons.swap_horiz_rounded, size: 15, color: AppColors.primary),
+                                const SizedBox(width: 4),
+                                Text(
+                                  "Change Video",
+                                  style: GoogleFonts.inter(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.primary,
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
+                      ),
+                    ],
+                  )
+                : Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Icon(Icons.video_library_rounded, color: AppColors.primary, size: 24),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                "Choose Video from Library",
+                                style: GoogleFonts.outfit(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                "Select from Saved Videos, History or Plugins",
+                                style: GoogleFonts.inter(
+                                  fontSize: 11.5,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.chevron_right_rounded, color: AppColors.primary, size: 22),
                       ],
                     ),
                   ),
-                ],
-              )
-            : Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Icon(Icons.video_library_rounded, color: AppColors.primary, size: 24),
+          ),
+        ),
+
+        const SizedBox(height: 10),
+
+        // Direct Video URL Input (paste MP4, M3U8, Web link)
+        Container(
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.glassBorder),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+          child: Row(
+            children: [
+              Icon(Icons.link_rounded, color: AppColors.primary, size: 19),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: _urlController,
+                  onChanged: _onDirectUrlChanged,
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.textPrimary,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: "Or paste video URL (MP4, M3U8, Stream)",
+                    hintStyle: GoogleFonts.inter(
+                      fontSize: 12.5,
+                      color: AppColors.textMuted,
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            "Choose Video to Stream",
-                            style: GoogleFonts.outfit(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            "Select from Saved Videos, History or Plugins",
-                            style: GoogleFonts.inter(
-                              fontSize: 11.5,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Icon(Icons.chevron_right_rounded, color: AppColors.primary, size: 22),
-                  ],
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
                 ),
               ),
-      ),
+              if (_urlController.text.isNotEmpty)
+                IconButton(
+                  icon: Icon(Icons.close_rounded, size: 18, color: AppColors.textMuted),
+                  onPressed: () {
+                    _urlController.clear();
+                    _onDirectUrlChanged('');
+                  },
+                ),
+              InkWell(
+                onTap: _pasteFromClipboard,
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.content_paste_rounded, size: 13, color: AppColors.primary),
+                      const SizedBox(width: 4),
+                      Text(
+                        "Paste",
+                        style: GoogleFonts.inter(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
