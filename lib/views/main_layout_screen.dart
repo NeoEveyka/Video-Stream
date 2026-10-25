@@ -1208,7 +1208,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
     int badgeCount = 0,
   }) {
     final activeBg = theme.isLightTheme
-        ? const Color(0xFF0070F3)
+        ? theme.primaryColor
         : theme.primaryColor.withValues(alpha: 0.22);
     final activeContentColor = theme.isLightTheme
         ? Colors.white
@@ -1244,10 +1244,8 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
           boxShadow: isSelected
               ? [
                   BoxShadow(
-                    color: (theme.isLightTheme
-                            ? const Color(0xFF0070F3)
-                            : theme.primaryColor)
-                        .withValues(alpha: theme.isLightTheme ? 0.28 : 0.22),
+                    color: theme.primaryColor
+                        .withValues(alpha: theme.isLightTheme ? 0.32 : 0.22),
                     blurRadius: 10,
                     offset: const Offset(0, 2),
                   ),

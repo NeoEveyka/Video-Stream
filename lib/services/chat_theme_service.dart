@@ -40,6 +40,44 @@ class ChatThemeModel {
     required this.icon,
     this.isLight = false,
   });
+
+  ChatThemeModel copyWith({
+    String? id,
+    String? name,
+    List<Color>? gradientColors,
+    Color? primaryGlow,
+    Color? secondaryGlow,
+    Color? accentColor,
+    Color? bubbleColorMe,
+    Color? bubbleColorOther,
+    Color? bubbleTextMe,
+    Color? bubbleTextOther,
+    Color? textPrimary,
+    Color? textSecondary,
+    Color? podBackground,
+    Color? podBorder,
+    IconData? icon,
+    bool? isLight,
+  }) {
+    return ChatThemeModel(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      gradientColors: gradientColors ?? this.gradientColors,
+      primaryGlow: primaryGlow ?? this.primaryGlow,
+      secondaryGlow: secondaryGlow ?? this.secondaryGlow,
+      accentColor: accentColor ?? this.accentColor,
+      bubbleColorMe: bubbleColorMe ?? this.bubbleColorMe,
+      bubbleColorOther: bubbleColorOther ?? this.bubbleColorOther,
+      bubbleTextMe: bubbleTextMe ?? this.bubbleTextMe,
+      bubbleTextOther: bubbleTextOther ?? this.bubbleTextOther,
+      textPrimary: textPrimary ?? this.textPrimary,
+      textSecondary: textSecondary ?? this.textSecondary,
+      podBackground: podBackground ?? this.podBackground,
+      podBorder: podBorder ?? this.podBorder,
+      icon: icon ?? this.icon,
+      isLight: isLight ?? this.isLight,
+    );
+  }
 }
 
 class ChatThemeService extends ChangeNotifier {
@@ -321,18 +359,60 @@ class ChatThemeService extends ChangeNotifier {
     ),
   ];
 
+  Color? _appAccentColor;
+  Color? _appAccentLightColor;
+
+  Color? get appAccentColor => _appAccentColor;
+  Color? get appAccentLightColor => _appAccentLightColor;
+
   ChatThemeModel get currentTheme {
-    return themes.firstWhere(
+    final base = themes.firstWhere(
       (t) => t.id == _currentThemeId,
       orElse: () => themes.first,
     );
+
+    // If an app-wide accent color is active and we are in default CNEVOZ themes (or haven't forced a static preset),
+    // inject the chosen accent highlight color into bubbles, ticks, glows & highlights!
+    if (_appAccentColor != null) {
+      if (!_hasCustomUserSelection || _currentThemeId == 'cnevoz_dark' || _currentThemeId == 'cnevoz_light') {
+        final accent = _appAccentColor!;
+        final accentLight = _appAccentLightColor ?? accent;
+        
+        final dynamicBubbleMe = base.isLight
+            ? Color.lerp(accent, Colors.white, 0.78) ?? base.bubbleColorMe
+            : Color.lerp(accent, base.podBackground, 0.55) ?? base.bubbleColorMe;
+
+        return base.copyWith(
+          accentColor: base.isLight ? accent : accentLight,
+          primaryGlow: accentLight,
+          secondaryGlow: accent,
+          bubbleColorMe: dynamicBubbleMe,
+          bubbleTextMe: base.isLight ? const Color(0xFF0F172A) : Colors.white,
+        );
+      }
+    }
+
+    return base;
   }
 
-  void syncWithAppTheme(bool isDarkMode) {
-    if (_hasCustomUserSelection) return;
-    final targetThemeId = isDarkMode ? 'cnevoz_dark' : 'cnevoz_light';
-    if (_currentThemeId != targetThemeId) {
-      _currentThemeId = targetThemeId;
+  void syncWithAppTheme(bool isDarkMode, {Color? accentColor, Color? accentLightColor}) {
+    bool hasChanged = false;
+
+    if (_appAccentColor != accentColor || _appAccentLightColor != accentLightColor) {
+      _appAccentColor = accentColor;
+      _appAccentLightColor = accentLightColor;
+      hasChanged = true;
+    }
+
+    if (!_hasCustomUserSelection) {
+      final targetThemeId = isDarkMode ? 'cnevoz_dark' : 'cnevoz_light';
+      if (_currentThemeId != targetThemeId) {
+        _currentThemeId = targetThemeId;
+        hasChanged = true;
+      }
+    }
+
+    if (hasChanged) {
       notifyListeners();
     }
   }

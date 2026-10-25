@@ -638,7 +638,7 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
                                 color: theme.isLight ? const Color(0xFF111827) : theme.textPrimary,
                                 fontSize: 15,
                               ),
-                              cursorColor: const Color(0xFF0084FF),
+                              cursorColor: theme.accentColor,
                               contentInsertionConfiguration: ContentInsertionConfiguration(
                                 allowedMimeTypes: const <String>[
                                   'image/png',
@@ -719,10 +719,10 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
                     height: 44,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: const Color(0xFF0084FF),
+                      color: theme.accentColor,
                       boxShadow: [
                         BoxShadow(
-                          color: const Color(0xFF0084FF).withValues(alpha: 0.35),
+                          color: theme.accentColor.withValues(alpha: 0.35),
                           blurRadius: 8,
                           offset: const Offset(0, 3),
                         ),

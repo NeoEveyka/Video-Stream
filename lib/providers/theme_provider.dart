@@ -239,7 +239,11 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
     } catch (_) {}
 
     try {
-      ChatThemeService.instance.syncWithAppTheme(!isLight);
+      ChatThemeService.instance.syncWithAppTheme(
+        !isLight,
+        accentColor: accent.primary,
+        accentLightColor: accent.primaryLight,
+      );
     } catch (_) {}
   }
 

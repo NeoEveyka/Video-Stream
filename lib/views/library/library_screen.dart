@@ -17,6 +17,8 @@ import '../../widgets/fast_network_image.dart';
 import '../player/video_player_screen.dart';
 import '../add_link/add_link_screen.dart';
 import '../my_links/my_links_screen.dart';
+import '../profile/sub_screens/extracted_links_screen.dart';
+import '../../widgets/cnevoz_brand_header.dart';
 import '../plugins/plugins_screen.dart';
 import '../plugins/hotpic/hotpic_explorer_screen.dart';
 import '../plugins/vegamovies/vegamovies_explorer_screen.dart';
@@ -624,23 +626,9 @@ class _LibraryScreenState extends State<LibraryScreen>
         children: [
           Row(
             children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: AppColors.primary.withValues(alpha: 0.25),
-                  ),
-                ),
-                child: Center(
-                  child: Icon(
-                    Icons.video_library_rounded,
-                    color: AppColors.primary,
-                    size: 22,
-                  ),
-                ),
+              const CnevozLogoIcon(
+                size: 42,
+                useBadge: true,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -721,50 +709,98 @@ class _LibraryScreenState extends State<LibraryScreen>
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
 
-          // Structured Statistics Cards Strip
+          // Structured 2:2 Grid Metric Cards with Direct Page Navigation
           Row(
             children: [
               Expanded(
                 child: _buildMetricTile(
                   icon: Icons.bookmark_rounded,
-                  label: "Saved",
+                  label: "Saved Videos",
+                  subtitle: "Pinned & bookmarked",
                   value: "$savedCount",
-                  isActive: _activeCategory == 'bookmarks',
-                  onTap: () => setState(() => _activeCategory = 'bookmarks'),
+                  badgeText: savedCount > 0 ? "Saved" : null,
+                  badgeColor: AppColors.primary,
+                  accentColor: AppColors.primary,
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const ExtractedLinksScreen(mode: 'Saved'),
+                      ),
+                    );
+                  },
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 10),
               Expanded(
                 child: _buildMetricTile(
                   icon: Icons.video_collection_rounded,
-                  label: "Videos",
+                  label: "Recent Videos",
+                  subtitle: "Extracted collection",
                   value: "$recentCount",
-                  isActive: _activeCategory == 'recent',
-                  onTap: () => setState(() => _activeCategory = 'recent'),
+                  badgeText: recentCount > 0 ? "Videos" : null,
+                  badgeColor: const Color(0xFF2AABEE),
+                  accentColor: const Color(0xFF2AABEE),
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const ExtractedLinksScreen(mode: 'All'),
+                      ),
+                    );
+                  },
                 ),
               ),
-              const SizedBox(width: 8),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
               Expanded(
                 child: _buildMetricTile(
                   icon: Icons.extension_rounded,
                   label: "Plugins",
+                  subtitle: "Sources & scrapers",
                   value: "$pluginsCount",
-                  isActive: _activeCategory == 'plugins',
-                  onTap: () => setState(() => _activeCategory = 'plugins'),
+                  badgeText: "$pluginsCount Active",
+                  badgeColor: const Color(0xFF8B5CF6),
+                  accentColor: const Color(0xFF8B5CF6),
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const PluginsScreen(),
+                      ),
+                    );
+                  },
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 10),
               Expanded(
                 child: _buildMetricTile(
                   icon: Icons.group_work_rounded,
-                  label: "Party",
+                  label: "Watch Party",
+                  subtitle: hasPartyRoom ? "Room in progress" : "Sync play lobby",
                   value: hasPartyRoom ? "Live" : "Ready",
                   isStatus: true,
                   isLive: hasPartyRoom,
-                  isActive: _activeCategory == 'party',
-                  onTap: () => setState(() => _activeCategory = 'party'),
+                  badgeText: hasPartyRoom ? "LIVE" : "LOBBY",
+                  badgeColor: hasPartyRoom ? AppColors.onlineGreen : const Color(0xFFF59E0B),
+                  accentColor: hasPartyRoom ? AppColors.onlineGreen : const Color(0xFFF59E0B),
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const WatchPartyLobbyScreen(),
+                      ),
+                    );
+                  },
                 ),
               ),
             ],
@@ -777,63 +813,153 @@ class _LibraryScreenState extends State<LibraryScreen>
   Widget _buildMetricTile({
     required IconData icon,
     required String label,
+    required String subtitle,
     required String value,
-    required bool isActive,
     required VoidCallback onTap,
+    required Color accentColor,
+    String? badgeText,
+    Color? badgeColor,
     bool isStatus = false,
     bool isLive = false,
   }) {
-    final Color iconColor = isStatus && isLive
-        ? AppColors.onlineGreen
-        : AppColors.primary;
-
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap();
-      },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-        decoration: BoxDecoration(
-          color: isActive
-              ? AppColors.primary.withValues(alpha: 0.12)
-              : AppColors.cardBg,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isActive ? AppColors.primary : AppColors.glassBorder,
-            width: isActive ? 1.4 : 1.0,
-          ),
-        ),
-        child: Column(
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, color: iconColor, size: 14),
-                const SizedBox(width: 4),
-                Text(
-                  value,
-                  style: TextStyle(
-                    color: isStatus && isLive
-                        ? AppColors.onlineGreen
-                        : AppColors.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          decoration: BoxDecoration(
+            color: AppColors.cardBg,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: AppColors.glassBorder,
+              width: 1.2,
             ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 10.5,
-                fontWeight: FontWeight.w500,
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
               ),
-            ),
-          ],
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: accentColor.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: accentColor.withValues(alpha: 0.25),
+                        width: 1,
+                      ),
+                    ),
+                    child: Center(
+                      child: Icon(icon, color: accentColor, size: 19),
+                    ),
+                  ),
+                  if (badgeText != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: (badgeColor ?? accentColor).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: (badgeColor ?? accentColor).withValues(alpha: 0.25),
+                          width: 1,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (isLive) ...[
+                            Container(
+                              width: 6,
+                              height: 6,
+                              margin: const EdgeInsets.only(right: 4),
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: AppColors.onlineGreen,
+                              ),
+                            ),
+                          ],
+                          Text(
+                            badgeText,
+                            style: TextStyle(
+                              color: badgeColor ?? accentColor,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.3,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(
+                    value,
+                    style: GoogleFonts.outfit(
+                      color: isStatus && isLive
+                          ? AppColors.onlineGreen
+                          : AppColors.textPrimary,
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                  const Spacer(),
+                  Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    size: 11,
+                    color: AppColors.textMuted.withValues(alpha: 0.6),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                style: TextStyle(
+                  color: AppColors.textPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 1),
+              Text(
+                subtitle,
+                style: TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w400,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1901,180 +2027,239 @@ class _LibraryScreenState extends State<LibraryScreen>
     );
   }
 
-  // ── Video Item Tile ─────────────────────────────────────────────────────────
+  // ── Video Item Tile (Fixed Systematic Structured Design) ─────────────────────
   Widget _buildVideoItemTile(LinkModel link, {required bool isRecent}) {
     final authUserId = context.read<AuthProvider>().userModel.uid;
     final isBookmarked = link.isSavedBy(authUserId);
 
-    return InkWell(
-      onTap: () {
-        HapticFeedback.lightImpact();
-        Navigator.push(context, VideoPlayerScreen.route(link: link));
-      },
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: AppColors.cardBg,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.glassBorder),
-        ),
-        child: Row(
-          children: [
-            // Thumbnail with Duration & Play Button
-            Stack(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: Container(
-                    width: 100,
-                    height: 64,
-                    color: AppColors.surfaceLight,
-                    child: link.thumbnailUrl.isNotEmpty
-                        ? FastNetworkImage(
-                            imageUrl: link.thumbnailUrl,
-                            fit: BoxFit.cover,
-                          )
-                        : Center(
-                            child: Icon(
-                              Icons.play_circle_outline_rounded,
-                              color: AppColors.textMuted,
-                              size: 28,
-                            ),
-                          ),
-                  ),
-                ),
-                Positioned.fill(
-                  child: Center(
-                    child: Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.55),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.play_arrow_rounded,
-                        color: Colors.white,
-                        size: 18,
-                      ),
-                    ),
-                  ),
-                ),
-                if (link.duration != null && link.duration!.isNotEmpty)
-                  Positioned(
-                    bottom: 4,
-                    right: 4,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 1,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.75),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        link.duration!,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 9,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () {
+          HapticFeedback.lightImpact();
+          Navigator.push(context, VideoPlayerScreen.route(link: link));
+        },
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          height: 84, // Fixed systematic uniform height
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: AppColors.cardBg,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: AppColors.glassBorder,
+              width: 1.0,
             ),
-            const SizedBox(width: 12),
-
-            // Video Details
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    link.title.isNotEmpty ? link.title : "Untitled Video",
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: AppColors.textPrimary,
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      height: 1.25,
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.03),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              // 1. Fixed Aspect Ratio Thumbnail
+              SizedBox(
+                width: 104,
+                height: 68,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        color: AppColors.surfaceLight,
+                        child: link.thumbnailUrl.isNotEmpty
+                            ? FastNetworkImage(
+                                imageUrl: link.thumbnailUrl,
+                                fit: BoxFit.cover,
+                              )
+                            : Center(
+                                child: Icon(
+                                  Icons.movie_creation_outlined,
+                                  color: AppColors.textMuted.withValues(alpha: 0.6),
+                                  size: 26,
+                                ),
+                              ),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 1.5,
-                        ),
+                    // Centered Micro Play Icon
+                    Center(
+                      child: Container(
+                        width: 28,
+                        height: 28,
                         decoration: BoxDecoration(
-                          color: AppColors.surfaceLight,
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: AppColors.glassBorder),
+                          color: Colors.black.withValues(alpha: 0.58),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.35),
+                            width: 1,
+                          ),
                         ),
-                        child: Text(
-                          link.category.isNotEmpty ? link.category : "General",
-                          style: TextStyle(
-                            color: AppColors.textSecondary,
-                            fontSize: 10,
+                        child: const Icon(
+                          Icons.play_arrow_rounded,
+                          color: Colors.white,
+                          size: 18,
+                        ),
+                      ),
+                    ),
+                    // Duration Pill
+                    if (link.duration != null && link.duration!.trim().isNotEmpty)
+                      Positioned(
+                        bottom: 4,
+                        right: 4,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4.5,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.8),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            link.duration!,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.2,
+                            ),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      if (link.isPublic)
-                        Text(
-                          "Public",
-                          style: TextStyle(
-                            color: AppColors.textMuted,
-                            fontSize: 10,
-                          ),
-                        )
-                      else
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.lock_rounded,
-                              size: 10,
-                              color: AppColors.textMuted,
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+
+              // 2. Center Info Column (Title + Structured Meta)
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      link.title.trim().isNotEmpty ? link.title : "Untitled Stream",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.outfit(
+                        color: AppColors.textPrimary,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.1,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Row(
+                      children: [
+                        // Category Tag with constrained width & ellipsis
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
                             ),
-                            const SizedBox(width: 2),
-                            Text(
-                              "Private",
-                              style: TextStyle(
-                                color: AppColors.textMuted,
-                                fontSize: 10,
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(
+                                color: AppColors.primary.withValues(alpha: 0.18),
+                                width: 0.8,
                               ),
                             ),
-                          ],
+                            child: Text(
+                              link.category.trim().isNotEmpty
+                                  ? link.category
+                                  : "General",
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: AppColors.primary,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
                         ),
-                    ],
-                  ),
-                ],
+                        const SizedBox(width: 6),
+                        // Privacy indicator badge
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceLight,
+                            borderRadius: BorderRadius.circular(5),
+                            border: Border.all(
+                              color: AppColors.glassBorder,
+                              width: 0.8,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                link.isPublic
+                                    ? Icons.public_rounded
+                                    : Icons.lock_outline_rounded,
+                                size: 10,
+                                color: link.isPublic
+                                    ? AppColors.onlineGreen
+                                    : AppColors.textMuted,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                link.isPublic ? "Public" : "Private",
+                                style: TextStyle(
+                                  color: link.isPublic
+                                      ? AppColors.onlineGreen
+                                      : AppColors.textMuted,
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
 
-            // Quick Action Menu / Bookmark Toggle
-            IconButton(
-              icon: Icon(
-                isBookmarked
-                    ? Icons.bookmark_rounded
-                    : Icons.bookmark_border_rounded,
-                color: isBookmarked ? AppColors.primary : AppColors.textMuted,
-                size: 20,
+              // 3. Bookmark Action Button (Non-overlapping)
+              Container(
+                margin: const EdgeInsets.only(left: 4),
+                child: IconButton(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 32,
+                  ),
+                  icon: Icon(
+                    isBookmarked
+                        ? Icons.bookmark_rounded
+                        : Icons.bookmark_border_rounded,
+                    color: isBookmarked ? AppColors.primary : AppColors.textMuted,
+                    size: 21,
+                  ),
+                  onPressed: () {
+                    HapticFeedback.selectionClick();
+                    context.read<LinkProvider>().toggleBookmarkLink(
+                      authUserId,
+                      link,
+                    );
+                  },
+                ),
               ),
-              onPressed: () {
-                HapticFeedback.lightImpact();
-                context.read<LinkProvider>().toggleBookmarkLink(
-                  authUserId,
-                  link,
-                );
-              },
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
