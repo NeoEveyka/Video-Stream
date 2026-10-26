@@ -30,6 +30,15 @@ type VegaSeason struct {
 	Episodes     []VegaEpisode `json:"episodes"`
 }
 
+// AudioTrack represents an alternate audio track (e.g. Hindi, English, Tamil)
+type AudioTrack struct {
+	Label    string `json:"label"`
+	Language string `json:"language"`
+	URL      string `json:"url"`
+	TrackID  string `json:"track_id,omitempty"`
+	Default  bool   `json:"default,omitempty"`
+}
+
 // ExtractResponse represents the standardized extraction output
 type ExtractResponse struct {
 	Success        bool              `json:"success"`
@@ -41,6 +50,7 @@ type ExtractResponse struct {
 	Category       string            `json:"category,omitempty"`
 	Duration       string            `json:"duration,omitempty"`
 	Qualities      map[string]string `json:"qualities,omitempty"`
+	AudioTracks    []AudioTrack      `json:"audio_tracks,omitempty"`
 	Subtitles      map[string]string `json:"subtitles,omitempty"` // Map of language/label -> URL (vtt/srt)
 	SubtitleTracks []SubtitleTrack   `json:"subtitle_tracks,omitempty"`
 	Headers        map[string]string `json:"headers,omitempty"` // Dynamic HTTP headers needed for playback (Referer, Origin, Cookie, User-Agent)
@@ -49,3 +59,4 @@ type ExtractResponse struct {
 	Error          string            `json:"error,omitempty"`
 	Seasons        []VegaSeason      `json:"seasons,omitempty"`
 }
+
