@@ -13,6 +13,7 @@ import 'plugin_service.dart';
 import 'domain_resolver_service.dart';
 import 'hotpic_service.dart';
 import 'kamababa_service.dart';
+import 'framextv_stream_extractor.dart';
 import '../utils/constants.dart';
 
 export 'backend_extractor_service.dart';
@@ -733,6 +734,57 @@ class UrlExtractorService {
         }
       } catch (e) {
         debugPrint("Local KamaBaba extraction note: $e");
+      }
+    }
+
+    // 1e. FrameXTV Official Backend Engine Fast-Path (Direct HLS/MP4 Resolution)
+    if (clean.contains('framextv.cc') ||
+        clean.contains('framextv.xyz') ||
+        clean.contains('framextv.tech') ||
+        clean.contains('framextv.pro')) {
+      try {
+        final movieMatch = RegExp(r'/embed/movie/(\d+)').firstMatch(clean);
+        final tvMatch = RegExp(r'/embed/tv/(\d+)(?:/(\d+))?(?:/(\d+))?').firstMatch(clean);
+
+        int? tmdbId;
+        bool isTv = false;
+        int season = 1;
+        int episode = 1;
+
+        if (movieMatch != null) {
+          tmdbId = int.tryParse(movieMatch.group(1)!);
+        } else if (tvMatch != null) {
+          isTv = true;
+          tmdbId = int.tryParse(tvMatch.group(1)!);
+          season = int.tryParse(tvMatch.group(2) ?? '1') ?? 1;
+          episode = int.tryParse(tvMatch.group(3) ?? '1') ?? 1;
+        }
+
+        if (tmdbId != null) {
+          final streamRes = await FrameXTVStreamExtractor.instance.resolveStream(
+            serverId: 1,
+            mediaType: isTv ? 'tv' : 'movie',
+            tmdbId: tmdbId,
+            season: season,
+            episode: episode,
+          );
+
+          if (streamRes.isDirectMedia && streamRes.url.isNotEmpty) {
+            return ExtractionResult(
+              success: true,
+              extractedMp4Url: streamRes.url,
+              qualities: streamRes.qualities,
+              subtitles: streamRes.subtitles,
+              title: isTv ? "FrameXTV TV (S${season}E$episode)" : "FrameXTV Movie",
+              thumbnailUrl: "",
+              category: isTv ? "Series" : "Movies",
+              headers: streamRes.headers ?? const {'Referer': 'https://framextv.cc/'},
+              message: "FrameXTV stream extracted ⚡",
+            );
+          }
+        }
+      } catch (e) {
+        debugPrint("FrameXTV Fast-Path error in UrlExtractorService: $e");
       }
     }
 

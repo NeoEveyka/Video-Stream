@@ -1019,26 +1019,24 @@ class _SyncVideoPlayerWidgetState extends State<SyncVideoPlayerWidget> {
                           Builder(
                             builder: (context) {
                               final isTalking = widget.provider.isPushToTalkTalking;
-                              return GestureDetector(
-                                onTapDown: (_) {
-                                  HapticFeedback.heavyImpact();
+                              return Listener(
+                                onPointerDown: (_) {
+                                  HapticFeedback.mediumImpact();
                                   widget.provider.setPushToTalkActive(true);
                                 },
-                                onTapUp: (_) {
+                                onPointerUp: (_) {
                                   HapticFeedback.lightImpact();
                                   widget.provider.setPushToTalkActive(false);
                                 },
-                                onTapCancel: () => widget.provider.setPushToTalkActive(false),
-                                onLongPressStart: (_) {
-                                  HapticFeedback.heavyImpact();
-                                  widget.provider.setPushToTalkActive(true);
-                                },
-                                onLongPressEnd: (_) {
-                                  HapticFeedback.lightImpact();
+                                onPointerCancel: (_) {
                                   widget.provider.setPushToTalkActive(false);
                                 },
-                                onLongPressCancel: () => widget.provider.setPushToTalkActive(false),
-                                child: AnimatedContainer(
+                                child: GestureDetector(
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    _showToast("Hold to talk (Dabaye rakhein)", Icons.mic_rounded);
+                                  },
+                                  child: AnimatedContainer(
                                   duration: const Duration(milliseconds: 150),
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
                                   decoration: BoxDecoration(
@@ -1071,8 +1069,9 @@ class _SyncVideoPlayerWidgetState extends State<SyncVideoPlayerWidget> {
                                     ],
                                   ),
                                 ),
-                              );
-                            },
+                              ),
+                            );
+                          },
                           ),
 
                           // Fullscreen Toggle

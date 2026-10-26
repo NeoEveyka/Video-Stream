@@ -11,6 +11,7 @@ import 'package:provider/provider.dart';
 import '../../../models/call_session_model.dart';
 import '../../../providers/direct_call_provider.dart';
 import '../../watch_party/widgets/safe_rtc_video_view.dart';
+import '../../../widgets/cnevoz_brand_header.dart';
 
 /// Systematic High-Fidelity Audio & Video Call Screen matching exact CNEVOZ design specifications
 class DirectCallScreen extends StatefulWidget {
@@ -54,7 +55,13 @@ class _DirectCallScreenState extends State<DirectCallScreen>
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        context.read<DirectCallProvider>().setPipActive(false);
+        final prov = context.read<DirectCallProvider>();
+        prov.setPipActive(false);
+        setState(() {
+          _selectedFilterIndex = prov.localFilterIndex;
+          _isBlurOn = prov.localIsBlurOn;
+          _isBeautyOn = prov.localIsBeautyOn;
+        });
       }
     });
 
@@ -346,34 +353,95 @@ class _DirectCallScreenState extends State<DirectCallScreen>
               children: [
                 const SizedBox(height: 10),
 
-                // Top Navigation Bar (Collapse Arrow | CNEVOZ Logo | 3 Dots)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    IconButton(
-                      icon: const Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        color: Colors.white,
-                        size: 32,
+                // Systematic Structured Top Navigation Bar (Collapse Arrow | Home Screen CNEVOZ Logo | 3 Dots)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(22),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.14),
+                          width: 1.0,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.25),
+                            blurRadius: 16,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
                       ),
-                      tooltip: "Minimize Call",
-                      onPressed: () {
-                        HapticFeedback.lightImpact();
-                        callProvider.setPipActive(true);
-                        Navigator.of(context).pop();
-                      },
-                    ),
-                    const CnevozBrandLogoWidget(isCentered: true),
-                    IconButton(
-                      icon: const Icon(
-                        Icons.more_vert_rounded,
-                        color: Colors.white,
-                        size: 24,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              onTap: () {
+                                HapticFeedback.lightImpact();
+                                callProvider.setPipActive(true);
+                                Navigator.of(context).pop();
+                              },
+                              borderRadius: BorderRadius.circular(20),
+                              child: Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Colors.white.withValues(alpha: 0.10),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.15),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  color: Colors.white,
+                                  size: 26,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const CnevozBrandHeader(
+                            iconSize: 28,
+                            fontSize: 16,
+                            showBadge: true,
+                            showTag: true,
+                            tagText: "VOICE",
+                            brandColor: Colors.white,
+                          ),
+                          Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              onTap: () => _showCallOptionsSheet(context, callProvider, false),
+                              borderRadius: BorderRadius.circular(20),
+                              child: Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Colors.white.withValues(alpha: 0.10),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.15),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.more_vert_rounded,
+                                  color: Colors.white,
+                                  size: 20,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      tooltip: "Options",
-                      onPressed: () => _showCallOptionsSheet(context, callProvider, false),
                     ),
-                  ],
+                  ),
                 ),
 
                 const Spacer(flex: 2),
@@ -567,7 +635,10 @@ class _DirectCallScreenState extends State<DirectCallScreen>
       children: [
         // ── 1. Fullscreen Main Video (Remote or Swapped Local) ─────────────
         Positioned.fill(
-          child: _applyVideoFilter(
+          child: _applyVideoFilterToFeed(
+            filterIndex: !_isSwapped ? callProvider.remoteFilterIndex : _selectedFilterIndex,
+            isBlurOn: !_isSwapped ? callProvider.remoteIsBlurOn : _isBlurOn,
+            isBeautyOn: !_isSwapped ? callProvider.remoteIsBeautyOn : _isBeautyOn,
             child: !_isSwapped
                 ? (hasRemoteVideo
                     ? SafeRTCVideoView(
@@ -593,15 +664,6 @@ class _DirectCallScreenState extends State<DirectCallScreen>
           ),
         ),
 
-        // Blur overlay if blur feature is active
-        if (_isBlurOn)
-          Positioned.fill(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-              child: Container(color: Colors.black.withValues(alpha: 0.15)),
-            ),
-          ),
-
         // Subtle Top & Bottom Vignette for High-Contrast UI Readability
         Positioned.fill(
           child: IgnorePointer(
@@ -623,7 +685,7 @@ class _DirectCallScreenState extends State<DirectCallScreen>
           ),
         ),
 
-        // ── 2. Top Bar (Back Arrow + Name + Status Dot + Duration | CNEVOZ Logo | 3 Dots)
+        // ── 2. Systematic Frosted Glass Header Pod (Back | Name + Status | Home Screen Logo | Options)
         AnimatedPositioned(
           duration: const Duration(milliseconds: 240),
           curve: Curves.easeOutCubic,
@@ -632,78 +694,170 @@ class _DirectCallScreenState extends State<DirectCallScreen>
           right: 0,
           child: SafeArea(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-              child: Row(
-                children: [
-                  // Back Arrow
-                  IconButton(
-                    icon: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 26),
-                    onPressed: () {
-                      HapticFeedback.lightImpact();
-                      callProvider.setPipActive(true);
-                      Navigator.of(context).pop();
-                    },
-                  ),
-                  const SizedBox(width: 4),
-
-                  // Contact Name + Green Status Dot + Duration
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        otherUserName,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.2,
+              padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(22),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.40),
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.14),
+                        width: 1.0,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.35),
+                          blurRadius: 18,
+                          offset: const Offset(0, 4),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: const BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Color(0xFF22C55E), // Online green dot
+                      ],
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        // A. Tactile Circular Back / Minimize Button
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: () {
+                              HapticFeedback.lightImpact();
+                              callProvider.setPipActive(true);
+                              Navigator.of(context).pop();
+                            },
+                            borderRadius: BorderRadius.circular(20),
+                            child: Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.white.withValues(alpha: 0.10),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.15),
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: const Icon(
+                                Icons.arrow_back_rounded,
+                                color: Colors.white,
+                                size: 20,
+                              ),
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          Text(
-                            isConnected
-                                ? callProvider.formatDuration()
-                                : (activeCall.status == DirectCallStatus.ringing
-                                    ? "Ringing..."
-                                    : "Calling..."),
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.85),
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                              letterSpacing: 0.3,
+                        ),
+
+                        const SizedBox(width: 10),
+
+                        // B. Contact Info & Call Status (Expanded so it never overflows or collides)
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                otherUserName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 7,
+                                    height: 7,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: isConnected
+                                          ? const Color(0xFF22C55E)
+                                          : const Color(0xFFEAB308),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: (isConnected
+                                                  ? const Color(0xFF22C55E)
+                                                  : const Color(0xFFEAB308))
+                                              .withValues(alpha: 0.7),
+                                          blurRadius: 6,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Flexible(
+                                    child: Text(
+                                      isConnected
+                                          ? "${callProvider.formatDuration()} • HD"
+                                          : (activeCall.status == DirectCallStatus.ringing
+                                              ? "Ringing..."
+                                              : "Connecting..."),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: Colors.white.withValues(alpha: 0.82),
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w500,
+                                        letterSpacing: 0.2,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        const SizedBox(width: 8),
+
+                        // C. Systematic CNEVOZ Brand Logo from Home Screen
+                        const CnevozBrandHeader(
+                          iconSize: 26,
+                          fontSize: 14,
+                          showBadge: true,
+                          showTag: true,
+                          tagText: "CALL",
+                          brandColor: Colors.white,
+                        ),
+
+                        const SizedBox(width: 6),
+
+                        // D. Tactile Circular 3-Dots Options Menu Button
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: () => _showCallOptionsSheet(context, callProvider, true),
+                            borderRadius: BorderRadius.circular(20),
+                            child: Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.white.withValues(alpha: 0.10),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.15),
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: const Icon(
+                                Icons.more_vert_rounded,
+                                color: Colors.white,
+                                size: 19,
+                              ),
                             ),
                           ),
-                        ],
-                      ),
-                    ],
+                        ),
+                      ],
+                    ),
                   ),
-
-                  const Spacer(),
-
-                  // CNEVOZ Brand Logo
-                  const CnevozBrandLogoWidget(isCentered: false),
-
-                  const SizedBox(width: 6),
-
-                  // 3-dots Menu
-                  IconButton(
-                    icon: const Icon(Icons.more_vert_rounded, color: Colors.white, size: 24),
-                    onPressed: () => _showCallOptionsSheet(context, callProvider, true),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -747,23 +901,28 @@ class _DirectCallScreenState extends State<DirectCallScreen>
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  // PiP Stream (Local or Remote)
-                  !_isSwapped
-                      ? (hasLocalVideo
-                          ? SafeRTCVideoView(
-                              renderer: callProvider.callService.localRenderer,
-                              mirror: callProvider.isFrontCamera,
-                              objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
-                              fallback: _buildVideoAvatarFallback("You", callProvider.currentUser?.photoUrl ?? ''),
-                            )
-                          : _buildVideoAvatarFallback("You", callProvider.currentUser?.photoUrl ?? ''))
-                      : (hasRemoteVideo
-                          ? SafeRTCVideoView(
-                              renderer: callProvider.callService.remoteRenderer,
-                              objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
-                              fallback: _buildVideoAvatarFallback(otherUserName, otherUserPhoto),
-                            )
-                          : _buildVideoAvatarFallback(otherUserName, otherUserPhoto)),
+                  // PiP Stream (Local or Remote with Real-time Filter Sync)
+                  _applyVideoFilterToFeed(
+                    filterIndex: _isSwapped ? callProvider.remoteFilterIndex : _selectedFilterIndex,
+                    isBlurOn: _isSwapped ? callProvider.remoteIsBlurOn : _isBlurOn,
+                    isBeautyOn: _isSwapped ? callProvider.remoteIsBeautyOn : _isBeautyOn,
+                    child: !_isSwapped
+                        ? (hasLocalVideo
+                            ? SafeRTCVideoView(
+                                renderer: callProvider.callService.localRenderer,
+                                mirror: callProvider.isFrontCamera,
+                                objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                                fallback: _buildVideoAvatarFallback("You", callProvider.currentUser?.photoUrl ?? ''),
+                              )
+                            : _buildVideoAvatarFallback("You", callProvider.currentUser?.photoUrl ?? ''))
+                        : (hasRemoteVideo
+                            ? SafeRTCVideoView(
+                                renderer: callProvider.callService.remoteRenderer,
+                                objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                                fallback: _buildVideoAvatarFallback(otherUserName, otherUserPhoto),
+                              )
+                            : _buildVideoAvatarFallback(otherUserName, otherUserPhoto)),
+                  ),
 
                   // Camera Flip Icon on Bottom Right of the PiP Card
                   if (!_isSwapped && isMobile && hasLocalVideo)
@@ -812,8 +971,10 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                 label: "Beauty",
                 isActive: _isBeautyOn,
                 onTap: () {
-                  setState(() => _isBeautyOn = !_isBeautyOn);
-                  _showToast(_isBeautyOn ? "Beauty Glow: ON" : "Beauty Glow: OFF");
+                  final next = !_isBeautyOn;
+                  setState(() => _isBeautyOn = next);
+                  callProvider.setFilterState(isBeautyOn: next);
+                  _showToast(next ? "Beauty Glow: ON" : "Beauty Glow: OFF");
                 },
               ),
               const SizedBox(height: 18),
@@ -824,8 +985,10 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                 label: "Blur",
                 isActive: _isBlurOn,
                 onTap: () {
-                  setState(() => _isBlurOn = !_isBlurOn);
-                  _showToast(_isBlurOn ? "Background Blur: ON" : "Background Blur: OFF");
+                  final next = !_isBlurOn;
+                  setState(() => _isBlurOn = next);
+                  callProvider.setFilterState(isBlurOn: next);
+                  _showToast(next ? "Background Blur: ON" : "Background Blur: OFF");
                 },
               ),
               const SizedBox(height: 18),
@@ -1240,6 +1403,7 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                       setState(() {
                         _selectedFilterIndex = index;
                       });
+                      context.read<DirectCallProvider>().setFilterState(filterIndex: index);
                       _showToast("Filter applied: ${f['name']}");
                     },
                     borderRadius: BorderRadius.circular(16),
@@ -1275,12 +1439,17 @@ class _DirectCallScreenState extends State<DirectCallScreen>
     );
   }
 
-  /// Apply Real-Time Color Filters & Beauty Filter Overlays to Video
-  Widget _applyVideoFilter({required Widget child}) {
+  /// Apply Real-Time Color Filters, Beauty Overlay & Background Blur to a Video Feed
+  Widget _applyVideoFilterToFeed({
+    required Widget child,
+    required int filterIndex,
+    required bool isBlurOn,
+    required bool isBeautyOn,
+  }) {
     Widget filtered = child;
 
-    // Apply color matrices
-    if (_selectedFilterIndex == 1) {
+    // 1. Color Matrix Filters
+    if (filterIndex == 1) {
       // Warm Glow
       filtered = ColorFiltered(
         colorFilter: const ColorFilter.matrix(<double>[
@@ -1291,7 +1460,7 @@ class _DirectCallScreenState extends State<DirectCallScreen>
         ]),
         child: filtered,
       );
-    } else if (_selectedFilterIndex == 2) {
+    } else if (filterIndex == 2) {
       // Cool Breeze
       filtered = ColorFiltered(
         colorFilter: const ColorFilter.matrix(<double>[
@@ -1302,7 +1471,7 @@ class _DirectCallScreenState extends State<DirectCallScreen>
         ]),
         child: filtered,
       );
-    } else if (_selectedFilterIndex == 3) {
+    } else if (filterIndex == 3) {
       // Golden Hour
       filtered = ColorFiltered(
         colorFilter: const ColorFilter.matrix(<double>[
@@ -1313,7 +1482,7 @@ class _DirectCallScreenState extends State<DirectCallScreen>
         ]),
         child: filtered,
       );
-    } else if (_selectedFilterIndex == 4) {
+    } else if (filterIndex == 4) {
       // Noir B&W
       filtered = ColorFiltered(
         colorFilter: const ColorFilter.matrix(<double>[
@@ -1324,7 +1493,7 @@ class _DirectCallScreenState extends State<DirectCallScreen>
         ]),
         child: filtered,
       );
-    } else if (_selectedFilterIndex == 5) {
+    } else if (filterIndex == 5) {
       // Vivid
       filtered = ColorFiltered(
         colorFilter: const ColorFilter.matrix(<double>[
@@ -1337,7 +1506,8 @@ class _DirectCallScreenState extends State<DirectCallScreen>
       );
     }
 
-    if (_isBeautyOn) {
+    // 2. Beauty Filter Overlay (Soft Warm Radiance Glow)
+    if (isBeautyOn) {
       filtered = Stack(
         fit: StackFit.expand,
         children: [
@@ -1348,13 +1518,21 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                 center: Alignment.center,
                 radius: 1.1,
                 colors: [
-                  const Color(0xFFFFE0B2).withValues(alpha: 0.12),
+                  const Color(0xFFFFE0B2).withValues(alpha: 0.14),
                   Colors.transparent,
                 ],
               ),
             ),
           ),
         ],
+      );
+    }
+
+    // 3. Background / Camera Blur Filter
+    if (isBlurOn) {
+      filtered = ImageFiltered(
+        imageFilter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+        child: filtered,
       );
     }
 
@@ -1759,67 +1937,27 @@ class _DirectCallScreenState extends State<DirectCallScreen>
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
-// 3. CNEVOZ BRAND LOGO WIDGET (Exact Monogram + Serif Gold Wordmark)
+// 3. CNEVOZ BRAND LOGO WIDGET (Systematic Home Screen CnevozBrandHeader)
 // ═════════════════════════════════════════════════════════════════════════════
 class CnevozBrandLogoWidget extends StatelessWidget {
   final bool isCentered;
+  final String tagText;
 
   const CnevozBrandLogoWidget({
     super.key,
     this.isCentered = false,
+    this.tagText = "CALL",
   });
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        // Stylized Monogram Emblem
-        Container(
-          width: 26,
-          height: 26,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: const Color(0xFFD4A574),
-              width: 1.4,
-            ),
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                Color(0xFFE2B788),
-                Color(0xFF9E6E45),
-              ],
-            ),
-          ),
-          child: Center(
-            child: Image.asset(
-              'assets/images/app_logo.png',
-              width: 18,
-              height: 18,
-              errorBuilder: (_, _, _) => const Icon(
-                Icons.play_arrow_rounded,
-                color: Colors.white,
-                size: 15,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 8),
-
-        // Brand Typography
-        const Text(
-          "C N E V O Z",
-          style: TextStyle(
-            color: Color(0xFFD4A574), // Metallic champagne gold
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 3.5,
-          ),
-        ),
-      ],
+    return CnevozBrandHeader(
+      iconSize: isCentered ? 28 : 24,
+      fontSize: isCentered ? 16 : 14,
+      showBadge: true,
+      showTag: true,
+      tagText: tagText,
+      brandColor: Colors.white,
     );
   }
 }

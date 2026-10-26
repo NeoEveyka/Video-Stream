@@ -20,6 +20,8 @@ import 'study_course_service.dart';
 import 'hd_movies_service.dart';
 import '../models/hd_media_model.dart';
 import '../views/hd_movies/widgets/hd_episode_quality_sheet.dart';
+import 'framextv_service.dart';
+import '../models/framextv_model.dart';
 
 /// Central Core Service for Dynamic Community Plugins & Extensible Git Repositories
 class PluginService {
@@ -90,11 +92,35 @@ class PluginService {
         await prefs.setBool(_initialSetupKey, true);
       }
 
+      // 3b. GUARANTEE: Core default plugins (FrameXTV & HDHub4u) are ALWAYS installed & enabled
+      bool coreNeedsSave = false;
+      final hdhubIdx = _installedPlugins.indexWhere((p) => p.id == 'in.stream.hdhub4u' || p.isHdhub);
+      if (hdhubIdx == -1) {
+        _installedPlugins.insert(0, hdhub4uOfficialPlugin.copyWith(isInstalled: true, isEnabled: true));
+        coreNeedsSave = true;
+      } else if (!_installedPlugins[hdhubIdx].isInstalled || !_installedPlugins[hdhubIdx].isEnabled) {
+        _installedPlugins[hdhubIdx] = _installedPlugins[hdhubIdx].copyWith(isInstalled: true, isEnabled: true);
+        coreNeedsSave = true;
+      }
+
+      final framexIdx = _installedPlugins.indexWhere((p) => p.id == 'in.stream.framextv' || p.isFrameXTV);
+      if (framexIdx == -1) {
+        _installedPlugins.insert(0, framextvOfficialPlugin.copyWith(isInstalled: true, isEnabled: true));
+        coreNeedsSave = true;
+      } else if (!_installedPlugins[framexIdx].isInstalled || !_installedPlugins[framexIdx].isEnabled) {
+        _installedPlugins[framexIdx] = _installedPlugins[framexIdx].copyWith(isInstalled: true, isEnabled: true);
+        coreNeedsSave = true;
+      }
+
+      if (coreNeedsSave) {
+        await _saveInstalledPlugins();
+      }
+
       // 4. Load local admin cached flags
       final savedVerified = prefs.getStringList(_adminVerifiedKey);
-      _verifiedPluginIds.addAll(savedVerified ?? ['in.stream.hdhub4u', 'in.stream.livetv.india', 'com.community.dailymotion', 'org.community.archiveorg']);
+      _verifiedPluginIds.addAll(savedVerified ?? ['in.stream.hdhub4u', 'in.stream.livetv.india', 'in.stream.framextv', 'com.community.dailymotion', 'org.community.archiveorg']);
       final savedFeatured = prefs.getStringList(_adminFeaturedKey);
-      _featuredPluginIds.addAll(savedFeatured ?? ['in.stream.hdhub4u', 'in.stream.livetv.india']);
+      _featuredPluginIds.addAll(savedFeatured ?? ['in.stream.hdhub4u', 'in.stream.framextv', 'in.stream.livetv.india']);
       final savedBlacklisted = prefs.getStringList(_adminBlacklistedKey);
       if (savedBlacklisted != null) _blacklistedPluginIds.addAll(savedBlacklisted);
 
@@ -108,41 +134,48 @@ class PluginService {
     }
   }
 
+  static const PluginModel hdhub4uOfficialPlugin = PluginModel(
+    id: 'in.stream.hdhub4u',
+    name: 'HDHub4u Movies & Series',
+    version: '1.0.2',
+    description: 'Streams latest Bollywood, Hollywood & South Hindi Dubbed movies & web series.',
+    author: 'Stream Community',
+    type: PluginType.moviesScraper,
+    iconUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/assets/hdhub.png',
+    downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/hdhub4u_provider.json',
+    sourceUrl: 'https://github.com/NeoEveyka/HeyEV-Plugins',
+    supportedDomains: ['hdhub4u.tv', 'hdhub4u.bi', 'hdhub4u.ms', 'hdhub4u.mom', 'hubcloud.club'],
+    isEnabled: true,
+    isInstalled: true,
+    isVerified: true,
+    isFeatured: true,
+    config: {
+      'fallbackMirrors': [
+        'https://new1.hdhub4u.free',
+        'https://new6.hdhub4u.cl',
+        'https://hdhub4u.bi',
+        'https://hdhub4u.tv',
+        'https://hdhub4u.mom',
+        'https://hdhub4u.ms',
+        'https://4khdhub.one',
+      ],
+      'categories': [
+        'All',
+        'Bollywood',
+        'Hollywood',
+        'Web Series',
+        'Hindi Dubbed',
+        '4K UHD',
+        'South Hindi',
+      ],
+    },
+  );
+
   void _seedDefaultPlugins() {
     _installedPlugins.addAll([
-      const PluginModel(
-        id: 'in.stream.hdhub4u',
-        name: 'HDHub4u Movies & Series',
-        version: '1.0.2',
-        description: 'Streams latest Bollywood, Hollywood & South Hindi Dubbed movies & web series.',
-        author: 'Stream Community',
-        type: PluginType.moviesScraper,
-        iconUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/assets/hdhub.png',
-        downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/hdhub4u_provider.json',
-        sourceUrl: 'https://github.com/NeoEveyka/HeyEV-Plugins',
-        supportedDomains: ['hdhub4u.tv', 'hdhub4u.bi', 'hdhub4u.ms', 'hdhub4u.mom', 'hubcloud.club'],
-        isEnabled: true,
+      hdhub4uOfficialPlugin.copyWith(
         isInstalled: true,
-        config: {
-          'fallbackMirrors': [
-            'https://new1.hdhub4u.free',
-            'https://new6.hdhub4u.cl',
-            'https://hdhub4u.bi',
-            'https://hdhub4u.tv',
-            'https://hdhub4u.mom',
-            'https://hdhub4u.ms',
-            'https://4khdhub.one',
-          ],
-          'categories': [
-            'All',
-            'Bollywood',
-            'Hollywood',
-            'Web Series',
-            'Hindi Dubbed',
-            '4K UHD',
-            'South Hindi',
-          ],
-        },
+        isEnabled: true,
       ),
       const PluginModel(
         id: 'in.stream.livetv.india',
@@ -206,6 +239,10 @@ class PluginService {
           'thumbnailTemplate': 'https://archive.org/services/img/{id}',
         },
       ),
+      framextvOfficialPlugin.copyWith(
+        isInstalled: true,
+        isEnabled: true,
+      ),
     ]);
   }
 
@@ -233,6 +270,9 @@ class PluginService {
     isInstalled: false,
     config: {
       'baseUrl': 'https://hotpic2.cc',
+      'category': '18+ Adult',
+      'is18Plus': true,
+      'isAdult': true,
       'catalogEndpoint': 'https://hotpic2.cc/nsfw/{page}',
       'searchEndpoint': 'https://hotpic2.cc/search/{query}/{page}',
       'categories': [
@@ -324,6 +364,40 @@ class PluginService {
     },
   );
 
+  static const PluginModel framextvOfficialPlugin = PluginModel(
+    id: 'in.stream.framextv',
+    name: 'FrameXTV HD Cinema',
+    version: '1.0.0',
+    description: 'Stream latest Hollywood, Bollywood, TV Series & Anime for free with FrameXTV embed player.',
+    author: 'FrameXTV Community',
+    type: PluginType.moviesScraper,
+    iconUrl: 'https://framextv.xyz/favicon.svg',
+    downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/framextv_provider.json',
+    sourceUrl: 'https://framextv.cc',
+    supportedDomains: [
+      'framextv.cc',
+      'framextv.xyz',
+      'framextv.org',
+      'framextv.tech',
+    ],
+    isEnabled: true,
+    isInstalled: false,
+    isVerified: true,
+    isFeatured: true,
+    config: {
+      'baseUrl': 'https://framextv.cc',
+      'categories': [
+        'Trending',
+        'Movies',
+        'TV Series',
+        'Anime',
+        'Hindi Dubbed',
+        'Action',
+        'Sci-Fi',
+      ],
+    },
+  );
+
   static const PluginModel kamababaOfficialPlugin = PluginModel(
     id: 'com.community.kamababa',
     name: 'KamaBaba Desi Streams & MMS',
@@ -342,6 +416,9 @@ class PluginService {
     isInstalled: false,
     config: {
       'baseUrl': 'https://www.mykamababa.com',
+      'category': '18+ Adult',
+      'is18Plus': true,
+      'isAdult': true,
       'catalogEndpoint': 'https://www.mykamababa.com/page/{page}/?filter={filter}',
       'searchEndpoint': 'https://www.mykamababa.com/page/{page}/?s={query}',
       'categories': [
@@ -559,6 +636,17 @@ class PluginService {
       final isInst = installedIndex != -1;
       final installed = isInst ? _installedPlugins[installedIndex] : null;
       map['in.stream.gaiaflix'] = gaiaflixOfficialPlugin.copyWith(
+        isInstalled: isInst,
+        isEnabled: installed?.isEnabled ?? true,
+      );
+    }
+
+    // Ensure official FrameXTV plugin is always present in catalog/store
+    if (!map.containsKey('in.stream.framextv')) {
+      final installedIndex = _installedPlugins.indexWhere((ip) => ip.id == 'in.stream.framextv' || ip.isFrameXTV);
+      final isInst = installedIndex != -1;
+      final installed = isInst ? _installedPlugins[installedIndex] : null;
+      map['in.stream.framextv'] = framextvOfficialPlugin.copyWith(
         isInstalled: isInst,
         isEnabled: installed?.isEnabled ?? true,
       );
@@ -1034,6 +1122,39 @@ class PluginService {
       return items;
     }
 
+    // 1c. FrameXTV HD Cinema Scraper Engine
+    if (plugin.isFrameXTV || plugin.id == 'in.stream.framextv') {
+      try {
+        List<FrameXTVItem> fxItems = [];
+        final cat = category.toLowerCase();
+        if (cat == 'tv series' || cat == 'series') {
+          fxItems = await FrameXTVService.instance.fetchTrendingSeries(page: page);
+        } else if (cat == 'movies') {
+          fxItems = await FrameXTVService.instance.fetchTrendingMovies(page: page);
+        } else if (cat == 'anime') {
+          fxItems = await FrameXTVService.instance.fetchAnime(page: page);
+        } else {
+          fxItems = await FrameXTVService.instance.fetchTrending(page: page);
+        }
+        for (final m in fxItems) {
+          items.add(PluginMediaItem(
+            id: 'framextv_${m.id}',
+            pluginId: plugin.id,
+            title: m.title,
+            originalUrl: m.embedUrl,
+            streamUrl: m.embedUrl,
+            thumbnailUrl: m.posterUrl.isNotEmpty ? m.posterUrl : m.backdropUrl,
+            description: "${m.isTv ? 'TV Series' : 'Movie'} • ${m.ratingFormatted} ★ • ${m.year}",
+            category: m.isTv ? 'TV Series' : 'Movies',
+            extra: {'frameXTVItem': m.toJson()},
+          ));
+        }
+      } catch (e) {
+        debugPrint("FrameXTV plugin catalog fetch error: $e");
+      }
+      return items;
+    }
+
     // 2. Internet Archive Catalog Engine
     if (plugin.id == 'org.community.archiveorg') {
       try {
@@ -1359,6 +1480,29 @@ class PluginService {
         }
       } catch (e) {
         debugPrint("HDHub4u plugin search error: $e");
+      }
+      return items;
+    }
+
+    // 1c. FrameXTV Search Engine
+    if (plugin.isFrameXTV || plugin.id == 'in.stream.framextv') {
+      try {
+        final searchResults = await FrameXTVService.instance.search(query: cleanQ, page: page);
+        for (final m in searchResults) {
+          items.add(PluginMediaItem(
+            id: 'framextv_${m.id}',
+            pluginId: plugin.id,
+            title: m.title,
+            originalUrl: m.embedUrl,
+            streamUrl: m.embedUrl,
+            thumbnailUrl: m.posterUrl.isNotEmpty ? m.posterUrl : m.backdropUrl,
+            description: "${m.isTv ? 'TV Series' : 'Movie'} • ${m.ratingFormatted} ★ • ${m.year}",
+            category: m.isTv ? 'TV Series' : 'Movies',
+            extra: {'frameXTVItem': m.toJson()},
+          ));
+        }
+      } catch (e) {
+        debugPrint("FrameXTV plugin search error: $e");
       }
       return items;
     }

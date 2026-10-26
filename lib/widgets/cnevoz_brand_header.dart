@@ -121,7 +121,7 @@ class CnevozLogoIcon extends StatelessWidget {
       );
     }
 
-    final double badgeRadius = (size * 0.28).clamp(8.0, 14.0);
+    final double badgeRadius = (size * 0.28).clamp(8.0, 32.0);
     final double innerSize = size * 0.58;
 
     return Container(

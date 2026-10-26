@@ -14,6 +14,7 @@ class ExtractionResult {
   final Map<String, String>? headers;
   final bool needsProxy;
   final List<VegaSeason>? seasons;
+  final List<ExtractedAudioTrack>? audioTracks;
 
   ExtractionResult({
     required this.success,
@@ -29,6 +30,7 @@ class ExtractionResult {
     this.headers,
     this.needsProxy = false,
     this.seasons,
+    this.audioTracks,
   });
 
   ExtractionResult copyWith({
@@ -45,6 +47,7 @@ class ExtractionResult {
     Map<String, String>? headers,
     bool? needsProxy,
     List<VegaSeason>? seasons,
+    List<ExtractedAudioTrack>? audioTracks,
   }) {
     return ExtractionResult(
       success: success ?? this.success,
@@ -60,6 +63,7 @@ class ExtractionResult {
       headers: headers ?? this.headers,
       needsProxy: needsProxy ?? this.needsProxy,
       seasons: seasons ?? this.seasons,
+      audioTracks: audioTracks ?? this.audioTracks,
     );
   }
 
@@ -68,4 +72,30 @@ class ExtractionResult {
   bool get hasQualities => qualities != null && qualities!.isNotEmpty;
   bool get hasSubtitles => subtitles != null && subtitles!.isNotEmpty;
   bool get hasSeasons => seasons != null && seasons!.isNotEmpty;
+  bool get hasAudioTracks => audioTracks != null && audioTracks!.isNotEmpty;
 }
+
+class ExtractedAudioTrack {
+  final String label;
+  final String language;
+  final String url;
+  final String? trackId;
+  final bool isDefault;
+
+  const ExtractedAudioTrack({
+    required this.label,
+    required this.language,
+    required this.url,
+    this.trackId,
+    this.isDefault = false,
+  });
+
+  factory ExtractedAudioTrack.fromJson(Map<String, dynamic> json) => ExtractedAudioTrack(
+        label: json['label']?.toString() ?? '',
+        language: json['language']?.toString() ?? '',
+        url: json['url']?.toString() ?? '',
+        trackId: json['track_id']?.toString(),
+        isDefault: json['default'] == true,
+      );
+}
+

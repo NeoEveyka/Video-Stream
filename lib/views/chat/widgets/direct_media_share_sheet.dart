@@ -302,7 +302,7 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
     Clipboard.setData(ClipboardData(text: smartUrl));
     InAppNotification.show(
       context,
-      title: "HeyEV Link Copied 📋",
+      title: "CNEVOZ Link Copied 📋",
       message: "Direct App Play link copied to clipboard.",
       type: NotificationType.success,
     );

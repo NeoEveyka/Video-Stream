@@ -59,6 +59,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
     super.initState();
     _screens = [
       HomeFeedScreen(
+        key: HomeFeedScreen.globalKey,
         onSelectTab: (index) {
           setState(() {
             _currentIndex = index;
@@ -231,7 +232,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
         userName: userName,
         userAvatar: userAvatar,
         title: title,
-        description: "Shared via HeyEV share sheet.",
+        description: "Shared via CNEVOZ share sheet.",
         originalUrl: url,
         extractedMp4Url: extractedUrl,
         thumbnailUrl: thumbnailUrl,
@@ -725,6 +726,9 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: () {
+          if (index == 0 && _currentIndex == 0) {
+            HomeFeedScreen.scrollToTop();
+          }
           setState(() => _currentIndex = index);
         },
         child: AnimatedContainer(
@@ -1220,6 +1224,14 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
     return GestureDetector(
       onTap: () {
         HapticFeedback.selectionClick();
+        if (index == 0) {
+          if (_currentIndex == 0) {
+            HomeFeedScreen.scrollToTop();
+          } else {
+            setState(() => _currentIndex = 0);
+          }
+          return;
+        }
         setState(() => _currentIndex = index);
       },
       behavior: HitTestBehavior.opaque,

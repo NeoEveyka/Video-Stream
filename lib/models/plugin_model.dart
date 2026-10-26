@@ -1,7 +1,7 @@
 import '../models/link_model.dart';
 import '../services/watch_history_service.dart';
 
-/// Supported types of plugins in HeyEV / Stream ecosystem
+/// Supported types of plugins in CNEVOZ / Stream ecosystem
 enum PluginType {
   websiteScraper,
   videoExtractor,
@@ -108,11 +108,40 @@ class PluginModel {
   bool get isHotPic => id == 'com.community.hotpic' || id.contains('hotpic');
   bool get isVegaMovies => id == 'in.stream.vegamovies' || id.contains('vegamovie');
   bool get isGaiaFlix => id == 'in.stream.gaiaflix' || id.contains('gaiaflix');
+  bool get isFrameXTV => id == 'in.stream.framextv' || id.contains('framextv');
   bool get isKamaBaba => id == 'com.community.kamababa' || id.contains('kamababa');
   bool get isPWStudy => id == 'in.stream.pwstudy' || id.contains('pwstudy') || id.contains('pw_study');
   bool get isHdhub => id == 'in.stream.hdhub4u' || id.contains('hdhub');
   bool get isArchiveOrg => id == 'org.community.archiveorg' || id.contains('archive');
   bool get isDailyMotion => id == 'com.community.dailymotion' || id.contains('dailymotion');
+
+  /// Indicates if this plugin serves 18+ / Adult NSFW content
+  bool get is18Plus =>
+      isHotPic ||
+      isKamaBaba ||
+      config['isAdult'] == true ||
+      config['is18Plus'] == true ||
+      name.toLowerCase().contains('18+') ||
+      name.toLowerCase().contains('adult');
+
+  /// Indicates if this plugin is a movies & web series scraper/provider
+  bool get isMoviesScraper =>
+      type == PluginType.moviesScraper ||
+      isVegaMovies ||
+      isGaiaFlix ||
+      isFrameXTV ||
+      isHdhub;
+
+  /// High-level unified category group for tabs and section displays
+  String get categoryGroup {
+    if (is18Plus) return '18+ Adult';
+    if (isPWStudy) return 'Study';
+    if (isMoviesScraper) return 'Movies & Series';
+    if (isIptv) return 'Live TV';
+    if (isExtractor) return 'Extractors';
+    if (isArchiveOrg || isScraper) return 'Scrapers';
+    return 'Community';
+  }
 
   /// User-friendly compact display name for category tabs & badges
   String get cleanDisplayName {
@@ -120,6 +149,7 @@ class PluginModel {
     if (isIptv) return 'Live TV';
     if (isVegaMovies) return 'VegaMovies';
     if (isGaiaFlix) return 'GaiaFlix';
+    if (isFrameXTV) return 'FrameXTV';
     if (isHotPic) return 'HotPic';
     if (isKamaBaba) return 'KamaBaba';
     if (isPWStudy) return 'PW Study';

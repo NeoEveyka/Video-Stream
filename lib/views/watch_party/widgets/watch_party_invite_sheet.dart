@@ -65,7 +65,7 @@ class _WatchPartyInviteSheetState extends State<WatchPartyInviteSheet> {
     final link = _buildInvitationUrl();
     final title = widget.room.videoTitle.isNotEmpty ? widget.room.videoTitle : 'Live Watch Party';
 
-    return "🍿 Join my Watch Party on HeyEV!\n"
+    return "🍿 Join my Watch Party on CNEVOZ!\n"
         "🎬 Watching: $title\n"
         "🔑 Room Code: #${widget.room.roomCode}\n"
         "⚡ Tap to join directly in app:\n$link";

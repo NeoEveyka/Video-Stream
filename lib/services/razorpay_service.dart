@@ -192,11 +192,11 @@ class RazorpayService {
       final options = {
         'key': config.keyId.trim(),
         'amount': amountInPaise,
-        'name': 'HeyEV',
+        'name': 'CNEVOZ',
         'description': description,
         'prefill': {
           'contact': '',
-          'email': userEmail.isNotEmpty ? userEmail : 'customer@heyev.app',
+          'email': userEmail.isNotEmpty ? userEmail : 'customer@cnevoz.app',
         },
         'external': {
           'wallets': ['paytm']

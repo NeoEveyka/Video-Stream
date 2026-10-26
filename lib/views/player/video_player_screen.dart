@@ -37,6 +37,9 @@ import '../../services/study_key_service.dart';
 import '../../services/hd_movies_service.dart';
 import '../../services/kamababa_service.dart';
 import '../../services/hotpic_service.dart';
+import '../../services/framextv_stream_extractor.dart';
+import '../../services/framextv_service.dart';
+import '../../models/framextv_model.dart';
 import '../../providers/in_app_mini_player_provider.dart';
 import '../../providers/watch_party_provider.dart';
 import '../../providers/hd_movies_provider.dart';
@@ -61,6 +64,9 @@ class VideoPlayerScreen extends StatefulWidget {
   final bool isTempPlayback;
   final HdMediaItem? hdMediaItem;
   final HdEpisodeItem? currentHdEpisode;
+  final FrameXTVItem? frameXtvItem;
+  final List<FrameXTVEpisode>? frameXtvEpisodes;
+  final int? initialSeason;
   final Map<String, String>? initialQualities;
   final Map<String, String>? initialSubtitles;
 
@@ -77,6 +83,9 @@ class VideoPlayerScreen extends StatefulWidget {
     this.isTempPlayback = false,
     this.hdMediaItem,
     this.currentHdEpisode,
+    this.frameXtvItem,
+    this.frameXtvEpisodes,
+    this.initialSeason,
     this.initialQualities,
     this.initialSubtitles,
     this.existingVideoPlayerController,
@@ -93,6 +102,9 @@ class VideoPlayerScreen extends StatefulWidget {
     bool isTempPlayback = false,
     HdMediaItem? hdMediaItem,
     HdEpisodeItem? currentHdEpisode,
+    FrameXTVItem? frameXtvItem,
+    List<FrameXTVEpisode>? frameXtvEpisodes,
+    int? initialSeason,
     Map<String, String>? initialQualities,
     Map<String, String>? initialSubtitles,
     VideoPlayerController? existingVideoPlayerController,
@@ -108,6 +120,9 @@ class VideoPlayerScreen extends StatefulWidget {
         isTempPlayback: isTempPlayback,
         hdMediaItem: hdMediaItem,
         currentHdEpisode: currentHdEpisode,
+        frameXtvItem: frameXtvItem,
+        frameXtvEpisodes: frameXtvEpisodes,
+        initialSeason: initialSeason,
         initialQualities: initialQualities,
         initialSubtitles: initialSubtitles,
         existingVideoPlayerController: existingVideoPlayerController,
@@ -189,7 +204,18 @@ class VideoPlayerScreen extends StatefulWidget {
         lower.contains('/gaiaflix-hls') ||
         lower.contains('rousav.tech') ||
         lower.contains('/api/proxy?url=') ||
-        lower.contains('/proxy?url=')) {
+        lower.contains('/proxy?url=') ||
+        lower.contains('dragonballzfans.xyz') ||
+        lower.contains('workers.dev') ||
+        lower.contains('fcxmb.com') ||
+        lower.contains('films365.org') ||
+        lower.contains('vdrk.site') ||
+        lower.contains('proxy?data=') ||
+        lower.contains('api.framextv.xyz') ||
+        lower.contains('framextv.cc') ||
+        lower.contains('framextv.xyz') ||
+        lower.contains('framextv.tech') ||
+        lower.contains('framextv.pro')) {
       return true;
     }
     final pathOnly = lower.split('?').first.split('#').first;
@@ -284,6 +310,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   String? _errorMessage;
   Duration _lastKnownPosition = Duration.zero;
   String? _lastSyncedDurationForLinkId;
+  Duration? _lastSyncedRawDuration;
+  _SubtitleCue? _lastActiveCue;
+  bool? _lastWakelockState;
+  bool? _lastPipEnabledState;
+  bool? _lastPipIsPlayingState;
   double _lastKnownAspectRatio = 16 / 9;
 
   // Video Quality Selection
@@ -295,6 +326,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   String _selectedSubtitle = "Off";
   List<_SubtitleCue> _loadedSubtitleCues = [];
   String _activeSubtitleText = "";
+
+  // FrameXTV Multi-Server Engine
+  String? _frameXtvActiveServer;
+  final ValueNotifier<String?> _frameXtvActiveServerNotifier = ValueNotifier<String?>(null);
+  bool _isSwitchingServer = false;
+  FrameXTVItem? _frameXtvItem;
+  List<FrameXTVEpisode> _frameXtvEpisodes = [];
+  int _frameXtvSelectedSeason = 1;
+  bool _isFetchingFrameXTVEpisodes = false;
+  List<LinkModel> _frameXtvFetchedRecs = [];
+  bool _isFetchingFrameXTVRecs = false;
+  String _lastFrameXTVRecVideoId = '';
 
   // HD Media & Series Context
   HdMediaItem? _currentHdMediaItem;
@@ -384,6 +427,250 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     // 3. Ensure catalog is loaded for recommendations
     if (hdProvider.catalog.isEmpty) {
       hdProvider.loadCatalog();
+    }
+  }
+
+  int? _extractFrameXTVTmdbId() {
+    if (_frameXtvItem != null && _frameXtvItem!.id > 0) return _frameXtvItem!.id;
+    final idMatch = RegExp(r'framextv_(\d+)').firstMatch(_currentLink.id);
+    if (idMatch != null) return int.tryParse(idMatch.group(1)!);
+    final urlMatch = RegExp(r'/(?:movie|tv)/(\d+)').firstMatch(_currentLink.originalUrl);
+    if (urlMatch != null) return int.tryParse(urlMatch.group(1)!);
+    return null;
+  }
+
+  bool get _isFrameXTVSeries {
+    if (!_isFrameXTVMedia) return false;
+    if (_frameXtvItem != null) return _frameXtvItem!.isTv;
+    if (_currentLink.category.toLowerCase().contains('series')) return true;
+    final idMatch = RegExp(r'framextv_(\d+)_(\d+)_(\d+)').firstMatch(_currentLink.id);
+    return idMatch != null;
+  }
+
+  int get _currentFrameXTVEpisodeNumber {
+    final idMatch = RegExp(r'framextv_(\d+)_(\d+)_(\d+)').firstMatch(_currentLink.id);
+    if (idMatch != null && idMatch.group(3) != null) return int.tryParse(idMatch.group(3)!) ?? 1;
+    final epMatch = RegExp(r'E(\d+)').firstMatch(_currentLink.title);
+    if (epMatch != null) return int.tryParse(epMatch.group(1)!) ?? 1;
+    return 1;
+  }
+
+  Future<void> _initFrameXTVContext() async {
+    if (!_isFrameXTVMedia) return;
+
+    final idMatch = RegExp(r'framextv_(\d+)(?:_(\d+)_(\d+))?').firstMatch(_currentLink.id);
+    if (idMatch != null && idMatch.group(2) != null) {
+      _frameXtvSelectedSeason = int.tryParse(idMatch.group(2)!) ?? _frameXtvSelectedSeason;
+    }
+
+    final tmdbId = _extractFrameXTVTmdbId();
+    if (tmdbId == null) return;
+
+    final isTv = _currentLink.category.toLowerCase().contains('series') || (_frameXtvItem?.isTv ?? false);
+
+    if (_frameXtvItem == null) {
+      try {
+        final details = await FrameXTVService.instance.fetchItemDetails(
+          id: tmdbId,
+          mediaType: isTv ? 'tv' : 'movie',
+        );
+        if (mounted && details != null) {
+          setState(() {
+            _frameXtvItem = details;
+          });
+          if (details.isTv && _frameXtvEpisodes.isEmpty) {
+            _fetchFrameXTVEpisodes(_frameXtvSelectedSeason);
+          }
+        }
+      } catch (e) {
+        debugPrint("FrameXTV player init details error: $e");
+      }
+    } else if (_frameXtvItem!.isTv && _frameXtvEpisodes.isEmpty) {
+      _fetchFrameXTVEpisodes(_frameXtvSelectedSeason);
+    }
+  }
+
+  Future<void> _fetchFrameXTVEpisodes(int season) async {
+    if (_isFetchingFrameXTVEpisodes) return;
+    final tmdbId = _extractFrameXTVTmdbId();
+    if (tmdbId == null) return;
+
+    setState(() => _isFetchingFrameXTVEpisodes = true);
+    try {
+      final eps = await FrameXTVService.instance.fetchSeasonEpisodes(
+        tvId: tmdbId,
+        seasonNumber: season,
+      );
+      if (mounted) {
+        setState(() {
+          _frameXtvEpisodes = eps;
+          _frameXtvSelectedSeason = season;
+          _isFetchingFrameXTVEpisodes = false;
+        });
+      }
+    } catch (e) {
+      debugPrint("FrameXTV fetch episodes error: $e");
+      if (mounted) setState(() => _isFetchingFrameXTVEpisodes = false);
+    }
+  }
+
+  void _switchFrameXTVSeason(int season) {
+    if (_frameXtvSelectedSeason == season && _frameXtvEpisodes.isNotEmpty) return;
+    _fetchFrameXTVEpisodes(season);
+  }
+
+  Future<void> _playFrameXTVEpisode(FrameXTVEpisode episode) async {
+    final tmdbId = _extractFrameXTVTmdbId();
+    if (tmdbId == null) return;
+
+    HapticFeedback.mediumImpact();
+    _cancelCountdown();
+    _pausePlayerImmediately();
+
+    final s = episode.seasonNumber;
+    final ep = episode.episodeNumber;
+    final baseTitle = _frameXtvItem?.title ?? _currentLink.title.split(' S0').first.split(' S1').first.split(' S2').first;
+    final epSuffix = " S${s.toString().padLeft(2, '0')}E${ep.toString().padLeft(2, '0')}${episode.name.isNotEmpty ? ' - ${episode.name}' : ''}";
+
+    _showInPlayerToast("Connecting to Season $s Episode $ep...");
+
+    setState(() {
+      _isInitializing = true;
+      _statusMessage = "⚡ Connecting to Season $s Episode $ep...";
+    });
+
+    try {
+      final activeServer = FrameXTVStreamExtractor.servers.firstWhere(
+        (srv) => srv.name == _frameXtvActiveServer,
+        orElse: () => FrameXTVStreamExtractor.defaultServer,
+      );
+      final res = await FrameXTVStreamExtractor.instance.resolveStream(
+        serverId: activeServer.id,
+        mediaType: 'tv',
+        tmdbId: tmdbId,
+        season: s,
+        episode: ep,
+      );
+
+      if (!mounted) return;
+
+      if (res.isDirectMedia && res.url.isNotEmpty) {
+        final auth = context.read<AuthProvider>();
+        final uid = auth.isAuthenticated ? auth.userModel.uid : 'guest';
+        final uName = auth.isAuthenticated ? auth.userModel.displayName : 'Guest User';
+        final uAvatar = auth.isAuthenticated ? auth.userModel.photoUrl : '';
+
+        final newLink = LinkModel(
+          id: 'framextv_${tmdbId}_${s}_$ep',
+          userId: uid,
+          userName: uName,
+          userAvatar: uAvatar,
+          title: "$baseTitle$epSuffix",
+          description: episode.overview.isNotEmpty ? episode.overview : (_frameXtvItem?.overview ?? ''),
+          originalUrl: res.url,
+          extractedMp4Url: res.url,
+          thumbnailUrl: episode.stillUrl.isNotEmpty ? episode.stillUrl : (_frameXtvItem?.posterUrl ?? _currentLink.thumbnailUrl),
+          category: 'Series',
+          createdAt: DateTime.now(),
+        );
+
+        WatchHistoryService.record(newLink.id, link: newLink);
+
+        _playbackSessionId = 'vps_${newLink.id}_${identityHashCode(this)}';
+        GlobalPlaybackManager.instance.requestPlaybackAuthority(
+          sessionId: _playbackSessionId!,
+          onStopRequested: () {
+            if (mounted) _pausePlayerImmediately();
+          },
+        );
+        _prepareForControllerSwitch();
+        _disposeControllers();
+
+        setState(() {
+          _currentLink = newLink;
+          _frameXtvSelectedSeason = s;
+          _lastKnownPosition = Duration.zero;
+          _selectedQuality = "Auto (Adaptive)";
+          _parsedQualities.clear();
+          _parsedQualities["Auto (Adaptive)"] = res.url;
+          if (res.qualities != null && res.qualities!.isNotEmpty) {
+            for (final entry in res.qualities!.entries) {
+              final k = entry.key.toLowerCase();
+              if (!k.contains('auto') &&
+                  !k.contains('royal') &&
+                  !k.contains('bravo') &&
+                  !k.contains('echo') &&
+                  !k.contains('foxtrot') &&
+                  !k.contains('worker') &&
+                  !k.contains('vps')) {
+                _parsedQualities[entry.key] = entry.value;
+              }
+            }
+          }
+          if (res.url.toLowerCase().contains('.m3u8')) {
+            _discoverQualitiesInBackground(res.url);
+          }
+          _errorMessage = null;
+          _statusMessage = "Loading episode...";
+        });
+
+        _initializePlayer();
+        context.read<LinkProvider>().recordVideoPlay(newLink.id, link: newLink);
+      } else {
+        setState(() => _isInitializing = false);
+        _showInPlayerToast("Stream protected by provider. Please choose another server.");
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isInitializing = false);
+        _showInPlayerToast("Error playing episode: $e");
+      }
+    }
+  }
+
+  Future<void> _fetchFrameXTVDynamicRecs() async {
+    if (_isFetchingFrameXTVRecs) return;
+    final tmdbId = _extractFrameXTVTmdbId();
+    if (tmdbId == null) return;
+
+    setState(() => _isFetchingFrameXTVRecs = true);
+
+    try {
+      final isTv = _currentLink.category.toLowerCase().contains('series') || (_frameXtvItem?.isTv ?? false);
+      final recs = await FrameXTVService.instance.fetchRecommendations(
+        id: tmdbId,
+        mediaType: isTv ? 'tv' : 'movie',
+      );
+
+      if (mounted) {
+        final auth = context.read<AuthProvider>();
+        final uid = auth.isAuthenticated ? auth.userModel.uid : 'guest';
+        final links = recs.map((item) {
+          return LinkModel(
+            id: 'framextv_${item.id}',
+            userId: uid,
+            userName: 'FrameXTV',
+            title: item.title,
+            description: item.overview,
+            originalUrl: item.isMovie
+                ? 'https://framextv.cc/embed/movie/${item.id}'
+                : 'https://framextv.cc/embed/tv/${item.id}/1/1',
+            thumbnailUrl: item.posterUrl,
+            category: item.isMovie ? 'Movies' : 'Series',
+            isPortrait: true,
+            createdAt: DateTime.now(),
+          );
+        }).toList();
+
+        setState(() {
+          _frameXtvFetchedRecs = links;
+          _isFetchingFrameXTVRecs = false;
+          _recommendationSessionKey = "";
+        });
+      }
+    } catch (e) {
+      debugPrint("FrameXTV dynamic recs error: $e");
+      if (mounted) setState(() => _isFetchingFrameXTVRecs = false);
     }
   }
 
@@ -824,20 +1111,26 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   /// Automatically monitors and syncs the exact, true video duration from active player to LinkProvider & Firestore
   void _checkAndSyncRealDuration(Duration d) {
     if (d <= Duration.zero || _isDisposed || !mounted) return;
+    if (_lastSyncedDurationForLinkId == _currentLink.id && _lastSyncedRawDuration == d) {
+      return;
+    }
     final formatted = _formatDuration(d);
     if (formatted.isEmpty || formatted == "00:00" || formatted == "0:00") return;
 
     // Check if already synchronized for this link in this session
     if (_lastSyncedDurationForLinkId == _currentLink.id && _currentLink.duration == formatted) {
+      _lastSyncedRawDuration = d;
       return;
     }
 
     if (_currentLink.duration != null && _currentLink.duration!.trim() == formatted) {
       _lastSyncedDurationForLinkId = _currentLink.id;
+      _lastSyncedRawDuration = d;
       return;
     }
 
     _lastSyncedDurationForLinkId = _currentLink.id;
+    _lastSyncedRawDuration = d;
 
     if (mounted) {
       setState(() {
@@ -1037,7 +1330,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (widget.initialSubtitles != null && widget.initialSubtitles!.isNotEmpty) {
       _parsedSubtitles.addAll(widget.initialSubtitles!);
     }
+    _frameXtvItem = widget.frameXtvItem;
+    _frameXtvEpisodes = widget.frameXtvEpisodes != null ? List.from(widget.frameXtvEpisodes!) : [];
+    _frameXtvSelectedSeason = widget.initialSeason ?? 1;
     _initHdMediaContext();
+    _initFrameXTVContext();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _desktopKeyboardFocusNode.requestFocus();
     });
@@ -1181,6 +1478,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       PipService.setPipEnabled(enabled: false, isPlaying: false);
       _stopAndDisposeImmediately();
     }
+    _frameXtvActiveServerNotifier.dispose();
     super.dispose();
   }
 
@@ -1205,6 +1503,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     _youtubeController = null;
     _webViewController = null;
     _isWebPlayer = false;
+    _lastWakelockState = null;
+    _lastPipEnabledState = null;
+    _lastPipIsPlayingState = null;
+    _lastSyncedRawDuration = null;
+    _lastActiveCue = null;
   }
 
   Future<void> _checkWebForDirectVideoUrl(WebViewController webController) async {
@@ -1475,15 +1778,26 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final value = _videoPlayerController!.value;
 
     final isPlaying = value.isPlaying;
-    if (isPlaying) {
+    if (_lastWakelockState != isPlaying) {
+      _lastWakelockState = isPlaying;
       try {
-        WakelockPlus.enable();
+        if (isPlaying) {
+          WakelockPlus.enable();
+        } else {
+          WakelockPlus.disable();
+        }
       } catch (_) {}
     }
-    PipService.setPipEnabled(
-      enabled: PlaybackSettingsService.showMiniPlayer && isPlaying,
-      isPlaying: isPlaying,
-    );
+
+    final pipEnabled = PlaybackSettingsService.showMiniPlayer && isPlaying;
+    if (_lastPipEnabledState != pipEnabled || _lastPipIsPlayingState != isPlaying) {
+      _lastPipEnabledState = pipEnabled;
+      _lastPipIsPlayingState = isPlaying;
+      PipService.setPipEnabled(
+        enabled: pipEnabled,
+        isPlaying: isPlaying,
+      );
+    }
 
     if (value.isInitialized && value.position > Duration.zero) {
       _lastKnownPosition = value.position;
@@ -1900,6 +2214,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         } catch (_) {}
       }
 
+      if (_activeStreamHeaders != null && _activeStreamHeaders!.isNotEmpty) {
+        headers.addAll(_activeStreamHeaders!);
+      }
+
       final response = await http.get(
         Uri.parse(masterUrl),
         headers: headers,
@@ -1916,7 +2234,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             String? label;
             final resMatch = RegExp(r'RESOLUTION=(\d+)x(\d+)', caseSensitive: false).firstMatch(line);
             if (resMatch != null) {
-              label = "${resMatch.group(2)}p";
+              final h = int.tryParse(resMatch.group(2)!) ?? 0;
+              if (h >= 1080) {
+                label = "1080p (Full HD)";
+              } else if (h >= 720) {
+                label = "720p (HD)";
+              } else if (h >= 480) {
+                label = "480p (SD)";
+              } else {
+                label = "${h}p";
+              }
             } else {
               final nameMatch = RegExp(r'NAME="?([^",]+)"?', caseSensitive: false).firstMatch(line);
               if (nameMatch != null) {
@@ -1926,13 +2253,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 if (bwMatch != null) {
                   final bw = int.tryParse(bwMatch.group(1)!) ?? 0;
                   if (bw > 3000000) {
-                    label = "1080p";
+                    label = "1080p (Full HD)";
                   } else if (bw > 1500000) {
-                    label = "720p";
+                    label = "720p (HD)";
                   } else if (bw > 800000) {
-                    label = "480p";
+                    label = "480p (SD)";
                   } else {
-                    label = "360p";
+                    label = "360p (Data Saver)";
                   }
                 }
               }
@@ -1945,8 +2272,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 if (subUrlLine.isNotEmpty && !subUrlLine.startsWith('#')) {
                   String absoluteSubUrl = subUrlLine;
                   if (!subUrlLine.startsWith('http')) {
-                    final resolved = baseUri.resolve(subUrlLine);
-                    absoluteSubUrl = resolved.toString();
+                    if (masterUrl.contains('url=')) {
+                      final uri = Uri.parse(masterUrl);
+                      final inner = uri.queryParameters['url'];
+                      if (inner != null) {
+                        final innerResolved = Uri.parse(inner).resolve(subUrlLine).toString();
+                        absoluteSubUrl = masterUrl.replaceFirst(inner, Uri.encodeComponent(innerResolved));
+                      } else {
+                        absoluteSubUrl = baseUri.resolve(subUrlLine).toString();
+                      }
+                    } else {
+                      absoluteSubUrl = baseUri.resolve(subUrlLine).toString();
+                    }
                   }
                   _parsedQualities[label] = absoluteSubUrl;
                   break;
@@ -1991,6 +2328,91 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     } finally {
       _isDiscoveringQualities = false;
     }
+  }
+
+  /// Non-blocking background worker to discover FrameXTV resolutions, audio languages & subtitles
+  /// while video is already playing seamlessly.
+  void _discoverFrameXTVExtrasInBackground() {
+    Future.microtask(() async {
+      try {
+        final originalUrl = _currentLink.originalUrl;
+        final movieMatch = RegExp(r'/embed/movie/(\d+)').firstMatch(originalUrl);
+        final tvMatch = RegExp(r'/embed/tv/(\d+)(?:/(\d+))?(?:/(\d+))?').firstMatch(originalUrl);
+        final idMatch = RegExp(r'framextv_(\d+)(?:_(\d+)_(\d+))?').firstMatch(_currentLink.id);
+
+        int? tmdbId;
+        bool isTv = _currentLink.category == 'Series';
+        int s = 1;
+        int ep = 1;
+
+        if (movieMatch != null) {
+          tmdbId = int.tryParse(movieMatch.group(1)!);
+        } else if (tvMatch != null) {
+          isTv = true;
+          tmdbId = int.tryParse(tvMatch.group(1)!);
+          s = int.tryParse(tvMatch.group(2) ?? '1') ?? 1;
+          ep = int.tryParse(tvMatch.group(3) ?? '1') ?? 1;
+        } else if (idMatch != null) {
+          tmdbId = int.tryParse(idMatch.group(1)!);
+          if (idMatch.group(2) != null) s = int.tryParse(idMatch.group(2)!) ?? 1;
+          if (idMatch.group(3) != null) ep = int.tryParse(idMatch.group(3)!) ?? 1;
+        }
+
+        if (tmdbId != null) {
+          final res = await FrameXTVStreamExtractor.instance.resolveStream(
+            serverId: FrameXTVStreamExtractor.defaultServer.id,
+            mediaType: isTv ? 'tv' : 'movie',
+            tmdbId: tmdbId,
+            season: s,
+            episode: ep,
+          );
+          if (mounted && res.isDirectMedia) {
+            setState(() {
+              if (res.qualities != null && res.qualities!.isNotEmpty) {
+                for (final entry in res.qualities!.entries) {
+                  if (!entry.key.toLowerCase().contains('auto') &&
+                      !entry.key.toLowerCase().contains('royal') &&
+                      !entry.key.toLowerCase().contains('bravo') &&
+                      !entry.key.toLowerCase().contains('echo') &&
+                      !entry.key.toLowerCase().contains('foxtrot') &&
+                      !entry.key.toLowerCase().contains('worker') &&
+                      !entry.key.toLowerCase().contains('vps')) {
+                    _parsedQualities[entry.key] = entry.value;
+                  }
+                }
+              }
+              if (res.audioTracks != null && res.audioTracks!.isNotEmpty) {
+                _parsedAudioTracks.clear();
+                for (final at in res.audioTracks!) {
+                  _parsedAudioTracks.add(HlsAudioTrack(
+                    rawName: at.trackId ?? at.label,
+                    displayName: at.label,
+                    language: at.language,
+                    uri: at.url,
+                    isDefault: at.isDefault,
+                  ));
+                }
+                final defaultTrack = _parsedAudioTracks.firstWhere(
+                  (t) => t.isDefault,
+                  orElse: () => _parsedAudioTracks.first,
+                );
+                _selectedAudioTrack = defaultTrack.displayName;
+              }
+              if (res.subtitles != null && res.subtitles!.isNotEmpty) {
+                _parsedSubtitles.clear();
+                _parsedSubtitles.addAll(res.subtitles!);
+              }
+            });
+            final streamToParse = _activePlayingDirectUrl ?? res.url;
+            if (streamToParse.toLowerCase().contains('.m3u8')) {
+              _discoverQualitiesInBackground(streamToParse);
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint("FrameXTV background discovery error: $e");
+      }
+    });
   }
 
   /// Whether a URL is a Pornhub CDN stream (phncdn.com)
@@ -2253,6 +2675,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           _showInPlayerToast(PlaybackSettingsService.autoPlayNext ? "AutoPlay Next: ON ⚡" : "AutoPlay Next: OFF");
         },
         onOptionsPressed: () => _showFullTitleAndDescriptionModal(context),
+        serverNotifier: _isFrameXTVMedia ? _frameXtvActiveServerNotifier : null,
+        serverName: _isFrameXTVMedia ? (_frameXtvActiveServer ?? FrameXTVStreamExtractor.defaultServer.name) : null,
+        onServerPressed: _isFrameXTVMedia ? () => _showFrameXTVServerSelector(context) : null,
       ),
       deviceOrientationsOnEnterFullScreen: const [
         DeviceOrientation.portraitUp,
@@ -3044,6 +3469,133 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         }
       } catch (e) {
         debugPrint("Player KamaBaba local extraction error: $e");
+      }
+      if (mounted) setState(() => _isExtractingInBackground = false);
+    }
+
+    // 1e. FrameXTV Dedicated Fast-Path (Instant buffer & multi-server native playback)
+    final isFrameXTVLink = _isFrameXTVMedia ||
+        _currentLink.id.startsWith('framextv_') ||
+        _currentLink.category.toLowerCase().contains('framextv') ||
+        originalUrl.contains('framextv.cc') ||
+        originalUrl.contains('framextv.xyz') ||
+        originalUrl.contains('framextv.tech') ||
+        originalUrl.contains('framextv.pro') ||
+        originalUrl.contains('dragonballzfans.xyz') ||
+        originalUrl.contains('workers.dev') ||
+        originalUrl.contains('fcxmb.com') ||
+        originalUrl.contains('films365.org');
+
+    if (isFrameXTVLink) {
+      _frameXtvActiveServer ??= FrameXTVStreamExtractor.defaultServer.name;
+      _frameXtvActiveServerNotifier.value = _frameXtvActiveServer;
+
+      final candidateStream = (_currentLink.extractedMp4Url != null && _currentLink.extractedMp4Url!.isNotEmpty)
+          ? _currentLink.extractedMp4Url!
+          : originalUrl;
+
+      if (!candidateStream.contains('/embed/')) {
+        if (!mounted) return;
+        setState(() => _statusMessage = "Buffering FrameXTV HD stream...");
+        final ok = await _tryPlay(candidateStream, startAtPosition: startPosition);
+        if (ok) {
+          _discoverFrameXTVExtrasInBackground();
+          return;
+        }
+      }
+
+      // If initial play failed or candidateStream was an embed URL, resolve fresh stream via FrameXTVStreamExtractor
+      if (!mounted) return;
+      setState(() {
+        _isExtractingInBackground = true;
+        _statusMessage = "⚡ Connecting to FrameXTV High-Speed Stream Server...";
+      });
+
+      try {
+        final movieMatch = RegExp(r'/embed/movie/(\d+)').firstMatch(originalUrl);
+        final tvMatch = RegExp(r'/embed/tv/(\d+)(?:/(\d+))?(?:/(\d+))?').firstMatch(originalUrl);
+        final idMatch = RegExp(r'framextv_(\d+)(?:_(\d+)_(\d+))?').firstMatch(_currentLink.id);
+
+        int? tmdbId;
+        bool isTv = _currentLink.category == 'Series';
+        int s = 1;
+        int ep = 1;
+
+        if (movieMatch != null) {
+          tmdbId = int.tryParse(movieMatch.group(1)!);
+        } else if (tvMatch != null) {
+          isTv = true;
+          tmdbId = int.tryParse(tvMatch.group(1)!);
+          s = int.tryParse(tvMatch.group(2) ?? '1') ?? 1;
+          ep = int.tryParse(tvMatch.group(3) ?? '1') ?? 1;
+        } else if (idMatch != null) {
+          tmdbId = int.tryParse(idMatch.group(1)!);
+          if (idMatch.group(2) != null) s = int.tryParse(idMatch.group(2)!) ?? 1;
+          if (idMatch.group(3) != null) ep = int.tryParse(idMatch.group(3)!) ?? 1;
+        }
+
+        if (tmdbId != null) {
+          final res = await FrameXTVStreamExtractor.instance.resolveStream(
+            serverId: FrameXTVStreamExtractor.defaultServer.id,
+            mediaType: isTv ? 'tv' : 'movie',
+            tmdbId: tmdbId,
+            season: s,
+            episode: ep,
+          );
+          if (res.isDirectMedia && res.url.isNotEmpty && mounted) {
+            setState(() {
+              _isExtractingInBackground = false;
+              _frameXtvActiveServer = res.serverName;
+              _frameXtvActiveServerNotifier.value = res.serverName;
+            });
+            _parsedQualities.clear();
+            _parsedQualities["Auto (Adaptive)"] = res.url;
+            if (res.qualities != null && res.qualities!.isNotEmpty) {
+              for (final entry in res.qualities!.entries) {
+                if (!entry.key.toLowerCase().contains('auto') &&
+                    !entry.key.toLowerCase().contains('royal') &&
+                    !entry.key.toLowerCase().contains('bravo') &&
+                    !entry.key.toLowerCase().contains('echo') &&
+                    !entry.key.toLowerCase().contains('foxtrot') &&
+                    !entry.key.toLowerCase().contains('worker') &&
+                    !entry.key.toLowerCase().contains('vps')) {
+                  _parsedQualities[entry.key] = entry.value;
+                }
+              }
+            }
+            if (res.url.toLowerCase().contains('.m3u8')) {
+              _discoverQualitiesInBackground(res.url);
+            }
+            if (res.audioTracks != null && res.audioTracks!.isNotEmpty) {
+              _parsedAudioTracks.clear();
+              for (final at in res.audioTracks!) {
+                _parsedAudioTracks.add(HlsAudioTrack(
+                  rawName: at.trackId ?? at.label,
+                  displayName: at.label,
+                  language: at.language,
+                  uri: at.url,
+                  isDefault: at.isDefault,
+                ));
+              }
+              final defaultTrack = _parsedAudioTracks.firstWhere(
+                (t) => t.isDefault,
+                orElse: () => _parsedAudioTracks.first,
+              );
+              _selectedAudioTrack = defaultTrack.displayName;
+            }
+            if (res.subtitles != null && res.subtitles!.isNotEmpty) {
+              _parsedSubtitles.clear();
+              _parsedSubtitles.addAll(res.subtitles!);
+            }
+            if (res.headers != null && res.headers!.isNotEmpty) {
+              _activeStreamHeaders = res.headers;
+            }
+            final ok2 = await _tryPlay(res.url, startAtPosition: startPosition);
+            if (ok2) return;
+          }
+        }
+      } catch (e) {
+        debugPrint("Player FrameXTV extraction error: $e");
       }
       if (mounted) setState(() => _isExtractingInBackground = false);
     }
@@ -4396,6 +4948,366 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
 
 
+  bool get _isFrameXTVMedia {
+    final orig = _currentLink.originalUrl.toLowerCase();
+    final ext = (_currentLink.extractedMp4Url ?? '').toLowerCase();
+    return _currentLink.id.startsWith('framextv_') ||
+        _currentLink.category.toLowerCase().contains('framextv') ||
+        orig.contains('framextv') ||
+        ext.contains('dragonballzfans.xyz') ||
+        ext.contains('workers.dev') ||
+        ext.contains('fcxmb.com') ||
+        ext.contains('films365.org');
+  }
+
+  /// Show FrameXTV Server Switcher Bottom Sheet (matching official FrameXTV UI from screenshot)
+  void _showFrameXTVServerSelector(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) {
+        final screenHeight = MediaQuery.of(ctx).size.height;
+        final screenWidth = MediaQuery.of(ctx).size.width;
+        final isDesktop = screenWidth > 600;
+
+        return Center(
+          child: Container(
+            constraints: BoxConstraints(
+              maxHeight: screenHeight * 0.85,
+              maxWidth: isDesktop ? 500 : 420,
+            ),
+            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0F172A),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.12), width: 1.2),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.5),
+                  blurRadius: 32,
+                  spreadRadius: 4,
+                  offset: const Offset(0, 10),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Top Grabber & Header
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 12, 12, 12),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF6366F1).withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Icon(Icons.dns_rounded, color: Color(0xFF818CF8), size: 18),
+                          ),
+                          const SizedBox(width: 10),
+                          const Text(
+                            "SELECT SERVER",
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.2,
+                            ),
+                          ),
+                        ],
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded, color: Colors.white54, size: 20),
+                        onPressed: () => Navigator.pop(ctx),
+                        splashRadius: 18,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(color: Colors.white12, height: 1),
+                const SizedBox(height: 8),
+
+                // Server List
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    physics: const BouncingScrollPhysics(),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    itemCount: FrameXTVStreamExtractor.servers.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 6),
+                    itemBuilder: (context, idx) {
+                      final server = FrameXTVStreamExtractor.servers[idx];
+                      final isConnected = (_frameXtvActiveServer ?? FrameXTVStreamExtractor.defaultServer.name) == server.name;
+                      final isAvailable = server.isAvailable;
+
+                      return InkWell(
+                        onTap: () {
+                          if (!isAvailable) {
+                            _showInPlayerToast("${server.name} is currently offline. Please choose an available server.");
+                            return;
+                          }
+                          Navigator.pop(ctx);
+                          _switchFrameXTVServer(server);
+                        },
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          decoration: BoxDecoration(
+                            color: isConnected
+                                ? const Color(0xFF6366F1).withValues(alpha: 0.15)
+                                : const Color(0xFF1E293B).withValues(alpha: 0.6),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: isConnected
+                                  ? const Color(0xFF6366F1)
+                                  : Colors.white.withValues(alpha: 0.06),
+                              width: isConnected ? 1.4 : 1.0,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Text(
+                                server.name,
+                                style: TextStyle(
+                                  color: isAvailable ? Colors.white : Colors.white38,
+                                  fontSize: 13.5,
+                                  fontWeight: isConnected ? FontWeight.w800 : FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              // Pill Badges matching screenshot
+                              if (server.providerKey == 'bowler') ...[
+                                _buildServerTag("FHD", const Color(0xFF38BDF8)),
+                                const SizedBox(width: 4),
+                                _buildServerTag("Multi-Lang", const Color(0xFFA855F7)),
+                              ] else if (server.providerKey == 'titan') ...[
+                                _buildServerTag("Direct MP4", const Color(0xFF34D399)),
+                              ] else if (server.providerKey == 'giant') ...[
+                                _buildServerTag("Multi-Audio", const Color(0xFFFBBF24)),
+                              ] else if (server.providerKey == 'executioner') ...[
+                                _buildServerTag("FHD", const Color(0xFF818CF8)),
+                              ] else if (server.providerKey == 'super_barbarian') ...[
+                                _buildServerTag("4K", const Color(0xFFF59E0B)),
+                              ] else if (server.providerKey == 'root_rider' || server.providerKey == 'battle_copter') ...[
+                                _buildServerTag("FHD", Colors.grey),
+                              ],
+                              const Spacer(),
+                              // Status Indicator matching screenshot
+                              if (isConnected)
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: const [
+                                    Text(
+                                      "Connected",
+                                      style: TextStyle(
+                                        color: Color(0xFF10B981),
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    SizedBox(width: 4),
+                                    Icon(Icons.wifi_rounded, color: Color(0xFF10B981), size: 15),
+                                  ],
+                                )
+                              else if (isAvailable)
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 6,
+                                      height: 6,
+                                      decoration: const BoxDecoration(
+                                        color: Color(0xFF10B981),
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 5),
+                                    const Text(
+                                      "Available",
+                                      style: TextStyle(
+                                        color: Color(0xFF10B981),
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              else
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 6,
+                                      height: 6,
+                                      decoration: const BoxDecoration(
+                                        color: Colors.redAccent,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 5),
+                                    const Text(
+                                      "Offline",
+                                      style: TextStyle(
+                                        color: Colors.redAccent,
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildServerTag(String text, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: color.withValues(alpha: 0.35), width: 0.8),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: color,
+          fontSize: 9.5,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+  }
+
+  /// Switch video stream provider seamlessly at current playback position
+  Future<void> _switchFrameXTVServer(FrameXTVServer server) async {
+    if (_isSwitchingServer) return;
+    _isSwitchingServer = true;
+
+    _showInPlayerToast("Connecting to ${server.name}...");
+    final currentPos = _videoPlayerController?.value.position ?? Duration.zero;
+
+    // Parse TMDB ID
+    final movieMatch = RegExp(r'/embed/movie/(\d+)').firstMatch(_currentLink.originalUrl);
+    final tvMatch = RegExp(r'/embed/tv/(\d+)(?:/(\d+))?(?:/(\d+))?').firstMatch(_currentLink.originalUrl);
+    final idMatch = RegExp(r'framextv_(\d+)(?:_(\d+)_(\d+))?').firstMatch(_currentLink.id);
+
+    int? tmdbId;
+    bool isTv = _currentLink.category == 'Series';
+    int s = 1;
+    int ep = 1;
+
+    if (movieMatch != null) {
+      tmdbId = int.tryParse(movieMatch.group(1)!);
+    } else if (tvMatch != null) {
+      isTv = true;
+      tmdbId = int.tryParse(tvMatch.group(1)!);
+      s = int.tryParse(tvMatch.group(2) ?? '1') ?? 1;
+      ep = int.tryParse(tvMatch.group(3) ?? '1') ?? 1;
+    } else if (idMatch != null) {
+      tmdbId = int.tryParse(idMatch.group(1)!);
+      if (idMatch.group(2) != null) s = int.tryParse(idMatch.group(2)!) ?? 1;
+      if (idMatch.group(3) != null) ep = int.tryParse(idMatch.group(3)!) ?? 1;
+    }
+
+    if (tmdbId == null) {
+      _isSwitchingServer = false;
+      _showInPlayerToast("Unable to resolve title ID for server switch");
+      return;
+    }
+
+    try {
+      final res = await FrameXTVStreamExtractor.instance.fetchStreamForProvider(
+        tmdbId: tmdbId,
+        providerKey: server.providerKey,
+        isTv: isTv,
+        season: s,
+        episode: ep,
+      );
+
+      if (res != null && res.isDirectMedia && res.url.isNotEmpty) {
+        _parsedQualities.clear();
+        _parsedQualities["Auto (Adaptive)"] = res.url;
+        if (res.qualities != null && res.qualities!.isNotEmpty) {
+          for (final entry in res.qualities!.entries) {
+            final k = entry.key.toLowerCase();
+            if (!k.contains('auto') &&
+                !k.contains('royal') &&
+                !k.contains('bravo') &&
+                !k.contains('echo') &&
+                !k.contains('foxtrot') &&
+                !k.contains('worker') &&
+                !k.contains('vps')) {
+              _parsedQualities[entry.key] = entry.value;
+            }
+          }
+        }
+        if (res.url.toLowerCase().contains('.m3u8')) {
+          _discoverQualitiesInBackground(res.url);
+        }
+        if (res.audioTracks != null && res.audioTracks!.isNotEmpty) {
+          _parsedAudioTracks.clear();
+          for (final at in res.audioTracks!) {
+            _parsedAudioTracks.add(HlsAudioTrack(
+              rawName: at.trackId ?? at.label,
+              displayName: at.label,
+              language: at.language,
+              uri: at.url,
+              isDefault: at.isDefault,
+            ));
+          }
+          final defaultTrack = _parsedAudioTracks.firstWhere(
+            (t) => t.isDefault,
+            orElse: () => _parsedAudioTracks.first,
+          );
+          _selectedAudioTrack = defaultTrack.displayName;
+        }
+        if (res.subtitles != null && res.subtitles!.isNotEmpty) {
+          _parsedSubtitles.clear();
+          _parsedSubtitles.addAll(res.subtitles!);
+        }
+
+        setState(() {
+          _frameXtvActiveServer = server.name;
+          _frameXtvActiveServerNotifier.value = server.name;
+        });
+
+        final ok = await _tryPlay(res.url, startAtPosition: currentPos);
+        if (ok) {
+          _showInPlayerToast("⚡ Connected to ${server.name}!");
+        } else {
+          _showInPlayerToast("Stream from ${server.name} could not buffer, retrying...");
+        }
+      } else {
+        _showInPlayerToast("${server.name} has no available stream for this title. Try another server.");
+      }
+    } catch (e) {
+      debugPrint("FrameXTV switch server error: $e");
+      _showInPlayerToast("Error switching to ${server.name}");
+    } finally {
+      _isSwitchingServer = false;
+    }
+  }
+
   // Show Quality Selection Bottom Sheet (Supports HD Movies, Episodes & Standard Streams)
   void _showQualitySelector(BuildContext context) async {
     if (_isYouTube && _parsedQualities.length <= 1 && !_isFetchingQualities) {
@@ -4420,6 +5332,26 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
       _isFetchingQualities = false;
     }
+
+    if (!_isYouTube && _parsedQualities.length <= 1 && !_isFetchingQualities) {
+      final direct = _parsedQualities["Auto (Adaptive)"] ?? _currentLink.extractedMp4Url ?? _currentLink.originalUrl;
+      if (direct.isNotEmpty && direct.toLowerCase().contains('.m3u8')) {
+        await _fetchAndParseQualities(direct);
+      }
+    }
+
+    _parsedQualities.removeWhere((k, _) {
+      final lk = k.toLowerCase();
+      return (lk.contains("bravo") ||
+              lk.contains("echo") ||
+              lk.contains("foxtrot") ||
+              lk.contains("worker") ||
+              lk.contains("vps")) &&
+          !lk.startsWith("1080") &&
+          !lk.startsWith("720") &&
+          !lk.startsWith("480") &&
+          !lk.startsWith("360");
+    });
 
     if (!mounted || !context.mounted) return;
 
@@ -5023,98 +5955,269 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   void _showAudioLanguageSelector(BuildContext context) {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
+        final screenHeight = MediaQuery.of(ctx).size.height;
+        final screenWidth = MediaQuery.of(ctx).size.width;
+        final isDesktop = screenWidth > 600;
         final hasTracks = _parsedAudioTracks.isNotEmpty;
-        return Container(
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-            border: Border(top: BorderSide(color: AppColors.glassBorder, width: 1.5)),
-          ),
-          padding: EdgeInsets.only(
-            left: 16,
-            right: 16,
-            top: 14,
-            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.textMuted.withValues(alpha: 0.4),
-                    borderRadius: BorderRadius.circular(2),
+
+        return Center(
+          child: Container(
+            constraints: BoxConstraints(
+              maxHeight: screenHeight * 0.78,
+              maxWidth: isDesktop ? 540 : 460,
+            ),
+            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: AppColors.glassBorder, width: 1.2),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.shadowColor.withValues(alpha: 0.18),
+                  blurRadius: 28,
+                  spreadRadius: 4,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Top Grabber
+                Padding(
+                  padding: const EdgeInsets.only(top: 10, bottom: 6),
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppColors.textMuted.withValues(alpha: 0.35),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Icon(Icons.translate_rounded, color: Colors.purpleAccent, size: 20),
-                  SizedBox(width: 8),
-                  Text(
-                    "Select Audio Language / Track",
-                    style: TextStyle(
-                      color: AppColors.textPrimary,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
+                // Header Bar
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFA855F7).withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFFA855F7).withValues(alpha: 0.35)),
+                        ),
+                        child: const Icon(
+                          Icons.translate_rounded,
+                          color: Color(0xFFA855F7),
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "Audio Language / Track",
+                              style: TextStyle(
+                                color: AppColors.textPrimary,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              hasTracks ? "${_parsedAudioTracks.length} audio tracks available" : "Single audio stream detected",
+                              style: TextStyle(
+                                color: AppColors.textSecondary,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(Icons.close_rounded, color: AppColors.textSecondary, size: 20),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                ),
+                Divider(color: AppColors.glassBorder, height: 1),
+
+                // Body
+                if (!hasTracks) ...[
+                  Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: AppColors.surfaceLight,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: const Icon(Icons.volume_up_rounded, color: Colors.purpleAccent, size: 22),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    "Auto / Original Audio",
+                                    style: TextStyle(
+                                      color: AppColors.textPrimary,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    "Playing default master audio track for this video.",
+                                    style: TextStyle(color: AppColors.textSecondary, fontSize: 11.5),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (_isFrameXTVMedia) ...[
+                          const SizedBox(height: 16),
+                          InkWell(
+                            onTap: () {
+                              Navigator.pop(ctx);
+                              _showFrameXTVServerSelector(context);
+                            },
+                            borderRadius: BorderRadius.circular(12),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF6366F1).withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.3)),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.dns_rounded, color: Color(0xFF818CF8), size: 18),
+                                  const SizedBox(width: 10),
+                                  const Expanded(
+                                    child: Text(
+                                      "Looking for Hindi/Multi-Audio? Switch to Bowler XVIII or Giant XI",
+                                      style: TextStyle(color: Color(0xFF818CF8), fontSize: 12, fontWeight: FontWeight.w600),
+                                    ),
+                                  ),
+                                  const Icon(Icons.chevron_right_rounded, color: Color(0xFF818CF8), size: 18),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ] else ...[
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      physics: const BouncingScrollPhysics(),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      itemCount: _parsedAudioTracks.length,
+                      separatorBuilder: (_, ix) => const SizedBox(height: 8),
+                      itemBuilder: (context, index) {
+                        final track = _parsedAudioTracks[index];
+                        final isSelected = _selectedAudioTrack == track.displayName || _selectedAudioTrack == track.rawName;
+                        final String code = (track.language.isNotEmpty
+                            ? track.language
+                            : track.displayName.split(" ").first).toUpperCase();
+                        final String shortCode = code.length > 3 ? code.substring(0, 3) : code;
+
+                        return InkWell(
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            _changeAudioTrack(track);
+                          },
+                          borderRadius: BorderRadius.circular(14),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? const Color(0xFFA855F7).withValues(alpha: 0.14)
+                                  : AppColors.surfaceLight,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: isSelected
+                                    ? const Color(0xFFA855F7).withValues(alpha: 0.6)
+                                    : AppColors.glassBorder,
+                                width: isSelected ? 1.4 : 1.0,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 44,
+                                  height: 36,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFA855F7).withValues(alpha: 0.18),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: const Color(0xFFA855F7).withValues(alpha: 0.4),
+                                    ),
+                                  ),
+                                  child: Center(
+                                    child: Text(
+                                      shortCode,
+                                      style: const TextStyle(
+                                        color: Color(0xFFA855F7),
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        track.displayName,
+                                        style: TextStyle(
+                                          color: isSelected ? const Color(0xFFA855F7) : AppColors.textPrimary,
+                                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                                          fontSize: 13.5,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        track.uri.isNotEmpty && track.uri != _activePlayingDirectUrl
+                                            ? "Direct Language Stream"
+                                            : "High Quality Audio Stream",
+                                        style: TextStyle(color: AppColors.textMuted, fontSize: 11),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (isSelected)
+                                  const Icon(Icons.check_circle_rounded, color: Color(0xFFA855F7), size: 20),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ],
-              ),
-              const SizedBox(height: 12),
-              if (!hasTracks) ...[
-                ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                  dense: true,
-                  leading: const Icon(Icons.radio_button_checked_rounded, color: Colors.purpleAccent, size: 18),
-                  title: Text(
-                    "Auto / Original Stream Audio",
-                    style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 13.5),
-                  ),
-                  subtitle: Text(
-                    "Main audio track (Hindi / English / Dual Audio)",
-                    style: TextStyle(color: AppColors.textMuted, fontSize: 11),
-                  ),
-                ),
-              ] else
-                ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: _parsedAudioTracks.length,
-                  separatorBuilder: (_, ix) => Divider(color: AppColors.glassBorder, height: 1),
-                  itemBuilder: (context, index) {
-                    final track = _parsedAudioTracks[index];
-                    final isSelected = _selectedAudioTrack == track.displayName || _selectedAudioTrack == track.rawName;
-                    return ListTile(
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
-                      dense: true,
-                      leading: Icon(
-                        isSelected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-                        color: isSelected ? Colors.purpleAccent : AppColors.textMuted,
-                        size: 18,
-                      ),
-                      title: Text(
-                        track.displayName,
-                        style: TextStyle(
-                          color: isSelected ? Colors.purpleAccent : AppColors.textPrimary,
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                          fontSize: 13.5,
-                        ),
-                      ),
-                      onTap: () {
-                        Navigator.pop(ctx);
-                        _changeAudioTrack(track);
-                      },
-                    );
-                  },
-                ),
-            ],
+              ],
+            ),
           ),
         );
       },
@@ -5222,6 +6325,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         setState(() {
           _selectedSubtitle = 'Off';
           _loadedSubtitleCues = [];
+          _lastActiveCue = null;
           _activeSubtitleText = '';
         });
         _showInPlayerToast('Subtitles turned off');
@@ -5252,6 +6356,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         if (mounted) {
           setState(() {
             _loadedSubtitleCues = cues;
+            _lastActiveCue = null;
           });
           _showInPlayerToast('CC: $label enabled (${cues.length} lines)');
         }
@@ -5346,8 +6451,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   void _updateActiveSubtitle(Duration position) {
     if (_selectedSubtitle == 'Off' || _loadedSubtitleCues.isEmpty) {
       if (_activeSubtitleText.isNotEmpty && mounted) {
+        _lastActiveCue = null;
         setState(() => _activeSubtitleText = '');
       }
+      return;
+    }
+
+    // Ultra-fast O(1) cache check: if position is within currently cached cue, skip list scan
+    if (_lastActiveCue != null &&
+        position >= _lastActiveCue!.start &&
+        position <= _lastActiveCue!.end) {
       return;
     }
 
@@ -5355,6 +6468,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       (c) => position >= c.start && position <= c.end,
       orElse: () => _SubtitleCue(start: Duration.zero, end: Duration.zero, text: ''),
     );
+
+    _lastActiveCue = activeCue.text.isNotEmpty ? activeCue : null;
 
     if (_activeSubtitleText != activeCue.text && mounted) {
       setState(() {
@@ -5965,7 +7080,35 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   Future<void> _changeAudioTrack(HlsAudioTrack selectedTrack) async {
     if (_selectedAudioTrack == selectedTrack.displayName) return;
 
-    // ── 1. Instant Native MPV / MediaKit Audio Track Switch (Zero Buffering & Instant) ──
+    // ── 1. If this track has a distinct stream URL (e.g. FrameXTV multi-language stream) ──
+    if (selectedTrack.uri.isNotEmpty &&
+        selectedTrack.uri.startsWith('http') &&
+        selectedTrack.uri != _activePlayingDirectUrl) {
+      final currentPosition = _isYouTube
+          ? (_youtubeController?.value.position ?? Duration.zero)
+          : (_videoPlayerController?.value.position ?? Duration.zero);
+
+      setState(() {
+        _selectedAudioTrack = selectedTrack.displayName;
+        _isInitializing = true;
+        _statusMessage = "Switching audio language to ${selectedTrack.displayName}...";
+      });
+
+      _prepareForControllerSwitch();
+      _disposeControllers();
+
+      final ok = await _tryPlay(selectedTrack.uri, startAtPosition: currentPosition);
+      if (ok && mounted) {
+        setState(() {
+          _selectedAudioTrack = selectedTrack.displayName;
+          _isInitializing = false;
+        });
+        _showInPlayerToast("🎧 Audio language set to: ${selectedTrack.displayName}");
+      }
+      return;
+    }
+
+    // ── 2. Instant Native MPV / MediaKit Audio Track Switch (Zero Buffering & Instant) ──
     final mpvPlayer = AppMediaKitVideoPlayer.getPlayer();
     if (mpvPlayer != null) {
       mk.AudioTrack? targetTrack;
@@ -7777,6 +8920,35 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   ),
                 ),
               ),
+              if (_isFrameXTVMedia) ...[
+                const SizedBox(width: 6),
+                GestureDetector(
+                  onTap: () => _showFrameXTVServerSelector(context),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF6366F1).withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(5),
+                      border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.5)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.dns_rounded, size: 11, color: Color(0xFF818CF8)),
+                        const SizedBox(width: 4),
+                        Text(
+                          _frameXtvActiveServer ?? FrameXTVStreamExtractor.defaultServer.name,
+                          style: const TextStyle(
+                            color: Color(0xFF818CF8),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 14),
@@ -7969,6 +9141,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   label: _selectedQuality.replaceAll("Auto (Adaptive)", "Quality"),
                   onTap: () => _showQualitySelector(context),
                 ),
+                if (_isFrameXTVMedia) ...[
+                  const SizedBox(width: 8),
+                  _buildActionButton(
+                    icon: Icons.dns_rounded,
+                    label: _frameXtvActiveServer ?? "Server",
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                    ),
+                    onTap: () => _showFrameXTVServerSelector(context),
+                  ),
+                ],
                 const SizedBox(width: 8),
                 _buildActionButton(
                   icon: Icons.share_rounded,
@@ -8136,6 +9319,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         _currentLink.originalUrl.contains('vegamovies') ||
         _currentLink.category.toLowerCase().contains('vegamovie');
 
+    final isFrameXTV = _isFrameXTVMedia;
+
+    // Trigger dynamic FrameXTV recommendation fetch if playing FrameXTV media
+    if (isFrameXTV && _lastFrameXTVRecVideoId != _currentLink.id && !_isFetchingFrameXTVRecs) {
+      _lastFrameXTVRecVideoId = _currentLink.id;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _fetchFrameXTVDynamicRecs();
+      });
+    }
+
     // Trigger dynamic KamaBaba recommendation fetch if playing a KamaBaba video
     if (isKamaBaba && _lastKamaBabaRecVideoId != _currentLink.id && !_isFetchingKamaBabaRecs) {
       _lastKamaBabaRecVideoId = _currentLink.id;
@@ -8151,7 +9344,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       });
     }
 
-    final sessionKey = '${_currentLink.id}_${_playlist.length}_${_kamaBabaFetchedRecs.length}_${_hotPicFetchedRecs.length}';
+    final sessionKey = '${_currentLink.id}_${_playlist.length}_${_kamaBabaFetchedRecs.length}_${_hotPicFetchedRecs.length}_${_frameXtvFetchedRecs.length}';
     if (_cachedRecommendations.isEmpty || _recommendationSessionKey != sessionKey) {
       _recommendationSessionKey = sessionKey;
 
@@ -8165,7 +9358,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
       List<LinkModel> recList = [];
 
-      // Add dynamic KamaBaba recommendations first if available
+      // Add dynamic FrameXTV recommendations first if available (More Like This)
+      if (isFrameXTV && _frameXtvFetchedRecs.isNotEmpty) {
+        for (final fxItem in _frameXtvFetchedRecs) {
+          if (fxItem.id != _currentLink.id &&
+              !recList.any((r) => r.id == fxItem.id)) {
+            recList.add(fxItem);
+          }
+        }
+      }
+
+      // Add dynamic KamaBaba recommendations if available
       if (isKamaBaba && _kamaBabaFetchedRecs.isNotEmpty) {
         for (final kbItem in _kamaBabaFetchedRecs) {
           if (kbItem.id != _currentLink.id &&
@@ -8187,6 +9390,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
       // Filter local links matching plugin / category
       final pluginMatched = allOtherVideos.where((l) {
+        if (isFrameXTV) {
+          return l.id.startsWith('framextv_') || l.category.toLowerCase().contains('framextv');
+        }
         if (isHotPic) {
           return l.id.contains('hotpic') ||
               l.originalUrl.contains('hotpic') ||
@@ -8223,14 +9429,20 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     // Apply Filter Pills Selection
     List<LinkModel> filteredVideos = List.from(_cachedRecommendations);
     final filter = _activeRecommendationFilter;
-    if (filter == 'Related') {
+    if (filter == 'More Like This') {
+      if (_frameXtvFetchedRecs.isNotEmpty) {
+        filteredVideos = List.from(_frameXtvFetchedRecs);
+      }
+    } else if (filter == 'Related') {
       filteredVideos = filteredVideos.where((v) {
         return v.category.toLowerCase() == _currentLink.category.toLowerCase() ||
+            (isFrameXTV && v.id.startsWith('framextv_')) ||
             (isKamaBaba && (v.id.startsWith('kb_') || v.id.contains('kamababa'))) ||
             (isHotPic && v.id.contains('hotpic'));
       }).toList();
-    } else if (filter == 'KamaBaba' || filter == 'HotPic' || filter == 'Vega') {
+    } else if (filter == 'KamaBaba' || filter == 'HotPic' || filter == 'Vega' || filter == 'FrameXTV') {
       filteredVideos = filteredVideos.where((v) {
+        if (filter == 'FrameXTV') return v.id.startsWith('framextv_');
         if (filter == 'KamaBaba') return v.id.startsWith('kb_') || v.id.contains('kamababa') || v.originalUrl.contains('kamababa');
         if (filter == 'HotPic') return v.id.contains('hotpic') || v.originalUrl.contains('kiwi');
         if (filter == 'Vega') return v.id.startsWith('vega_') || v.originalUrl.contains('vegamovie');
@@ -8245,20 +9457,23 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // ── 1. YouTube-style Collapsible Playlist / Queue Section ──────────────
-        if (hasPlaylist) ...[
+        // ── 0. FrameXTV Series Season & Episodes Section ───────────────────
+        if (_isFrameXTVSeries) ...[
+          const SizedBox(height: 14),
+          _buildFrameXTVSeriesSection(context),
+        ] else if (hasPlaylist) ...[
           const SizedBox(height: 14),
           _buildYouTubePlaylistPanel(context, isHotPic: isHotPic, isKamaBaba: isKamaBaba),
         ],
 
         // ── 2. YouTube-style Category / Filter Pills Bar ──────────────────────
         const SizedBox(height: 16),
-        _buildYouTubeFilterPillsBar(isHotPic: isHotPic, isKamaBaba: isKamaBaba, isVega: isVega),
+        _buildYouTubeFilterPillsBar(isHotPic: isHotPic, isKamaBaba: isKamaBaba, isVega: isVega, isFrameXTV: isFrameXTV),
 
         const SizedBox(height: 14),
 
         // ── 3. YouTube-style Video Feed List ──────────────────────────────────
-        if ((_isFetchingKamaBabaRecs || _isFetchingHotPicRecs) && filteredVideos.isEmpty)
+        if ((_isFetchingKamaBabaRecs || _isFetchingHotPicRecs || _isFetchingFrameXTVRecs) && filteredVideos.isEmpty)
           Container(
             padding: const EdgeInsets.symmetric(vertical: 36),
             child: Center(
@@ -8269,12 +9484,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     height: 24,
                     child: CircularProgressIndicator(
                       strokeWidth: 2.2,
-                      color: isHotPic ? const Color(0xFFFF1744) : const Color(0xFFFF3D00),
+                      color: isFrameXTV ? const Color(0xFF6366F1) : (isHotPic ? const Color(0xFFFF1744) : const Color(0xFFFF3D00)),
                     ),
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    isHotPic ? "Loading HotPic Recommendations..." : "Loading KamaBaba Recommendations...",
+                    isFrameXTV ? "Loading More Like This..." : (isHotPic ? "Loading HotPic Recommendations..." : "Loading KamaBaba Recommendations..."),
                     style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
                   ),
                 ],
@@ -8325,14 +9540,415 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     );
   }
 
+  /// 🎬 Structured FrameXTV Series Season & Episode Browser:
+  /// Smooth switching of Seasons and Episodes right inside the player
+  Widget _buildFrameXTVSeriesSection(BuildContext context) {
+    final currentEpNum = _currentFrameXTVEpisodeNumber;
+    final seasons = (_frameXtvItem?.seasons ?? [])
+        .where((s) => s.seasonNumber > 0)
+        .toList();
+
+    // Find next episode in the current season
+    final nextEpIndex = _frameXtvEpisodes.indexWhere((e) => e.episodeNumber == currentEpNum);
+    final FrameXTVEpisode? nextEp = (nextEpIndex != -1 && nextEpIndex + 1 < _frameXtvEpisodes.length)
+        ? _frameXtvEpisodes[nextEpIndex + 1]
+        : null;
+
+    final themeColor = const Color(0xFF6366F1);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.glassBorder),
+      ),
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header Row
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: themeColor.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(Icons.playlist_play_rounded, color: Color(0xFF818CF8), size: 20),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                "Series Episodes",
+                style: TextStyle(
+                  color: AppColors.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const Spacer(),
+              if (_isFetchingFrameXTVEpisodes)
+                const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF6366F1)),
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceLight,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: AppColors.glassBorder),
+                  ),
+                  child: Text(
+                    "Season $_frameXtvSelectedSeason • ${_frameXtvEpisodes.length} eps",
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+
+          // Next Episode Shortcut Banner (if available)
+          if (nextEp != null) ...[
+            const SizedBox(height: 10),
+            InkWell(
+              onTap: () => _playFrameXTVEpisode(nextEp),
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      themeColor.withValues(alpha: 0.18),
+                      AppColors.surfaceLight,
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: themeColor.withValues(alpha: 0.4)),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: themeColor,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Icon(Icons.skip_next_rounded, color: Colors.white, size: 18),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            "UP NEXT",
+                            style: TextStyle(
+                              color: Color(0xFF818CF8),
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                          Text(
+                            "E${nextEp.episodeNumber} • ${nextEp.name}",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: AppColors.textPrimary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.play_arrow_rounded, color: Colors.white70, size: 22),
+                  ],
+                ),
+              ),
+            ),
+          ],
+
+          const SizedBox(height: 12),
+
+          // Season Chips Selector
+          if (seasons.length > 1) ...[
+            SizedBox(
+              height: 34,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                physics: const BouncingScrollPhysics(),
+                itemCount: seasons.length,
+                separatorBuilder: (context, index) => const SizedBox(width: 6),
+                itemBuilder: (context, idx) {
+                  final s = seasons[idx];
+                  final isSelected = s.seasonNumber == _frameXtvSelectedSeason;
+
+                  return InkWell(
+                    onTap: () {
+                      if (_frameXtvSelectedSeason != s.seasonNumber) {
+                        HapticFeedback.selectionClick();
+                        _switchFrameXTVSeason(s.seasonNumber);
+                      }
+                    },
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: isSelected ? themeColor : AppColors.surfaceLight,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: isSelected ? const Color(0xFF818CF8) : AppColors.glassBorder,
+                        ),
+                      ),
+                      child: Text(
+                        s.name.isNotEmpty ? s.name : "Season ${s.seasonNumber}",
+                        style: TextStyle(
+                          color: isSelected ? Colors.white : AppColors.textSecondary,
+                          fontSize: 11.5,
+                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 10),
+          ] else if ((_frameXtvItem?.numberOfSeasons ?? 1) > 1) ...[
+            SizedBox(
+              height: 34,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                physics: const BouncingScrollPhysics(),
+                itemCount: _frameXtvItem!.numberOfSeasons!,
+                separatorBuilder: (context, index) => const SizedBox(width: 6),
+                itemBuilder: (context, idx) {
+                  final sNum = idx + 1;
+                  final isSelected = sNum == _frameXtvSelectedSeason;
+
+                  return InkWell(
+                    onTap: () {
+                      if (_frameXtvSelectedSeason != sNum) {
+                        HapticFeedback.selectionClick();
+                        _switchFrameXTVSeason(sNum);
+                      }
+                    },
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: isSelected ? themeColor : AppColors.surfaceLight,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: isSelected ? const Color(0xFF818CF8) : AppColors.glassBorder,
+                        ),
+                      ),
+                      child: Text(
+                        "Season $sNum",
+                        style: TextStyle(
+                          color: isSelected ? Colors.white : AppColors.textSecondary,
+                          fontSize: 11.5,
+                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+
+          // Episodes List
+          if (_isFetchingFrameXTVEpisodes)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 24.0),
+              child: Center(
+                child: CircularProgressIndicator(color: Color(0xFF6366F1), strokeWidth: 2),
+              ),
+            )
+          else if (_frameXtvEpisodes.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16.0),
+              child: Center(
+                child: Text(
+                  "No episodes available for Season $_frameXtvSelectedSeason.",
+                  style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                ),
+              ),
+            )
+          else
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 320),
+              child: ListView.separated(
+                shrinkWrap: true,
+                physics: const BouncingScrollPhysics(),
+                itemCount: _frameXtvEpisodes.length,
+                separatorBuilder: (context, index) => const SizedBox(height: 6),
+                itemBuilder: (context, index) {
+                  final ep = _frameXtvEpisodes[index];
+                  final isPlaying = (ep.episodeNumber == currentEpNum && ep.seasonNumber == _frameXtvSelectedSeason);
+
+                  return RepaintBoundary(
+                    child: InkWell(
+                    onTap: () => _playFrameXTVEpisode(ep),
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      padding: const EdgeInsets.all(7),
+                      decoration: BoxDecoration(
+                        color: isPlaying ? themeColor.withValues(alpha: 0.16) : Colors.transparent,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: isPlaying ? themeColor.withValues(alpha: 0.5) : Colors.white10,
+                          width: isPlaying ? 1.4 : 1.0,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                CachedNetworkImage(
+                                  imageUrl: ep.stillUrl,
+                                  width: 80,
+                                  height: 48,
+                                  fit: BoxFit.cover,
+                                  memCacheWidth: 160,
+                                  memCacheHeight: 96,
+                                  filterQuality: FilterQuality.low,
+                                  placeholder: (context, url) => Container(width: 80, height: 48, color: AppColors.surfaceLight),
+                                  errorWidget: (context, url, error) => Container(
+                                    width: 80,
+                                    height: 48,
+                                    color: AppColors.surfaceLight,
+                                    child: const Icon(Icons.movie_rounded, color: Colors.white24, size: 18),
+                                  ),
+                                ),
+                                if (isPlaying)
+                                  Container(
+                                    width: 24,
+                                    height: 24,
+                                    decoration: const BoxDecoration(
+                                      color: Color(0xFF6366F1),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(Icons.equalizer_rounded, color: Colors.white, size: 14),
+                                  )
+                                else
+                                  Container(
+                                    width: 22,
+                                    height: 22,
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(alpha: 0.65),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 14),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF6366F1).withValues(alpha: 0.2),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        "E${ep.episodeNumber}",
+                                        style: const TextStyle(
+                                          color: Color(0xFF818CF8),
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        ep.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: isPlaying ? const Color(0xFF818CF8) : AppColors.textPrimary,
+                                          fontSize: 12,
+                                          fontWeight: isPlaying ? FontWeight.bold : FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                if (ep.overview.isNotEmpty) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    ep.overview,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: AppColors.textMuted,
+                                      fontSize: 10.5,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+
+                          if (isPlaying)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 4.0),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: themeColor,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: const Text(
+                                  "PLAYING",
+                                  style: TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   /// 🏷️ YouTube-style Horizontal Filter Chips with Right-aligned Compact Autoplay Toggle
   Widget _buildYouTubeFilterPillsBar({
     required bool isHotPic,
     required bool isKamaBaba,
     required bool isVega,
+    bool isFrameXTV = false,
   }) {
     final List<String> filters = ['All', 'Related'];
-    if (isKamaBaba) {
+    if (isFrameXTV) {
+      filters.insert(1, 'More Like This');
+    } else if (isKamaBaba) {
       filters.add('KamaBaba');
     } else if (isHotPic) {
       filters.add('HotPic');
@@ -8690,23 +10306,25 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           ),
                           const SizedBox(width: 8),
 
-                          // Thumbnail (78x46 with anti-hotlink bypass)
+                          // Thumbnail (with anti-hotlink bypass & aspect ratio preservation)
                           Builder(
                             builder: (context) {
                               final sanitizedThumb = _sanitizeThumbnailUrl(item.thumbnailUrl);
                               final headers = _getNetworkImageHeaders(sanitizedThumb);
+                              final isItemPoster = _isPosterMedia(item);
+                              final itemThumbWidth = isItemPoster ? 36.0 : 78.0;
+                              final itemThumbHeight = isItemPoster ? 52.0 : 46.0;
                               return ClipRRect(
-                                borderRadius: BorderRadius.circular(8),
+                                borderRadius: BorderRadius.circular(isItemPoster ? 5 : 8),
                                 child: SizedBox(
-                                  width: 78,
-                                  height: 46,
+                                  width: itemThumbWidth,
+                                  height: itemThumbHeight,
                                   child: sanitizedThumb.isNotEmpty
                                       ? Image.network(
                                           sanitizedThumb,
                                           headers: headers,
                                           fit: BoxFit.cover,
-                                          cacheWidth: 160,
-                                          cacheHeight: 92,
+                                          cacheWidth: isItemPoster ? 120 : 160,
                                           filterQuality: FilterQuality.low,
                                           errorBuilder: (c, e, s) => Container(
                                             color: const Color(0xFF242424),
@@ -8763,8 +10381,40 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     );
   }
 
-  /// 🎬 YouTube-style Structured Video Card
-  /// 🎬 YouTube-style Structured Video Card
+  /// Determine whether a media item uses portrait poster artwork (e.g. Movies / Series / TMDB / Vega)
+  bool _isPosterMedia(LinkModel video) {
+    if (video.isPortrait) return true;
+    final idLower = video.id.toLowerCase();
+    if (idLower.startsWith('framextv_') ||
+        idLower.startsWith('vega_') ||
+        idLower.startsWith('hd_') ||
+        idLower.startsWith('gaia_') ||
+        idLower.startsWith('tmdb_')) {
+      return true;
+    }
+    final urlLower = video.originalUrl.toLowerCase();
+    if (urlLower.contains('framextv') ||
+        urlLower.contains('vegamovies') ||
+        urlLower.contains('themoviedb')) {
+      return true;
+    }
+    final catLower = video.category.trim().toLowerCase();
+    if (catLower == 'movies' ||
+        catLower == 'movie' ||
+        catLower == 'series' ||
+        catLower == 'tv' ||
+        catLower == 'hollywood' ||
+        catLower == 'bollywood') {
+      return true;
+    }
+    final thumbLower = video.thumbnailUrl.toLowerCase();
+    if (thumbLower.contains('tmdb.org') && !thumbLower.contains('backdrop')) {
+      return true;
+    }
+    return false;
+  }
+
+  /// 🎬 YouTube-style Structured Video / Poster Card
   Widget _buildYouTubeVideoCard(
     BuildContext context,
     LinkModel video, {
@@ -8775,9 +10425,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final viewCount = _formatVideoViews(video);
     final isKb = video.id.startsWith('kb_') || video.id.contains('kamababa') || video.originalUrl.contains('kamababa');
     final isHp = video.id.contains('hotpic') || video.originalUrl.contains('hotpic') || video.originalUrl.contains('kiwi');
+    final isPoster = _isPosterMedia(video);
     final sanitizedThumb = _sanitizeThumbnailUrl(video.thumbnailUrl);
     final thumbHeaders = _getNetworkImageHeaders(sanitizedThumb);
     final displayTitle = _formatDisplayTitle(video.title.isNotEmpty ? video.title : "Untitled Stream");
+
+    // Dynamic sizing: Movie posters are ~2:3 portrait (76x112), standard videos are 16:9 landscape (144x82)
+    final double thumbWidth = isPoster ? 76.0 : 144.0;
+    final double thumbHeight = isPoster ? 112.0 : 82.0;
 
     return InkWell(
       onTap: () => _playRecommendedLink(video),
@@ -8787,12 +10442,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // ── Left: Enlarged 16:9 Thumbnail (156x92) with Duration / Quality Badge ──────────────
+            // ── Left: Thumbnail / Poster (Aspect ratio preserved, NEVER squashed/chapta) ──────────
             ClipRRect(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(isPoster ? 8 : 10),
               child: Container(
-                width: 156,
-                height: 92,
+                width: thumbWidth,
+                height: thumbHeight,
                 color: const Color(0xFF202020),
                 child: Stack(
                   fit: StackFit.expand,
@@ -8802,25 +10457,34 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         sanitizedThumb,
                         headers: thumbHeaders,
                         fit: BoxFit.cover,
-                        cacheWidth: 320,
-                        cacheHeight: 180,
-                        filterQuality: FilterQuality.low,
+                        cacheWidth: isPoster ? 220 : 320,
+                        // NEVER pass cacheHeight together with cacheWidth in Flutter as it forcibly
+                        // squashes/stretches the image into fixed pixel dimensions!
+                        filterQuality: FilterQuality.medium,
                         errorBuilder: (ctx, err, stack) => Container(
                           color: const Color(0xFF242424),
-                          child: const Center(
-                            child: Icon(Icons.play_circle_outline_rounded, color: Colors.white24, size: 32),
+                          child: Center(
+                            child: Icon(
+                              isPoster ? Icons.movie_rounded : Icons.play_circle_outline_rounded,
+                              color: Colors.white24,
+                              size: isPoster ? 26 : 32,
+                            ),
                           ),
                         ),
                       )
                     else
                       Container(
                         color: const Color(0xFF242424),
-                        child: const Center(
-                          child: Icon(Icons.play_circle_outline_rounded, color: Colors.white24, size: 32),
+                        child: Center(
+                          child: Icon(
+                            isPoster ? Icons.movie_rounded : Icons.play_circle_outline_rounded,
+                            color: Colors.white24,
+                            size: isPoster ? 26 : 32,
+                          ),
                         ),
                       ),
 
-                    // Top-Left Plugin / Category Pill
+                    // Top-Left Plugin / Category Pill (HotPic / KB)
                     if (isKb || isHp)
                       Positioned(
                         top: 5,
@@ -8860,8 +10524,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         ),
                       ),
 
-                    // Bottom-Right Duration or HD Pill
-                    if (!isPlaying)
+                    // Bottom-Right Duration or HD Pill (Only if duration exists or for 16:9 videos)
+                    if (!isPlaying && ((video.duration != null && video.duration!.isNotEmpty) || !isPoster))
                       Positioned(
                         bottom: 5,
                         right: 5,
@@ -8898,15 +10562,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               children: [
                                 Icon(
                                   Icons.equalizer_rounded,
-                                  color: isHp ? const Color(0xFFFF1744) : const Color(0xFFFF3D00),
-                                  size: 24,
+                                  color: isHp
+                                      ? const Color(0xFFFF1744)
+                                      : (isPoster ? const Color(0xFF6366F1) : const Color(0xFFFF3D00)),
+                                  size: isPoster ? 22 : 24,
                                 ),
                                 const SizedBox(height: 2),
                                 const Text(
                                   "PLAYING",
                                   style: TextStyle(
                                     color: Colors.white,
-                                    fontSize: 10,
+                                    fontSize: 9.5,
                                     fontWeight: FontWeight.w900,
                                     letterSpacing: 0.5,
                                   ),
@@ -8922,7 +10588,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             ),
             const SizedBox(width: 12),
 
-            // ── Right: YouTube Meta info (Title, Channel Name, Views & Time, 3-dots) ──
+            // ── Right: Structured Meta info (Title, Category Badge, Provider, Views & Time, 3-dots) ──
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -8937,7 +10603,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: isPlaying
-                                ? (isHp ? const Color(0xFFFF1744) : AppColors.primary)
+                                ? (isHp
+                                    ? const Color(0xFFFF1744)
+                                    : (isPoster ? const Color(0xFF6366F1) : AppColors.primary))
                                 : AppColors.textPrimary,
                             fontSize: 13,
                             fontWeight: isPlaying ? FontWeight.w700 : FontWeight.w600,
@@ -8958,7 +10626,60 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   ),
                   const SizedBox(height: 4),
 
-                  // Channel Name + Verified Badge
+                  // For Movie / Series posters: Show stylish category pill (Movies / Series)
+                  if (isPoster && video.category.isNotEmpty) ...[
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                          decoration: BoxDecoration(
+                            color: (video.category.toLowerCase().contains('series') || video.category.toLowerCase().contains('tv'))
+                                ? const Color(0xFF6366F1).withValues(alpha: 0.18)
+                                : AppColors.primary.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(
+                              color: (video.category.toLowerCase().contains('series') || video.category.toLowerCase().contains('tv'))
+                                  ? const Color(0xFF6366F1).withValues(alpha: 0.35)
+                                  : AppColors.primary.withValues(alpha: 0.3),
+                              width: 0.6,
+                            ),
+                          ),
+                          child: Text(
+                            video.category,
+                            style: TextStyle(
+                              color: (video.category.toLowerCase().contains('series') || video.category.toLowerCase().contains('tv'))
+                                  ? const Color(0xFF818CF8)
+                                  : AppColors.primary,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                        ),
+                        if (video.duration != null && video.duration!.isNotEmpty) ...[
+                          const SizedBox(width: 5),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                            decoration: BoxDecoration(
+                              color: AppColors.surfaceLight,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              video.duration!,
+                              style: TextStyle(
+                                color: AppColors.textSecondary,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                  ],
+
+                  // Channel / Provider Name + Verified Badge
                   Row(
                     children: [
                       Flexible(
@@ -9012,6 +10733,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         final isKb = video.id.startsWith('kb_') || video.id.contains('kamababa') || video.originalUrl.contains('kamababa');
         final isHp = video.id.contains('hotpic') || video.originalUrl.contains('hotpic') || video.originalUrl.contains('kiwi');
         final sheetThumb = _sanitizeThumbnailUrl(video.thumbnailUrl);
+        final isPoster = _isPosterMedia(video);
         final sheetHeaders = _getNetworkImageHeaders(sheetThumb);
         final sheetTitle = _formatDisplayTitle(video.title.isNotEmpty ? video.title : "Video Stream");
 
@@ -9038,17 +10760,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   child: Row(
                     children: [
                       ClipRRect(
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: BorderRadius.circular(isPoster ? 4 : 6),
                         child: SizedBox(
-                          width: 52,
-                          height: 30,
+                          width: isPoster ? 30 : 52,
+                          height: isPoster ? 44 : 30,
                           child: sheetThumb.isNotEmpty
                               ? Image.network(
                                   sheetThumb,
                                   headers: sheetHeaders,
                                   fit: BoxFit.cover,
-                                  cacheWidth: 120,
-                                  cacheHeight: 70,
+                                  cacheWidth: isPoster ? 100 : 120,
                                   filterQuality: FilterQuality.low,
                                   errorBuilder: (c, e, s) => Container(color: AppColors.surfaceLight),
                                 )
@@ -9262,6 +10983,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
     if (video.id.startsWith('gaia_') || video.originalUrl.contains('gaiaflix')) {
       return "GaiaFlix";
+    }
+    if (video.id.startsWith('framextv_') || video.originalUrl.contains('framextv') || video.id.startsWith('tmdb_')) {
+      return "FrameXTV";
     }
     if (video.userName.isNotEmpty && video.userName != "Unknown") {
       return video.userName;
@@ -10151,6 +11875,9 @@ class AppChewieControls extends StatefulWidget {
   final bool isAutoPlayNext;
   final VoidCallback? onToggleAutoPlayNext;
   final VoidCallback? onOptionsPressed;
+  final String? serverName;
+  final ValueNotifier<String?>? serverNotifier;
+  final VoidCallback? onServerPressed;
 
   const AppChewieControls({
     super.key,
@@ -10161,6 +11888,9 @@ class AppChewieControls extends StatefulWidget {
     this.isAutoPlayNext = true,
     this.onToggleAutoPlayNext,
     this.onOptionsPressed,
+    this.serverName,
+    this.serverNotifier,
+    this.onServerPressed,
   });
 
   @override
@@ -10378,6 +12108,9 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                       child: Row(
                         children: [
                           const Spacer(),
+
+                          // 🟢 SERVER SELECTOR PILL (Beside Autoplay Toggle)
+                          _buildServerPill(),
 
                           // DYNAMIC ISLAND AUTOPLAY PILL (See-through frosted glass)
                           _buildAutoPlayIslandPill(),
@@ -10699,6 +12432,85 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
         ),
       ],
     );
+  }
+
+  /// 🟢 Server Selector Pill for Video Player Overlay (Shown beside Autoplay Toggle)
+  Widget _buildServerPill() {
+    Widget buildContent(String name) {
+      return Padding(
+        padding: const EdgeInsets.only(right: 8.0),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () {
+              _startHideTimer();
+              HapticFeedback.selectionClick();
+              widget.onServerPressed?.call();
+            },
+            borderRadius: BorderRadius.circular(16),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: const Color(0xFF10B981).withValues(alpha: 0.70),
+                  width: 0.9,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF10B981).withValues(alpha: 0.22),
+                    blurRadius: 6,
+                    offset: const Offset(0, 1),
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF10B981),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    name,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  const Icon(Icons.arrow_drop_down_rounded, color: Colors.white70, size: 15),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (widget.serverNotifier != null) {
+      return ValueListenableBuilder<String?>(
+        valueListenable: widget.serverNotifier!,
+        builder: (context, activeName, _) {
+          final effective = activeName ?? widget.serverName;
+          if (effective == null || effective.isEmpty) return const SizedBox.shrink();
+          return buildContent(effective);
+        },
+      );
+    }
+
+    if (widget.serverName != null && widget.serverName!.isNotEmpty) {
+      return buildContent(widget.serverName!);
+    }
+
+    return const SizedBox.shrink();
   }
 
   /// 🏝️ Dynamic Island Frosted Glass Autoplay Pill for Video Player Overlay

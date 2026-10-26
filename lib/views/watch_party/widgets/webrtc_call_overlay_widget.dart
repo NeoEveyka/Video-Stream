@@ -103,39 +103,50 @@ class WebRTCCallOverlayWidget extends StatelessWidget {
 
               const Spacer(),
 
-              // Quick Controls: Mic (Tap to Toggle Mute, Long-press for Push-to-Talk)
-              GestureDetector(
-                onTap: () {
-                  HapticFeedback.lightImpact();
-                  provider.toggleMute();
-                },
-                onLongPressStart: (_) {
-                  HapticFeedback.heavyImpact();
+              // Quick Controls: Mic (Hold to Speak, Release to Mute)
+              Listener(
+                onPointerDown: (_) {
+                  HapticFeedback.mediumImpact();
                   provider.setPushToTalkActive(true);
                 },
-                onLongPressEnd: (_) {
+                onPointerUp: (_) {
                   HapticFeedback.lightImpact();
                   provider.setPushToTalkActive(false);
                 },
-                onLongPressCancel: () => provider.setPushToTalkActive(false),
-                child: Container(
-                  padding: const EdgeInsets.all(7),
-                  decoration: BoxDecoration(
-                    color: !provider.isAudioMuted
-                        ? const Color(0xFF25D366).withValues(alpha: 0.25)
-                        : Colors.white.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
+                onPointerCancel: (_) {
+                  provider.setPushToTalkActive(false);
+                },
+                child: GestureDetector(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text("🎙️ Hold to talk (Bolne ke liye dabaye rakhein)"),
+                        duration: Duration(milliseconds: 1400),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
                       color: !provider.isAudioMuted
-                          ? const Color(0xFF25D366)
-                          : Colors.white24,
-                      width: !provider.isAudioMuted ? 1.5 : 0.8,
+                          ? const Color(0xFF25D366).withValues(alpha: 0.25)
+                          : Colors.white.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: !provider.isAudioMuted
+                            ? const Color(0xFF25D366)
+                            : Colors.white24,
+                        width: !provider.isAudioMuted ? 1.5 : 0.8,
+                      ),
                     ),
-                  ),
-                  child: Icon(
-                    !provider.isAudioMuted ? Icons.mic_rounded : Icons.mic_off_rounded,
-                    size: 16,
-                    color: !provider.isAudioMuted ? const Color(0xFF25D366) : const Color(0xFFEF4444),
+                    child: Icon(
+                      !provider.isAudioMuted ? Icons.mic_rounded : Icons.mic_off_rounded,
+                      size: 16,
+                      color: !provider.isAudioMuted ? const Color(0xFF25D366) : const Color(0xFFEF4444),
+                    ),
                   ),
                 ),
               ),

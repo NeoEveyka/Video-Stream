@@ -68,7 +68,7 @@ class DeepLinkService {
       shareType: shareType,
     );
 
-    return "🎬 $cleanTitle\n▶️ Open in HeyEV: $shareUrl";
+    return "🎬 $cleanTitle\n▶️ Open in CNEVOZ: $shareUrl";
   }
 
   /// 3. Share media with downloaded thumbnail attachment for WhatsApp & other apps
@@ -189,8 +189,8 @@ class DeepLinkService {
           uri.queryParameters['room'] ??
           uri.queryParameters['roomCode'];
 
-      // If URL is in scheme path like heyev://play?url=...
-      if (url == null && uri.scheme == 'heyev' && uri.host.isNotEmpty && uri.host.startsWith('http')) {
+      // If URL is in scheme path like cnevoz://play?url=... or heyev://play?url=...
+      if (url == null && (uri.scheme == 'heyev' || uri.scheme == 'cnevoz') && uri.host.isNotEmpty && uri.host.startsWith('http')) {
         url = uri.host + uri.path;
       }
 

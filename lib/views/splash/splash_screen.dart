@@ -1,12 +1,24 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/favourite_channels_provider.dart';
 import '../../utils/constants.dart';
+import '../../widgets/cnevoz_brand_header.dart';
 import '../auth/login_screen.dart';
 import '../main_layout_screen.dart';
 
+/// Next-Generation Modern Splash Screen for CNEVOZ
+/// Features:
+/// - Staggered cinematic entrance animation (Logo, Title, Capsule, Footer)
+/// - Ambient breathing cosmic aurora background with lightweight particle mesh
+/// - Luxury glassmorphic squircle logo emblem with specular reflections
+/// - Shader-masked gradient brand typography with futuristic status badge
+/// - Dynamic real-time stage progress pill with animated status switcher
+/// - Silky-smooth, jitter-free lifecycle navigation with route transition
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
@@ -15,59 +27,168 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _scaleAnimation;
-  late Animation<double> _fadeAnimation;
-  Timer? _navigationTimer;
+    with TickerProviderStateMixin {
+  // ── Animation Controllers ────────────────────────────────────────────────
+  late final AnimationController _entranceController;
+  late final AnimationController _ambientController;
+  late final AnimationController _progressController;
+
+  // ── Entrance Animations (Staggered) ──────────────────────────────────────
+  late final Animation<double> _logoScale;
+  late final Animation<double> _logoFade;
+  late final Animation<double> _shimmerSweep;
+  late final Animation<double> _titleSlide;
+  late final Animation<double> _titleFade;
+  late final Animation<double> _statusSlide;
+  late final Animation<double> _statusFade;
+  late final Animation<double> _footerFade;
+
+  // ── Status State & Navigation ────────────────────────────────────────────
+  String _statusMessage = "Initializing Core Engine...";
+  Timer? _statusTimer1;
+  Timer? _statusTimer2;
+  Timer? _statusTimer3;
+  bool _hasNavigated = false;
 
   @override
   void initState() {
     super.initState();
+    _initAnimations();
+    _startInitializationProcess();
+  }
 
-    _controller = AnimationController(
+  void _initAnimations() {
+    // 1. Entrance Controller (1200ms smooth choreographed entrance)
+    _entranceController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 400),
+      duration: const Duration(milliseconds: 1200),
     );
 
-    _scaleAnimation = Tween<double>(begin: 0.75, end: 1.0).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
+    _logoScale = Tween<double>(begin: 0.65, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _entranceController,
+        curve: const Interval(0.0, 0.65, curve: Curves.easeOutBack),
+      ),
     );
 
-    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeIn),
+    _logoFade = Tween<double>(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _entranceController,
+        curve: const Interval(0.0, 0.45, curve: Curves.easeOut),
+      ),
     );
 
-    _controller.forward();
-    _checkAndNavigate();
+    _shimmerSweep = Tween<double>(begin: -1.0, end: 2.0).animate(
+      CurvedAnimation(
+        parent: _entranceController,
+        curve: const Interval(0.35, 0.95, curve: Curves.easeInOutSine),
+      ),
+    );
+
+    _titleSlide = Tween<double>(begin: 26.0, end: 0.0).animate(
+      CurvedAnimation(
+        parent: _entranceController,
+        curve: const Interval(0.25, 0.75, curve: Curves.easeOutCubic),
+      ),
+    );
+
+    _titleFade = Tween<double>(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _entranceController,
+        curve: const Interval(0.25, 0.70, curve: Curves.easeIn),
+      ),
+    );
+
+    _statusSlide = Tween<double>(begin: 20.0, end: 0.0).animate(
+      CurvedAnimation(
+        parent: _entranceController,
+        curve: const Interval(0.45, 0.90, curve: Curves.easeOutCubic),
+      ),
+    );
+
+    _statusFade = Tween<double>(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _entranceController,
+        curve: const Interval(0.45, 0.85, curve: Curves.easeIn),
+      ),
+    );
+
+    _footerFade = Tween<double>(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _entranceController,
+        curve: const Interval(0.60, 1.0, curve: Curves.easeIn),
+      ),
+    );
+
+    // 2. Continuous Ambient Controller (Slow breathing & aura pulsing)
+    _ambientController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 4000),
+    )..repeat(reverse: true);
+
+    // 3. Smooth Progress Controller (Drives progress bar from 0.0 -> 1.0)
+    _progressController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1600),
+    );
+
+    _entranceController.forward();
+    _progressController.forward();
   }
 
   @override
   void dispose() {
-    _navigationTimer?.cancel();
-    _controller.dispose();
+    _statusTimer1?.cancel();
+    _statusTimer2?.cancel();
+    _statusTimer3?.cancel();
+    _entranceController.dispose();
+    _ambientController.dispose();
+    _progressController.dispose();
     super.dispose();
   }
 
-  Future<void> _checkAndNavigate() async {
+  /// Handles sequential status text updates & robust authentication resolution
+  Future<void> _startInitializationProcess() async {
     final startTime = DateTime.now();
 
-    // Wait until Auth is fully restored by Firebase SDK / Cloudflare (max 1.5s timeout safety)
+    // Staged progress updates for a rich, responsive launch experience
+    _statusTimer1 = Timer(const Duration(milliseconds: 450), () {
+      if (mounted) {
+        setState(() => _statusMessage = "Verifying Secure Cloud Session...");
+      }
+    });
+
+    _statusTimer2 = Timer(const Duration(milliseconds: 950), () {
+      if (mounted) {
+        setState(() => _statusMessage = "Restoring Media Streams & Vault...");
+      }
+    });
+
+    _statusTimer3 = Timer(const Duration(milliseconds: 1450), () {
+      if (mounted) {
+        setState(() => _statusMessage = "Ready • Welcome to CNEVOZ");
+      }
+    });
+
+    // Wait until Auth is fully restored by Firebase SDK / Cloudflare (max 2s safety limit)
     final auth = context.read<AuthProvider>();
     int waitCount = 0;
-    while (!auth.isAuthInitialized && waitCount < 50) {
+    while (!auth.isAuthInitialized && waitCount < 60) {
       await Future.delayed(const Duration(milliseconds: 30));
       waitCount++;
       if (!mounted) return;
     }
 
-    // Ensure splash logo is visible for at least 350ms so it doesn't jarringly flicker
+    // Minimum display time (1600ms) guarantees user enjoys the fluid animations
     final elapsed = DateTime.now().difference(startTime).inMilliseconds;
-    if (elapsed < 350) {
-      await Future.delayed(Duration(milliseconds: 350 - elapsed));
+    if (elapsed < 1600) {
+      await Future.delayed(Duration(milliseconds: 1600 - elapsed));
     }
-    if (!mounted) return;
+    if (!mounted || _hasNavigated) return;
 
+    _hasNavigated = true;
+
+    // Resolve target screen
     Widget targetScreen;
     if (auth.isAuthenticated) {
       context.read<FavouriteChannelsProvider>().load(auth.userModel.uid);
@@ -77,12 +198,24 @@ class _SplashScreenState extends State<SplashScreen>
     }
 
     if (!mounted) return;
+
+    // Silky smooth cinematic fade & subtle scale transition to home/login
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 250),
+        transitionDuration: const Duration(milliseconds: 380),
         pageBuilder: (context, animation, secondaryAnimation) => targetScreen,
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
-          return FadeTransition(opacity: animation, child: child);
+          final curvedAnim = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeInOutCubic,
+          );
+          return FadeTransition(
+            opacity: curvedAnim,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.97, end: 1.0).animate(curvedAnim),
+              child: child,
+            ),
+          );
         },
       ),
     );
@@ -93,136 +226,620 @@ class _SplashScreenState extends State<SplashScreen>
     return Scaffold(
       backgroundColor: AppColors.background,
       body: Stack(
+        fit: StackFit.expand,
         children: [
-          // Background Subtle Gradient Circles
-          Positioned(
-            top: -100,
-            right: -100,
-            child: Container(
-              width: 300,
-              height: 300,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.primary.withValues(alpha: 0.15),
-              ),
+          // 🌌 Ambient Glowing Aurora Mesh Background
+          AnimatedBuilder(
+            animation: _ambientController,
+            builder: (context, _) => _SplashAuroraBackground(
+              progress: _ambientController.value,
             ),
           ),
-          Positioned(
-            bottom: -100,
-            left: -100,
-            child: Container(
-              width: 300,
-              height: 300,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.accentPink.withValues(alpha: 0.12),
+
+          // ✨ Main Center Content (Logo, Brand Title, Status Capsule)
+          SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                physics: const NeverScrollableScrollPhysics(),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24.0),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // 1. Animated Luxury Emblem Logo
+                      _buildAnimatedLogo(),
+                      const SizedBox(height: 32),
+
+                      // 2. High-End Brand Typography & Modern Tag
+                      _buildAnimatedBrandHeader(),
+                      const SizedBox(height: 36),
+
+                      // 3. Dynamic Status Capsule with Micro-Progress Bar
+                      _buildAnimatedStatusCapsule(),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
 
-          // Main Center Content
-          Center(
-            child: AnimatedBuilder(
-              animation: _controller,
-              builder: (context, child) {
-                return FadeTransition(
-                  opacity: _fadeAnimation,
-                  child: ScaleTransition(
-                    scale: _scaleAnimation,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
+          // 🛡️ Elegant Floating Security & Version Footer
+          _buildAnimatedFooter(),
+        ],
+      ),
+    );
+  }
+
+  // ── Sub-Components ─────────────────────────────────────────────────────────
+
+  Widget _buildAnimatedLogo() {
+    return AnimatedBuilder(
+      animation: Listenable.merge([_entranceController, _ambientController]),
+      builder: (context, _) {
+        final breath = _ambientController.value;
+        final auraRadius = 60.0 + (breath * 14.0);
+
+        return FadeTransition(
+          opacity: _logoFade,
+          child: ScaleTransition(
+            scale: _logoScale,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                // Layer 1: Ambient Pulsing Outer Glow Aura
+                Container(
+                  width: 140 + (breath * 20),
+                  height: 140 + (breath * 20),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.primary.withValues(
+                          alpha: 0.28 + (breath * 0.14),
+                        ),
+                        blurRadius: auraRadius,
+                        spreadRadius: 8 + (breath * 6),
+                      ),
+                      BoxShadow(
+                        color: AppColors.primaryLight.withValues(
+                          alpha: 0.20 + (breath * 0.10),
+                        ),
+                        blurRadius: auraRadius * 0.7,
+                        spreadRadius: 2,
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Layer 2: Rotating Subtle Cosmic Orbital Ring
+                Transform.rotate(
+                  angle: breath * math.pi * 0.25,
+                  child: Container(
+                    width: 132,
+                    height: 132,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: AppColors.primaryLight.withValues(
+                          alpha: 0.18 + (breath * 0.12),
+                        ),
+                        width: 1.5,
+                      ),
+                    ),
+                  ),
+                ),
+
+                // Layer 3: Signature Brand Squircle Gradient Badge (Exact Home Screen Header Logo)
+                Container(
+                  width: 104,
+                  height: 104,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(28),
+                    gradient: AppColors.primaryGradient,
+                    border: Border.all(
+                      width: 1.5,
+                      color: Colors.white.withValues(
+                        alpha: 0.32 + (breath * 0.12),
+                      ),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.35),
+                        blurRadius: 24,
+                        offset: const Offset(0, 10),
+                      ),
+                      BoxShadow(
+                        color: AppColors.primary.withValues(
+                          alpha: 0.45 + (breath * 0.15),
+                        ),
+                        blurRadius: 28,
+                        spreadRadius: 2,
+                      ),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(26),
+                    child: Stack(
+                      alignment: Alignment.center,
                       children: [
-                        // Animated App Logo Image with transparent glow
-                        Container(
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.primaryLight.withValues(alpha: 0.35),
-                                blurRadius: 32,
-                                spreadRadius: 4,
+                        // CNEVOZ Circular Monogram Logo Vector (Exact Home Header Logo)
+                        const Center(
+                          child: SizedBox(
+                            width: 60,
+                            height: 60,
+                            child: CustomPaint(
+                              painter: CnevozLogoPainter(
+                                color: Colors.white,
                               ),
-                            ],
-                          ),
-                          child: Image.asset(
-                            'assets/images/image.png',
-                            width: 96,
-                            height: 96,
-                            fit: BoxFit.contain,
-                          ),
-                        ),
-                        const SizedBox(height: 24),
-
-                        // Title with Shader Gradient
-                        ShaderMask(
-                          shaderCallback: (bounds) => LinearGradient(
-                            colors: [
-                              Colors.white,
-                              AppColors.primaryLight,
-                              AppColors.accentPink,
-                            ],
-                          ).createShader(bounds),
-                          child: const Text(
-                            AppConstants.appName,
-                            style: TextStyle(
-                              fontSize: 34,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                              letterSpacing: 1.2,
                             ),
                           ),
                         ),
-                        const SizedBox(height: 6),
 
-                        // Subtitle Tagline
-                        Text(
-                          "Video Stream & Media Saver",
-                          style: TextStyle(
-                            color: AppColors.textMuted,
-                            fontSize: 13.5,
-                            letterSpacing: 0.8,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        const SizedBox(height: 36),
-
-                        // Subtle Progress Indicator
-                        SizedBox(
-                          width: 32,
-                          height: 32,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.5,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              AppColors.primaryLight.withValues(alpha: 0.8),
-                            ),
+                        // Specular Light Shimmer Sweep
+                        Positioned.fill(
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              final w = constraints.maxWidth;
+                              final offset = _shimmerSweep.value * w;
+                              return Transform.translate(
+                                offset: Offset(offset, 0),
+                                child: Transform.rotate(
+                                  angle: 0.45,
+                                  child: Container(
+                                    width: 32,
+                                    height: constraints.maxHeight * 2,
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        colors: [
+                                          Colors.transparent,
+                                          Colors.white.withValues(alpha: 0.28),
+                                          Colors.transparent,
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
                           ),
                         ),
                       ],
                     ),
                   ),
-                );
-              },
+                ),
+              ],
             ),
           ),
+        );
+      },
+    );
+  }
 
-          // Footer Badge
-          Positioned(
-            bottom: 30,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: Text(
-                "v1.0.0 • Secure Media Hub",
-                style: TextStyle(
-                  color: AppColors.textMuted.withValues(alpha: 0.6),
-                  fontSize: 11,
-                  letterSpacing: 0.6,
+  Widget _buildAnimatedBrandHeader() {
+    return AnimatedBuilder(
+      animation: _entranceController,
+      builder: (context, _) {
+        return FadeTransition(
+          opacity: _titleFade,
+          child: Transform.translate(
+            offset: Offset(0, _titleSlide.value),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Top Mini Category Pill Badge
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 3.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: AppColors.primaryLight.withValues(alpha: 0.40),
+                      width: 1.0,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.primary.withValues(alpha: 0.20),
+                        blurRadius: 10,
+                        spreadRadius: 0,
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: AppColors.primaryLight,
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppColors.primaryLight,
+                              blurRadius: 6,
+                              spreadRadius: 1,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        "NEXT-GEN CLOUD STREAMING",
+                        style: GoogleFonts.inter(
+                          color: AppColors.primaryLight,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
+                const SizedBox(height: 12),
+
+                // Luminous Gradient ShaderMask Brand Title
+                ShaderMask(
+                  shaderCallback: (bounds) {
+                    return LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Colors.white,
+                        const Color(0xFFF1F5F9),
+                        AppColors.primaryLight,
+                        const Color(0xFF38BDF8),
+                      ],
+                      stops: const [0.0, 0.35, 0.75, 1.0],
+                    ).createShader(bounds);
+                  },
+                  child: Text(
+                    AppConstants.appName,
+                    style: GoogleFonts.outfit(
+                      fontSize: 40,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 4.5,
+                      color: Colors.white,
+                      height: 1.05,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+
+                // Modern Tagline / Subtitle
+                Text(
+                  "Universal Video Player • Watch Party • Vault",
+                  style: GoogleFonts.inter(
+                    color: AppColors.textMuted,
+                    fontSize: 12.8,
+                    letterSpacing: 0.8,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildAnimatedStatusCapsule() {
+    return AnimatedBuilder(
+      animation: Listenable.merge([_entranceController, _progressController]),
+      builder: (context, _) {
+        return FadeTransition(
+          opacity: _statusFade,
+          child: Transform.translate(
+            offset: Offset(0, _statusSlide.value),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Floating Glass Status Pill
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(
+                      color: AppColors.glassBorder.withValues(alpha: 0.70),
+                      width: 1.1,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.25),
+                        blurRadius: 14,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Pulsing Status Dot Indicator
+                      AnimatedBuilder(
+                        animation: _ambientController,
+                        builder: (context, _) {
+                          final v = _ambientController.value;
+                          return Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: AppColors.primaryLight,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppColors.primaryLight.withValues(
+                                    alpha: 0.4 + (v * 0.5),
+                                  ),
+                                  blurRadius: 6 + (v * 4),
+                                  spreadRadius: 1 + (v * 1.5),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(width: 10),
+
+                      // Smooth Animated Switcher for Text
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 280),
+                        transitionBuilder: (child, anim) {
+                          return FadeTransition(
+                            opacity: anim,
+                            child: SlideTransition(
+                              position: Tween<Offset>(
+                                begin: const Offset(0.0, 0.25),
+                                end: Offset.zero,
+                              ).animate(anim),
+                              child: child,
+                            ),
+                          );
+                        },
+                        child: Text(
+                          _statusMessage,
+                          key: ValueKey<String>(_statusMessage),
+                          style: GoogleFonts.inter(
+                            color: AppColors.textSecondary,
+                            fontSize: 12.2,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.3,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+
+                // Sleek Micro Progress Bar
+                Container(
+                  width: 160,
+                  height: 3.5,
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceLight.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FractionallySizedBox(
+                      widthFactor: _progressController.value.clamp(0.05, 1.0),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(3),
+                          gradient: LinearGradient(
+                            colors: [
+                              AppColors.primary,
+                              AppColors.primaryLight,
+                              const Color(0xFF38BDF8),
+                            ],
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppColors.primaryLight.withValues(alpha: 0.55),
+                              blurRadius: 6,
+                              spreadRadius: 0.5,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildAnimatedFooter() {
+    return Positioned(
+      bottom: 24,
+      left: 0,
+      right: 0,
+      child: AnimatedBuilder(
+        animation: _entranceController,
+        builder: (context, _) {
+          return FadeTransition(
+            opacity: _footerFade,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.verified_user_rounded,
+                  size: 13,
+                  color: AppColors.primaryLight.withValues(alpha: 0.65),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  "256-BIT ENCRYPTED • CLOUD SYNC",
+                  style: GoogleFonts.inter(
+                    color: AppColors.textMuted.withValues(alpha: 0.70),
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.7,
+                  ),
+                ),
+                Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 8),
+                  width: 3,
+                  height: 3,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppColors.textMuted.withValues(alpha: 0.40),
+                  ),
+                ),
+                Text(
+                  "v${AppConstants.appVersion}",
+                  style: GoogleFonts.inter(
+                    color: AppColors.textMuted.withValues(alpha: 0.60),
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Dynamic Aurora Mesh & Ambient Particle Background
+class _SplashAuroraBackground extends StatelessWidget {
+  final double progress;
+
+  const _SplashAuroraBackground({required this.progress});
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.of(context).size;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Base Deep Background
+        Container(color: AppColors.background),
+
+        // Ambient Particle Dust & Star Grid
+        CustomPaint(
+          size: size,
+          painter: _AtmosphericParticlePainter(
+            accentColor: AppColors.primaryLight,
+            pulse: progress,
+          ),
+        ),
+
+        // Orb 1: Top-Right Glowing Primary/Cyan Aurora
+        Positioned(
+          top: -90 + (progress * 24),
+          right: -80 + (progress * 18),
+          child: Container(
+            width: 320,
+            height: 320,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(
+                colors: [
+                  AppColors.primary.withValues(alpha: 0.28 + (progress * 0.08)),
+                  AppColors.primaryLight.withValues(alpha: 0.12),
+                  Colors.transparent,
+                ],
+                stops: const [0.0, 0.45, 1.0],
               ),
             ),
           ),
-        ],
-      ),
+        ),
+
+        // Orb 2: Bottom-Left Deep Indigo/Violet Aurora
+        Positioned(
+          bottom: -110 - (progress * 20),
+          left: -90 - (progress * 16),
+          child: Container(
+            width: 340,
+            height: 340,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(
+                colors: [
+                  AppColors.accentPink.withValues(alpha: 0.18 + (progress * 0.06)),
+                  AppColors.primary.withValues(alpha: 0.08),
+                  Colors.transparent,
+                ],
+                stops: const [0.0, 0.50, 1.0],
+              ),
+            ),
+          ),
+        ),
+
+        // Orb 3: Subtle Center Atmospheric Glow
+        Center(
+          child: Container(
+            width: 260,
+            height: 260,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(
+                colors: [
+                  AppColors.primary.withValues(alpha: 0.08 + (progress * 0.04)),
+                  Colors.transparent,
+                ],
+                stops: const [0.0, 0.70],
+              ),
+            ),
+          ),
+        ),
+
+        // Frosted Blur Veil to Smooth All Lighting Transitions
+        BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+          child: const SizedBox.expand(),
+        ),
+      ],
     );
+  }
+}
+
+/// Subtle lightweight atmospheric star points & ambient particles
+class _AtmosphericParticlePainter extends CustomPainter {
+  final Color accentColor;
+  final double pulse;
+
+  const _AtmosphericParticlePainter({
+    required this.accentColor,
+    required this.pulse,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final random = math.Random(42); // Deterministic seed for stable constellation points
+    final paint = Paint()..style = PaintingStyle.fill;
+
+    for (int i = 0; i < 28; i++) {
+      final x = random.nextDouble() * size.width;
+      final y = random.nextDouble() * size.height;
+      final radius = 0.8 + (random.nextDouble() * 1.6);
+      final alphaFactor = 0.10 + (random.nextDouble() * 0.25);
+      final dynamicAlpha = (alphaFactor + (math.sin(pulse * math.pi + i) * 0.08))
+          .clamp(0.04, 0.40);
+
+      paint.color = accentColor.withValues(alpha: dynamicAlpha);
+      canvas.drawCircle(Offset(x, y), radius, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _AtmosphericParticlePainter oldDelegate) {
+    return oldDelegate.pulse != pulse || oldDelegate.accentColor != accentColor;
   }
 }

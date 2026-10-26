@@ -15,12 +15,14 @@ class AdultContentSettingsScreen extends StatefulWidget {
 class _AdultContentSettingsScreenState extends State<AdultContentSettingsScreen> {
   late bool _filterPublicFeed;
   late bool _hideAllApp;
+  late bool _hidePlugins18Plus;
 
   @override
   void initState() {
     super.initState();
     _filterPublicFeed = PlaybackSettingsService.filterPublicFeed18Plus;
     _hideAllApp = PlaybackSettingsService.hideAllApp18Plus;
+    _hidePlugins18Plus = PlaybackSettingsService.hidePlugins18Plus;
   }
 
   void _notifyFeed() {
@@ -186,6 +188,35 @@ class _AdultContentSettingsScreenState extends State<AdultContentSettingsScreen>
                         _notifyFeed();
                       },
                     ),
+                    Divider(color: AppColors.border, height: 1, indent: 60),
+
+                    // Switch 3: Hide 18+ Plugins & Extensions
+                    SwitchListTile(
+                      activeTrackColor: const Color(0xFFEF4444),
+                      secondary: Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: _hidePlugins18Plus ? const Color(0xFFEF4444) : AppColors.textSecondary,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.extension_off_rounded, color: Colors.white, size: 17),
+                      ),
+                      value: _hidePlugins18Plus,
+                      title: Text(
+                        "Hide 18+ Plugins & Extensions",
+                        style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500),
+                      ),
+                      subtitle: Text(
+                        "Conceal adult plugins (KamaBaba, HotPic) and 18+ category in Plugins & Extensions",
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                      ),
+                      onChanged: (val) async {
+                        setState(() => _hidePlugins18Plus = val);
+                        await PlaybackSettingsService.setHidePlugins18Plus(val);
+                        _notifyFeed();
+                      },
+                    ),
                   ],
                 ),
               ),
@@ -193,7 +224,7 @@ class _AdultContentSettingsScreenState extends State<AdultContentSettingsScreen>
             Padding(
               padding: const EdgeInsets.only(left: 16, right: 16, top: 6),
               child: Text(
-                "When 'Hide from Everywhere' is ON, 18+ items are concealed across Saved Links, History, Feed, and Search results.",
+                "When adult filters are active, 18+ plugins (KamaBaba, HotPic) and mature links are concealed across Plugins, Saved Links, History, Feed, and Search.",
                 style: TextStyle(color: AppColors.textSecondary.withValues(alpha: 0.7), fontSize: 11.5),
               ),
             ),

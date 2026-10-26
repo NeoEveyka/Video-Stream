@@ -23,6 +23,7 @@ class PlaybackSettingsService {
   static const String _keyAllow18PlusContent = 'playback_allow_18_plus_content';
   static const String _keyFilterPublicFeed18Plus = 'playback_filter_public_feed_18_plus';
   static const String _keyHideAllApp18Plus = 'playback_hide_all_app_18_plus';
+  static const String _keyHidePlugins18Plus = 'playback_hide_plugins_18_plus';
 
   static bool backgroundPlay = false;
   static bool showMiniPlayer = false;
@@ -45,6 +46,10 @@ class PlaybackSettingsService {
   static bool allow18PlusContent = false;
   static bool filterPublicFeed18Plus = true; // Default: Filter public feed ON
   static bool hideAllApp18Plus = false; // Default: Hide everywhere OFF
+  static bool hidePlugins18Plus = false; // Default: Hide adult plugins OFF
+
+  /// Whether 18+ adult plugins (KamaBaba, HotPic) should be concealed
+  static bool get shouldHide18PlusPlugins => hideAllApp18Plus || hidePlugins18Plus;
 
   static bool _isLoaded = false;
 
@@ -88,6 +93,7 @@ class PlaybackSettingsService {
       allow18PlusContent = prefs.getBool(_keyAllow18PlusContent) ?? false;
       filterPublicFeed18Plus = prefs.getBool(_keyFilterPublicFeed18Plus) ?? true;
       hideAllApp18Plus = prefs.getBool(_keyHideAllApp18Plus) ?? false;
+      hidePlugins18Plus = prefs.getBool(_keyHidePlugins18Plus) ?? false;
 
       _isLoaded = true;
       await syncNativePip();
@@ -184,6 +190,12 @@ class PlaybackSettingsService {
     hideAllApp18Plus = val;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyHideAllApp18Plus, val);
+  }
+
+  static Future<void> setHidePlugins18Plus(bool val) async {
+    hidePlugins18Plus = val;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyHidePlugins18Plus, val);
   }
 
   static Future<void> setDefaultAudioLanguage(String val) async {

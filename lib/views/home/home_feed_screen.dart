@@ -48,6 +48,7 @@ import '../../services/vegamovies_service.dart';
 import '../../models/vegamovies_model.dart';
 import '../plugins/gaiaflix/gaiaflix_explorer_screen.dart';
 import '../plugins/gaiaflix/gaiaflix_detail_screen.dart';
+import '../plugins/framextv/framextv_explorer_screen.dart';
 import '../../services/gaiaflix_service.dart';
 import '../../models/gaiaflix_model.dart';
 import '../../models/plugin_model.dart';
@@ -60,11 +61,19 @@ class HomeFeedScreen extends StatefulWidget {
   final void Function(int)? onSelectTab;
   const HomeFeedScreen({super.key, this.onSelectTab});
 
+  /// Global key to access HomeFeedScreenState from bottom navigation or any other screen
+  static final GlobalKey<HomeFeedScreenState> globalKey = GlobalKey<HomeFeedScreenState>();
+
+  /// Scroll Home feed smoothly to the top
+  static void scrollToTop() {
+    globalKey.currentState?.scrollToTop();
+  }
+
   @override
-  State<HomeFeedScreen> createState() => _HomeFeedScreenState();
+  State<HomeFeedScreen> createState() => HomeFeedScreenState();
 }
 
-class _HomeFeedScreenState extends State<HomeFeedScreen>
+class HomeFeedScreenState extends State<HomeFeedScreen>
     with AutomaticKeepAliveClientMixin {
   @override
   bool get wantKeepAlive => true;
@@ -74,6 +83,22 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
   final ValueNotifier<bool> _headerVisibleNotifier = ValueNotifier<bool>(true);
   double _lastScrollOffset = 0;
   Timer? _scrollStopTimer;
+
+  /// Smoothly scrolls the Home feed to the top and ensures header & bottom navigation are visible
+  void scrollToTop() {
+    if (_scrollController.hasClients) {
+      scrollBarVisible.value = true;
+      _headerVisibleNotifier.value = true;
+      if (_scrollController.offset > 2400) {
+        _scrollController.jumpTo(1000);
+      }
+      _scrollController.animateTo(
+        0.0,
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
 
   // ── Public Feed Pinning ──────────────────────────────────────────────
   final CloudflareDbService _dbService = CloudflareDbService.instance;
@@ -162,6 +187,34 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
       _loadedPluginIds.add('in.stream.hdhub4u');
     }
 
+    // Seed FrameXTV trending movies & series immediately if ready
+    if (_pluginFeedItems['in.stream.framextv'] == null || force) {
+      try {
+        final fxTrending = await FrameXTVService.instance.fetchTrending(page: 1);
+        if (fxTrending.isNotEmpty) {
+          final fxList = fxTrending
+              .map(
+                (it) => PluginMediaItem(
+                  id: 'framextv_${it.id}',
+                  pluginId: 'in.stream.framextv',
+                  title: it.title,
+                  originalUrl: it.embedUrl,
+                  streamUrl: it.embedUrl,
+                  thumbnailUrl: it.posterUrl.isNotEmpty ? it.posterUrl : it.backdropUrl,
+                  description: "${it.isTv ? 'TV Series' : 'Movie'} • ${it.ratingFormatted} ★ • ${it.year}",
+                  category: it.isTv ? 'TV Series' : 'Movies',
+                  extra: {'frameXTVItem': it.toJson()},
+                ),
+              )
+              .toList();
+          _pluginFeedItems['in.stream.framextv'] = fxList;
+          _loadedPluginIds.add('in.stream.framextv');
+        }
+      } catch (e) {
+        debugPrint("FrameXTV home feed pre-seed note: $e");
+      }
+    }
+
     final pluginsToFetch = active
         .where(
           (p) =>
@@ -247,16 +300,6 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
 
   void _openPlayer(BuildContext context, LinkModel link) {
     Navigator.push(context, VideoPlayerScreen.route(link: link));
-  }
-
-  void _showComingSoonNotice(BuildContext context, String categoryName) {
-    HapticFeedback.lightImpact();
-    InAppNotification.show(
-      context,
-      title: "Coming Soon 🚀",
-      message: "$categoryName: This feature is coming soon!",
-      type: NotificationType.info,
-    );
   }
 
   void _openChannel(BuildContext context, ChannelModel channel) {
@@ -394,8 +437,21 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
       }
     }
 
+    // In "All" mode, do not show Live TV / IPTV content
+    final isAllCategory = linkProvider.selectedCategory == 'All';
+    final effectivePublicLinks = isAllCategory
+        ? publicLinks.where((l) {
+            final cat = l.category.toLowerCase();
+            final title = l.title.toLowerCase();
+            return !cat.contains('live tv') &&
+                !cat.contains('iptv') &&
+                cat != 'live' &&
+                !title.contains('live tv');
+          }).toList()
+        : publicLinks;
+
     // Sort: Pinned items bubble to TOP
-    final sortedLinks = [...publicLinks];
+    final sortedLinks = [...effectivePublicLinks];
     sortedLinks.sort((a, b) {
       final aPinned = _pinnedFeedIds.contains(a.id);
       final bPinned = _pinnedFeedIds.contains(b.id);
@@ -409,7 +465,17 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
       return 0;
     });
 
-    final sortedAlbums = [...filteredPublicAlbums];
+    final effectivePublicAlbums = isAllCategory
+        ? filteredPublicAlbums.where((a) {
+            final title = a.title.toLowerCase();
+            final desc = a.description.toLowerCase();
+            return !title.contains('live tv') &&
+                !title.contains('iptv') &&
+                !desc.contains('live tv');
+          }).toList()
+        : filteredPublicAlbums;
+
+    final sortedAlbums = [...effectivePublicAlbums];
     sortedAlbums.sort((a, b) {
       final aPinned = _pinnedFeedIds.contains(a.id);
       final bPinned = _pinnedFeedIds.contains(b.id);
@@ -424,6 +490,26 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
     });
 
     final pluginProv = context.watch<PluginProvider>();
+    final hdMoviesProv = context.watch<HdMoviesProvider>();
+    if (hdMoviesProv.catalog.isNotEmpty &&
+        (_pluginFeedItems['in.stream.hdhub4u'] == null ||
+            _pluginFeedItems['in.stream.hdhub4u']!.isEmpty)) {
+      _pluginFeedItems['in.stream.hdhub4u'] = hdMoviesProv.catalog
+          .map(
+            (m) => PluginMediaItem(
+              id: 'hd_${m.id}',
+              pluginId: 'in.stream.hdhub4u',
+              title: m.cleanTitle.isNotEmpty ? m.cleanTitle : m.title,
+              originalUrl: m.postUrl,
+              thumbnailUrl: m.posterUrl,
+              description: "${m.category} • ${m.year} • ${m.rating} ★",
+              category: m.category,
+              extra: {'hdMediaItem': m.toJson()},
+            ),
+          )
+          .toList();
+      _loadedPluginIds.add('in.stream.hdhub4u');
+    }
     final activePlugins = pluginProv.activePlugins
         .where((p) => !p.isDailyMotion && !p.isArchiveOrg)
         .toList();
@@ -486,16 +572,32 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
       final List<PluginModel> activePluginQueueModels = [];
 
       for (final p in activePlugins) {
+        // Exclude Live TV / IPTV plugins completely in "All" mode
+        if (p.isIptv ||
+            p.id.toLowerCase().contains('livetv') ||
+            p.id.toLowerCase().contains('iptv')) {
+          continue;
+        }
+
         final rawItems = _pluginFeedItems[p.id];
         if (rawItems != null && rawItems.isNotEmpty) {
-          final items = isSearchActive
-              ? rawItems.where((it) {
-                  final q = linkProvider.searchQuery.toLowerCase();
-                  return it.title.toLowerCase().contains(q) ||
-                      it.category.toLowerCase().contains(q) ||
-                      it.description.toLowerCase().contains(q);
-                }).toList()
-              : rawItems;
+          final items = (isSearchActive
+                  ? rawItems.where((it) {
+                      final q = linkProvider.searchQuery.toLowerCase();
+                      return it.title.toLowerCase().contains(q) ||
+                          it.category.toLowerCase().contains(q) ||
+                          it.description.toLowerCase().contains(q);
+                    }).toList()
+                  : rawItems)
+              .where((it) {
+                final cat = it.category.toLowerCase();
+                final title = it.title.toLowerCase();
+                return !cat.contains('live tv') &&
+                    !cat.contains('iptv') &&
+                    cat != 'live' &&
+                    !title.contains('live tv');
+              })
+              .toList();
 
           if (items.isNotEmpty) {
             activePluginQueues.add(items);
@@ -659,7 +761,32 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
                                           context,
                                           MaterialPageRoute(
                                             builder: (_) =>
-                                                const HdMoviesScreen(),
+                                                const FrameXTVCatalogScreen(
+                                              initialCategory:
+                                                  FrameXTVCategoryType.movies,
+                                            ),
+                                          ),
+                                        );
+                                      } else if (cat == "Series") {
+                                        Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                const FrameXTVCatalogScreen(
+                                              initialCategory:
+                                                  FrameXTVCategoryType.series,
+                                            ),
+                                          ),
+                                        );
+                                      } else if (cat == "Anime") {
+                                        Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                const FrameXTVCatalogScreen(
+                                              initialCategory:
+                                                  FrameXTVCategoryType.anime,
+                                            ),
                                           ),
                                         );
                                       } else if (cat == "Live") {
@@ -678,9 +805,6 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
                                                 const WatchPartyLobbyScreen(),
                                           ),
                                         );
-                                      } else if (cat == "Series" ||
-                                          cat == "Anime") {
-                                        _showComingSoonNotice(context, cat);
                                       } else {
                                         linkProvider.setCategory(cat);
                                       }
@@ -749,7 +873,27 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
                             Navigator.push(
                               context,
                               MaterialPageRoute(
-                                builder: (_) => const HdMoviesScreen(),
+                                builder: (_) => const FrameXTVCatalogScreen(
+                                  initialCategory: FrameXTVCategoryType.movies,
+                                ),
+                              ),
+                            );
+                          } else if (cat == "Series") {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const FrameXTVCatalogScreen(
+                                  initialCategory: FrameXTVCategoryType.series,
+                                ),
+                              ),
+                            );
+                          } else if (cat == "Anime") {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const FrameXTVCatalogScreen(
+                                  initialCategory: FrameXTVCategoryType.anime,
+                                ),
                               ),
                             );
                           } else if (cat == "Live") {
@@ -766,8 +910,6 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
                                 builder: (_) => const WatchPartyLobbyScreen(),
                               ),
                             );
-                          } else if (cat == "Series" || cat == "Anime") {
-                            _showComingSoonNotice(context, cat);
                           } else {
                             linkProvider.setCategory(cat);
                           }
@@ -795,8 +937,10 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
                     ),
                   ],
 
-                  // ── Favourite Channels Section ──────────────────────────────
-                  if (!isSearchActive && favouriteChannels.isNotEmpty) ...[
+                  // ── Favourite Channels Section (Shown when Live category selected) ────────
+                  if (!isSearchActive &&
+                      favouriteChannels.isNotEmpty &&
+                      linkProvider.selectedCategory == "Live") ...[
                     SliverToBoxAdapter(
                       child: _SectionHeader(
                         icon: Icons.favorite_rounded,
@@ -1529,13 +1673,20 @@ class _HomeFeedScreenState extends State<HomeFeedScreen>
                                       crossAxisAlignment:
                                           CrossAxisAlignment.center,
                                       children: [
-                                        const CnevozBrandHeader(
-                                          iconSize: 36,
-                                          fontSize: 19,
-                                          showBadge: true,
-                                          showTag: true,
-                                          showSubtitle: true,
-                                          subtitle: "Watch Anywhere",
+                                        GestureDetector(
+                                          onTap: () {
+                                            HapticFeedback.lightImpact();
+                                            scrollToTop();
+                                          },
+                                          behavior: HitTestBehavior.opaque,
+                                          child: const CnevozBrandHeader(
+                                            iconSize: 36,
+                                            fontSize: 19,
+                                            showBadge: true,
+                                            showTag: true,
+                                            showSubtitle: true,
+                                            subtitle: "Watch Anywhere",
+                                          ),
                                         ),
                                         const Spacer(),
                                         // Search Button
@@ -1879,6 +2030,9 @@ class _PublicFeedPluginsSubHeader extends StatelessWidget {
     } else if (plugin.isGaiaFlix) {
       accentColor = const Color(0xFF8B5CF6);
       icon = Icons.video_library_rounded;
+    } else if (plugin.isFrameXTV) {
+      accentColor = const Color(0xFF6366F1);
+      icon = Icons.movie_filter_rounded;
     } else if (plugin.isHotPic) {
       accentColor = const Color(0xFFEC4899);
       icon = Icons.photo_library_rounded;
@@ -2532,24 +2686,85 @@ class _CnevozContinueWatchingSection extends StatelessWidget {
   }
 }
 
-/// 3. Trending Now Section (Directly Powered by HDHub4u / HdMoviesProvider)
-class _CnevozTrendingNowSection extends StatelessWidget {
+/// 3. Trending Now Section (Powered by FrameXTV & HDHub)
+class _CnevozTrendingNowSection extends StatefulWidget {
   const _CnevozTrendingNowSection();
+
+  @override
+  State<_CnevozTrendingNowSection> createState() =>
+      _CnevozTrendingNowSectionState();
+}
+
+class _CnevozTrendingNowSectionState extends State<_CnevozTrendingNowSection> {
+  List<FrameXTVItem> _frameXItems = [];
+  bool _isLoadingFrameX = true;
+  String _selectedFilter = 'All'; // 'All', 'FrameX', 'HDHub'
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFrameXTrending();
+  }
+
+  Future<void> _loadFrameXTrending() async {
+    try {
+      final items = await FrameXTVService.instance.fetchTrending(page: 1);
+      if (mounted) {
+        setState(() {
+          _frameXItems = items;
+          _isLoadingFrameX = false;
+        });
+      }
+    } catch (e) {
+      debugPrint("FrameXTV trending load error in Home: $e");
+      if (mounted) {
+        setState(() => _isLoadingFrameX = false);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = context.watch<ThemeProvider>();
     final hdProv = context.watch<HdMoviesProvider>();
-    final items = hdProv.trending.isNotEmpty
+    final hdItems = hdProv.trending.isNotEmpty
         ? hdProv.trending
         : hdProv.catalog.take(12).toList();
-
-    final accentActionColor = theme.primaryColor;
 
     final isDesktop = ResponsiveUtil.isDesktop(context);
     final cardWidth = isDesktop ? 144.0 : 126.0;
     final posterHeight = isDesktop ? 204.0 : 178.0;
     final listHeight = isDesktop ? 258.0 : 228.0;
+    final accentActionColor = theme.primaryColor;
+
+    // Combine or filter items based on _selectedFilter
+    final List<_TrendingItemEntry> displayItems = [];
+
+    if (_selectedFilter == 'FrameX') {
+      for (final fx in _frameXItems) {
+        displayItems.add(_TrendingItemEntry.fromFrameX(fx));
+      }
+    } else if (_selectedFilter == 'HDHub') {
+      for (final hd in hdItems) {
+        displayItems.add(_TrendingItemEntry.fromHdHub(hd));
+      }
+    } else {
+      // 'All' mode: Interleave FrameX and HDHub (FrameX first, then HDHub)
+      final maxLen = _frameXItems.length > hdItems.length
+          ? _frameXItems.length
+          : hdItems.length;
+      for (int i = 0; i < maxLen; i++) {
+        if (i < _frameXItems.length) {
+          displayItems.add(_TrendingItemEntry.fromFrameX(_frameXItems[i]));
+        }
+        if (i < hdItems.length) {
+          displayItems.add(_TrendingItemEntry.fromHdHub(hdItems[i]));
+        }
+      }
+    }
+
+    final isLoading = (_isLoadingFrameX && _frameXItems.isEmpty) &&
+        (hdProv.isLoading && hdItems.isEmpty);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2560,21 +2775,50 @@ class _CnevozTrendingNowSection extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                "Trending Now",
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: theme.textPrimaryColor,
-                  letterSpacing: -0.2,
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEF4444).withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(
+                      Icons.local_fire_department_rounded,
+                      color: Color(0xFFEF4444),
+                      size: 18,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    "Trending Now",
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: theme.textPrimaryColor,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                ],
               ),
               GestureDetector(
                 onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const HdMoviesScreen()),
-                  );
+                  if (_selectedFilter == 'HDHub') {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const HdMoviesScreen()),
+                    );
+                  } else {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const FrameXTVCatalogScreen(
+                          initialCategory: FrameXTVCategoryType.movies,
+                        ),
+                      ),
+                    );
+                  }
                 },
                 behavior: HitTestBehavior.opaque,
                 child: Row(
@@ -2600,10 +2844,48 @@ class _CnevozTrendingNowSection extends StatelessWidget {
           ),
         ),
 
+        const SizedBox(height: 10),
+
+        // Source Filter Chips: [ 🔥 All, ⚡ FrameX (4K), 🎬 HD Hub ]
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          physics: const BouncingScrollPhysics(),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              _buildFilterChip(
+                label: "All Trending",
+                icon: Icons.trending_up_rounded,
+                selected: _selectedFilter == 'All',
+                theme: theme,
+                onTap: () => setState(() => _selectedFilter = 'All'),
+              ),
+              const SizedBox(width: 8),
+              _buildFilterChip(
+                label: "FrameX Streams",
+                icon: Icons.movie_filter_rounded,
+                selected: _selectedFilter == 'FrameX',
+                theme: theme,
+                accentColor: const Color(0xFF6366F1),
+                onTap: () => setState(() => _selectedFilter = 'FrameX'),
+              ),
+              const SizedBox(width: 8),
+              _buildFilterChip(
+                label: "HD Hub",
+                icon: Icons.hd_rounded,
+                selected: _selectedFilter == 'HDHub',
+                theme: theme,
+                accentColor: const Color(0xFFE50914),
+                onTap: () => setState(() => _selectedFilter = 'HDHub'),
+              ),
+            ],
+          ),
+        ),
+
         const SizedBox(height: 12),
 
         // Trending Items or Loading Shimmer
-        if (hdProv.isLoading && items.isEmpty)
+        if (isLoading && displayItems.isEmpty)
           SizedBox(
             height: listHeight,
             child: ListView.builder(
@@ -2655,19 +2937,29 @@ class _CnevozTrendingNowSection extends StatelessWidget {
               },
             ),
           )
-        else if (items.isNotEmpty)
+        else if (displayItems.isNotEmpty)
           SizedBox(
             height: listHeight,
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: items.length,
+              itemCount: displayItems.length,
               itemBuilder: (context, index) {
-                final item = items[index];
+                final entry = displayItems[index];
                 return GestureDetector(
                   onTap: () {
                     HapticFeedback.lightImpact();
-                    HdEpisodeQualitySheet.show(context, item);
+                    if (entry.isFrameX) {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              FrameXTVDetailScreen(item: entry.frameXItem!),
+                        ),
+                      );
+                    } else if (entry.hdMediaItem != null) {
+                      HdEpisodeQualitySheet.show(context, entry.hdMediaItem!);
+                    }
                   },
                   behavior: HitTestBehavior.opaque,
                   child: Container(
@@ -2703,9 +2995,9 @@ class _CnevozTrendingNowSection extends StatelessWidget {
                               fit: StackFit.expand,
                               children: [
                                 FastNetworkImage(
-                                  imageUrl: item.posterUrl,
-                                  fit: BoxFit.contain,
-                                  showFullWithBlur: true,
+                                  imageUrl: entry.posterUrl,
+                                  fit: BoxFit.cover,
+                                  showFullWithBlur: false,
                                   memCacheWidth: 400,
                                 ),
                                 Positioned.fill(
@@ -2716,13 +3008,14 @@ class _CnevozTrendingNowSection extends StatelessWidget {
                                         end: Alignment.bottomCenter,
                                         colors: [
                                           Colors.transparent,
-                                          Colors.black.withValues(alpha: 0.65),
+                                          Colors.black.withValues(alpha: 0.70),
                                         ],
                                         stops: const [0.55, 1.0],
                                       ),
                                     ),
                                   ),
                                 ),
+                                // Top Right Source/Quality Badge
                                 Positioned(
                                   top: 6,
                                   right: 6,
@@ -2732,34 +3025,34 @@ class _CnevozTrendingNowSection extends StatelessWidget {
                                       vertical: 2,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: Colors.black.withValues(
-                                        alpha: 0.70,
-                                      ),
+                                      color: entry.badgeColor,
                                       borderRadius: BorderRadius.circular(4),
                                     ),
-                                    child: const Text(
-                                      "HD",
-                                      style: TextStyle(
+                                    child: Text(
+                                      entry.badge,
+                                      style: const TextStyle(
                                         color: Colors.white,
-                                        fontSize: 9,
+                                        fontSize: 8.5,
                                         fontWeight: FontWeight.w800,
                                       ),
                                     ),
                                   ),
                                 ),
-                                if (item.rating.isNotEmpty)
+                                // Top Left Rating Badge
+                                if (entry.rating.isNotEmpty &&
+                                    entry.rating != '0' &&
+                                    entry.rating != '0.0')
                                   Positioned(
                                     top: 6,
                                     left: 6,
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 4,
+                                        horizontal: 4.5,
                                         vertical: 1.5,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: const Color(
-                                          0xFFD97706,
-                                        ).withValues(alpha: 0.88),
+                                        color: const Color(0xFFD97706)
+                                            .withValues(alpha: 0.90),
                                         borderRadius: BorderRadius.circular(4),
                                       ),
                                       child: Row(
@@ -2772,7 +3065,7 @@ class _CnevozTrendingNowSection extends StatelessWidget {
                                           ),
                                           const SizedBox(width: 1.5),
                                           Text(
-                                            item.rating,
+                                            entry.rating,
                                             style: const TextStyle(
                                               color: Colors.white,
                                               fontSize: 8.5,
@@ -2788,9 +3081,9 @@ class _CnevozTrendingNowSection extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 6),
-                        // 1-line clean title directly above year/category
+                        // Title
                         Text(
-                          item.cleanTitle,
+                          entry.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -2801,10 +3094,10 @@ class _CnevozTrendingNowSection extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 3),
-                        // Tightly positioned Year & Category
+                        // Year & Category Row
                         Row(
                           children: [
-                            if (item.year.isNotEmpty) ...[
+                            if (entry.year.isNotEmpty) ...[
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 4.5,
@@ -2817,7 +3110,7 @@ class _CnevozTrendingNowSection extends StatelessWidget {
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                                 child: Text(
-                                  item.year,
+                                  entry.year,
                                   style: TextStyle(
                                     color: theme.isLightTheme
                                         ? const Color(0xFF334155)
@@ -2832,11 +3125,7 @@ class _CnevozTrendingNowSection extends StatelessWidget {
                             ],
                             Expanded(
                               child: Text(
-                                item.category.isNotEmpty
-                                    ? item.category
-                                    : (item.audioLanguage.isNotEmpty
-                                          ? item.audioLanguage
-                                          : "HD Movie"),
+                                entry.subtitle,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -2880,7 +3169,7 @@ class _CnevozTrendingNowSection extends StatelessWidget {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      "Explore trending movies and series on HDHub",
+                      "Explore trending movies and series on FrameX & HDHub",
                       style: TextStyle(
                         color: theme.textSecondaryColor,
                         fontSize: 12.5,
@@ -2889,6 +3178,7 @@ class _CnevozTrendingNowSection extends StatelessWidget {
                   ),
                   TextButton(
                     onPressed: () {
+                      _loadFrameXTrending();
                       hdProv.loadCatalog(refresh: true);
                     },
                     child: Text(
@@ -2904,6 +3194,115 @@ class _CnevozTrendingNowSection extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+
+  Widget _buildFilterChip({
+    required String label,
+    required IconData icon,
+    required bool selected,
+    required ThemeProvider theme,
+    Color? accentColor,
+    required VoidCallback onTap,
+  }) {
+    final activeColor = accentColor ?? theme.primaryColor;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: selected
+              ? activeColor.withValues(alpha: 0.18)
+              : (theme.isLightTheme
+                  ? const Color(0xFFF1F5F9)
+                  : theme.cardBgColor),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: selected
+                ? activeColor
+                : (theme.isLightTheme
+                    ? const Color(0xFFE2E8F0)
+                    : theme.glassBorderColor),
+            width: selected ? 1.2 : 1.0,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 13,
+              color: selected ? activeColor : theme.textSecondaryColor,
+            ),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? activeColor : theme.textSecondaryColor,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Unified entry model for the Trending Now carousel
+class _TrendingItemEntry {
+  final String title;
+  final String posterUrl;
+  final String rating;
+  final String year;
+  final String subtitle;
+  final String badge;
+  final Color badgeColor;
+  final FrameXTVItem? frameXItem;
+  final HdMediaItem? hdMediaItem;
+
+  bool get isFrameX => frameXItem != null;
+
+  _TrendingItemEntry({
+    required this.title,
+    required this.posterUrl,
+    required this.rating,
+    required this.year,
+    required this.subtitle,
+    required this.badge,
+    required this.badgeColor,
+    this.frameXItem,
+    this.hdMediaItem,
+  });
+
+  factory _TrendingItemEntry.fromFrameX(FrameXTVItem item) {
+    return _TrendingItemEntry(
+      title: item.title,
+      posterUrl: item.posterUrl,
+      rating: item.ratingFormatted == 'NR' ? '' : item.ratingFormatted,
+      year: item.year,
+      subtitle: item.isTv ? "TV Series" : "FrameX Movie",
+      badge: item.isTv ? "FrameX TV" : "FrameX 4K",
+      badgeColor: const Color(0xFF6366F1),
+      frameXItem: item,
+    );
+  }
+
+  factory _TrendingItemEntry.fromHdHub(HdMediaItem item) {
+    return _TrendingItemEntry(
+      title: item.cleanTitle,
+      posterUrl: item.posterUrl,
+      rating: item.rating,
+      year: item.year,
+      subtitle: item.category.isNotEmpty
+          ? item.category
+          : (item.audioLanguage.isNotEmpty ? item.audioLanguage : "HD Movie"),
+      badge: "HD",
+      badgeColor: const Color(0xFF1F2937),
+      hdMediaItem: item,
     );
   }
 }
@@ -3693,7 +4092,11 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
       onTap: () {
         Navigator.push(
           context,
-          MaterialPageRoute(builder: (_) => const HdMoviesScreen()),
+          MaterialPageRoute(
+            builder: (_) => const FrameXTVCatalogScreen(
+              initialCategory: FrameXTVCategoryType.movies,
+            ),
+          ),
         );
       },
     );
@@ -4247,6 +4650,10 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
         pluginProv.isPluginActive('in.stream.gaiaflix') ||
         pluginProv.activePlugins.any((p) => p.isGaiaFlix) ||
         pluginProv.installedPlugins.any((p) => p.isGaiaFlix && p.isEnabled);
+    final isFrameXTVActive =
+        pluginProv.isPluginActive('in.stream.framextv') ||
+        pluginProv.activePlugins.any((p) => p.isFrameXTV) ||
+        pluginProv.installedPlugins.any((p) => p.isFrameXTV && p.isEnabled);
 
     if (isVegaMoviesActive && !_hasFetchedVega && !_isLoadingVega) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -4340,6 +4747,28 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
                   context,
                   MaterialPageRoute(
                     builder: (_) => const GaiaFlixExplorerScreen(),
+                  ),
+                );
+              },
+            ),
+
+          // 3c. FrameXTV Story Avatar (FRAME Badge) - Shown when FrameXTV is active
+          if (isFrameXTVActive)
+            _StoryAvatar(
+              title: "FrameXTV",
+              icon: Icons.movie_filter_rounded,
+              badgeText: "FRAME",
+              badgeGradientColors: const [Color(0xFF6366F1), Color(0xFF38BDF8)],
+              gradientColors: const [
+                Color(0xFF6366F1),
+                Color(0xFF818CF8),
+                Color(0xFF38BDF8),
+              ],
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const FrameXTVExplorerScreen(),
                   ),
                 );
               },

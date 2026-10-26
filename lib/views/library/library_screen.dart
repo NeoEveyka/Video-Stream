@@ -23,6 +23,7 @@ import '../plugins/plugins_screen.dart';
 import '../plugins/hotpic/hotpic_explorer_screen.dart';
 import '../plugins/vegamovies/vegamovies_explorer_screen.dart';
 import '../plugins/gaiaflix/gaiaflix_explorer_screen.dart';
+import '../plugins/framextv/framextv_explorer_screen.dart';
 import '../plugins/kamababa/kamababa_explorer_screen.dart';
 import '../study/study_home_screen.dart';
 import '../watch_party/watch_party_lobby_screen.dart';
@@ -381,6 +382,11 @@ class _LibraryScreenState extends State<LibraryScreen>
       Navigator.push(
         context,
         MaterialPageRoute(builder: (_) => const GaiaFlixExplorerScreen()),
+      );
+    } else if (plugin.isFrameXTV) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const FrameXTVExplorerScreen()),
       );
     } else if (plugin.isKamaBaba) {
       Navigator.push(
@@ -1830,6 +1836,8 @@ class _LibraryScreenState extends State<LibraryScreen>
       icon = Icons.movie_filter_rounded;
     } else if (plugin.isGaiaFlix) {
       icon = Icons.live_tv_rounded;
+    } else if (plugin.isFrameXTV) {
+      icon = Icons.movie_filter_rounded;
     } else if (plugin.isPWStudy) {
       icon = Icons.school_rounded;
     } else if (plugin.isIptv) {

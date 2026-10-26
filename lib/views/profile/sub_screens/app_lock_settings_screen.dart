@@ -80,7 +80,7 @@ class AppLockSettingsScreen extends StatelessWidget {
                           const SizedBox(height: 3),
                           Text(
                             lockProvider.isLockEnabled
-                                ? "HeyEV is secured with 4-digit PIN lock."
+                                ? "CNEVOZ is secured with 4-digit PIN lock."
                                 : "Enable App Lock to secure your private media library.",
                             style: TextStyle(
                               color: AppColors.textSecondary,
@@ -136,7 +136,7 @@ class AppLockSettingsScreen extends StatelessWidget {
                         style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500),
                       ),
                       subtitle: Text(
-                        "Require PIN when opening HeyEV",
+                        "Require PIN when opening CNEVOZ",
                         style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                       ),
                       onChanged: (bool value) async {
@@ -404,7 +404,7 @@ class AppLockSettingsScreen extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 4.0),
                   child: Text(
-                    "Choose how quickly HeyEV locks after being minimized",
+                    "Choose how quickly CNEVOZ locks after being minimized",
                     style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                   ),
                 ),

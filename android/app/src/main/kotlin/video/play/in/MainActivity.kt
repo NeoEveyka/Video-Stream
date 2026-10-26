@@ -347,7 +347,12 @@ class MainActivity : FlutterFragmentActivity() {
                         val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                         if (audioManager != null) {
                             audioManager.mode = AudioManager.MODE_NORMAL
-                            audioManager.isSpeakerphoneOn = false
+                            audioManager.isSpeakerphoneOn = true
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                try {
+                                    audioManager.clearCommunicationDevice()
+                                } catch (_: Exception) {}
+                            }
                             result.success(true)
                         } else {
                             result.success(false)

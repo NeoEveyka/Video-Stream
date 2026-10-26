@@ -265,13 +265,15 @@ class WebRTCCallService {
       }
 
       // 2. High-Definition HD Constraints (720p 30fps Video & 48kHz Studio Opus Audio)
+      // Note: echoCancellation is set to false so Android hardware AEC does not lock
+      // the device into telephone voice-call communication mode.
       final Map<String, dynamic> mediaConstraints = {
         'audio': wantAudio
             ? {
-                'echoCancellation': true,
+                'echoCancellation': false,
                 'noiseSuppression': true,
-                'autoGainControl': true,
-                'highpassFilter': true,
+                'autoGainControl': false,
+                'highpassFilter': false,
                 'audioProcessing': true,
                 'sampleRate': 48000,
                 'sampleSize': 16,
@@ -317,6 +319,18 @@ class WebRTCCallService {
         isAudioMuted = true;
         isVideoOff = !wantVideo;
 
+        // Attach local tracks to any already-created peer connections
+        if (_localStream != null) {
+          for (final entry in _peerConnections.entries) {
+            final pc = entry.value;
+            for (final track in _localStream!.getTracks()) {
+              try {
+                await pc.addTrack(track, _localStream!);
+              } catch (_) {}
+            }
+          }
+        }
+
         if (isMobile) {
           try {
             await PlaybackSettingsService.enforceMediaAudioMode();
@@ -331,7 +345,13 @@ class WebRTCCallService {
         // 3. Fallback Tier 1: Generic audio + video constraints
         try {
           _localStream = await navigator.mediaDevices.getUserMedia({
-            'audio': wantAudio,
+            'audio': wantAudio
+                ? {
+                    'echoCancellation': false,
+                    'noiseSuppression': true,
+                    'sampleRate': 48000,
+                  }
+                : false,
             'video': wantVideo,
           });
           _localRenderer.srcObject = wantVideo ? _localStream : null;
@@ -340,6 +360,17 @@ class WebRTCCallService {
           }
           isAudioMuted = true;
           isVideoOff = !wantVideo;
+
+          if (_localStream != null) {
+            for (final entry in _peerConnections.entries) {
+              final pc = entry.value;
+              for (final track in _localStream!.getTracks()) {
+                try {
+                  await pc.addTrack(track, _localStream!);
+                } catch (_) {}
+              }
+            }
+          }
 
           if (isMobile) {
             try {
@@ -365,6 +396,17 @@ class WebRTCCallService {
               }
               isAudioMuted = true;
               isVideoOff = true;
+
+              if (_localStream != null) {
+                for (final entry in _peerConnections.entries) {
+                  final pc = entry.value;
+                  for (final track in _localStream!.getTracks()) {
+                    try {
+                      await pc.addTrack(track, _localStream!);
+                    } catch (_) {}
+                  }
+                }
+              }
 
               if (isMobile) {
                 try {
@@ -396,7 +438,7 @@ class WebRTCCallService {
 
   void _startAudioLevelMonitoring() {
     _audioLevelMonitorTimer?.cancel();
-    _audioLevelMonitorTimer = Timer.periodic(const Duration(milliseconds: 350), (_) async {
+    _audioLevelMonitorTimer = Timer.periodic(const Duration(milliseconds: 1000), (_) async {
       if (_peerConnections.isEmpty && (_localStream == null || isAudioMuted)) {
         if (speakingPeerUids.isNotEmpty || isLocalSpeaking) {
           speakingPeerUids.clear();
@@ -539,6 +581,7 @@ class WebRTCCallService {
             event.track.enableSpeakerphone(isSpeakerOn);
             if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
               Helper.setSpeakerphoneOn(isSpeakerOn);
+              PlaybackSettingsService.enforceMediaAudioMode();
             }
           } catch (_) {}
         }
@@ -596,6 +639,13 @@ class WebRTCCallService {
     _connectingPeers.add(remoteUid);
 
     try {
+      // Wait briefly if media is currently initializing so offer contains audio/video tracks
+      int waitMs = 0;
+      while (_isInitializingMedia && waitMs < 1000) {
+        await Future.delayed(const Duration(milliseconds: 100));
+        waitMs += 100;
+      }
+
       final pc = await _getOrCreatePeerConnection(remoteUid: remoteUid, roomId: roomId);
 
       final isInitiator = selfUid.compareTo(remoteUid) < 0;
@@ -721,26 +771,22 @@ class WebRTCCallService {
   }
 
   void toggleMute() {
-    isAudioMuted = !isAudioMuted;
-    if (_localStream != null && _localStream!.getAudioTracks().isNotEmpty) {
-      _localStream!.getAudioTracks()[0].enabled = !isAudioMuted;
-    }
-    if (isAudioMuted) {
-      isLocalSpeaking = false;
-    }
-    PlaybackSettingsService.enforceMediaAudioMode();
-    _onStateChanged?.call();
+    setAudioMuted(!isAudioMuted);
   }
 
   void setAudioMuted(bool mute) {
     isAudioMuted = mute;
-    if (_localStream != null && _localStream!.getAudioTracks().isNotEmpty) {
-      _localStream!.getAudioTracks()[0].enabled = !mute;
+    if (_localStream != null) {
+      for (final track in _localStream!.getAudioTracks()) {
+        track.enabled = !mute;
+      }
     }
     if (mute) {
       isLocalSpeaking = false;
+      PlaybackSettingsService.enforceMediaAudioMode();
+    } else {
+      isLocalSpeaking = true;
     }
-    PlaybackSettingsService.enforceMediaAudioMode();
     _onStateChanged?.call();
   }
 

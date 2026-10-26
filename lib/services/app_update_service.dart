@@ -140,7 +140,7 @@ class AppUpdateService {
 
       final safeName = update.downloadFileName.isNotEmpty
           ? update.downloadFileName
-          : (Platform.isAndroid ? "HeyEV-v${update.version}.apk" : "HeyEV-v${update.version}.exe");
+          : (Platform.isAndroid ? "CNEVOZ-v${update.version}.apk" : "CNEVOZ-v${update.version}.exe");
 
       final file = File('${dir.path}/$safeName');
       if (await file.exists()) {
@@ -212,7 +212,7 @@ class AppUpdateService {
 
       final safeName = update.downloadFileName.isNotEmpty
           ? update.downloadFileName
-          : (Platform.isAndroid ? "HeyEV-v${update.version}.apk" : "HeyEV-v${update.version}.exe");
+          : (Platform.isAndroid ? "CNEVOZ-v${update.version}.apk" : "CNEVOZ-v${update.version}.exe");
 
       final targetFile = File('${targetDir.path}/$safeName');
       if (await targetFile.exists()) {

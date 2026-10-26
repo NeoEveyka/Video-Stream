@@ -183,7 +183,7 @@ class UpdateProvider extends ChangeNotifier {
     final customModel = AppUpdateModel.fromDirectLink(
       directUrl: directUrl.trim(),
       version: version,
-      title: "HeyEV Direct APK Update",
+      title: "CNEVOZ Direct APK Update",
     );
 
     await startDownload(customUpdate: customModel);

@@ -1096,7 +1096,7 @@ class AppNotificationService {
       final bigTextStyleInfo = BigTextStyleInformation(
         displayBody,
         contentTitle: displayTitle,
-        summaryText: "HeyEV Direct Call",
+        summaryText: "CNEVOZ Direct Call",
       );
 
       final androidDetails = AndroidNotificationDetails(

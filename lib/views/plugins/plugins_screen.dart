@@ -6,12 +6,15 @@ import '../../providers/plugin_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../utils/constants.dart';
 import '../../services/plugin_service.dart';
+import '../../services/playback_settings_service.dart';
 import 'plugin_catalog_screen.dart';
 import 'hotpic/hotpic_explorer_screen.dart';
 import 'vegamovies/vegamovies_explorer_screen.dart';
 import 'gaiaflix/gaiaflix_explorer_screen.dart';
+import 'framextv/framextv_explorer_screen.dart';
 import 'kamababa/kamababa_explorer_screen.dart';
 import '../study/study_home_screen.dart';
+import '../profile/sub_screens/adult_content_settings_screen.dart';
 
 class PluginsScreen extends StatefulWidget {
   const PluginsScreen({super.key});
@@ -24,9 +27,15 @@ class _PluginsScreenState extends State<PluginsScreen>
     with SingleTickerProviderStateMixin, AutomaticKeepAliveClientMixin {
   @override
   bool get wantKeepAlive => true;
+
   late TabController _tabController;
-  String _selectedCategory = 'All';
-  String _installedFilter = 'All'; // 'All', 'Active', 'Disabled'
+  final TextEditingController _searchController = TextEditingController();
+
+  // Filter States
+  String _installedStatusFilter = 'All'; // 'All', 'Active', 'Disabled'
+  String _selectedInstalledCategory = 'All';
+  String _selectedDiscoverCategory = 'All';
+  String _searchQuery = '';
 
   @override
   void initState() {
@@ -37,8 +46,113 @@ class _PluginsScreenState extends State<PluginsScreen>
   @override
   void dispose() {
     _tabController.dispose();
+    _searchController.dispose();
     super.dispose();
   }
+
+  // ── Category Definitions ──────────────────────────────────────────────────
+
+  static const List<String> _categoryKeys = [
+    'All',
+    'Movies & Series',
+    'Live TV',
+    'Extractors',
+    '18+ Adult',
+    'Study',
+    'Scrapers',
+  ];
+
+  List<String> _getAvailableCategories({required bool hideAdult}) {
+    return _categoryKeys.where((cat) {
+      if (cat == '18+ Adult' && hideAdult) return false;
+      return true;
+    }).toList();
+  }
+
+  String _getCategoryPureTitle(String cat) {
+    switch (cat) {
+      case 'Movies & Series':
+        return 'Movies & Series';
+      case 'Live TV':
+        return 'Live TV';
+      case 'Extractors':
+        return 'Video Extractors';
+      case '18+ Adult':
+        return '18+ Adult Content';
+      case 'Study':
+        return 'Study & Courses';
+      case 'Scrapers':
+        return 'Web Scrapers';
+      default:
+        return 'All';
+    }
+  }
+
+  IconData _getCategoryIcon(String cat) {
+    switch (cat) {
+      case 'Movies & Series':
+        return Icons.movie_filter_rounded;
+      case 'Live TV':
+        return Icons.live_tv_rounded;
+      case 'Extractors':
+        return Icons.bolt_rounded;
+      case '18+ Adult':
+        return Icons.eighteen_up_rating_rounded;
+      case 'Study':
+        return Icons.school_rounded;
+      case 'Scrapers':
+        return Icons.language_rounded;
+      default:
+        return Icons.grid_view_rounded;
+    }
+  }
+
+  Color _getCategoryColor(String cat) {
+    switch (cat) {
+      case 'Movies & Series':
+        return const Color(0xFFE50914);
+      case 'Live TV':
+        return const Color(0xFFEC4899);
+      case 'Extractors':
+        return const Color(0xFF10B981);
+      case '18+ Adult':
+        return const Color(0xFFFF1744);
+      case 'Study':
+        return const Color(0xFF6366F1);
+      case 'Scrapers':
+        return const Color(0xFF38BDF8);
+      default:
+        return AppColors.primary;
+    }
+  }
+
+  bool _pluginMatchesCategory(PluginModel p, String cat) {
+    if (cat == 'All') return true;
+    if (cat == '18+ Adult') return p.is18Plus;
+    if (cat == 'Movies & Series') return p.isMoviesScraper && !p.is18Plus;
+    if (cat == 'Live TV') return p.isIptv && !p.is18Plus;
+    if (cat == 'Extractors') return p.isExtractor && !p.is18Plus;
+    if (cat == 'Study') return p.isPWStudy && !p.is18Plus;
+    if (cat == 'Scrapers') {
+      return !p.is18Plus &&
+          !p.isMoviesScraper &&
+          !p.isIptv &&
+          !p.isExtractor &&
+          !p.isPWStudy;
+    }
+    return true;
+  }
+
+  String _getPluginCategoryDisplayName(PluginModel p) {
+    if (p.is18Plus) return '18+ Adult';
+    if (p.isPWStudy) return 'Study';
+    if (p.isMoviesScraper) return 'Movies & Series';
+    if (p.isIptv) return 'Live TV';
+    if (p.isExtractor) return 'Extractor';
+    return 'Web Scraper';
+  }
+
+  // ── Dialogs ───────────────────────────────────────────────────────────────
 
   void _showAddRepositoryDialog(BuildContext context) {
     final controller = TextEditingController();
@@ -47,18 +161,18 @@ class _PluginsScreenState extends State<PluginsScreen>
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(16),
           side: BorderSide(color: AppColors.glassBorder),
         ),
         title: Row(
           children: [
-            Icon(Icons.add_link_rounded, color: AppColors.primaryLight),
+            Icon(Icons.add_link_rounded, color: AppColors.primaryLight, size: 20),
             const SizedBox(width: 8),
             Text(
               "Add Public Git Repo",
               style: TextStyle(
                 color: AppColors.textPrimary,
-                fontSize: 18,
+                fontSize: 16,
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -69,23 +183,23 @@ class _PluginsScreenState extends State<PluginsScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              "Paste the raw GitHub URL or repo.json link of the community repository:",
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+              "Paste GitHub URL or raw repo.json link:",
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             TextField(
               controller: controller,
-              style: TextStyle(color: AppColors.textPrimary),
+              style: TextStyle(color: AppColors.textPrimary, fontSize: 13),
               decoration: InputDecoration(
                 hintText: "https://raw.githubusercontent.com/.../repo.json",
-                hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 11),
                 filled: true,
                 fillColor: AppColors.surfaceLight,
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(10),
                   borderSide: BorderSide(color: AppColors.glassBorder),
                 ),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               ),
             ),
           ],
@@ -121,7 +235,7 @@ class _PluginsScreenState extends State<PluginsScreen>
               backgroundColor: AppColors.primary,
               foregroundColor: Colors.white,
             ),
-            child: const Text("Add Repo"),
+            child: const Text("Add"),
           ),
         ],
       ),
@@ -135,18 +249,18 @@ class _PluginsScreenState extends State<PluginsScreen>
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(16),
           side: BorderSide(color: AppColors.glassBorder),
         ),
         title: Row(
           children: [
-            Icon(Icons.code_rounded, color: AppColors.primaryLight),
+            Icon(Icons.code_rounded, color: AppColors.primaryLight, size: 20),
             const SizedBox(width: 8),
             Text(
               "Import Custom Plugin",
               style: TextStyle(
                 color: AppColors.textPrimary,
-                fontSize: 18,
+                fontSize: 16,
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -158,27 +272,27 @@ class _PluginsScreenState extends State<PluginsScreen>
           children: [
             Text(
               "Paste custom plugin JSON manifest or direct HTTP URL to install:",
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             TextField(
               controller: controller,
-              maxLines: 6,
+              maxLines: 5,
               style: const TextStyle(
                 color: Colors.white,
-                fontSize: 12,
+                fontSize: 11,
                 fontFamily: 'monospace',
               ),
               decoration: InputDecoration(
                 hintText: '{\n  "id": "my.custom.website",\n  "name": "My Site Scraper",\n  "type": "website_scraper"\n}',
-                hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 11),
                 filled: true,
                 fillColor: AppColors.surfaceLight,
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(10),
                   borderSide: BorderSide(color: AppColors.glassBorder),
                 ),
-                contentPadding: const EdgeInsets.all(12),
+                contentPadding: const EdgeInsets.all(10),
               ),
             ),
           ],
@@ -226,60 +340,225 @@ class _PluginsScreenState extends State<PluginsScreen>
     );
   }
 
+  void _showPluginInfoDialog(BuildContext context, PluginModel plugin) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: AppColors.glassBorder),
+        ),
+        title: Row(
+          children: [
+            _buildPluginIcon(plugin, size: 32),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    plugin.name,
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  Text(
+                    "v${plugin.version} • ${plugin.author}",
+                    style: TextStyle(color: AppColors.textMuted, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (plugin.description.isNotEmpty) ...[
+                Text(
+                  plugin.description,
+                  style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                ),
+                const SizedBox(height: 12),
+              ],
+              _buildInfoRow("Plugin ID", plugin.id),
+              _buildInfoRow("Category", _getPluginCategoryDisplayName(plugin)),
+              _buildInfoRow("Plugin Type", plugin.type.displayName),
+              _buildInfoRow(
+                "Status",
+                plugin.isEnabled ? "Active (ON)" : "Disabled (OFF)",
+                color: plugin.isEnabled ? AppColors.success : const Color(0xFFEF4444),
+              ),
+              if (plugin.supportedDomains.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  "Domains:",
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  children: plugin.supportedDomains.map((d) {
+                    return Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: AppColors.surfaceLight,
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: AppColors.glassBorder),
+                      ),
+                      child: Text(
+                        d,
+                        style: TextStyle(color: AppColors.primaryLight, fontSize: 10),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text("Close"),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInfoRow(String label, String value, {Color? color}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 80,
+            child: Text(
+              label,
+              style: TextStyle(color: AppColors.textMuted, fontSize: 11.5),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: TextStyle(
+                color: color ?? AppColors.textPrimary,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── Main Build (Overflow Fixed) ───────────────────────────────────────────
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
     final theme = context.watch<ThemeProvider>();
     final pluginProv = context.watch<PluginProvider>();
 
+    // Check adult content filter settings
+    final bool hideAdult = PlaybackSettingsService.shouldHide18PlusPlugins;
+
+    // Filter plugins based on adult setting
+    final installedAll = pluginProv.installedPlugins.where((p) {
+      if (hideAdult && p.is18Plus) return false;
+      return true;
+    }).toList();
+
     return Scaffold(
       backgroundColor: theme.backgroundColor,
       appBar: AppBar(
         backgroundColor: theme.cardBgColor,
         elevation: 0,
+        titleSpacing: 0,
         title: Row(
           children: [
+            const SizedBox(width: 4),
             Container(
-              padding: const EdgeInsets.all(6),
+              padding: const EdgeInsets.all(5),
               decoration: BoxDecoration(
-                gradient: AppColors.primaryGradient,
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF38BDF8), Color(0xFF6366F1)],
+                ),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: const Icon(Icons.extension_rounded, color: Colors.white, size: 18),
+              child: const Icon(Icons.extension_rounded, color: Colors.white, size: 16),
             ),
-            const SizedBox(width: 10),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  "Plugins & Extensions",
-                  style: TextStyle(
-                    color: AppColors.textPrimary,
-                    fontSize: 16.5,
-                    fontWeight: FontWeight.bold,
-                  ),
+            const SizedBox(width: 8),
+            const Expanded(
+              child: Text(
+                "Plugins & Extensions",
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.bold,
                 ),
-                Text(
-                  "Public Community Ecosystem",
-                  style: TextStyle(
-                    color: AppColors.primaryLight,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
+              ),
             ),
           ],
         ),
         actions: [
+          // 18+ Filter Icon Button
+          Tooltip(
+            message: hideAdult ? "18+ Adult Filter: Safe Mode ON" : "18+ Adult Filter: Allowed",
+            child: IconButton(
+              icon: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: hideAdult
+                      ? const Color(0xFF10B981).withValues(alpha: 0.15)
+                      : const Color(0xFFFF1744).withValues(alpha: 0.15),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: hideAdult
+                        ? const Color(0xFF10B981).withValues(alpha: 0.5)
+                        : const Color(0xFFFF1744).withValues(alpha: 0.5),
+                    width: 1,
+                  ),
+                ),
+                child: Icon(
+                  hideAdult ? Icons.shield_rounded : Icons.eighteen_up_rating_rounded,
+                  color: hideAdult ? const Color(0xFF10B981) : const Color(0xFFFF1744),
+                  size: 16,
+                ),
+              ),
+              onPressed: () async {
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const AdultContentSettingsScreen(),
+                  ),
+                );
+                if (mounted) setState(() {});
+              },
+            ),
+          ),
           IconButton(
-            icon: const Icon(Icons.refresh_rounded),
+            icon: const Icon(Icons.refresh_rounded, size: 20),
             color: AppColors.textSecondary,
             tooltip: "Refresh Repositories",
             onPressed: () => pluginProv.refresh(),
           ),
           IconButton(
-            icon: const Icon(Icons.add_box_outlined),
+            icon: const Icon(Icons.add_box_outlined, size: 20),
             color: AppColors.primaryLight,
             tooltip: "Import Custom Plugin",
             onPressed: () => _showImportCustomPluginDialog(context),
@@ -289,28 +568,28 @@ class _PluginsScreenState extends State<PluginsScreen>
         bottom: TabBar(
           controller: _tabController,
           indicatorColor: AppColors.primaryLight,
-          indicatorWeight: 2.5,
+          indicatorWeight: 2,
           labelColor: AppColors.primaryLight,
           unselectedLabelColor: AppColors.textMuted,
-          labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+          labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
           tabs: [
             Tab(
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   const Text("Installed"),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 5),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                     decoration: BoxDecoration(
                       color: AppColors.primary.withValues(alpha: 0.25),
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      "${pluginProv.installedPlugins.length}",
+                      "${installedAll.length}",
                       style: TextStyle(
                         color: AppColors.primaryLight,
-                        fontSize: 11,
+                        fontSize: 10,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -326,8 +605,8 @@ class _PluginsScreenState extends State<PluginsScreen>
       body: TabBarView(
         controller: _tabController,
         children: [
-          _buildInstalledTab(context, pluginProv, theme),
-          _buildDiscoverTab(context, pluginProv, theme),
+          _buildInstalledTab(context, pluginProv, theme, hideAdult),
+          _buildDiscoverTab(context, pluginProv, theme, hideAdult),
           _buildRepositoriesTab(context, pluginProv, theme),
         ],
       ),
@@ -335,110 +614,231 @@ class _PluginsScreenState extends State<PluginsScreen>
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // TAB 1: INSTALLED PLUGINS
+  // TAB 1: INSTALLED PLUGINS (COMPACT & SYSTEMATIC STRUCTURE)
   // ═══════════════════════════════════════════════════════════════════════════
   Widget _buildInstalledTab(
     BuildContext context,
     PluginProvider prov,
     ThemeProvider theme,
+    bool hideAdult,
   ) {
-    final all = prov.installedPlugins;
-    final active = prov.activePlugins;
-    final disabled = prov.disabledPlugins;
+    final all = prov.installedPlugins.where((p) {
+      if (hideAdult && p.is18Plus) return false;
+      return true;
+    }).toList();
+
+    final active = all.where((p) => p.isEnabled).toList();
+    final disabled = all.where((p) => !p.isEnabled).toList();
 
     if (all.isEmpty) {
       return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.extension_off_rounded, size: 64, color: AppColors.textMuted.withValues(alpha: 0.4)),
-            const SizedBox(height: 16),
-            Text(
-              "No Plugins Installed",
-              style: TextStyle(color: AppColors.textPrimary, fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              "Discover community scrapers and extractors in the Discover tab.",
-              style: TextStyle(color: AppColors.textMuted, fontSize: 13),
-            ),
-            const SizedBox(height: 16),
-            ElevatedButton.icon(
-              onPressed: () => _tabController.animateTo(1),
-              icon: const Icon(Icons.explore_rounded, size: 18),
-              label: const Text("Explore Plugins"),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceLight,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.extension_off_rounded,
+                  size: 40,
+                  color: AppColors.textMuted.withValues(alpha: 0.5),
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 14),
+              Text(
+                "No Plugins Installed",
+                style: TextStyle(
+                  color: AppColors.textPrimary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                "Explore Movies, Live TV, Video Extractors and 18+ Adult plugins in Discover tab.",
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton.icon(
+                onPressed: () => _tabController.animateTo(1),
+                icon: const Icon(Icons.explore_rounded, size: 16),
+                label: const Text("Explore Plugins"),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }
 
-    List<PluginModel> displayList;
-    if (_installedFilter == 'Active') {
-      displayList = active;
-    } else if (_installedFilter == 'Disabled') {
-      displayList = disabled;
-    } else {
-      displayList = all;
+    // Apply Active / Disabled filter
+    List<PluginModel> statusFiltered = all;
+    if (_installedStatusFilter == 'Active') {
+      statusFiltered = active;
+    } else if (_installedStatusFilter == 'Disabled') {
+      statusFiltered = disabled;
     }
+
+    // Available categories
+    final availableCats = _getAvailableCategories(hideAdult: hideAdult);
+
+    // Apply Category filter
+    List<PluginModel> displayList = statusFiltered.where((p) {
+      return _pluginMatchesCategory(p, _selectedInstalledCategory);
+    }).toList();
 
     return Column(
       children: [
-        // ── Summary & Filter Header ─────────────────────────────────────────
+        // ── Compact Single-Header Summary & Filter Bar (~65px) ────────────────
         Container(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          color: theme.cardBgColor.withValues(alpha: 0.6),
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+          decoration: BoxDecoration(
+            color: theme.cardBgColor,
+            border: Border(
+              bottom: BorderSide(color: AppColors.glassBorder.withValues(alpha: 0.4)),
+            ),
+          ),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // 1. Stats line
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Row(
                     children: [
                       Container(
-                        width: 8,
-                        height: 8,
+                        width: 7,
+                        height: 7,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: active.isNotEmpty ? AppColors.success : AppColors.textMuted,
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
                       Text(
                         "${active.length} Active • ${disabled.length} Disabled • ${all.length} Total",
                         style: TextStyle(
                           color: AppColors.textPrimary,
-                          fontSize: 13,
+                          fontSize: 12,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                     ],
                   ),
-                  Text(
-                    "Instant ON/OFF Switch",
-                    style: TextStyle(
-                      color: AppColors.textMuted,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
+                  GestureDetector(
+                    onTap: () async {
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const AdultContentSettingsScreen()),
+                      );
+                      if (mounted) setState(() {});
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: hideAdult
+                            ? const Color(0xFF10B981).withValues(alpha: 0.12)
+                            : const Color(0xFFFF1744).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: hideAdult
+                              ? const Color(0xFF10B981).withValues(alpha: 0.3)
+                              : const Color(0xFFFF1744).withValues(alpha: 0.3),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            hideAdult ? Icons.shield_rounded : Icons.eighteen_up_rating_rounded,
+                            size: 11,
+                            color: hideAdult ? const Color(0xFF10B981) : const Color(0xFFFF1744),
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            hideAdult ? "18+ Safe" : "18+ Allowed",
+                            style: TextStyle(
+                              color: hideAdult ? const Color(0xFF10B981) : const Color(0xFFFF1744),
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 7),
+
+              // 2. Compact Unified Horizontal Filter Chips
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: [
-                    _buildInstalledFilterChip("All (${all.length})", 'All'),
+                    _buildCompactChip(
+                      label: "All (${all.length})",
+                      isSelected: _selectedInstalledCategory == 'All' && _installedStatusFilter == 'All',
+                      onTap: () {
+                        setState(() {
+                          _selectedInstalledCategory = 'All';
+                          _installedStatusFilter = 'All';
+                        });
+                      },
+                    ),
+                    const SizedBox(width: 5),
+                    _buildCompactChip(
+                      label: "🟢 Active (${active.length})",
+                      isSelected: _installedStatusFilter == 'Active',
+                      onTap: () {
+                        setState(() {
+                          _installedStatusFilter = _installedStatusFilter == 'Active' ? 'All' : 'Active';
+                        });
+                      },
+                    ),
+                    const SizedBox(width: 5),
+                    _buildCompactChip(
+                      label: "⚪ Disabled (${disabled.length})",
+                      isSelected: _installedStatusFilter == 'Disabled',
+                      onTap: () {
+                        setState(() {
+                          _installedStatusFilter = _installedStatusFilter == 'Disabled' ? 'All' : 'Disabled';
+                        });
+                      },
+                    ),
                     const SizedBox(width: 8),
-                    _buildInstalledFilterChip("🟢 Active (${active.length})", 'Active'),
+                    Container(width: 1, height: 16, color: AppColors.glassBorder),
                     const SizedBox(width: 8),
-                    _buildInstalledFilterChip("⚪ Disabled (${disabled.length})", 'Disabled'),
+
+                    // Category Chips
+                    for (final cat in availableCats.where((c) => c != 'All')) ...[
+                      () {
+                        final count = all.where((p) => _pluginMatchesCategory(p, cat)).length;
+                        final isSel = _selectedInstalledCategory == cat;
+                        return _buildCompactCategoryChip(
+                          cat: cat,
+                          count: count,
+                          isSelected: isSel,
+                          onTap: () {
+                            setState(() {
+                              _selectedInstalledCategory = isSel ? 'All' : cat;
+                            });
+                          },
+                        );
+                      }(),
+                      const SizedBox(width: 5),
+                    ],
                   ],
                 ),
               ),
@@ -446,67 +846,54 @@ class _PluginsScreenState extends State<PluginsScreen>
           ),
         ),
 
-        // ── Plugin List ─────────────────────────────────────────────────────
+        // ── Content Area: Compact Cards ───────────────────────────────────────
         Expanded(
           child: displayList.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          _installedFilter == 'Active'
-                              ? Icons.power_settings_new_rounded
-                              : Icons.check_circle_outline_rounded,
-                          size: 48,
-                          color: AppColors.textMuted.withValues(alpha: 0.5),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          _installedFilter == 'Active'
-                              ? "No Active Plugins"
-                              : "No Disabled Plugins",
-                          style: TextStyle(color: AppColors.textPrimary, fontSize: 16, fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          _installedFilter == 'Active'
-                              ? "Turn ON a plugin using the switch below to activate it."
-                              : "All your installed plugins are currently turned ON.",
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: AppColors.textMuted, fontSize: 12.5),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: displayList.length,
-                  itemBuilder: (context, index) {
-                    final plugin = displayList[index];
-                    return _buildInstalledPluginCard(context, plugin, prov, theme);
+              ? _buildCompactEmptyState(
+                  title: "No plugins found in this filter",
+                  onReset: () {
+                    setState(() {
+                      _selectedInstalledCategory = 'All';
+                      _installedStatusFilter = 'All';
+                    });
                   },
-                ),
+                )
+              : _selectedInstalledCategory == 'All'
+                  ? _buildStructuredGroupedInstalledList(
+                      context, statusFiltered, prov, theme, hideAdult)
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+                      itemCount: displayList.length,
+                      itemBuilder: (context, index) {
+                        return _buildInstalledPluginCard(
+                          context,
+                          displayList[index],
+                          prov,
+                          theme,
+                        );
+                      },
+                    ),
         ),
       ],
     );
   }
 
-  Widget _buildInstalledFilterChip(String label, String value) {
-    final isSelected = _installedFilter == value;
+  Widget _buildCompactChip({
+    required String label,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
     return GestureDetector(
       onTap: () {
         HapticFeedback.selectionClick();
-        setState(() => _installedFilter = value);
+        onTap();
       },
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
         decoration: BoxDecoration(
           color: isSelected ? AppColors.primary : AppColors.surfaceLight,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: isSelected ? AppColors.primaryLight : AppColors.glassBorder,
           ),
@@ -515,13 +902,164 @@ class _PluginsScreenState extends State<PluginsScreen>
           label,
           style: TextStyle(
             color: isSelected ? Colors.white : AppColors.textSecondary,
-            fontSize: 12,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+            fontSize: 11,
+            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
           ),
         ),
       ),
     );
   }
+
+  Widget _buildCompactCategoryChip({
+    required String cat,
+    required int count,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    final color = _getCategoryColor(cat);
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: isSelected ? color.withValues(alpha: 0.18) : AppColors.surfaceLight,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSelected ? color : AppColors.glassBorder,
+            width: isSelected ? 1.2 : 1.0,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(_getCategoryIcon(cat), size: 12, color: isSelected ? color : AppColors.textMuted),
+            const SizedBox(width: 4),
+            Text(
+              _getCategoryPureTitle(cat),
+              style: TextStyle(
+                color: isSelected ? Colors.white : AppColors.textSecondary,
+                fontSize: 11,
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
+              decoration: BoxDecoration(
+                color: isSelected ? color : AppColors.glassBorder,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                "$count",
+                style: TextStyle(
+                  color: isSelected ? Colors.white : AppColors.textMuted,
+                  fontSize: 9,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStructuredGroupedInstalledList(
+    BuildContext context,
+    List<PluginModel> list,
+    PluginProvider prov,
+    ThemeProvider theme,
+    bool hideAdult,
+  ) {
+    final availableCats = _getAvailableCategories(hideAdult: hideAdult)
+        .where((c) => c != 'All')
+        .toList();
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 16),
+      children: [
+        for (final cat in availableCats) ...[
+          () {
+            final catPlugins = list.where((p) => _pluginMatchesCategory(p, cat)).toList();
+            if (catPlugins.isEmpty) return const SizedBox.shrink();
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildCategorySectionHeader(
+                  title: _getCategoryPureTitle(cat),
+                  count: catPlugins.length,
+                  color: _getCategoryColor(cat),
+                  icon: _getCategoryIcon(cat),
+                ),
+                ...catPlugins.map((plugin) => _buildInstalledPluginCard(
+                      context,
+                      plugin,
+                      prov,
+                      theme,
+                    )),
+                const SizedBox(height: 6),
+              ],
+            );
+          }(),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildCategorySectionHeader({
+    required String title,
+    required int count,
+    required Color color,
+    required IconData icon,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 6, 4, 6),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Icon(icon, color: color, size: 13),
+          ),
+          const SizedBox(width: 7),
+          Text(
+            title,
+            style: TextStyle(
+              color: AppColors.textPrimary,
+              fontSize: 12.5,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              "$count",
+              style: TextStyle(
+                color: color,
+                fontSize: 9.5,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── Compact Installed Plugin Card (~110px) ─────────────────────────────────
 
   Widget _buildInstalledPluginCard(
     BuildContext context,
@@ -530,608 +1068,512 @@ class _PluginsScreenState extends State<PluginsScreen>
     ThemeProvider theme,
   ) {
     final isEnabled = plugin.isEnabled;
+    final catColor = _getCategoryColor(plugin.categoryGroup);
 
-    return AnimatedOpacity(
-      duration: const Duration(milliseconds: 200),
-      opacity: isEnabled ? 1.0 : 0.70,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 14),
-        decoration: BoxDecoration(
-          color: theme.cardBgColor,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isEnabled
-                ? AppColors.primary.withValues(alpha: 0.35)
-                : AppColors.glassBorder,
-            width: isEnabled ? 1.4 : 1.0,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isEnabled ? 0.2 : 0.08),
-              blurRadius: 8,
-              offset: const Offset(0, 3),
-            ),
-          ],
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: theme.cardBgColor,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isEnabled
+              ? (plugin.is18Plus
+                  ? const Color(0xFFFF1744).withValues(alpha: 0.35)
+                  : AppColors.primary.withValues(alpha: 0.35))
+              : AppColors.glassBorder.withValues(alpha: 0.6),
+          width: 1.0,
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isEnabled ? 0.15 : 0.05),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Row 1: Icon + Title & Badges + Switch
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              // Header Row: Icon, Title, Status, Switch
-              Row(
-                children: [
-                  _buildPluginIcon(plugin),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              _buildPluginIcon(plugin, size: 36),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                plugin.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: isEnabled ? AppColors.textPrimary : AppColors.textSecondary,
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
+                        Flexible(
+                          child: Text(
+                            plugin.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: isEnabled ? AppColors.textPrimary : AppColors.textSecondary,
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
                             ),
-                            const SizedBox(width: 6),
-                            if (plugin.isHotPic || plugin.isKamaBaba) ...[
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                decoration: BoxDecoration(
-                                  gradient: const LinearGradient(
-                                    colors: [Color(0xFFFF1744), Color(0xFFFF5252)],
-                                  ),
-                                  borderRadius: BorderRadius.circular(4),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: const Color(0xFFFF1744).withValues(alpha: 0.4),
-                                      blurRadius: 4,
-                                    ),
-                                  ],
-                                ),
-                                child: const Text(
-                                  "18+",
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 9.5,
-                                    fontWeight: FontWeight.w900,
-                                    letterSpacing: 0.5,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 5),
-                            ],
-                            if (plugin.isPWStudy) ...[
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                decoration: BoxDecoration(
-                                  gradient: const LinearGradient(
-                                    colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
-                                  ),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: const Text(
-                                  "STUDY",
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 9.5,
-                                    fontWeight: FontWeight.w900,
-                                    letterSpacing: 0.5,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 5),
-                            ],
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                              decoration: BoxDecoration(
-                                color: AppColors.surfaceLight,
-                                borderRadius: BorderRadius.circular(4),
-                                border: Border.all(color: AppColors.glassBorder),
-                              ),
-                              child: Text(
-                                "v${plugin.version}",
-                                style: TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.w600),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: isEnabled
-                                    ? AppColors.success.withValues(alpha: 0.15)
-                                    : Colors.red.withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(4),
-                                border: Border.all(
-                                  color: isEnabled
-                                      ? AppColors.success.withValues(alpha: 0.4)
-                                      : Colors.red.withValues(alpha: 0.3),
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 5,
-                                    height: 5,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: isEnabled ? AppColors.success : const Color(0xFFEF4444),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    isEnabled ? "ACTIVE (ON)" : "DISABLED (OFF)",
-                                    style: TextStyle(
-                                      color: isEnabled ? AppColors.success : const Color(0xFFEF4444),
-                                      fontSize: 9.5,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                "${plugin.type.displayName} • by ${plugin.author}",
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(color: AppColors.textMuted, fontSize: 11),
-                              ),
-                            ),
-                          ],
+                        const SizedBox(width: 5),
+                        if (plugin.is18Plus) ...[
+                          _build18PlusBadge(),
+                          const SizedBox(width: 4),
+                        ],
+                        if (plugin.isPWStudy) ...[
+                          _buildStudyBadge(),
+                          const SizedBox(width: 4),
+                        ],
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceLight,
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(color: AppColors.glassBorder),
+                          ),
+                          child: Text(
+                            "v${plugin.version}",
+                            style: TextStyle(color: AppColors.textMuted, fontSize: 9, fontWeight: FontWeight.w600),
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  Switch(
-                    value: isEnabled,
-                    activeThumbColor: AppColors.primaryLight,
-                    activeTrackColor: AppColors.primary.withValues(alpha: 0.5),
-                    inactiveThumbColor: Colors.grey.shade400,
-                    inactiveTrackColor: Colors.grey.shade800,
-                    onChanged: (val) {
-                      HapticFeedback.mediumImpact();
-                      prov.togglePlugin(plugin.id, val);
-                      ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(val
-                              ? "⚡ '${plugin.name}' turned ON & active!"
-                              : "🔌 '${plugin.name}' turned OFF & disabled."),
-                          duration: const Duration(seconds: 2),
-                          behavior: SnackBarBehavior.floating,
-                          backgroundColor: val ? AppColors.success : Colors.grey.shade900,
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: isEnabled
+                                ? AppColors.success.withValues(alpha: 0.15)
+                                : Colors.red.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            isEnabled ? "● ON" : "○ OFF",
+                            style: TextStyle(
+                              color: isEnabled ? AppColors.success : const Color(0xFFEF4444),
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
                         ),
-                      );
-                    },
-                  ),
-                ],
-              ),
-              if (plugin.description.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Text(
-                  plugin.description,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
-                ),
-              ],
-              if (plugin.supportedDomains.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: plugin.supportedDomains.take(3).map((d) {
-                    return Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: isEnabled
-                            ? AppColors.primary.withValues(alpha: 0.12)
-                            : Colors.grey.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        d,
-                        style: TextStyle(
-                          color: isEnabled ? AppColors.primaryLight : AppColors.textMuted,
-                          fontSize: 10,
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: catColor.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            _getPluginCategoryDisplayName(plugin),
+                            style: TextStyle(color: catColor, fontSize: 9, fontWeight: FontWeight.bold),
+                          ),
                         ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ],
-              const SizedBox(height: 12),
-              Divider(height: 1, color: AppColors.glassBorder),
-              const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  // HotPic, Scraper or IPTV: Browse button
-                  if (plugin.isHotPic)
-                    ElevatedButton.icon(
-                      onPressed: () {
-                        HapticFeedback.selectionClick();
-                        if (!isEnabled) {
-                          prov.togglePlugin(plugin.id, true);
-                        }
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const HotPicExplorerScreen(),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            "by ${plugin.author}",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: AppColors.textMuted, fontSize: 10),
                           ),
-                        );
-                      },
-                      icon: const Icon(
-                        Icons.local_fire_department_rounded,
-                        size: 16,
-                      ),
-                      label: Text(
-                        isEnabled ? "Explore HotPic" : "Turn ON & Explore",
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFFF1744),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                        elevation: 2,
-                      ),
-                    )
-                  else if (plugin.isVegaMovies)
-                    ElevatedButton.icon(
-                      onPressed: () {
-                        HapticFeedback.selectionClick();
-                        if (!isEnabled) {
-                          prov.togglePlugin(plugin.id, true);
-                        }
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const VegaMoviesExplorerScreen(),
-                          ),
-                        );
-                      },
-                      icon: const Icon(
-                        Icons.movie_filter_rounded,
-                        size: 16,
-                      ),
-                      label: Text(
-                        isEnabled ? "Explore VegaMovies" : "Turn ON & Explore",
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFE50914),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                        elevation: 2,
-                      ),
-                    )
-                  else if (plugin.isGaiaFlix)
-                    ElevatedButton.icon(
-                      onPressed: () {
-                        HapticFeedback.selectionClick();
-                        if (!isEnabled) {
-                          prov.togglePlugin(plugin.id, true);
-                        }
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const GaiaFlixExplorerScreen(),
-                          ),
-                        );
-                      },
-                      icon: const Icon(
-                        Icons.movie_creation_rounded,
-                        size: 16,
-                      ),
-                      label: Text(
-                        isEnabled ? "Explore GaiaFlix" : "Turn ON & Explore",
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF6366F1),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                        elevation: 2,
-                      ),
-                    )
-                  else if (plugin.isKamaBaba)
-                    ElevatedButton.icon(
-                      onPressed: () {
-                        HapticFeedback.selectionClick();
-                        if (!isEnabled) {
-                          prov.togglePlugin(plugin.id, true);
-                        }
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const KamaBabaExplorerScreen(),
-                          ),
-                        );
-                      },
-                      icon: const Icon(
-                        Icons.local_fire_department_rounded,
-                        size: 16,
-                      ),
-                      label: Text(
-                        isEnabled ? "Explore KamaBaba" : "Turn ON & Explore",
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFFF6D00),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                        elevation: 2,
-                      ),
-                    )
-                  else if (plugin.isPWStudy)
-                    ElevatedButton.icon(
-                      onPressed: () {
-                        HapticFeedback.selectionClick();
-                        if (!isEnabled) {
-                          prov.togglePlugin(plugin.id, true);
-                        }
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const StudyHomeScreen(),
-                          ),
-                        );
-                      },
-                      icon: const Icon(
-                        Icons.school_rounded,
-                        size: 16,
-                      ),
-                      label: Text(
-                        isEnabled ? "Open PW Study" : "Turn ON & Open",
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF6366F1),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                        elevation: 2,
-                      ),
-                    )
-                  else if (plugin.isScraper || plugin.isIptv)
-                    ElevatedButton.icon(
-                      onPressed: isEnabled
-                          ? () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => PluginCatalogScreen(plugin: plugin),
-                                ),
-                              );
-                            }
-                          : () {
-                              // If tapped while disabled, offer quick enable
-                              HapticFeedback.selectionClick();
-                              prov.togglePlugin(plugin.id, true);
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => PluginCatalogScreen(
-                                    plugin: plugin.copyWith(isEnabled: true),
-                                  ),
-                                ),
-                              );
-                            },
-                      icon: Icon(
-                        plugin.isIptv ? Icons.live_tv_rounded : Icons.travel_explore_rounded,
-                        size: 16,
-                      ),
-                      label: Text(
-                        isEnabled
-                            ? (plugin.isIptv ? "Watch Channels" : "Browse Site")
-                            : "Turn ON & Browse",
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: isEnabled ? AppColors.primary : AppColors.surfaceLight,
-                        foregroundColor: isEnabled ? Colors.white : AppColors.textSecondary,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                      ),
-                    )
-                  else
-                    Text(
-                      isEnabled ? "● Active in URL Extractor" : "○ Disabled in Extractor",
-                      style: TextStyle(
-                        color: isEnabled ? AppColors.success : AppColors.textMuted,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
+                        ),
+                      ],
                     ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              Transform.scale(
+                scale: 0.75,
+                child: Switch(
+                  value: isEnabled,
+                  activeThumbColor: plugin.is18Plus ? const Color(0xFFFF1744) : AppColors.primaryLight,
+                  activeTrackColor: plugin.is18Plus
+                      ? const Color(0xFFFF1744).withValues(alpha: 0.4)
+                      : AppColors.primary.withValues(alpha: 0.5),
+                  inactiveThumbColor: Colors.grey.shade400,
+                  inactiveTrackColor: Colors.grey.shade800,
+                  onChanged: (val) {
+                    HapticFeedback.selectionClick();
+                    prov.togglePlugin(plugin.id, val);
+                  },
+                ),
+              ),
+            ],
+          ),
 
+          // Row 2: 1-line Description
+          if (plugin.description.isNotEmpty) ...[
+            const SizedBox(height: 5),
+            Text(
+              plugin.description,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
+            ),
+          ],
+
+          // Row 3: Bottom Actions Row (Compact)
+          const SizedBox(height: 7),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              _buildPluginActionButton(context, plugin, prov, isEnabled),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
                   IconButton(
-                    icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 20),
-                    tooltip: "Uninstall Plugin",
-                    onPressed: () {
-                      showDialog(
-                        context: context,
-                        builder: (ctx) => AlertDialog(
-                          backgroundColor: AppColors.surface,
-                          title: const Text("Uninstall Plugin?"),
-                          content: Text("Are you sure you want to remove ${plugin.name}?"),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(ctx),
-                              child: const Text("Cancel"),
-                            ),
-                            ElevatedButton(
-                              onPressed: () {
-                                Navigator.pop(ctx);
-                                prov.uninstallPlugin(plugin.id);
-                              },
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFFEF4444),
-                                foregroundColor: Colors.white,
-                              ),
-                              child: const Text("Uninstall"),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
+                    icon: const Icon(Icons.info_outline_rounded, size: 17),
+                    color: AppColors.textMuted,
+                    tooltip: "Details",
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                    onPressed: () => _showPluginInfoDialog(context, plugin),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 17),
+                    tooltip: "Uninstall",
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                    onPressed: () => _showUninstallDialog(context, plugin, prov),
                   ),
                 ],
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPluginActionButton(
+    BuildContext context,
+    PluginModel plugin,
+    PluginProvider prov,
+    bool isEnabled,
+  ) {
+    String label;
+    IconData icon;
+    Color color;
+    VoidCallback onTap;
+
+    if (plugin.isHotPic) {
+      label = isEnabled ? "Explore HotPic" : "Turn ON & Explore";
+      icon = Icons.local_fire_department_rounded;
+      color = const Color(0xFFFF1744);
+      onTap = () {
+        if (!isEnabled) prov.togglePlugin(plugin.id, true);
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const HotPicExplorerScreen()));
+      };
+    } else if (plugin.isKamaBaba) {
+      label = isEnabled ? "Explore KamaBaba" : "Turn ON & Explore";
+      icon = Icons.play_circle_fill_rounded;
+      color = const Color(0xFFFF6D00);
+      onTap = () {
+        if (!isEnabled) prov.togglePlugin(plugin.id, true);
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const KamaBabaExplorerScreen()));
+      };
+    } else if (plugin.isPWStudy) {
+      label = isEnabled ? "Open Study" : "Turn ON & Open";
+      icon = Icons.school_rounded;
+      color = const Color(0xFF6366F1);
+      onTap = () {
+        if (!isEnabled) prov.togglePlugin(plugin.id, true);
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const StudyHomeScreen()));
+      };
+    } else if (plugin.isVegaMovies) {
+      label = isEnabled ? "Explore Vega" : "Turn ON & Explore";
+      icon = Icons.movie_filter_rounded;
+      color = const Color(0xFFE50914);
+      onTap = () {
+        if (!isEnabled) prov.togglePlugin(plugin.id, true);
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const VegaMoviesExplorerScreen()));
+      };
+    } else if (plugin.isGaiaFlix) {
+      label = isEnabled ? "Explore Gaia" : "Turn ON & Explore";
+      icon = Icons.movie_creation_rounded;
+      color = const Color(0xFF6366F1);
+      onTap = () {
+        if (!isEnabled) prov.togglePlugin(plugin.id, true);
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const GaiaFlixExplorerScreen()));
+      };
+    } else if (plugin.isFrameXTV) {
+      label = isEnabled ? "Explore FrameX" : "Turn ON & Explore";
+      icon = Icons.movie_filter_rounded;
+      color = const Color(0xFF6366F1);
+      onTap = () {
+        if (!isEnabled) prov.togglePlugin(plugin.id, true);
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const FrameXTVExplorerScreen()));
+      };
+    } else if (plugin.isScraper || plugin.isIptv) {
+      label = isEnabled ? (plugin.isIptv ? "Watch TV" : "Browse") : "Turn ON";
+      icon = plugin.isIptv ? Icons.live_tv_rounded : Icons.travel_explore_rounded;
+      color = isEnabled ? AppColors.primary : AppColors.surfaceLight;
+      onTap = () {
+        if (!isEnabled) prov.togglePlugin(plugin.id, true);
+        Navigator.push(context, MaterialPageRoute(builder: (_) => PluginCatalogScreen(plugin: plugin)));
+      };
+    } else {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(
+          color: isEnabled ? AppColors.success.withValues(alpha: 0.12) : Colors.grey.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(isEnabled ? Icons.check_circle_rounded : Icons.radio_button_unchecked, color: isEnabled ? AppColors.success : AppColors.textMuted, size: 12),
+            const SizedBox(width: 4),
+            Text(isEnabled ? "Active in URL Extractor" : "Disabled in Extractor", style: TextStyle(color: isEnabled ? AppColors.success : AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.bold)),
+          ],
+        ),
+      );
+    }
+
+    return InkWell(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: Colors.white),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildPluginIcon(PluginModel plugin) {
-    if (plugin.iconUrl.isNotEmpty && !plugin.iconUrl.toLowerCase().endsWith('.svg')) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: Image.network(
-          plugin.iconUrl,
-          width: 42,
-          height: 42,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => _buildFallbackIcon(plugin),
+  void _showUninstallDialog(BuildContext context, PluginModel plugin, PluginProvider prov) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: AppColors.glassBorder),
         ),
-      );
-    }
-    return _buildFallbackIcon(plugin);
-  }
-
-  Widget _buildFallbackIcon(PluginModel plugin) {
-    IconData iconData;
-    Color color;
-
-    switch (plugin.type) {
-      case PluginType.moviesScraper:
-        iconData = Icons.movie_filter_rounded;
-        color = const Color(0xFFF59E0B);
-        break;
-      case PluginType.websiteScraper:
-        iconData = Icons.language_rounded;
-        color = const Color(0xFF38BDF8);
-        break;
-      case PluginType.videoExtractor:
-        iconData = Icons.offline_bolt_rounded;
-        color = const Color(0xFF10B981);
-        break;
-      case PluginType.iptv:
-        iconData = Icons.live_tv_rounded;
-        color = const Color(0xFFEC4899);
-        break;
-      default:
-        iconData = Icons.extension_rounded;
-        color = AppColors.primaryLight;
-    }
-
-    return Container(
-      width: 42,
-      height: 42,
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
-      ),
-      child: Center(
-        child: Icon(iconData, color: color, size: 22),
+        title: const Text("Uninstall Plugin?"),
+        content: Text("Are you sure you want to remove ${plugin.name}?"),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text("Cancel"),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              prov.uninstallPlugin(plugin.id);
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFEF4444),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text("Uninstall"),
+          ),
+        ],
       ),
     );
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // TAB 2: DISCOVER / STORE
+  // TAB 2: DISCOVER (COMPACT & SYSTEMATIC STRUCTURE)
   // ═══════════════════════════════════════════════════════════════════════════
   Widget _buildDiscoverTab(
     BuildContext context,
     PluginProvider prov,
     ThemeProvider theme,
+    bool hideAdult,
   ) {
-    final available = prov.availablePlugins;
-    final categories = ['All', 'Scrapers', 'Extractors', 'Live TV'];
-
-    final filtered = available.where((p) {
-      if (_selectedCategory == 'All') return true;
-      if (_selectedCategory == 'Scrapers') return p.isScraper;
-      if (_selectedCategory == 'Extractors') return p.isExtractor;
-      if (_selectedCategory == 'Live TV') return p.isIptv;
+    final available = prov.availablePlugins.where((p) {
+      if (hideAdult && p.is18Plus) return false;
       return true;
     }).toList();
 
+    final categories = _getAvailableCategories(hideAdult: hideAdult);
+
+    // Filter by category
+    List<PluginModel> filtered = available.where((p) {
+      return _pluginMatchesCategory(p, _selectedDiscoverCategory);
+    }).toList();
+
+    // Filter by search
+    if (_searchQuery.trim().isNotEmpty) {
+      final q = _searchQuery.trim().toLowerCase();
+      filtered = filtered.where((p) {
+        return p.name.toLowerCase().contains(q) ||
+            p.description.toLowerCase().contains(q) ||
+            p.author.toLowerCase().contains(q) ||
+            p.supportedDomains.any((d) => d.toLowerCase().contains(q));
+      }).toList();
+    }
+
     return Column(
       children: [
-        // Category Filter Chips
+        // Compact Search & Category bar
         Container(
-          height: 48,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: categories.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
-            itemBuilder: (context, i) {
-              final cat = categories[i];
-              final isSel = _selectedCategory == cat;
-              return ChoiceChip(
-                label: Text(cat),
-                selected: isSel,
-                onSelected: (_) => setState(() => _selectedCategory = cat),
-                selectedColor: AppColors.primary,
-                backgroundColor: theme.cardBgColor,
-                labelStyle: TextStyle(
-                  color: isSel ? Colors.white : AppColors.textSecondary,
-                  fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
-                  fontSize: 12,
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+          color: theme.cardBgColor,
+          child: Column(
+            children: [
+              SizedBox(
+                height: 38,
+                child: TextField(
+                  controller: _searchController,
+                  onChanged: (val) => setState(() => _searchQuery = val),
+                  style: TextStyle(color: AppColors.textPrimary, fontSize: 12.5),
+                  decoration: InputDecoration(
+                    hintText: "Search plugins by name, domain, tag...",
+                    hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 11.5),
+                    prefixIcon: Icon(Icons.search_rounded, color: AppColors.textMuted, size: 18),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear_rounded, size: 16),
+                            color: AppColors.textMuted,
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _searchQuery = '');
+                            },
+                          )
+                        : null,
+                    filled: true,
+                    fillColor: AppColors.surfaceLight,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: AppColors.glassBorder),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: AppColors.glassBorder),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+                  ),
                 ),
-                side: BorderSide(
-                  color: isSel ? AppColors.primary : AppColors.glassBorder,
+              ),
+              const SizedBox(height: 6),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _buildCompactChip(
+                      label: "All (${available.length})",
+                      isSelected: _selectedDiscoverCategory == 'All',
+                      onTap: () => setState(() => _selectedDiscoverCategory = 'All'),
+                    ),
+                    const SizedBox(width: 5),
+                    for (final cat in categories.where((c) => c != 'All')) ...[
+                      () {
+                        final count = available.where((p) => _pluginMatchesCategory(p, cat)).length;
+                        final isSel = _selectedDiscoverCategory == cat;
+                        return _buildCompactCategoryChip(
+                          cat: cat,
+                          count: count,
+                          isSelected: isSel,
+                          onTap: () => setState(() => _selectedDiscoverCategory = isSel ? 'All' : cat),
+                        );
+                      }(),
+                      const SizedBox(width: 5),
+                    ],
+                  ],
                 ),
-              );
-            },
+              ),
+            ],
           ),
         ),
 
+        // Content Area
         Expanded(
           child: prov.isLoading
               ? const Center(child: CircularProgressIndicator())
               : filtered.isEmpty
-                  ? Center(
-                      child: Text(
-                        "No plugins found for this category.",
-                        style: TextStyle(color: AppColors.textMuted),
-                      ),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.all(16),
-                      itemCount: filtered.length,
-                      itemBuilder: (context, index) {
-                        final plugin = filtered[index];
-                        final isInstalled = prov.installedPlugins
-                            .any((ip) => ip.id == plugin.id);
-                        return _buildDiscoverPluginCard(
-                          context,
-                          plugin,
-                          isInstalled,
-                          prov,
-                          theme,
-                        );
+                  ? _buildCompactEmptyState(
+                      title: "No plugins found",
+                      onReset: () {
+                        _searchController.clear();
+                        setState(() {
+                          _searchQuery = '';
+                          _selectedDiscoverCategory = 'All';
+                        });
                       },
-                    ),
+                    )
+                  : (_selectedDiscoverCategory == 'All' && _searchQuery.isEmpty)
+                      ? _buildStructuredGroupedDiscoverList(context, available, prov, theme, hideAdult)
+                      : ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+                          itemCount: filtered.length,
+                          itemBuilder: (context, index) {
+                            final plugin = filtered[index];
+                            final isInstalled = prov.installedPlugins.any((ip) => ip.id == plugin.id);
+                            return _buildDiscoverPluginCard(context, plugin, isInstalled, prov, theme);
+                          },
+                        ),
         ),
+      ],
+    );
+  }
+
+  Widget _buildStructuredGroupedDiscoverList(
+    BuildContext context,
+    List<PluginModel> list,
+    PluginProvider prov,
+    ThemeProvider theme,
+    bool hideAdult,
+  ) {
+    final availableCats = _getAvailableCategories(hideAdult: hideAdult)
+        .where((c) => c != 'All')
+        .toList();
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 16),
+      children: [
+        for (final cat in availableCats) ...[
+          () {
+            final catPlugins = list.where((p) => _pluginMatchesCategory(p, cat)).toList();
+            if (catPlugins.isEmpty) return const SizedBox.shrink();
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildCategorySectionHeader(
+                  title: _getCategoryPureTitle(cat),
+                  count: catPlugins.length,
+                  color: _getCategoryColor(cat),
+                  icon: _getCategoryIcon(cat),
+                ),
+                ...catPlugins.map((plugin) {
+                  final isInstalled = prov.installedPlugins.any((ip) => ip.id == plugin.id);
+                  return _buildDiscoverPluginCard(context, plugin, isInstalled, prov, theme);
+                }),
+                const SizedBox(height: 6),
+              ],
+            );
+          }(),
+        ],
       ],
     );
   }
@@ -1143,19 +1585,33 @@ class _PluginsScreenState extends State<PluginsScreen>
     PluginProvider prov,
     ThemeProvider theme,
   ) {
+    final catColor = _getCategoryColor(plugin.categoryGroup);
+
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
         color: theme.cardBgColor,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.glassBorder),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: plugin.is18Plus
+              ? const Color(0xFFFF1744).withValues(alpha: 0.3)
+              : AppColors.glassBorder.withValues(alpha: 0.6),
+          width: 1.0,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 4,
+            offset: const Offset(0, 1),
+          ),
+        ],
       ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          _buildPluginIcon(plugin),
-          const SizedBox(width: 12),
+          _buildPluginIcon(plugin, size: 36),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1169,68 +1625,256 @@ class _PluginsScreenState extends State<PluginsScreen>
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: AppColors.textPrimary,
-                          fontSize: 15,
+                          fontSize: 13.5,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 4),
+                    if (plugin.is18Plus) ...[
+                      _build18PlusBadge(),
+                      const SizedBox(width: 4),
+                    ],
+                    if (plugin.isPWStudy) ...[
+                      _buildStudyBadge(),
+                      const SizedBox(width: 4),
+                    ],
                     Text(
                       "v${plugin.version}",
-                      style: TextStyle(color: AppColors.textMuted, fontSize: 11),
+                      style: TextStyle(color: AppColors.textMuted, fontSize: 9.5),
                     ),
                   ],
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  "${plugin.type.displayName} • ${plugin.author}",
-                  style: TextStyle(color: AppColors.primaryLight, fontSize: 11),
+                const SizedBox(height: 3),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: catColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        _getPluginCategoryDisplayName(plugin),
+                        style: TextStyle(color: catColor, fontSize: 9, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        "• ${plugin.author}",
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: AppColors.textMuted, fontSize: 10),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  plugin.description,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
-                ),
+                if (plugin.description.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    plugin.description,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
+                  ),
+                ],
               ],
             ),
           ),
           const SizedBox(width: 8),
-          ElevatedButton(
-            onPressed: isInstalled
-                ? null
-                : () async {
-                    HapticFeedback.mediumImpact();
-                    final messenger = ScaffoldMessenger.of(context);
-                    final success = await prov.installPlugin(plugin);
-                    if (mounted) {
-                      messenger.showSnackBar(
-                        SnackBar(
-                          content: Text(success
-                              ? "Installed ${plugin.name}!"
-                              : "Failed to install plugin."),
-                          backgroundColor:
-                              success ? AppColors.success : const Color(0xFFEF4444),
-                          behavior: SnackBarBehavior.floating,
-                        ),
-                      );
-                    }
-                  },
-            style: ElevatedButton.styleFrom(
-              backgroundColor:
-                  isInstalled ? AppColors.surfaceLight : AppColors.primary,
-              foregroundColor:
-                  isInstalled ? AppColors.textMuted : Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              elevation: 0,
+
+          // Action Button
+          if (isInstalled)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: AppColors.success.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppColors.success.withValues(alpha: 0.3)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.check_circle_rounded, color: AppColors.success, size: 12),
+                  const SizedBox(width: 3),
+                  Text(
+                    "Installed",
+                    style: TextStyle(
+                      color: AppColors.success,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            InkWell(
+              onTap: () async {
+                HapticFeedback.mediumImpact();
+                final messenger = ScaffoldMessenger.of(context);
+                final success = await prov.installPlugin(plugin);
+                if (mounted) {
+                  messenger.showSnackBar(
+                    SnackBar(
+                      content: Text(success ? "Installed ${plugin.name}!" : "Failed to install plugin."),
+                      backgroundColor: success ? AppColors.success : const Color(0xFFEF4444),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              },
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: plugin.is18Plus ? const Color(0xFFFF1744) : AppColors.primary,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.download_rounded, size: 13, color: Colors.white),
+                    SizedBox(width: 4),
+                    Text(
+                      "Install",
+                      style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                    ),
+                  ],
+                ),
+              ),
             ),
-            child: Text(
-              isInstalled ? "Installed" : "Install",
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-            ),
-          ),
         ],
+      ),
+    );
+  }
+
+  // ── Badges & Helpers ──────────────────────────────────────────────────────
+
+  Widget _build18PlusBadge() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFFFF1744), Color(0xFFFF5252)],
+        ),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: const Text(
+        "18+",
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: 8.5,
+          fontWeight: FontWeight.w900,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStudyBadge() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+        ),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: const Text(
+        "STUDY",
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: 8.5,
+          fontWeight: FontWeight.w900,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPluginIcon(PluginModel plugin, {double size = 36}) {
+    if (plugin.iconUrl.isNotEmpty && !plugin.iconUrl.toLowerCase().endsWith('.svg')) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: Image.network(
+          plugin.iconUrl,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => _buildFallbackIcon(plugin, size: size),
+        ),
+      );
+    }
+    return _buildFallbackIcon(plugin, size: size);
+  }
+
+  Widget _buildFallbackIcon(PluginModel plugin, {double size = 36}) {
+    IconData iconData;
+    Color color;
+
+    if (plugin.is18Plus) {
+      iconData = Icons.eighteen_up_rating_rounded;
+      color = const Color(0xFFFF1744);
+    } else if (plugin.isPWStudy) {
+      iconData = Icons.school_rounded;
+      color = const Color(0xFF6366F1);
+    } else if (plugin.isMoviesScraper) {
+      iconData = Icons.movie_filter_rounded;
+      color = const Color(0xFFF59E0B);
+    } else if (plugin.isIptv) {
+      iconData = Icons.live_tv_rounded;
+      color = const Color(0xFFEC4899);
+    } else if (plugin.isExtractor) {
+      iconData = Icons.offline_bolt_rounded;
+      color = const Color(0xFF10B981);
+    } else {
+      iconData = Icons.language_rounded;
+      color = const Color(0xFF38BDF8);
+    }
+
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Center(
+        child: Icon(iconData, color: color, size: size * 0.52),
+      ),
+    );
+  }
+
+  Widget _buildCompactEmptyState({
+    required String title,
+    required VoidCallback onReset,
+  }) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.filter_alt_off_rounded, size: 36, color: AppColors.textMuted.withValues(alpha: 0.5)),
+            const SizedBox(height: 10),
+            Text(
+              title,
+              style: TextStyle(color: AppColors.textPrimary, fontSize: 14, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 10),
+            ElevatedButton(
+              onPressed: onReset,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+              ),
+              child: const Text("Show All"),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1247,11 +1891,11 @@ class _PluginsScreenState extends State<PluginsScreen>
     final urls = prov.repositoryUrls;
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(12),
       children: [
         // Action banner: Add custom repo
         Container(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             gradient: LinearGradient(
               colors: [
@@ -1259,20 +1903,20 @@ class _PluginsScreenState extends State<PluginsScreen>
                 const Color(0xFF6366F1).withValues(alpha: 0.15),
               ],
             ),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(12),
             border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
           ),
           child: Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
                   color: AppColors.primary.withValues(alpha: 0.2),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(Icons.public_rounded, color: AppColors.primaryLight, size: 24),
+                child: Icon(Icons.public_rounded, color: AppColors.primaryLight, size: 20),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1281,64 +1925,63 @@ class _PluginsScreenState extends State<PluginsScreen>
                       "Public Git Repositories",
                       style: TextStyle(
                         color: AppColors.textPrimary,
-                        fontSize: 14.5,
+                        fontSize: 13.5,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
-                    const SizedBox(height: 2),
                     Text(
-                      "Anyone can create and host plugins on GitHub. Add any public repo URL.",
-                      style: TextStyle(color: AppColors.textSecondary, fontSize: 11.5),
+                      "Add community repositories from GitHub.",
+                      style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
                     ),
                   ],
                 ),
               ),
               ElevatedButton.icon(
                 onPressed: () => _showAddRepositoryDialog(context),
-                icon: const Icon(Icons.add, size: 16),
+                icon: const Icon(Icons.add, size: 14),
                 label: const Text("Add"),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
                 ),
               ),
             ],
           ),
         ),
 
-        const SizedBox(height: 18),
+        const SizedBox(height: 14),
         Text(
           "Configured Repositories (${urls.length})",
           style: TextStyle(
             color: AppColors.textPrimary,
-            fontSize: 13,
+            fontSize: 12.5,
             fontWeight: FontWeight.bold,
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
 
         ...urls.map((url) {
           final isOfficial = url == PluginService.officialRepoUrl;
           final repoModel = repos.firstWhere(
             (r) => r.repositoryUrl == url,
             orElse: () => PluginRepositoryModel(
-              repositoryName: isOfficial ? "HeyEV Official Plugins" : "Custom Git Repo",
+              repositoryName: isOfficial ? "CNEVOZ Official Plugins" : "Custom Git Repo",
               repositoryUrl: url,
             ),
           );
 
           return Container(
-            margin: const EdgeInsets.only(bottom: 10),
-            padding: const EdgeInsets.all(14),
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: theme.cardBgColor,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: isOfficial
                     ? AppColors.primary.withValues(alpha: 0.3)
-                    : AppColors.glassBorder,
+                    : AppColors.glassBorder.withValues(alpha: 0.6),
               ),
             ),
             child: Row(
@@ -1346,9 +1989,9 @@ class _PluginsScreenState extends State<PluginsScreen>
                 Icon(
                   isOfficial ? Icons.verified_rounded : Icons.folder_shared_outlined,
                   color: isOfficial ? AppColors.primaryLight : AppColors.textMuted,
-                  size: 24,
+                  size: 20,
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1360,15 +2003,15 @@ class _PluginsScreenState extends State<PluginsScreen>
                               repoModel.repositoryName,
                               style: TextStyle(
                                 color: AppColors.textPrimary,
-                                fontSize: 14,
+                                fontSize: 13,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
                           ),
                           if (isOfficial) ...[
-                            const SizedBox(width: 6),
+                            const SizedBox(width: 5),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                               decoration: BoxDecoration(
                                 color: AppColors.primary.withValues(alpha: 0.2),
                                 borderRadius: BorderRadius.circular(4),
@@ -1377,7 +2020,7 @@ class _PluginsScreenState extends State<PluginsScreen>
                                 "OFFICIAL",
                                 style: TextStyle(
                                   color: AppColors.primaryLight,
-                                  fontSize: 8.5,
+                                  fontSize: 8,
                                   fontWeight: FontWeight.w800,
                                 ),
                               ),
@@ -1385,30 +2028,19 @@ class _PluginsScreenState extends State<PluginsScreen>
                           ],
                         ],
                       ),
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 2),
                       Text(
                         url,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: AppColors.textMuted, fontSize: 11),
+                        style: TextStyle(color: AppColors.textMuted, fontSize: 10.5),
                       ),
-                      if (repoModel.plugins.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          "${repoModel.plugins.length} plugins available",
-                          style: TextStyle(
-                            color: AppColors.success,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
                     ],
                   ),
                 ),
                 if (!isOfficial)
                   IconButton(
-                    icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 20),
+                    icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 18),
                     onPressed: () => prov.removeRepository(url),
                   ),
               ],

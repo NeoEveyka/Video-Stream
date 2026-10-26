@@ -558,21 +558,31 @@ class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              // Mic Button (Tap to Toggle Mute, Long Press to Hold to Talk)
-              GestureDetector(
-                onTap: () {
-                  HapticFeedback.lightImpact();
-                  partyProvider.toggleMute();
-                },
-                onLongPressStart: (_) {
-                  HapticFeedback.heavyImpact();
+              // Mic Button (Hold to Talk, Release to Mute)
+              Listener(
+                onPointerDown: (_) {
+                  HapticFeedback.mediumImpact();
                   partyProvider.setPushToTalkActive(true);
                 },
-                onLongPressEnd: (_) {
+                onPointerUp: (_) {
                   HapticFeedback.lightImpact();
                   partyProvider.setPushToTalkActive(false);
                 },
-                onLongPressCancel: () => partyProvider.setPushToTalkActive(false),
+                onPointerCancel: (_) {
+                  partyProvider.setPushToTalkActive(false);
+                },
+                child: GestureDetector(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text("🎙️ Hold to talk (Bolne ke liye dabaye rakhein)"),
+                        duration: Duration(milliseconds: 1400),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  },
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 150),
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
@@ -617,6 +627,7 @@ class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
                   ),
                 ),
               ),
+            ),
               // Camera Toggle
               IconButton(
                 onPressed: () => partyProvider.toggleCamera(),
@@ -1000,51 +1011,71 @@ class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
                       ),
                     ),
 
-                    // Mic Quick Button
-                    GestureDetector(
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        partyProvider.toggleMute();
-                      },
-                      onLongPressStart: (_) {
-                        HapticFeedback.heavyImpact();
+                    // Mic Quick Button (Hold to Speak, Release to Mute)
+                    Listener(
+                      onPointerDown: (_) {
+                        HapticFeedback.mediumImpact();
                         partyProvider.setPushToTalkActive(true);
                       },
-                      onLongPressEnd: (_) {
+                      onPointerUp: (_) {
                         HapticFeedback.lightImpact();
                         partyProvider.setPushToTalkActive(false);
                       },
-                      onLongPressCancel: () => partyProvider.setPushToTalkActive(false),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-                        decoration: BoxDecoration(
-                          color: !partyProvider.isAudioMuted
-                              ? AppColors.success.withValues(alpha: 0.2)
-                              : AppColors.surfaceLight,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: !partyProvider.isAudioMuted ? AppColors.success : AppColors.glassBorder,
-                            width: 0.8,
+                      onPointerCancel: (_) {
+                        partyProvider.setPushToTalkActive(false);
+                      },
+                      child: GestureDetector(
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text("🎙️ Hold to talk (Bolne ke liye dabaye rakhein)"),
+                              duration: Duration(milliseconds: 1400),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        },
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                          decoration: BoxDecoration(
+                            color: !partyProvider.isAudioMuted
+                                ? AppColors.success.withValues(alpha: 0.25)
+                                : AppColors.surfaceLight,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: !partyProvider.isAudioMuted ? AppColors.success : AppColors.glassBorder,
+                              width: !partyProvider.isAudioMuted ? 1.4 : 0.8,
+                            ),
+                            boxShadow: !partyProvider.isAudioMuted
+                                ? [
+                                    BoxShadow(
+                                      color: AppColors.success.withValues(alpha: 0.3),
+                                      blurRadius: 6,
+                                    ),
+                                  ]
+                                : null,
                           ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              !partyProvider.isAudioMuted ? Icons.mic_rounded : Icons.mic_off_rounded,
-                              size: 13,
-                              color: !partyProvider.isAudioMuted ? AppColors.success : AppColors.danger,
-                            ),
-                            const SizedBox(width: 3),
-                            Text(
-                              !partyProvider.isAudioMuted ? "ON" : "OFF",
-                              style: TextStyle(
-                                color: !partyProvider.isAudioMuted ? AppColors.success : AppColors.textSecondary,
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                !partyProvider.isAudioMuted ? Icons.mic_rounded : Icons.mic_off_rounded,
+                                size: 13,
+                                color: !partyProvider.isAudioMuted ? AppColors.success : AppColors.danger,
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 3),
+                              Text(
+                                !partyProvider.isAudioMuted ? "HOLD: ON" : "HOLD TO TALK",
+                                style: TextStyle(
+                                  color: !partyProvider.isAudioMuted ? AppColors.success : AppColors.textSecondary,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -1384,27 +1415,16 @@ class _WatchPartyRoomScreenState extends State<WatchPartyRoomScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
-                      GestureDetector(
-                        onTapDown: (_) {
-                          HapticFeedback.heavyImpact();
+                      Listener(
+                        onPointerDown: (_) {
+                          HapticFeedback.mediumImpact();
                           partyProvider.setPushToTalkActive(true);
                         },
-                        onTapUp: (_) {
-                          HapticFeedback.mediumImpact();
+                        onPointerUp: (_) {
+                          HapticFeedback.lightImpact();
                           partyProvider.setPushToTalkActive(false);
                         },
-                        onTapCancel: () {
-                          partyProvider.setPushToTalkActive(false);
-                        },
-                        onLongPressStart: (_) {
-                          HapticFeedback.heavyImpact();
-                          partyProvider.setPushToTalkActive(true);
-                        },
-                        onLongPressEnd: (_) {
-                          HapticFeedback.mediumImpact();
-                          partyProvider.setPushToTalkActive(false);
-                        },
-                        onLongPressCancel: () {
+                        onPointerCancel: (_) {
                           partyProvider.setPushToTalkActive(false);
                         },
                         child: _buildCallActionCircle(

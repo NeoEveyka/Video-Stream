@@ -80,7 +80,7 @@ class AppUpdateModel {
 
     final title = json['name']?.toString().trim().isNotEmpty == true
         ? json['name'].toString().trim()
-        : "HeyEV Version $cleanVersion";
+        : "CNEVOZ Version $cleanVersion";
 
     final body = json['body']?.toString().trim() ?? '';
     final htmlUrl = json['html_url']?.toString().trim() ?? 'https://github.com';
@@ -108,10 +108,33 @@ class AppUpdateModel {
       Map<String, dynamic>? selectedAsset;
 
       if (isAndroid) {
-        selectedAsset = assets.cast<Map<String, dynamic>>().firstWhere(
-          (a) => a['name']?.toString().toLowerCase().endsWith('.apk') == true,
+        final apkAssets = assets
+            .whereType<Map<String, dynamic>>()
+            .where((a) => a['name']?.toString().toLowerCase().endsWith('.apk') == true)
+            .toList();
+
+        // 1. Prefer arm64-v8a (standard for 99%+ modern Android devices)
+        selectedAsset = apkAssets.firstWhere(
+          (a) => a['name']?.toString().toLowerCase().contains('arm64-v8a') == true,
           orElse: () => <String, dynamic>{},
         );
+
+        // 2. If no arm64-v8a, prefer universal non-split APK
+        if (selectedAsset.isEmpty) {
+          selectedAsset = apkAssets.firstWhere(
+            (a) {
+              final n = a['name']?.toString().toLowerCase() ?? '';
+              return !n.contains('v7a') && !n.contains('x86');
+            },
+            orElse: () => <String, dynamic>{},
+          );
+        }
+
+        // 3. Fallback to first available APK
+        if (selectedAsset.isEmpty && apkAssets.isNotEmpty) {
+          selectedAsset = apkAssets.first;
+        }
+
         if (selectedAsset.isEmpty) {
           selectedAsset = null;
         }
@@ -143,7 +166,7 @@ class AppUpdateModel {
 
     if (downloadUrl.isEmpty) {
       downloadUrl = htmlUrl;
-      fileName = Platform.isAndroid ? "HeyEV-v$cleanVersion.apk" : "HeyEV-v$cleanVersion.exe";
+      fileName = Platform.isAndroid ? "CNEVOZ-v$cleanVersion.apk" : "CNEVOZ-v$cleanVersion.exe";
     }
 
     return AppUpdateModel(
@@ -170,7 +193,7 @@ class AppUpdateModel {
     final uri = Uri.tryParse(directUrl);
     String fileName = uri?.pathSegments.isNotEmpty == true
         ? uri!.pathSegments.last
-        : 'HeyEV-Update.apk';
+        : 'CNEVOZ-Update.apk';
     if (!fileName.endsWith('.apk') && Platform.isAndroid) {
       fileName = '$fileName.apk';
     }
@@ -178,7 +201,7 @@ class AppUpdateModel {
     return AppUpdateModel(
       version: version ?? 'Latest',
       tagName: version != null ? 'v$version' : 'vLatest',
-      title: title ?? 'HeyEV Direct Update',
+      title: title ?? 'CNEVOZ Direct Update',
       releaseNotes: notes ?? 'Custom direct APK update package.',
       publishedAt: DateTime.now(),
       downloadUrl: directUrl,

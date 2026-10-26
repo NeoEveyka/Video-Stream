@@ -194,7 +194,7 @@ class DirectChatService {
             userId: userId,
             isTyping: isTyping,
           );
-          _connectionsStreamController.add(List.from(_connectionsCache));
+          _connectionsStreamController.add(List.of(_connectionsCache));
 
           // Auto-reset typing after 4 seconds to prevent stuck indicator on disconnect
           _typingTimers[targetConnId]?.cancel();
@@ -206,7 +206,7 @@ class DirectChatService {
                   userId: userId,
                   isTyping: false,
                 );
-                _connectionsStreamController.add(List.from(_connectionsCache));
+                _connectionsStreamController.add(List.of(_connectionsCache));
               }
             });
           }
@@ -227,7 +227,7 @@ class DirectChatService {
           if (idx >= 0) {
             _connectionsCache[idx] = _connectionsCache[idx].copyWith(disappearingTimerHours: timerHours);
             await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
-            _connectionsStreamController.add(List.from(_connectionsCache));
+            _connectionsStreamController.add(List.of(_connectionsCache));
           }
         }
         return;
@@ -249,7 +249,7 @@ class DirectChatService {
               blockedBy: blockedBy,
             );
             await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
-            _connectionsStreamController.add(List.from(_connectionsCache));
+            _connectionsStreamController.add(List.of(_connectionsCache));
           }
         }
         return;
@@ -270,7 +270,7 @@ class DirectChatService {
               blockedBy: '',
             );
             await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
-            _connectionsStreamController.add(List.from(_connectionsCache));
+            _connectionsStreamController.add(List.of(_connectionsCache));
           }
         }
         return;
@@ -299,7 +299,7 @@ class DirectChatService {
             }
             messages[idx] = messages[idx].copyWith(reactions: existingMap);
             _chatMemoryCache[cId] = messages;
-            _getChatController(cId).add(List.from(messages));
+            _getChatController(cId).add(List.of(messages));
             unawaited(ChatLocalStorageService.cacheMessagesLocally(
               chatId: cId,
               messages: messages,
@@ -338,7 +338,7 @@ class DirectChatService {
               extraData: updatedExtra,
             );
             _chatMemoryCache[cId] = messages;
-            _getChatController(cId).add(List.from(messages));
+            _getChatController(cId).add(List.of(messages));
             unawaited(ChatLocalStorageService.cacheMessagesLocally(
               chatId: cId,
               messages: messages,
@@ -372,7 +372,7 @@ class DirectChatService {
               mediaUrl: null,
             );
             _chatMemoryCache[cId] = messages;
-            _getChatController(cId).add(List.from(messages));
+            _getChatController(cId).add(List.of(messages));
             unawaited(ChatLocalStorageService.cacheMessagesLocally(
               chatId: cId,
               messages: messages,
@@ -390,7 +390,7 @@ class DirectChatService {
                   lastMessage: "🚫 This message was deleted",
                 );
                 await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
-                _connectionsStreamController.add(List.from(_connectionsCache));
+                _connectionsStreamController.add(List.of(_connectionsCache));
               }
             }
           }
@@ -429,7 +429,7 @@ class DirectChatService {
 
           if (changed) {
             await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
-            _connectionsStreamController.add(List.from(_connectionsCache));
+            _connectionsStreamController.add(List.of(_connectionsCache));
           }
 
           // Update in-memory chat message sender photo/name if active
@@ -446,7 +446,7 @@ class DirectChatService {
               }
             }
             if (msgChanged) {
-              _getChatController(entry.key).add(List.from(msgs));
+              _getChatController(entry.key).add(List.of(msgs));
             }
           }
 
@@ -536,7 +536,7 @@ class DirectChatService {
         if (changed) {
           _chatMemoryCache[cId] = messages;
           // ⚡ 0ms Instant UI update
-          _getChatController(cId).add(List.from(messages));
+          _getChatController(cId).add(List.of(messages));
           // Async background local phone storage write
           unawaited(ChatLocalStorageService.cacheMessagesLocally(
             chatId: cId,
@@ -584,7 +584,7 @@ class DirectChatService {
 
       if (updated) {
         await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
-        _connectionsStreamController.add(List.from(_connectionsCache));
+        _connectionsStreamController.add(List.of(_connectionsCache));
       }
     });
   }
@@ -656,16 +656,16 @@ class DirectChatService {
       _chatMemoryCache[chatId] = currentList;
 
       // 2. ⚡ 0ms Instant UI Notification across all matching streams/controllers
-      _getChatController(chatId).add(List.from(currentList));
+      _getChatController(chatId).add(List.of(currentList));
       if (rawChatId.isNotEmpty && rawChatId != chatId) {
         _chatMemoryCache[rawChatId] = currentList;
-        _getChatController(rawChatId).add(List.from(currentList));
+        _getChatController(rawChatId).add(List.of(currentList));
       }
       if (_activeChatId != null && _activeChatId!.isNotEmpty && _activeChatId != chatId && _activeChatId != rawChatId) {
         if (isViewing ||
             (msg.senderId.isNotEmpty && _activeChatId == DirectConnectionModel.getCanonicalId(myUid, msg.senderId))) {
           _chatMemoryCache[_activeChatId!] = currentList;
-          _getChatController(_activeChatId!).add(List.from(currentList));
+          _getChatController(_activeChatId!).add(List.of(currentList));
         }
       }
 
@@ -685,10 +685,10 @@ class DirectChatService {
       if (currentList[existingIdx].text.isEmpty && displayMsg.text.isNotEmpty) {
         currentList[existingIdx] = displayMsg;
         _chatMemoryCache[chatId] = currentList;
-        _getChatController(chatId).add(List.from(currentList));
+        _getChatController(chatId).add(List.of(currentList));
         if (rawChatId.isNotEmpty && rawChatId != chatId) {
           _chatMemoryCache[rawChatId] = currentList;
-          _getChatController(rawChatId).add(List.from(currentList));
+          _getChatController(rawChatId).add(List.of(currentList));
         }
         unawaited(ChatLocalStorageService.cacheMessagesLocally(
           chatId: chatId,
@@ -855,7 +855,7 @@ class DirectChatService {
         _connectionsCache.addAll(result);
 
         await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
-        _connectionsStreamController.add(List.from(_connectionsCache));
+        _connectionsStreamController.add(List.of(_connectionsCache));
       }
     } catch (e) {
       debugPrint("Sync connections with cloud error: $e");
@@ -999,7 +999,7 @@ class DirectChatService {
 
       if (changed) {
         _chatMemoryCache[targetChatId] = messages;
-        _getChatController(targetChatId).add(List.from(messages));
+        _getChatController(targetChatId).add(List.of(messages));
         await ChatLocalStorageService.cacheMessagesLocally(
           chatId: targetChatId,
           messages: messages,
@@ -1122,7 +1122,7 @@ class DirectChatService {
             merged.sort((a, b) => a.timestamp.compareTo(b.timestamp));
             _chatMemoryCache[canonId] = merged;
             if (_chatStreamControllers.containsKey(canonId)) {
-              _chatStreamControllers[canonId]!.add(List.from(merged));
+              _chatStreamControllers[canonId]!.add(List.of(merged));
             }
             await ChatLocalStorageService.cacheMessagesLocally(
               chatId: canonId,
@@ -1135,7 +1135,7 @@ class DirectChatService {
 
       if (toRemove.isNotEmpty) {
         await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
-        _connectionsStreamController.add(List.from(_connectionsCache));
+        _connectionsStreamController.add(List.of(_connectionsCache));
         if (myUid.isNotEmpty) {
           unawaited(_backupConnectionsToCloud(myUid));
         }
@@ -1245,7 +1245,7 @@ class DirectChatService {
       _connectionsCache[idx] = updated;
       _connectionsCache.sort(
           (a, b) => b.lastMessageTime.compareTo(a.lastMessageTime));
-      _connectionsStreamController.add(List.from(_connectionsCache));
+      _connectionsStreamController.add(List.of(_connectionsCache));
       unawaited(ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache));
       if (myUid.isNotEmpty) {
         unawaited(_backupConnectionsToCloud(myUid));
@@ -1283,7 +1283,7 @@ class DirectChatService {
         disappearingTimerHours: 0,
       );
       _connectionsCache.insert(0, newConn);
-      _connectionsStreamController.add(List.from(_connectionsCache));
+      _connectionsStreamController.add(List.of(_connectionsCache));
       unawaited(ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache));
       if (myUid.isNotEmpty) {
         unawaited(_backupConnectionsToCloud(myUid));
@@ -1351,7 +1351,7 @@ class DirectChatService {
       currentList.sort((a, b) => a.timestamp.compareTo(b.timestamp));
       _chatMemoryCache[k] = currentList;
       if (_chatStreamControllers.containsKey(k)) {
-        _chatStreamControllers[k]!.add(List.from(currentList));
+        _chatStreamControllers[k]!.add(List.of(currentList));
       }
     }
     unawaited(_updateConnectionWithLastMessage(canonicalChatId, replyMsg));
@@ -1383,7 +1383,7 @@ class DirectChatService {
     merged.sort((a, b) => a.timestamp.compareTo(b.timestamp));
     _chatMemoryCache[chatId] = merged;
     if (_chatStreamControllers.containsKey(chatId)) {
-      _chatStreamControllers[chatId]!.add(List.from(merged));
+      _chatStreamControllers[chatId]!.add(List.of(merged));
     }
     return merged;
   }
@@ -1491,7 +1491,7 @@ class DirectChatService {
     }
 
     await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
-    _connectionsStreamController.add(List.from(_connectionsCache));
+    _connectionsStreamController.add(List.of(_connectionsCache));
     unawaited(_backupConnectionsToCloud(currentUser.uid));
 
     // Send connection request wire message via Go Server WebSocket Relay
@@ -1535,7 +1535,7 @@ class DirectChatService {
 
     _connectionsCache[idx] = updated;
     await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
-    _connectionsStreamController.add(List.from(_connectionsCache));
+    _connectionsStreamController.add(List.of(_connectionsCache));
     unawaited(_backupConnectionsToCloud(currentUser.uid));
 
     // Notify the other user via WebSocket Relay
@@ -1568,7 +1568,7 @@ class DirectChatService {
       final removed = _connectionsCache.removeAt(idx);
       await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
       await ChatLocalStorageService.deleteConnectionLocally(removed.connectionId);
-      _connectionsStreamController.add(List.from(_connectionsCache));
+      _connectionsStreamController.add(List.of(_connectionsCache));
       unawaited(_backupConnectionsToCloud(currentUser.uid));
       return true;
     }
@@ -1590,7 +1590,7 @@ class DirectChatService {
       await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
       await ChatLocalStorageService.deleteConnectionLocally(removed.connectionId);
       _chatMemoryCache.remove(removed.connectionId);
-      _connectionsStreamController.add(List.from(_connectionsCache));
+      _connectionsStreamController.add(List.of(_connectionsCache));
       unawaited(_backupConnectionsToCloud(currentUser.uid));
       return true;
     }
@@ -1631,7 +1631,7 @@ class DirectChatService {
       connectionId: conn.connectionId,
       blockedAt: DateTime.now(),
     ));
-    _connectionsStreamController.add(List.from(_connectionsCache));
+    _connectionsStreamController.add(List.of(_connectionsCache));
     unawaited(_backupConnectionsToCloud(currentUser.uid));
 
     // Broadcast wire status to peer
@@ -1669,7 +1669,7 @@ class DirectChatService {
     _connectionsCache[idx] = updated;
     await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
     await ChatLocalStorageService.removeBlockedUserLocally(otherUid);
-    _connectionsStreamController.add(List.from(_connectionsCache));
+    _connectionsStreamController.add(List.of(_connectionsCache));
     unawaited(_backupConnectionsToCloud(currentUser.uid));
 
     // Broadcast wire status to peer
@@ -1790,10 +1790,10 @@ class DirectChatService {
     final messages = await _getOrLoadMessages(effectiveChatId);
     messages.add(localDisplayMsg);
     _chatMemoryCache[effectiveChatId] = messages;
-    _getChatController(effectiveChatId).add(List.from(messages));
+    _getChatController(effectiveChatId).add(List.of(messages));
     if (connectionId.isNotEmpty && connectionId != effectiveChatId) {
       _chatMemoryCache[connectionId] = messages;
-      _getChatController(connectionId).add(List.from(messages));
+      _getChatController(connectionId).add(List.of(messages));
     }
 
     // Update connection preview in conversation list immediately
@@ -1930,7 +1930,7 @@ class DirectChatService {
       chatId: connectionId,
       messages: messages,
     );
-    _getChatController(connectionId).add(List.from(messages));
+    _getChatController(connectionId).add(List.of(messages));
 
     // Update conversation preview in recent list
     _updateConnectionWithLastMessage(connectionId, callLogMsg);
@@ -2037,10 +2037,10 @@ class DirectChatService {
     final messages = await _getOrLoadMessages(effectiveChatId);
     messages.add(optimisticMsg);
     _chatMemoryCache[effectiveChatId] = messages;
-    _getChatController(effectiveChatId).add(List.from(messages));
+    _getChatController(effectiveChatId).add(List.of(messages));
     if (connectionId.isNotEmpty && connectionId != effectiveChatId) {
       _chatMemoryCache[connectionId] = messages;
-      _getChatController(connectionId).add(List.from(messages));
+      _getChatController(connectionId).add(List.of(messages));
     }
     _updateConnectionWithLastMessage(effectiveChatId, optimisticMsg);
 
@@ -2092,10 +2092,10 @@ class DirectChatService {
 
     messages[idx] = finalizedMsg;
     _chatMemoryCache[effectiveChatId] = messages;
-    _getChatController(effectiveChatId).add(List.from(messages));
+    _getChatController(effectiveChatId).add(List.of(messages));
     if (connectionId.isNotEmpty && connectionId != effectiveChatId) {
       _chatMemoryCache[connectionId] = messages;
-      _getChatController(connectionId).add(List.from(messages));
+      _getChatController(connectionId).add(List.of(messages));
     }
 
     // Update connection preview
@@ -2177,7 +2177,7 @@ class DirectChatService {
 
     messages[idx] = failedMsg;
     _chatMemoryCache[connectionId] = messages;
-    _getChatController(connectionId).add(List.from(messages));
+    _getChatController(connectionId).add(List.of(messages));
     _updateConnectionWithLastMessage(connectionId, failedMsg);
 
     // Save failed status to local cache so user sees it persistently
@@ -2194,7 +2194,7 @@ class DirectChatService {
     if (idx >= 0) {
       messages[idx] = updatedMsg;
       _chatMemoryCache[connectionId] = messages;
-      _getChatController(connectionId).add(List.from(messages));
+      _getChatController(connectionId).add(List.of(messages));
       _updateConnectionWithLastMessage(connectionId, updatedMsg);
 
       await ChatLocalStorageService.cacheMessagesLocally(
@@ -2209,7 +2209,7 @@ class DirectChatService {
     final messages = _chatMemoryCache[connectionId] ?? [];
     messages.removeWhere((m) => m.id == messageId);
     _chatMemoryCache[connectionId] = messages;
-    _getChatController(connectionId).add(List.from(messages));
+    _getChatController(connectionId).add(List.of(messages));
   }
 
   /// Send Watch Party Invite in Chat
@@ -2418,7 +2418,7 @@ class DirectChatService {
   Stream<List<DirectConnectionModel>> streamUserConnections(
       String currentUserId) async* {
     await _ensureConnectionsLoaded();
-    yield List.from(_connectionsCache);
+    yield List.of(_connectionsCache);
     // Asynchronously sync from cloud database so new devices/reinstalls restore instantly
     if (currentUserId.isNotEmpty) {
       unawaited(syncConnectionsWithCloud(currentUserId));
@@ -2430,7 +2430,7 @@ class DirectChatService {
   Stream<List<DirectChatMessageModel>> streamMessages(
       String connectionId) async* {
     final initial = await _getOrLoadMessages(connectionId);
-    yield List.from(initial);
+    yield List.of(initial);
     yield* _getChatController(connectionId).stream;
   }
 
@@ -2486,13 +2486,13 @@ class DirectChatService {
 
     if (hadUnread) {
       await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
-      _connectionsStreamController.add(List.from(_connectionsCache));
+      _connectionsStreamController.add(List.of(_connectionsCache));
     }
 
     if (msgChanged) {
       _chatMemoryCache[targetConnId] = messages;
       // ⚡ 0ms Instant UI update
-      _getChatController(targetConnId).add(List.from(messages));
+      _getChatController(targetConnId).add(List.of(messages));
       unawaited(ChatLocalStorageService.cacheMessagesLocally(
         chatId: targetConnId,
         messages: messages,
@@ -2532,7 +2532,7 @@ class DirectChatService {
       final conn = _connectionsCache[idx];
       _connectionsCache[idx] = conn.copyWith(disappearingTimerHours: timerHours);
       await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
-      _connectionsStreamController.add(List.from(_connectionsCache));
+      _connectionsStreamController.add(List.of(_connectionsCache));
 
       final myUid = _relay.currentUser?.uid ?? '';
       final otherUserId = conn.getOtherUserId(myUid);
@@ -2568,7 +2568,7 @@ class DirectChatService {
         chatId: connectionId,
         messages: messages,
       );
-      _getChatController(connectionId).add(List.from(messages));
+      _getChatController(connectionId).add(List.of(messages));
 
       // Broadcast reaction to peer
       final connIdx = _connectionsCache.indexWhere((c) =>
@@ -2613,7 +2613,7 @@ class DirectChatService {
         chatId: connectionId,
         messages: messages,
       );
-      _getChatController(connectionId).add(List.from(messages));
+      _getChatController(connectionId).add(List.of(messages));
 
       // Update connection preview if this was the last message
       await _ensureConnectionsLoaded();
@@ -2630,7 +2630,7 @@ class DirectChatService {
             lastMessage: "🚫 This message was deleted",
           );
           await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
-          _connectionsStreamController.add(List.from(_connectionsCache));
+          _connectionsStreamController.add(List.of(_connectionsCache));
         }
 
         // Broadcast delete to peer over Go WebSocket
@@ -2688,7 +2688,7 @@ class DirectChatService {
       extraData: updatedExtra,
     );
     _chatMemoryCache[connectionId] = messages;
-    _getChatController(connectionId).add(List.from(messages));
+    _getChatController(connectionId).add(List.of(messages));
     await ChatLocalStorageService.cacheMessagesLocally(
       chatId: connectionId,
       messages: messages,
@@ -2724,7 +2724,7 @@ class DirectChatService {
         chatId: connectionId,
         messages: messages,
       );
-      _getChatController(connectionId).add(List.from(messages));
+      _getChatController(connectionId).add(List.of(messages));
 
       // Update connection preview if needed
       final connIdx = _connectionsCache.indexWhere((c) =>
@@ -2738,7 +2738,7 @@ class DirectChatService {
           lastMessageTime: lastTime,
         );
         await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
-        _connectionsStreamController.add(List.from(_connectionsCache));
+        _connectionsStreamController.add(List.of(_connectionsCache));
       }
     }
   }
@@ -2988,7 +2988,7 @@ class DirectChatService {
             if (!memList.any((m) => m.id == localClearMsg.id)) {
               memList.add(localClearMsg);
               instance._chatMemoryCache[k] = memList;
-              instance._getChatController(k).add(List.from(memList));
+              instance._getChatController(k).add(List.of(memList));
             }
           }
         }
@@ -3058,7 +3058,7 @@ class DirectChatService {
         lastMessageType: 'text',
         lastMessageTime: DateTime.now(),
       );
-      _connectionsStreamController.add(List.from(_connectionsCache));
+      _connectionsStreamController.add(List.of(_connectionsCache));
       await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
       final myUid = _relay.currentUser?.uid ?? '';
       if (myUid.isNotEmpty) {
@@ -3075,7 +3075,7 @@ class DirectChatService {
     }
     await ChatLocalStorageService.deleteConnectionLocally(connectionId);
     _connectionsCache.removeWhere((c) => c.connectionId == connectionId);
-    _connectionsStreamController.add(List.from(_connectionsCache));
+    _connectionsStreamController.add(List.of(_connectionsCache));
     await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
     final myUid = _relay.currentUser?.uid ?? '';
     if (myUid.isNotEmpty) {
@@ -3163,7 +3163,7 @@ class DirectChatService {
             chatId: chatId,
             messages: messages,
           );
-          _getChatController(chatId).add(List.from(messages));
+          _getChatController(chatId).add(List.of(messages));
         }
       }
     } catch (e) {
@@ -3214,13 +3214,13 @@ class DirectChatService {
         }
       }
       if (msgChanged) {
-        _getChatController(entry.key).add(List.from(msgs));
+        _getChatController(entry.key).add(List.of(msgs));
       }
     }
 
     if (changed) {
       await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
-      _connectionsStreamController.add(List.from(_connectionsCache));
+      _connectionsStreamController.add(List.of(_connectionsCache));
     }
   }
 

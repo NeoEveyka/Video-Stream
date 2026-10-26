@@ -1,4 +1,4 @@
-/// Comprehensive string and media title formatting utilities for HeyEV
+/// Comprehensive string and media title formatting utilities for CNEVOZ
 class StringUtils {
   /// Cleans raw movie/series torrent, rip, or stream filenames into a clean human-readable title.
   /// Example:

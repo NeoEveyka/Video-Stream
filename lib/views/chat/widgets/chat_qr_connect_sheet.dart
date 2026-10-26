@@ -549,7 +549,7 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            user.displayName.isNotEmpty ? user.displayName : (isSelf ? "HeyEV User" : "User"),
+                            user.displayName.isNotEmpty ? user.displayName : (isSelf ? "CNEVOZ User" : "User"),
                             style: TextStyle(
                               color: AppColors.textPrimary,
                               fontSize: 16,

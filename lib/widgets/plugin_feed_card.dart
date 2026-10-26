@@ -24,6 +24,8 @@ import '../views/plugins/hotpic/hotpic_album_detail_screen.dart';
 import '../views/plugins/kamababa/kamababa_detail_screen.dart';
 import '../views/study/batch_detail_screen.dart';
 import '../views/study/study_home_screen.dart';
+import '../models/framextv_model.dart';
+import '../views/plugins/framextv/framextv_detail_screen.dart';
 
 /// Modern Glassmorphic Card for Plugin Media Items in the Public Feed
 class PluginFeedCard extends StatefulWidget {
@@ -54,6 +56,7 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
   /// Returns tailored theme color based on plugin identity
   Color get _pluginAccentColor {
     final pId = item.pluginId.toLowerCase();
+    if (pId.contains('framextv')) return const Color(0xFF6366F1);
     if (pId.contains('hdhub')) return const Color(0xFFE50914);
     if (pId.contains('livetv') || pId.contains('iptv')) {
       return const Color(0xFF10B981);
@@ -72,6 +75,7 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
 
   IconData get _pluginIcon {
     final pId = item.pluginId.toLowerCase();
+    if (pId.contains('framextv')) return Icons.movie_filter_rounded;
     if (pId.contains('hdhub')) return Icons.movie_filter_rounded;
     if (pId.contains('livetv') || pId.contains('iptv')) {
       return Icons.live_tv_rounded;
@@ -90,6 +94,7 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
   String get _pluginDisplayName {
     if (plugin != null) return plugin!.cleanDisplayName;
     final pId = item.pluginId.toLowerCase();
+    if (pId.contains('framextv')) return 'FrameXTV';
     if (pId.contains('hdhub')) return 'HDHub4u';
     if (pId.contains('livetv') || pId.contains('iptv')) return 'Live TV';
     if (pId.contains('vegamovie')) return 'VegaMovies';
@@ -110,6 +115,37 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
     }
 
     final pId = item.pluginId.toLowerCase();
+
+    // 0. FrameXTV -> Open FrameXTVDetailScreen
+    if (pId.contains('framextv') || item.extra.containsKey('frameXTVItem')) {
+      FrameXTVItem? fxItem;
+      if (item.extra.containsKey('frameXTVItem')) {
+        final raw = item.extra['frameXTVItem'];
+        if (raw is Map<String, dynamic>) {
+          fxItem = FrameXTVItem.fromJson(raw);
+        } else if (raw is Map) {
+          fxItem = FrameXTVItem.fromJson(Map<String, dynamic>.from(raw));
+        }
+      }
+      if (fxItem == null) {
+        final tmdbId = int.tryParse(item.id.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+        final isTv = item.category.toLowerCase().contains('series') || item.category.toLowerCase().contains('tv');
+        fxItem = FrameXTVItem(
+          id: tmdbId,
+          title: item.title,
+          posterPath: item.thumbnailUrl,
+          mediaType: isTv ? 'tv' : 'movie',
+          overview: item.description,
+        );
+      }
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => FrameXTVDetailScreen(item: fxItem!),
+        ),
+      );
+      return;
+    }
 
     // 1. HDHub4u -> Show Episode & Quality Selection Sheet
     if (pId.contains('hdhub') || item.extra.containsKey('hdMediaItem')) {
@@ -521,6 +557,11 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
   }
 
   Widget _buildTopBadges(Color accent) {
+    final bool is18Plus = item.pluginId.toLowerCase().contains('hotpic') ||
+        item.pluginId.toLowerCase().contains('kamababa') ||
+        item.category.toLowerCase().contains('18+') ||
+        item.category.toLowerCase().contains('adult');
+
     return Positioned(
       top: 8,
       left: 8,
@@ -528,49 +569,85 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          // Plugin Source Badge Pill
+          // Plugin Source Badge Pill + optional 18+ tag
           Flexible(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.75),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: accent.withValues(alpha: 0.8),
-                  width: 1.1,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: accent.withValues(alpha: 0.35),
-                    blurRadius: 6,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.75),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: accent.withValues(alpha: 0.8),
+                        width: 1.1,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: accent.withValues(alpha: 0.35),
+                          blurRadius: 6,
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(_pluginIcon, color: accent, size: 12),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            _pluginDisplayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.3,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ],
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(_pluginIcon, color: accent, size: 12),
-                  const SizedBox(width: 4),
-                  Flexible(
-                    child: Text(
-                      _pluginDisplayName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                ),
+                if (is18Plus) ...[
+                  const SizedBox(width: 5),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFFFF1744), Color(0xFFFF5252)],
+                      ),
+                      borderRadius: BorderRadius.circular(6),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFFFF1744).withValues(alpha: 0.5),
+                          blurRadius: 4,
+                        ),
+                      ],
+                    ),
+                    child: const Text(
+                      "18+",
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.3,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.5,
                       ),
                     ),
                   ),
                 ],
-              ),
+              ],
             ),
           ),
           const SizedBox(width: 6),
           // Category Tag Badge
-          if (item.category.isNotEmpty && item.category != 'All')
+          if (item.category.isNotEmpty &&
+              item.category != 'All' &&
+              !item.category.toLowerCase().contains('18+'))
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3.5),
               decoration: BoxDecoration(
@@ -705,50 +782,89 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Quick Play Icon Button
-        InkWell(
-          onTap: () => _handleTap(context),
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            padding: const EdgeInsets.all(5),
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.12),
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: accent.withValues(alpha: 0.35),
-                width: 0.8,
+        // 1. Direct Share to Chat Button
+        Tooltip(
+          message: "Share to Chat",
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () => _handleShareToChat(context),
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceLight.withValues(alpha: 0.75),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: AppColors.glassBorder.withValues(alpha: 0.85),
+                    width: 0.9,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.2),
+                      blurRadius: 4,
+                      offset: const Offset(0, 1),
+                    ),
+                  ],
+                ),
+                child: Center(
+                  child: Icon(
+                    Icons.send_rounded,
+                    size: 14.5,
+                    color: AppColors.primaryLight,
+                  ),
+                ),
               ),
             ),
-            child: Icon(Icons.play_arrow_rounded, size: 17, color: accent),
           ),
         ),
-        const SizedBox(width: 4),
-        // Share to Chat
-        InkWell(
-          onTap: () => _handleShareToChat(context),
-          borderRadius: BorderRadius.circular(8),
-          child: Padding(
-            padding: const EdgeInsets.all(5),
-            child: Icon(
-              Icons.send_rounded,
-              size: 17,
-              color: AppColors.textSecondary,
+        const SizedBox(width: 8),
+
+        // 2. Save / Bookmark to Library Button
+        Tooltip(
+          message: "Save to Library",
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () => _handleSaveToLibrary(context),
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.14),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: accent.withValues(alpha: 0.42),
+                    width: 0.9,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: accent.withValues(alpha: 0.22),
+                      blurRadius: 4,
+                      offset: const Offset(0, 1),
+                    ),
+                  ],
+                ),
+                child: Center(
+                  child: _isSaving
+                      ? SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            valueColor: AlwaysStoppedAnimation<Color>(accent),
+                          ),
+                        )
+                      : Icon(
+                          Icons.bookmark_add_rounded,
+                          size: 16,
+                          color: accent,
+                        ),
+                ),
+              ),
             ),
-          ),
-        ),
-        // Save to User Database
-        InkWell(
-          onTap: () => _handleSaveToLibrary(context),
-          borderRadius: BorderRadius.circular(8),
-          child: Padding(
-            padding: const EdgeInsets.all(5),
-            child: _isSaving
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Icon(Icons.bookmark_add_outlined, size: 18, color: accent),
           ),
         ),
       ],

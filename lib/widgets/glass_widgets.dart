@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../utils/constants.dart';
 import '../providers/theme_provider.dart';
 
-/// Systematic High-Performance Glassmorphism Suite for HeyEV
+/// Systematic High-Performance Glassmorphism Suite for CNEVOZ
 /// Provides frosted glass containers, cards, ambient aura backgrounds, and interactive glass buttons.
 
 /// 1. Ambient Glass Background with Soft Mesh Aura Lights

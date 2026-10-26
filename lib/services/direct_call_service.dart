@@ -40,6 +40,14 @@ class DirectCallService {
   bool _isRemoteVideoOff = false;
   bool _isFrontCamera = true;
 
+  // 🎨 Real-Time Video Filters, Beauty & Background Blur Sync
+  int _localFilterIndex = 0;
+  bool _localIsBlurOn = false;
+  bool _localIsBeautyOn = false;
+  int _remoteFilterIndex = 0;
+  bool _remoteIsBlurOn = false;
+  bool _remoteIsBeautyOn = false;
+
   bool get isAudioMuted => _isAudioMuted;
   bool get isVideoOff => _isVideoOff;
   bool get isSpeakerOn => _isSpeakerOn;
@@ -47,6 +55,13 @@ class DirectCallService {
   bool get isRemoteAudioMuted => _isRemoteAudioMuted;
   bool get isRemoteVideoOff => _isRemoteVideoOff;
   bool get isFrontCamera => _isFrontCamera;
+
+  int get localFilterIndex => _localFilterIndex;
+  bool get localIsBlurOn => _localIsBlurOn;
+  bool get localIsBeautyOn => _localIsBeautyOn;
+  int get remoteFilterIndex => _remoteFilterIndex;
+  bool get remoteIsBlurOn => _remoteIsBlurOn;
+  bool get remoteIsBeautyOn => _remoteIsBeautyOn;
 
   // 📊 Live Connection Quality & Diagnostics
   DirectCallQuality _callQuality = DirectCallQuality.excellent;
@@ -299,6 +314,15 @@ class DirectCallService {
               }
               if (payload.containsKey('isVideoOff')) {
                 _isRemoteVideoOff = payload['isVideoOff'] == true;
+              }
+              if (payload.containsKey('filterIndex')) {
+                _remoteFilterIndex = int.tryParse(payload['filterIndex'].toString()) ?? 0;
+              }
+              if (payload.containsKey('isBlurOn')) {
+                _remoteIsBlurOn = payload['isBlurOn'] == true;
+              }
+              if (payload.containsKey('isBeautyOn')) {
+                _remoteIsBeautyOn = payload['isBeautyOn'] == true;
               }
               _callSessionController.add(_activeCall);
             }
@@ -650,6 +674,7 @@ class DirectCallService {
       _ringingTimeoutTimer?.cancel();
       _activeCall = _activeCall?.copyWith(status: DirectCallStatus.connected);
       _callSessionController.add(_activeCall);
+      _syncMediaState();
       onConnectionChange?.call(true);
     };
 
@@ -850,6 +875,7 @@ class DirectCallService {
       _startStatsMonitoring();
       _activeCall = _activeCall?.copyWith(status: DirectCallStatus.connected);
       _callSessionController.add(_activeCall);
+      _syncMediaState();
       onConnectionChange?.call(true);
     };
 
@@ -1104,6 +1130,13 @@ class DirectCallService {
         } catch (_) {}
       }
 
+      _localFilterIndex = 0;
+      _localIsBlurOn = false;
+      _localIsBeautyOn = false;
+      _remoteFilterIndex = 0;
+      _remoteIsBlurOn = false;
+      _remoteIsBeautyOn = false;
+
       _stopStatsMonitoring();
       try {
         await WakelockPlus.disable();
@@ -1121,8 +1154,24 @@ class DirectCallService {
         'callId': _activeCall!.callId,
         'isAudioMuted': _isAudioMuted,
         'isVideoOff': _isVideoOff,
+        'filterIndex': _localFilterIndex,
+        'isBlurOn': _localIsBlurOn,
+        'isBeautyOn': _localIsBeautyOn,
       }, targetId: _currentRemoteUserId!);
     }
+  }
+
+  /// Synchronize Real-time Beauty, Blur, and Color Filters with Remote Peer
+  void syncFilterState({
+    int? filterIndex,
+    bool? isBlurOn,
+    bool? isBeautyOn,
+  }) {
+    if (filterIndex != null) _localFilterIndex = filterIndex;
+    if (isBlurOn != null) _localIsBlurOn = isBlurOn;
+    if (isBeautyOn != null) _localIsBeautyOn = isBeautyOn;
+    _syncMediaState();
+    _callSessionController.add(_activeCall);
   }
 
   void toggleMute() {

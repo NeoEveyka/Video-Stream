@@ -30,6 +30,7 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
   bool _defaultLinkIsPublic = false;
   bool _filterPublicFeed18Plus = true;
   bool _hideAllApp18Plus = true;
+  bool _hidePlugins18Plus = false;
 
   final List<String> _qualityOptions = [
     "Ultra HD (2160p 4K / Max Quality)",
@@ -90,6 +91,7 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
       _defaultLinkIsPublic = PlaybackSettingsService.defaultLinkIsPublic;
       _filterPublicFeed18Plus = PlaybackSettingsService.filterPublicFeed18Plus;
       _hideAllApp18Plus = PlaybackSettingsService.hideAllApp18Plus;
+      _hidePlugins18Plus = PlaybackSettingsService.hidePlugins18Plus;
     });
   }
 
@@ -691,6 +693,33 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                       title: Text("Hide from Everywhere", style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500)),
                       subtitle: Text(
                         "Strict family filter: hides adult content completely app-wide",
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                      ),
+                    ),
+                    Divider(color: AppColors.border, height: 1, indent: 60),
+                    SwitchListTile(
+                      activeTrackColor: const Color(0xFFEF4444),
+                      secondary: Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: _hidePlugins18Plus ? const Color(0xFFEF4444) : AppColors.textSecondary,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.extension_off_rounded, color: Colors.white, size: 17),
+                      ),
+                      value: _hidePlugins18Plus,
+                      onChanged: (val) async {
+                        setState(() => _hidePlugins18Plus = val);
+                        await PlaybackSettingsService.setHidePlugins18Plus(val);
+                        if (context.mounted) {
+                          context.read<LinkProvider>().notifyFeedUpdate();
+                          context.read<AlbumProvider>().notifyFeedUpdate();
+                        }
+                      },
+                      title: Text("Hide 18+ Plugins & Extensions", style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500)),
+                      subtitle: Text(
+                        "Conceal adult plugins (KamaBaba, HotPic) and 18+ category in Plugins & Extensions",
                         style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                       ),
                     ),

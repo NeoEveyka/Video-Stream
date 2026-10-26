@@ -14,7 +14,7 @@ class HdMoviesProvider extends ChangeNotifier {
   bool _isLoading = false;
   bool _isLoadingMore = false;
   bool _hasMore = true;
-  bool _isResolvingStream = false;
+  final bool _isResolvingStream = false;
   String _selectedCategory = 'All';
   String _searchQuery = '';
   String? _resolvingTitle;

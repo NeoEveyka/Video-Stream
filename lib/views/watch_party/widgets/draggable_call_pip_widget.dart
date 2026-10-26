@@ -330,26 +330,19 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
           ),
           const SizedBox(width: 4),
 
-          // Mic (Push to Talk)
-          GestureDetector(
-            onTapDown: (_) {
-              HapticFeedback.heavyImpact();
+          // Mic (Push to Talk - Hold to speak, release to mute)
+          Listener(
+            onPointerDown: (_) {
+              HapticFeedback.mediumImpact();
               widget.provider.setPushToTalkActive(true);
             },
-            onTapUp: (_) {
+            onPointerUp: (_) {
               HapticFeedback.lightImpact();
               widget.provider.setPushToTalkActive(false);
             },
-            onTapCancel: () => widget.provider.setPushToTalkActive(false),
-            onLongPressStart: (_) {
-              HapticFeedback.heavyImpact();
-              widget.provider.setPushToTalkActive(true);
-            },
-            onLongPressEnd: (_) {
-              HapticFeedback.lightImpact();
+            onPointerCancel: (_) {
               widget.provider.setPushToTalkActive(false);
             },
-            onLongPressCancel: () => widget.provider.setPushToTalkActive(false),
             child: _buildIconButton(
               icon: widget.provider.isPushToTalkTalking
                   ? Icons.mic_rounded
@@ -662,35 +655,39 @@ class _DraggableCallPipWidgetState extends State<DraggableCallPipWidget> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
-                    // Mic Control (Tap to Toggle Mute, Long-press to Hold Mic)
-                    GestureDetector(
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        widget.provider.toggleMute();
-                      },
-                      onLongPressStart: (_) {
-                        HapticFeedback.heavyImpact();
+                    // Mic Control (Hold to speak, release to mute)
+                    Listener(
+                      onPointerDown: (_) {
+                        HapticFeedback.mediumImpact();
                         widget.provider.setPushToTalkActive(true);
                       },
-                      onLongPressEnd: (_) {
+                      onPointerUp: (_) {
                         HapticFeedback.lightImpact();
                         widget.provider.setPushToTalkActive(false);
                       },
-                      onLongPressCancel: () => widget.provider.setPushToTalkActive(false),
+                      onPointerCancel: (_) {
+                        widget.provider.setPushToTalkActive(false);
+                      },
                       child: _buildLargeControl(
                         icon: !widget.provider.isAudioMuted
                             ? Icons.mic_rounded
                             : Icons.mic_off_rounded,
                         label: !widget.provider.isAudioMuted
-                            ? "Mic On"
-                            : "Mic Off",
+                            ? "Holding..."
+                            : "Hold to Talk",
                         isActive: !widget.provider.isAudioMuted,
                         color: !widget.provider.isAudioMuted
                             ? const Color(0xFF25D366)
                             : const Color(0xFFEF4444),
                         onTap: () {
-                          HapticFeedback.lightImpact();
-                          widget.provider.toggleMute();
+                          HapticFeedback.selectionClick();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text("🎙️ Hold to talk (Bolne ke liye dabaye rakhein)"),
+                              duration: Duration(milliseconds: 1200),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
                         },
                       ),
                     ),

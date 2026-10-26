@@ -208,6 +208,7 @@ class WatchPartyProvider extends ChangeNotifier {
   Future<bool> createRoom({
     required UserModel hostUser,
     required String rawUrl,
+    String? directPlayableUrl,
     String customTitle = '',
     double initialPositionSeconds = 0.0,
     bool initialIsPlaying = true,
@@ -235,6 +236,7 @@ class WatchPartyProvider extends ChangeNotifier {
       final room = await _partyService.createRoom(
         hostUser: hostUser,
         rawUrl: rawUrl,
+        directPlayableUrl: directPlayableUrl,
         customTitle: customTitle,
         initialPositionSeconds: initialPositionSeconds,
         initialIsPlaying: initialIsPlaying,
@@ -549,7 +551,7 @@ class WatchPartyProvider extends ChangeNotifier {
         }
 
         // 3. Fallback to fresh extractor with original URL
-        if (!initialized && _currentRoom!.originalUrl.isNotEmpty) {
+        if (!initialized && _currentRoom != null && _currentRoom!.originalUrl.isNotEmpty) {
           try {
             final orig = _currentRoom!.originalUrl;
             final extraction = await UrlExtractorService.extractMediaUrl(orig).timeout(const Duration(seconds: 10));
@@ -579,7 +581,7 @@ class WatchPartyProvider extends ChangeNotifier {
         }
 
         // 4. Cloudflare Worker Stream Proxy Fallback (with encoded Referer header)
-        if (!initialized && currentStreamUrl.isNotEmpty) {
+        if (!initialized && currentStreamUrl.isNotEmpty && _currentRoom != null) {
           try {
             final String? ref = _currentRoom?.originalUrl.startsWith('http') == true ? _currentRoom!.originalUrl : null;
             final cfProxyUrl = ref != null && ref.isNotEmpty
@@ -587,7 +589,7 @@ class WatchPartyProvider extends ChangeNotifier {
                 : '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(currentStreamUrl)}';
             _videoController?.dispose();
             _videoController = null;
-            _videoController = _createVideoController(cfProxyUrl, originalUrl: _currentRoom!.originalUrl);
+            _videoController = _createVideoController(cfProxyUrl, originalUrl: _currentRoom?.originalUrl ?? '');
             await _videoController!.initialize().timeout(directTimeout);
             if (_videoController!.value.isInitialized && !_videoController!.value.hasError) {
               initialized = true;
@@ -598,13 +600,13 @@ class WatchPartyProvider extends ChangeNotifier {
         }
 
         // 5. Go Server Streaming Proxy Fallback (with Referer header)
-        if (!initialized && currentStreamUrl.isNotEmpty) {
+        if (!initialized && currentStreamUrl.isNotEmpty && _currentRoom != null) {
           try {
             final String? ref = _currentRoom?.originalUrl.startsWith('http') == true ? _currentRoom!.originalUrl : null;
             final goProxyUrl = BackendExtractorService.getProxiedStreamUrl(currentStreamUrl, referer: ref);
             _videoController?.dispose();
             _videoController = null;
-            _videoController = _createVideoController(goProxyUrl, originalUrl: _currentRoom!.originalUrl);
+            _videoController = _createVideoController(goProxyUrl, originalUrl: _currentRoom?.originalUrl ?? '');
             await _videoController!.initialize().timeout(const Duration(seconds: 12));
             if (_videoController!.value.isInitialized && !_videoController!.value.hasError) {
               initialized = true;
@@ -614,7 +616,10 @@ class WatchPartyProvider extends ChangeNotifier {
           }
         }
 
-        if (initialized) {
+        if (_currentRoom == null) return;
+        final activeRoom = _currentRoom!;
+
+        if (initialized && _videoController != null) {
           _isVideoInitialized = true;
           _isVideoError = false;
           _safeNotifyListeners();
@@ -622,33 +627,33 @@ class WatchPartyProvider extends ChangeNotifier {
           // Attach sync engine
           _syncEngine.startHeartbeat(
             getController: () => _videoController!,
-            getRoom: () => _currentRoom!,
+            getRoom: () => _currentRoom ?? activeRoom,
             onSyncLog: (status) {
-              _syncStatusText = status;
-              _safeNotifyListeners();
+              if (_syncStatusText != status) {
+                _syncStatusText = status;
+                _safeNotifyListeners();
+              }
             },
           );
 
-          final expectedSec = _syncEngine.calculateExpectedPosition(_currentRoom!);
+          final expectedSec = _syncEngine.calculateExpectedPosition(activeRoom);
           if (expectedSec > 0.3) {
             await _videoController!.seekTo(Duration(milliseconds: (expectedSec * 1000).toInt()));
           } else {
             // Explicitly ensure video starts from the beginning (0.0s)
             await _videoController!.seekTo(Duration.zero);
           }
-          if (_currentRoom!.isPlaying) {
-            if (_currentRoom != null) {
-              GlobalPlaybackManager.instance.requestPlaybackAuthority(
-                sessionId: 'watch_party_${_currentRoom!.roomId}',
-                onStopRequested: () {
-                  try {
-                    _videoController?.pause();
-                    _ytController?.pause();
-                    _safeNotifyListeners();
-                  } catch (_) {}
-                },
-              );
-            }
+          if (activeRoom.isPlaying) {
+            GlobalPlaybackManager.instance.requestPlaybackAuthority(
+              sessionId: 'watch_party_${activeRoom.roomId}',
+              onStopRequested: () {
+                try {
+                  _videoController?.pause();
+                  _ytController?.pause();
+                  _safeNotifyListeners();
+                } catch (_) {}
+              },
+            );
             await _videoController!.play();
           }
         } else {

@@ -156,7 +156,7 @@ class AppLockProvider extends ChangeNotifier {
       if (!canAuth) return false;
 
       final bool didAuthenticate = await _auth.authenticate(
-        localizedReason: 'Scan fingerprint to unlock HeyEV',
+        localizedReason: 'Scan fingerprint to unlock CNEVOZ',
         options: const AuthenticationOptions(
           biometricOnly: true,
           stickyAuth: true,

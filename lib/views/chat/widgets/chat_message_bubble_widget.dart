@@ -1806,7 +1806,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
             final linkModel = LinkModel(
               id: extra['linkId']?.toString() ?? 'msg_${widget.message.id}',
               userId: '',
-              userName: 'HeyEV',
+              userName: 'CNEVOZ',
               title: title,
               originalUrl: extra['originalUrl']?.toString() ?? url,
               extractedMp4Url: streamUrl.isNotEmpty
@@ -2069,7 +2069,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                     AlbumModel(
                       id: albumId.isNotEmpty ? albumId : 'album_${widget.message.id}',
                       userId: extra['userId']?.toString() ?? '',
-                      userName: extra['userName']?.toString() ?? 'HeyEV',
+                      userName: extra['userName']?.toString() ?? 'CNEVOZ',
                       title: title,
                       description: extra['description']?.toString() ?? '',
                       isPublic: true,

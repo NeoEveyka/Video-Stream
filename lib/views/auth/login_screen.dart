@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../utils/constants.dart';
+import '../../widgets/cnevoz_brand_header.dart';
 import '../main_layout_screen.dart';
 import 'widgets/otp_verification_sheet.dart';
 
@@ -453,38 +455,15 @@ class _LoginScreenState extends State<LoginScreen> {
                       Center(
                         child: Column(
                           children: [
-                            Container(
-                              width: 68,
-                              height: 68,
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [AppColors.primary, AppColors.secondary],
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                ),
-                                borderRadius: BorderRadius.circular(20),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: AppColors.primary.withValues(alpha: 0.45),
-                                    blurRadius: 18,
-                                    offset: const Offset(0, 8),
-                                  ),
-                                ],
-                              ),
-                              child: const Icon(
-                                Icons.play_arrow_rounded,
-                                size: 40,
-                                color: Colors.white,
-                              ),
-                            ),
+                            const CnevozLogoIcon(size: 68, useBadge: true),
                             const SizedBox(height: 14),
                             Text(
                               AppConstants.appName,
-                              style: TextStyle(
+                              style: GoogleFonts.outfit(
                                 color: AppColors.textPrimary,
-                                fontSize: 26,
+                                fontSize: 28,
                                 fontWeight: FontWeight.w900,
-                                letterSpacing: 0.5,
+                                letterSpacing: 1.2,
                               ),
                             ),
                             const SizedBox(height: 4),
@@ -497,7 +476,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                               child: Text(
                                 "Secure Cloud Account System",
-                                style: TextStyle(
+                                style: GoogleFonts.inter(
                                   color: AppColors.primaryLight,
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w600,
@@ -868,7 +847,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       Icon(Icons.login_rounded, size: 18),
                       SizedBox(width: 8),
                       Text(
-                        "Sign In to HeyEV",
+                        "Sign In to ${AppConstants.appName}",
                         style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold),
                       ),
                     ],
@@ -1474,7 +1453,7 @@ class _LoginScreenState extends State<LoginScreen> {
             minimumSize: const Size(double.infinity, 44),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
-          child: const Text("Enter HeyEV Now 🚀", style: TextStyle(fontWeight: FontWeight.bold)),
+          child: Text("Enter ${AppConstants.appName} Now 🚀", style: const TextStyle(fontWeight: FontWeight.bold)),
         ),
       ],
     );

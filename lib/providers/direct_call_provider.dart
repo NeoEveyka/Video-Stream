@@ -88,6 +88,27 @@ class DirectCallProvider extends ChangeNotifier {
   bool get isFrontCamera => callService.isFrontCamera;
   String? get callEndReason => callService.callEndReason;
 
+  // 🎨 Real-Time Video Filters, Beauty & Background Blur Sync
+  int get localFilterIndex => callService.localFilterIndex;
+  bool get localIsBlurOn => callService.localIsBlurOn;
+  bool get localIsBeautyOn => callService.localIsBeautyOn;
+  int get remoteFilterIndex => callService.remoteFilterIndex;
+  bool get remoteIsBlurOn => callService.remoteIsBlurOn;
+  bool get remoteIsBeautyOn => callService.remoteIsBeautyOn;
+
+  void setFilterState({
+    int? filterIndex,
+    bool? isBlurOn,
+    bool? isBeautyOn,
+  }) {
+    callService.syncFilterState(
+      filterIndex: filterIndex,
+      isBlurOn: isBlurOn,
+      isBeautyOn: isBeautyOn,
+    );
+    notifyListeners();
+  }
+
   // 📊 Live Call Quality & Network Diagnostics
   DirectCallQuality get callQuality => callService.callQuality;
   int get roundTripTimeMs => callService.roundTripTimeMs;

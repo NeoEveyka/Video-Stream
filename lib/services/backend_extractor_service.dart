@@ -157,6 +157,23 @@ class BackendExtractorService {
               } catch (_) {}
             }
 
+            List<ExtractedAudioTrack>? audioTracks;
+            if (data['audio_tracks'] is List) {
+              try {
+                audioTracks = (data['audio_tracks'] as List).map((at) {
+                  final m = Map<String, dynamic>.from(at as Map);
+                  final trackUrl = sanitizeBackendUrl(m['url']?.toString() ?? '', _activeBaseUrl);
+                  return ExtractedAudioTrack(
+                    label: m['label']?.toString() ?? '',
+                    language: m['language']?.toString() ?? '',
+                    url: needsProxy ? getProxiedStreamUrl(trackUrl) : trackUrl,
+                    trackId: m['track_id']?.toString(),
+                    isDefault: m['default'] == true,
+                  );
+                }).toList();
+              } catch (_) {}
+            }
+
             return ExtractionResult(
               success: true,
               extractedMp4Url: playableUrl,
@@ -169,6 +186,7 @@ class BackendExtractorService {
               headers: headers,
               needsProxy: needsProxy,
               seasons: seasons,
+              audioTracks: audioTracks,
               message: data['message']?.toString() ?? "Extracted via Go Engine",
             );
           } else {

@@ -81,7 +81,7 @@ class WatchPartyService {
                     }
                   }
                 }
-                _safeAdd(_publicPartiesController, List.from(_publicParties));
+                _safeAdd(_publicPartiesController, List.of(_publicParties));
               }
               break;
 
@@ -92,7 +92,7 @@ class WatchPartyService {
                 if (!r.isPrivate && r.status == 'active' && !_isDummyOrMockParty(r)) {
                   _publicParties.removeWhere((p) => p.roomId == r.roomId || p.roomCode == r.roomCode);
                   _publicParties.insert(0, r);
-                  _safeAdd(_publicPartiesController, List.from(_publicParties));
+                  _safeAdd(_publicPartiesController, List.of(_publicParties));
                 }
               }
               break;
@@ -101,7 +101,7 @@ class WatchPartyService {
               final targetRoomId = (payload is Map ? payload['roomId']?.toString() : null) ?? roomId;
               if (targetRoomId.isNotEmpty) {
                 _publicParties.removeWhere((r) => r.roomId == targetRoomId);
-                _safeAdd(_publicPartiesController, List.from(_publicParties));
+                _safeAdd(_publicPartiesController, List.of(_publicParties));
                 final r = _rooms[targetRoomId];
                 if (r != null) {
                   final ended = r.copyWith(status: 'ended');
@@ -113,7 +113,7 @@ class WatchPartyService {
                     _recentParties[i] = _recentParties[i].copyWith(status: 'ended');
                   }
                 }
-                _safeAdd(_recentPartiesController, List.from(_recentParties));
+                _safeAdd(_recentPartiesController, List.of(_recentParties));
                 _saveParties();
               }
               break;
@@ -136,7 +136,7 @@ class WatchPartyService {
                       return p;
                     }).toList();
                     _participants[roomId] = updatedParts;
-                    _safeAdd(_getParticipantsController(roomId), List.from(updatedParts));
+                    _safeAdd(_getParticipantsController(roomId), List.of(updatedParts));
                   }
                   break;
                 }
@@ -150,13 +150,13 @@ class WatchPartyService {
                     _safeAdd(_getRoomController(roomId), ended);
                   }
                   _publicParties.removeWhere((r) => r.roomId == roomId);
-                  _safeAdd(_publicPartiesController, List.from(_publicParties));
+                  _safeAdd(_publicPartiesController, List.of(_publicParties));
                   for (int i = 0; i < _recentParties.length; i++) {
                     if (_recentParties[i].roomId == roomId) {
                       _recentParties[i] = _recentParties[i].copyWith(status: 'ended');
                     }
                   }
-                  _safeAdd(_recentPartiesController, List.from(_recentParties));
+                  _safeAdd(_recentPartiesController, List.of(_recentParties));
                   _saveParties();
                   break;
                 }
@@ -168,7 +168,7 @@ class WatchPartyService {
                     final parts = _participants[roomId] ?? [];
                     parts.removeWhere((p) => p.uid == targetId);
                     _participants[roomId] = parts;
-                    _safeAdd(_getParticipantsController(roomId), List.from(parts));
+                    _safeAdd(_getParticipantsController(roomId), List.of(parts));
                   }
                   break;
                 }
@@ -192,7 +192,7 @@ class WatchPartyService {
                       return p;
                     }).toList();
                     _participants[roomId] = updatedParts;
-                    _safeAdd(_getParticipantsController(roomId), List.from(updatedParts));
+                    _safeAdd(_getParticipantsController(roomId), List.of(updatedParts));
                   }
                   break;
                 }
@@ -257,13 +257,13 @@ class WatchPartyService {
                     _publicParties[i] = _publicParties[i].copyWith(participantCount: list.length);
                   }
                 }
-                _safeAdd(_publicPartiesController, List.from(_publicParties));
+                _safeAdd(_publicPartiesController, List.of(_publicParties));
                 for (int i = 0; i < _recentParties.length; i++) {
                   if (_recentParties[i].roomId == roomId) {
                     _recentParties[i] = _recentParties[i].copyWith(participantCount: list.length);
                   }
                 }
-                _safeAdd(_recentPartiesController, List.from(_recentParties));
+                _safeAdd(_recentPartiesController, List.of(_recentParties));
               }
               break;
 
@@ -298,7 +298,7 @@ class WatchPartyService {
                   if (current.length > _maxMessagesPerRoom) {
                     current.removeRange(0, current.length - _maxMessagesPerRoom);
                   }
-                  _safeAdd(_getMessagesController(roomId), List.from(current));
+                  _safeAdd(_getMessagesController(roomId), List.of(current));
                 }
               }
               break;
@@ -307,7 +307,7 @@ class WatchPartyService {
               final parts = _participants[roomId] ?? [];
               parts.removeWhere((p) => p.uid == senderId);
               _participants[roomId] = parts;
-              _safeAdd(_getParticipantsController(roomId), List.from(parts));
+              _safeAdd(_getParticipantsController(roomId), List.of(parts));
               break;
           }
         } catch (e) {
@@ -369,8 +369,8 @@ class WatchPartyService {
       }
     } catch (_) {}
 
-    _safeAdd(_recentPartiesController, List.from(_recentParties));
-    _safeAdd(_publicPartiesController, List.from(_publicParties));
+    _safeAdd(_recentPartiesController, List.of(_recentParties));
+    _safeAdd(_publicPartiesController, List.of(_publicParties));
 
     refreshParties();
   }
@@ -392,6 +392,7 @@ class WatchPartyService {
   Future<WatchPartyRoomModel> createRoom({
     required UserModel hostUser,
     required String rawUrl,
+    String? directPlayableUrl,
     String customTitle = '',
     double initialPositionSeconds = 0.0,
     bool initialIsPlaying = true,
@@ -412,20 +413,24 @@ class WatchPartyService {
         : _generateRoomCode();
     final roomId = "party_$roomCode";
 
-    String playableUrl = rawUrl;
+    String playableUrl = (directPlayableUrl != null && directPlayableUrl.trim().isNotEmpty)
+        ? directPlayableUrl.trim()
+        : rawUrl;
     String finalTitle = customTitle.isNotEmpty ? customTitle : 'Watch Party Stream';
     String videoType = 'direct';
 
-    final lower = rawUrl.toLowerCase();
-    if (lower.contains('youtube.com') || lower.contains('youtu.be')) {
+    final lower = playableUrl.toLowerCase();
+    final rawLower = rawUrl.toLowerCase();
+    if (rawLower.contains('youtube.com') || rawLower.contains('youtu.be') || lower.contains('youtube.com') || lower.contains('youtu.be')) {
       videoType = 'youtube';
       playableUrl = rawUrl;
-    } else if (lower.contains('.mp4') || lower.contains('.m3u8')) {
-      videoType = lower.contains('.m3u8') ? 'hls' : 'mp4';
-      playableUrl = rawUrl;
-    } else {
+    } else if (lower.contains('.m3u8') || lower.contains('hls') || lower.contains('mpegurl')) {
+      videoType = 'hls';
+    } else if (lower.contains('.mp4')) {
+      videoType = 'mp4';
+    } else if (directPlayableUrl == null || directPlayableUrl.trim().isEmpty) {
       try {
-        final extraction = await UrlExtractorService.extractMediaUrl(rawUrl).timeout(const Duration(seconds: 3));
+        final extraction = await UrlExtractorService.extractMediaUrl(rawUrl).timeout(const Duration(seconds: 4));
         if (extraction.success && extraction.hasDirectStream && extraction.extractedMp4Url != null) {
           playableUrl = extraction.extractedMp4Url!;
           if (extraction.title != null && extraction.title!.isNotEmpty && customTitle.isEmpty) {
@@ -477,12 +482,12 @@ class WatchPartyService {
     // Save to Recent and Public Parties
     _recentParties.removeWhere((r) => r.roomId == roomId || r.roomCode == roomCode);
     _recentParties.insert(0, newRoom);
-    _safeAdd(_recentPartiesController, List.from(_recentParties));
+    _safeAdd(_recentPartiesController, List.of(_recentParties));
 
     if (!isPrivate) {
       _publicParties.removeWhere((r) => r.roomId == roomId || r.roomCode == roomCode);
       _publicParties.insert(0, newRoom);
-      _safeAdd(_publicPartiesController, List.from(_publicParties));
+      _safeAdd(_publicPartiesController, List.of(_publicParties));
     }
     _saveParties();
 
@@ -644,7 +649,7 @@ class WatchPartyService {
     // Save to user's recent parties
     _recentParties.removeWhere((r) => r.roomId == roomId || r.roomCode == cleanCode);
     _recentParties.insert(0, room);
-    _safeAdd(_recentPartiesController, List.from(_recentParties));
+    _safeAdd(_recentPartiesController, List.of(_recentParties));
     _saveParties();
 
     // Send Join to Go Hub
@@ -756,7 +761,7 @@ class WatchPartyService {
       if (current.length > _maxMessagesPerRoom) {
         current.removeRange(0, current.length - _maxMessagesPerRoom);
       }
-      _safeAdd(_getMessagesController(roomId), List.from(current));
+      _safeAdd(_getMessagesController(roomId), List.of(current));
     }
 
     _relay.sendPartyEvent('party_chat_message', roomId, {
@@ -790,7 +795,7 @@ class WatchPartyService {
     final parts = _participants[roomId] ?? [];
     parts.removeWhere((p) => p.uid == participantId);
     _participants[roomId] = parts;
-    _safeAdd(_getParticipantsController(roomId), List.from(parts));
+    _safeAdd(_getParticipantsController(roomId), List.of(parts));
   }
 
   /// Host: Grant or Revoke playback control permission for a member
@@ -816,7 +821,7 @@ class WatchPartyService {
       return p;
     }).toList();
     _participants[roomId] = updatedList;
-    _safeAdd(_getParticipantsController(roomId), List.from(updatedList));
+    _safeAdd(_getParticipantsController(roomId), List.of(updatedList));
   }
 
   /// Host: Mute/Unmute a participant's microphone
@@ -881,7 +886,7 @@ class WatchPartyService {
         'senderId': userId,
       });
       _publicParties.removeWhere((r) => r.roomId == roomId);
-      _safeAdd(_publicPartiesController, List.from(_publicParties));
+      _safeAdd(_publicPartiesController, List.of(_publicParties));
       final room = _rooms[roomId];
       if (room != null) {
         final ended = room.copyWith(status: 'ended');
@@ -893,7 +898,7 @@ class WatchPartyService {
           _recentParties[i] = _recentParties[i].copyWith(status: 'ended');
         }
       }
-      _safeAdd(_recentPartiesController, List.from(_recentParties));
+      _safeAdd(_recentPartiesController, List.of(_recentParties));
       _saveParties();
     }
     _relay.sendPartyEvent('party_leave', roomId, {
@@ -946,7 +951,7 @@ class WatchPartyService {
     if (_participants.containsKey(roomId)) {
       scheduleMicrotask(() {
         if (!ctrl.isClosed && _participants.containsKey(roomId)) {
-          ctrl.add(List.from(_participants[roomId]!));
+          ctrl.add(List.of(_participants[roomId]!));
         }
       });
     }
@@ -959,7 +964,7 @@ class WatchPartyService {
     if (_messages.containsKey(roomId)) {
       scheduleMicrotask(() {
         if (!ctrl.isClosed && _messages.containsKey(roomId)) {
-          ctrl.add(List.from(_messages[roomId]!));
+          ctrl.add(List.of(_messages[roomId]!));
         }
       });
     }
@@ -1007,7 +1012,7 @@ class WatchPartyService {
                 }
               }
             }
-            _safeAdd(_publicPartiesController, List.from(_publicParties));
+            _safeAdd(_publicPartiesController, List.of(_publicParties));
             return;
           }
         }
@@ -1016,7 +1021,7 @@ class WatchPartyService {
 
     // Prune any ended, private or dummy rooms from memory
     _publicParties.removeWhere((p) => p.status == 'ended' || p.isPrivate || _isDummyOrMockParty(p));
-    _safeAdd(_publicPartiesController, List.from(_publicParties));
+    _safeAdd(_publicPartiesController, List.of(_publicParties));
   }
 
   void dispose() {

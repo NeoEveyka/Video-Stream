@@ -20,22 +20,36 @@ class WatchPartyChatWidget extends StatefulWidget {
   State<WatchPartyChatWidget> createState() => _WatchPartyChatWidgetState();
 }
 
-class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with SingleTickerProviderStateMixin {
+class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget>
+    with SingleTickerProviderStateMixin {
   final TextEditingController _textController = TextEditingController();
   final FocusNode _focusNode = FocusNode();
   final ScrollController _scrollController = ScrollController();
   late AnimationController _pulseController;
+  bool _hasText = false;
+  bool _isSending = false;
 
-  final List<String> _quickEmojis = ['😂', '🔥', '❤️', '🍿', '👏', '😱', '🎉'];
+  final List<String> _quickEmojis = ['😂', '🔥', '❤️', '🍿', '👏', '😱', '🎉', '🥳'];
 
   @override
   void initState() {
     super.initState();
     _pulseController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 900),
-    )..repeat(reverse: true);
+      duration: const Duration(milliseconds: 700),
+    );
+
+    _textController.addListener(_onTextChanged);
     _scrollToBottom();
+  }
+
+  void _onTextChanged() {
+    final hasContent = _textController.text.trim().isNotEmpty;
+    if (_hasText != hasContent) {
+      setState(() {
+        _hasText = hasContent;
+      });
+    }
   }
 
   @override
@@ -44,10 +58,22 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
     if (widget.provider.messages.length != oldWidget.provider.messages.length) {
       _scrollToBottom();
     }
+    // Only animate pulse ticker when talking to conserve CPU & battery!
+    if (widget.provider.isPushToTalkTalking) {
+      if (!_pulseController.isAnimating) {
+        _pulseController.repeat(reverse: true);
+      }
+    } else {
+      if (_pulseController.isAnimating) {
+        _pulseController.stop();
+        _pulseController.reset();
+      }
+    }
   }
 
   @override
   void dispose() {
+    _textController.removeListener(_onTextChanged);
     _focusNode.dispose();
     _textController.dispose();
     _scrollController.dispose();
@@ -60,14 +86,12 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
       if (_scrollController.hasClients) {
         _scrollController.animateTo(
           _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 250),
+          duration: const Duration(milliseconds: 220),
           curve: Curves.easeOut,
         );
       }
     });
   }
-
-  bool _isSending = false;
 
   void _handleSend() {
     final text = _textController.text.trim();
@@ -76,7 +100,7 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
     _textController.clear();
     widget.provider.sendChatMessage(text);
     _scrollToBottom();
-    Future.delayed(const Duration(milliseconds: 300), () {
+    Future.delayed(const Duration(milliseconds: 200), () {
       if (mounted) _isSending = false;
     });
   }
@@ -95,20 +119,27 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
     return LayoutBuilder(
       builder: (context, constraints) {
         final double maxH = constraints.maxHeight;
-        final bool isCompact = maxH < 240;
-        final bool isUltraCompact = maxH < 140;
+        final bool isCompact = maxH < 260;
+        final bool isUltraCompact = maxH < 150;
 
         return Container(
           decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppColors.glassBorder),
+            color: ThemeProvider.isCurrentLight
+                ? const Color(0xFFFFFFFF)
+                : const Color(0xFF0F121C),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: ThemeProvider.isCurrentLight
+                  ? Colors.black.withValues(alpha: 0.08)
+                  : Colors.white.withValues(alpha: 0.09),
+              width: 1,
+            ),
             boxShadow: [
               BoxShadow(
                 color: ThemeProvider.isCurrentLight
-                    ? Colors.black.withValues(alpha: 0.05)
-                    : Colors.black.withValues(alpha: 0.35),
-                blurRadius: 18,
+                    ? Colors.black.withValues(alpha: 0.04)
+                    : Colors.black.withValues(alpha: 0.4),
+                blurRadius: 16,
                 offset: const Offset(0, 4),
               ),
             ],
@@ -116,30 +147,36 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
           clipBehavior: Clip.antiAlias,
           child: Column(
             children: [
-              // 1. Single Clean Header Row
+              // 1. Structured Modern Header
               if (!isUltraCompact)
                 Container(
                   padding: EdgeInsets.symmetric(
                     horizontal: 14,
-                    vertical: isCompact ? 6 : 9,
+                    vertical: isCompact ? 7 : 10,
                   ),
                   decoration: BoxDecoration(
                     color: ThemeProvider.isCurrentLight
                         ? const Color(0xFFF8FAFC)
-                        : Colors.black.withValues(alpha: 0.25),
-                    border: Border(bottom: BorderSide(color: AppColors.glassBorder)),
+                        : const Color(0xFF151824),
+                    border: Border(
+                      bottom: BorderSide(
+                        color: ThemeProvider.isCurrentLight
+                            ? Colors.black.withValues(alpha: 0.06)
+                            : Colors.white.withValues(alpha: 0.06),
+                      ),
+                    ),
                   ),
                   child: Row(
                     children: [
                       Container(
-                        padding: const EdgeInsets.all(5),
+                        padding: const EdgeInsets.all(5.5),
                         decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: 0.15),
+                          color: AppColors.primary.withValues(alpha: 0.14),
                           shape: BoxShape.circle,
                         ),
                         child: Icon(
-                          Icons.chat_bubble_rounded,
-                          size: 13,
+                          Icons.forum_rounded,
+                          size: 14,
                           color: AppColors.primary,
                         ),
                       ),
@@ -148,30 +185,32 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                         'Party Chat',
                         style: TextStyle(
                           color: AppColors.textPrimary,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.2,
                         ),
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 7),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                         decoration: BoxDecoration(
-                          color: AppColors.surfaceLight,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: AppColors.glassBorder, width: 0.6),
+                          color: ThemeProvider.isCurrentLight
+                              ? const Color(0xFFE2E8F0)
+                              : Colors.white.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         child: Text(
                           '${messages.where((m) => m.type == MessageType.chat).length}',
                           style: TextStyle(
                             color: AppColors.textSecondary,
-                            fontSize: 10,
+                            fontSize: 10.5,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
                       ),
                       const Spacer(),
 
-                      // Close (X) button if inside fullscreen / overlay
+                      // Close button if inside overlay / fullscreen
                       if (widget.onClose != null)
                         InkWell(
                           onTap: widget.onClose,
@@ -182,14 +221,14 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                               color: AppColors.surfaceLight,
                               shape: BoxShape.circle,
                             ),
-                            child: Icon(Icons.close_rounded, color: AppColors.textSecondary, size: 15),
+                            child: Icon(Icons.close_rounded, color: AppColors.textSecondary, size: 16),
                           ),
                         ),
                     ],
                   ),
                 ),
 
-              // 2. Messages List
+              // 2. High-Performance Messages List
               Expanded(
                 child: messages.isEmpty
                     ? Center(
@@ -203,7 +242,7 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                                 shape: BoxShape.circle,
                               ),
                               child: Icon(
-                                Icons.forum_outlined,
+                                Icons.chat_bubble_outline_rounded,
                                 size: 26,
                                 color: AppColors.primary.withValues(alpha: 0.7),
                               ),
@@ -222,7 +261,8 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                       )
                     : ListView.builder(
                         controller: _scrollController,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        physics: const BouncingScrollPhysics(),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                         itemCount: messages.length,
                         itemBuilder: (context, index) {
                           final msg = messages[index];
@@ -232,17 +272,35 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                           final isMe = msg.senderId == currentUserId;
                           final isSenderHost = msg.senderId == hostId;
 
-                          return _buildMessageItem(msg, isMe: isMe, isHost: isSenderHost);
+                          // Check if previous message is from same sender within 2 min
+                          bool isFirstInGroup = true;
+                          if (index > 0) {
+                            final prevMsg = messages[index - 1];
+                            if (prevMsg.type == MessageType.chat &&
+                                prevMsg.senderId == msg.senderId &&
+                                msg.timestamp.difference(prevMsg.timestamp).inMinutes.abs() < 2) {
+                              isFirstInGroup = false;
+                            }
+                          }
+
+                          return _buildMessageItem(
+                            msg,
+                            isMe: isMe,
+                            isHost: isSenderHost,
+                            isFirstInGroup: isFirstInGroup,
+                            maxWidth: constraints.maxWidth,
+                          );
                         },
                       ),
               ),
 
-              // 3. Quick Emoji Reactions
+              // 3. Quick Emoji Reactions Bar
               if (!isCompact)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                Container(
+                  padding: const EdgeInsets.fromLTRB(10, 4, 10, 2),
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
                     child: Row(
                       children: _quickEmojis.map((emoji) {
                         return Padding(
@@ -252,15 +310,24 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                               HapticFeedback.lightImpact();
                               widget.provider.sendEmojiReaction(emoji);
                             },
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: BorderRadius.circular(16),
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                               decoration: BoxDecoration(
-                                color: AppColors.surfaceLight,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(color: AppColors.glassBorder),
+                                color: ThemeProvider.isCurrentLight
+                                    ? const Color(0xFFF1F5F9)
+                                    : const Color(0xFF191D2B),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: ThemeProvider.isCurrentLight
+                                      ? Colors.black.withValues(alpha: 0.05)
+                                      : Colors.white.withValues(alpha: 0.07),
+                                ),
                               ),
-                              child: Text(emoji, style: const TextStyle(fontSize: 15)),
+                              child: Text(
+                                emoji,
+                                style: const TextStyle(fontSize: 15),
+                              ),
                             ),
                           ),
                         );
@@ -269,26 +336,33 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                   ),
                 ),
 
-              // 4. Input Row + Push-to-Talk Mic
+              // 4. Modern Typebox & Push-To-Talk Strip
               Padding(
-                padding: EdgeInsets.fromLTRB(10, 3, 10, isCompact ? 6 : 8),
+                padding: EdgeInsets.fromLTRB(10, 4, 10, isCompact ? 6 : 9),
                 child: Row(
                   children: [
-                    // Text Input
+                    // Text Input Bar / Live Transmitting HUD
                     Expanded(
                       child: Container(
-                        height: 38,
+                        height: 42,
                         decoration: BoxDecoration(
-                          color: ThemeProvider.isCurrentLight
-                              ? const Color(0xFFF1F5F9)
-                              : Colors.black.withValues(alpha: 0.35),
-                          borderRadius: BorderRadius.circular(20),
+                          color: isTalking
+                              ? AppColors.success.withValues(alpha: 0.12)
+                              : (ThemeProvider.isCurrentLight
+                                  ? const Color(0xFFF1F5F9)
+                                  : const Color(0xFF171A27)),
+                          borderRadius: BorderRadius.circular(22),
                           border: Border.all(
-                            color: isTalking ? AppColors.success : AppColors.glassBorder,
-                            width: isTalking ? 1.5 : 0.8,
+                            color: isTalking
+                                ? AppColors.success
+                                : (ThemeProvider.isCurrentLight
+                                    ? Colors.black.withValues(alpha: 0.08)
+                                    : Colors.white.withValues(alpha: 0.09)),
+                            width: isTalking ? 1.4 : 0.9,
                           ),
                         ),
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        alignment: Alignment.centerLeft,
                         child: isTalking
                             ? Row(
                                 children: [
@@ -296,120 +370,169 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
                                     animation: _pulseController,
                                     builder: (context, child) {
                                       return Container(
-                                        width: 8,
-                                        height: 8,
+                                        width: 9,
+                                        height: 9,
                                         decoration: BoxDecoration(
                                           shape: BoxShape.circle,
-                                          color: Colors.redAccent.withValues(alpha: 0.4 + (_pulseController.value * 0.6)),
+                                          color: AppColors.success.withValues(
+                                            alpha: 0.4 + (_pulseController.value * 0.6),
+                                          ),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: AppColors.success.withValues(alpha: 0.5),
+                                              blurRadius: 6,
+                                            ),
+                                          ],
                                         ),
                                       );
                                     },
                                   ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    "🎙️ Transmitting voice...",
-                                    style: TextStyle(color: AppColors.success, fontSize: 12, fontWeight: FontWeight.bold),
+                                  const SizedBox(width: 9),
+                                  Expanded(
+                                    child: Text(
+                                      "Transmitting voice • Release to mute",
+                                      style: TextStyle(
+                                        color: AppColors.success,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                                 ],
                               )
                             : TextField(
                                 focusNode: _focusNode,
                                 controller: _textController,
-                                style: TextStyle(color: AppColors.textPrimary, fontSize: 12.5),
+                                style: TextStyle(
+                                  color: AppColors.textPrimary,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                                textInputAction: TextInputAction.send,
                                 decoration: InputDecoration(
                                   hintText: 'Type a message...',
-                                  hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                                  hintStyle: TextStyle(
+                                    color: AppColors.textMuted,
+                                    fontSize: 12.5,
+                                  ),
                                   border: InputBorder.none,
                                   isDense: true,
-                                  contentPadding: const EdgeInsets.symmetric(vertical: 9),
+                                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
                                 ),
                                 onSubmitted: (_) => _handleSend(),
                               ),
                       ),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 7),
 
-                    // Mic Push-To-Talk Button (Hold to Speak)
-                    GestureDetector(
-                      onTapDown: (_) {
-                        HapticFeedback.heavyImpact();
+                    // Push-To-Talk Mic Button (Hold to Speak, Release to Mute)
+                    Listener(
+                      onPointerDown: (_) {
+                        HapticFeedback.mediumImpact();
                         widget.provider.setPushToTalkActive(true);
                       },
-                      onTapUp: (_) {
+                      onPointerUp: (_) {
                         HapticFeedback.lightImpact();
                         widget.provider.setPushToTalkActive(false);
                       },
-                      onTapCancel: () {
+                      onPointerCancel: (_) {
                         widget.provider.setPushToTalkActive(false);
                       },
-                      onLongPressStart: (_) {
-                        HapticFeedback.heavyImpact();
-                        widget.provider.setPushToTalkActive(true);
-                      },
-                      onLongPressEnd: (_) {
-                        HapticFeedback.lightImpact();
-                        widget.provider.setPushToTalkActive(false);
-                      },
-                      onLongPressCancel: () {
-                        widget.provider.setPushToTalkActive(false);
-                      },
-                      child: AnimatedBuilder(
-                        animation: _pulseController,
-                        builder: (context, child) {
-                          final isMicActive = !widget.provider.isAudioMuted || isTalking;
-                          return Container(
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              gradient: isMicActive
-                                  ? const LinearGradient(colors: [Color(0xFF10B981), Color(0xFF059669)])
-                                  : null,
-                              color: isMicActive ? null : AppColors.surfaceLight,
-                              border: Border.all(
-                                color: isMicActive ? AppColors.success : AppColors.glassBorder,
-                                width: isMicActive ? 2 : 0.8,
-                              ),
-                              boxShadow: isMicActive
-                                  ? [
-                                      BoxShadow(
-                                        color: AppColors.success.withValues(alpha: 0.4 + (_pulseController.value * 0.4)),
-                                        blurRadius: 10,
-                                        spreadRadius: 1.5,
-                                      ),
-                                    ]
-                                  : null,
-                            ),
-                            child: Icon(
-                              isMicActive ? Icons.mic_rounded : Icons.mic_off_rounded,
-                              color: isMicActive ? Colors.white : AppColors.textSecondary,
-                              size: 17,
+                      child: GestureDetector(
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text("🎙️ Hold to talk (Bolne ke liye dabaye rakhein)"),
+                              duration: Duration(milliseconds: 1400),
+                              behavior: SnackBarBehavior.floating,
                             ),
                           );
                         },
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: isTalking
+                                ? const LinearGradient(
+                                    colors: [Color(0xFF10B981), Color(0xFF059669)],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  )
+                                : null,
+                            color: isTalking
+                                ? null
+                                : (ThemeProvider.isCurrentLight
+                                    ? const Color(0xFFF1F5F9)
+                                    : const Color(0xFF171A27)),
+                            border: Border.all(
+                              color: isTalking ? AppColors.success : Colors.white.withValues(alpha: 0.1),
+                              width: isTalking ? 1.6 : 0.9,
+                            ),
+                            boxShadow: isTalking
+                                ? [
+                                    BoxShadow(
+                                      color: AppColors.success.withValues(alpha: 0.45),
+                                      blurRadius: 10,
+                                      spreadRadius: 1.5,
+                                    ),
+                                  ]
+                                : null,
+                          ),
+                          child: Icon(
+                            isTalking ? Icons.mic_rounded : Icons.mic_off_rounded,
+                            color: isTalking ? Colors.white : AppColors.textSecondary,
+                            size: 19,
+                          ),
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 7),
 
-                    // Send Message Button
+                    // Send Button
                     InkWell(
                       onTap: _handleSend,
-                      borderRadius: BorderRadius.circular(20),
-                      child: Container(
-                        width: 38,
-                        height: 38,
+                      borderRadius: BorderRadius.circular(22),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        width: 42,
+                        height: 42,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          gradient: AppColors.primaryGradient,
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.primary.withValues(alpha: 0.35),
-                              blurRadius: 8,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
+                          gradient: _hasText
+                              ? AppColors.primaryGradient
+                              : null,
+                          color: _hasText
+                              ? null
+                              : (ThemeProvider.isCurrentLight
+                                  ? const Color(0xFFE2E8F0)
+                                  : const Color(0xFF171A27)),
+                          border: Border.all(
+                            color: _hasText
+                                ? Colors.transparent
+                                : (ThemeProvider.isCurrentLight
+                                    ? Colors.black.withValues(alpha: 0.05)
+                                    : Colors.white.withValues(alpha: 0.08)),
+                          ),
+                          boxShadow: _hasText
+                              ? [
+                                  BoxShadow(
+                                    color: AppColors.primary.withValues(alpha: 0.38),
+                                    blurRadius: 8,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ]
+                              : null,
                         ),
-                        child: const Icon(Icons.send_rounded, color: Colors.white, size: 16),
+                        child: Icon(
+                          Icons.send_rounded,
+                          color: _hasText ? Colors.white : AppColors.textMuted,
+                          size: 17,
+                        ),
                       ),
                     ),
                   ],
@@ -428,14 +551,23 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
         margin: const EdgeInsets.symmetric(vertical: 4),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3.5),
         decoration: BoxDecoration(
-          color: AppColors.surfaceLight,
+          color: ThemeProvider.isCurrentLight
+              ? const Color(0xFFFEF3C7)
+              : Colors.amber.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: AppColors.glassBorder),
+          border: Border.all(
+            color: ThemeProvider.isCurrentLight
+                ? const Color(0xFFFCD34D)
+                : Colors.amber.withValues(alpha: 0.3),
+            width: 0.7,
+          ),
         ),
         child: Text(
           msg.text,
           style: TextStyle(
-            color: ThemeProvider.isCurrentLight ? const Color(0xFFD97706) : Colors.amberAccent,
+            color: ThemeProvider.isCurrentLight
+                ? const Color(0xFFB45309)
+                : Colors.amberAccent,
             fontSize: 10.5,
             fontWeight: FontWeight.w600,
           ),
@@ -449,143 +581,159 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget> with Single
     WatchPartyMessageModel msg, {
     required bool isMe,
     required bool isHost,
+    required bool isFirstInGroup,
+    required double maxWidth,
   }) {
+    final bubbleMaxWidth = (maxWidth * 0.78).clamp(160.0, 320.0);
+
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
+      padding: EdgeInsets.only(top: isFirstInGroup ? 5 : 2, bottom: 2),
       child: Row(
         mainAxisAlignment: isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          // Profile Avatar for other users
+          // Profile Avatar for Other Users (Only on first in group)
           if (!isMe) ...[
-            CircleAvatar(
-              radius: 13,
-              backgroundColor: isHost ? const Color(0xFFF59E0B) : AppColors.primary,
-              backgroundImage: msg.senderPhoto.isNotEmpty ? NetworkImage(msg.senderPhoto) : null,
-              child: msg.senderPhoto.isEmpty
-                  ? Text(
-                      msg.senderName.isNotEmpty ? msg.senderName[0].toUpperCase() : 'U',
-                      style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
-                    )
-                  : null,
-            ),
-            const SizedBox(width: 7),
+            if (isFirstInGroup)
+              CircleAvatar(
+                radius: 13,
+                backgroundColor: isHost ? const Color(0xFFF59E0B) : AppColors.primary,
+                backgroundImage: msg.senderPhoto.isNotEmpty ? NetworkImage(msg.senderPhoto) : null,
+                child: msg.senderPhoto.isEmpty
+                    ? Text(
+                        msg.senderName.isNotEmpty ? msg.senderName[0].toUpperCase() : 'U',
+                        style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                      )
+                    : null,
+              )
+            else
+              const SizedBox(width: 26),
+            const SizedBox(width: 6),
           ],
 
-          // Message Bubble
-          Flexible(
+          // Message Content
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: bubbleMaxWidth),
             child: Column(
               crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
               children: [
-                // Sender Name & Role Header
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 2, left: 2, right: 2),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        isMe ? 'You' : msg.senderName,
-                        style: TextStyle(
-                          color: isMe
-                              ? AppColors.primary
-                              : (isHost
-                                  ? (ThemeProvider.isCurrentLight ? const Color(0xFFD97706) : const Color(0xFFFBBF24))
-                                  : AppColors.textPrimary),
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      if (isHost) ...[
-                        const SizedBox(width: 4),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF59E0B).withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(4),
+                // Sender Name Header (Only for others and only on first in group)
+                if (!isMe && isFirstInGroup)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 3, bottom: 2),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          msg.senderName,
+                          style: TextStyle(
+                            color: isHost
+                                ? (ThemeProvider.isCurrentLight ? const Color(0xFFD97706) : const Color(0xFFFBBF24))
+                                : (ThemeProvider.isCurrentLight ? const Color(0xFF0284C7) : const Color(0xFF38BDF8)),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.bold,
                           ),
-                          child: Text(
-                            "👑 Host",
-                            style: TextStyle(
-                              color: ThemeProvider.isCurrentLight ? const Color(0xFFB45309) : const Color(0xFFFBBF24),
-                              fontSize: 8,
-                              fontWeight: FontWeight.bold,
+                        ),
+                        if (isHost) ...[
+                          const SizedBox(width: 4),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF59E0B).withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: const Text(
+                              "HOST",
+                              style: TextStyle(
+                                color: Color(0xFFFBBF24),
+                                fontSize: 7.5,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                       ],
-                      const SizedBox(width: 5),
-                      Text(
-                        _formatTime(msg.timestamp),
-                        style: TextStyle(
-                          color: AppColors.textMuted,
-                          fontSize: 9,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
 
-                // Message Bubble
+                // Sleek Speech Bubble
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                  padding: const EdgeInsets.fromLTRB(11, 7, 11, 6),
                   decoration: BoxDecoration(
                     gradient: isMe
-                        ? AppColors.primaryGradient
+                        ? const LinearGradient(
+                            colors: [Color(0xFF0284C7), Color(0xFF0369A1)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          )
                         : null,
                     color: isMe
                         ? null
                         : (ThemeProvider.isCurrentLight
                             ? const Color(0xFFF1F5F9)
-                            : Colors.white.withValues(alpha: 0.08)),
+                            : const Color(0xFF1B1F2E)),
                     borderRadius: BorderRadius.only(
-                      topLeft: const Radius.circular(14),
-                      topRight: const Radius.circular(14),
-                      bottomLeft: Radius.circular(isMe ? 14 : 2),
-                      bottomRight: Radius.circular(isMe ? 2 : 14),
+                      topLeft: const Radius.circular(15),
+                      topRight: const Radius.circular(15),
+                      bottomLeft: Radius.circular(isMe ? 15 : (isFirstInGroup ? 4 : 15)),
+                      bottomRight: Radius.circular(isMe ? (isFirstInGroup ? 4 : 15) : 15),
                     ),
                     border: Border.all(
                       color: isMe
-                          ? Colors.transparent
-                          : AppColors.glassBorder,
+                          ? Colors.white.withValues(alpha: 0.15)
+                          : (ThemeProvider.isCurrentLight
+                              ? Colors.black.withValues(alpha: 0.05)
+                              : Colors.white.withValues(alpha: 0.07)),
+                      width: 0.8,
                     ),
                     boxShadow: [
                       BoxShadow(
                         color: isMe
-                            ? AppColors.primary.withValues(alpha: 0.2)
-                            : (ThemeProvider.isCurrentLight ? Colors.black.withValues(alpha: 0.03) : Colors.transparent),
-                        blurRadius: 6,
-                        offset: const Offset(0, 2),
+                            ? const Color(0xFF0284C7).withValues(alpha: 0.2)
+                            : (ThemeProvider.isCurrentLight
+                                ? Colors.black.withValues(alpha: 0.03)
+                                : Colors.black.withValues(alpha: 0.15)),
+                        blurRadius: 4,
+                        offset: const Offset(0, 1.5),
                       ),
                     ],
                   ),
-                  child: Text(
-                    msg.text,
-                    style: TextStyle(
-                      color: isMe ? Colors.white : AppColors.textPrimary,
-                      fontSize: 12.5,
-                      height: 1.3,
-                    ),
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.end,
+                    spacing: 8,
+                    runSpacing: 2,
+                    children: [
+                      Text(
+                        msg.text,
+                        style: TextStyle(
+                          color: isMe
+                              ? Colors.white
+                              : (ThemeProvider.isCurrentLight ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9)),
+                          fontSize: 12.8,
+                          height: 1.35,
+                          fontWeight: FontWeight.w400,
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          _formatTime(msg.timestamp),
+                          style: TextStyle(
+                            color: isMe
+                                ? Colors.white.withValues(alpha: 0.7)
+                                : AppColors.textMuted,
+                            fontSize: 9,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
           ),
-
-          // Profile Avatar for Me (Current User)
-          if (isMe) ...[
-            const SizedBox(width: 7),
-            CircleAvatar(
-              radius: 13,
-              backgroundColor: AppColors.primary,
-              backgroundImage: msg.senderPhoto.isNotEmpty ? NetworkImage(msg.senderPhoto) : null,
-              child: msg.senderPhoto.isEmpty
-                  ? Text(
-                      msg.senderName.isNotEmpty ? msg.senderName[0].toUpperCase() : 'Y',
-                      style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
-                    )
-                  : null,
-            ),
-          ],
         ],
       ),
     );

@@ -118,11 +118,16 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
     final player = Player(
       configuration: const PlayerConfiguration(
         pitch: true,
-        bufferSize: 32 * 1024 * 1024,
+        bufferSize: 64 * 1024 * 1024,
       ),
     );
     final completer = Completer<void>();
-    final videoController = VideoController(player);
+    final videoController = VideoController(
+      player,
+      configuration: const VideoControllerConfiguration(
+        enableHardwareAcceleration: true,
+      ),
+    );
     final streamController = StreamController<VideoEvent>();
     final streamSubscriptions = <StreamSubscription>[];
 

@@ -86,7 +86,7 @@ class _HotPicMediaViewerState extends State<HotPicMediaViewer> {
     Clipboard.setData(ClipboardData(text: shareUrl));
     InAppNotification.show(
       context,
-      title: "HeyEV Link Copied",
+      title: "CNEVOZ Link Copied",
       message: "Direct App link copied to clipboard.",
       type: NotificationType.info,
     );
