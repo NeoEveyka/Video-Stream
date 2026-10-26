@@ -354,7 +354,7 @@ async function sendGmailSmtp({ to, subject, html, env }) {
     if (dataReq.code !== 354) throw new Error("DATA command rejected: " + dataReq.line);
 
     const emailPayload = [
-      `From: HeyEV <${gmailSender}>`,
+      `From: CNEVOZ <${gmailSender}>`,
       `To: ${to}`,
       `Subject: =?UTF-8?B?${btoa(unescape(encodeURIComponent(subject)))}?=`,
       `MIME-Version: 1.0`,
@@ -382,8 +382,8 @@ async function sendOtpEmail(toEmail, otpCode, type = "verification", env) {
   const isForgot = type === "forgot_password";
   const title = isForgot ? "Password Reset OTP" : "Email Verification OTP";
   const desc = isForgot
-    ? "We received a request to reset your password for your HeyEV account. Please enter the 6-digit OTP code below:"
-    : "Welcome to HeyEV! To verify your account, please enter the 6-digit OTP code provided below:";
+    ? "We received a request to reset your password for your CNEVOZ account. Please enter the 6-digit OTP code below:"
+    : "Welcome to CNEVOZ! To verify your account, please enter the 6-digit OTP code provided below:";
   const gmailSender = getGmailSender(env);
 
   const html = `
@@ -393,7 +393,7 @@ async function sendOtpEmail(toEmail, otpCode, type = "verification", env) {
     <body style="margin: 0; padding: 20px; background-color: #0b0f19; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #f8fafc;">
       <div style="max-width: 480px; margin: 0 auto; background: #131b2e; border: 1px solid #1e293b; border-radius: 16px; overflow: hidden; box-shadow: 0 10px 25px rgba(0,0,0,0.5);">
         <div style="background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%); padding: 24px; text-align: center;">
-          <h1 style="margin: 0; color: #ffffff; font-size: 24px; font-weight: 800; letter-spacing: 1px;">HeyEV</h1>
+          <h1 style="margin: 0; color: #ffffff; font-size: 24px; font-weight: 800; letter-spacing: 1px;">CNEVOZ</h1>
           <p style="margin: 4px 0 0 0; color: #e0e7ff; font-size: 13px;">Direct Verification • ${gmailSender}</p>
         </div>
         <div style="padding: 28px 24px;">
@@ -410,7 +410,7 @@ async function sendOtpEmail(toEmail, otpCode, type = "verification", env) {
           </p>
         </div>
         <div style="background: #0b0f19; padding: 16px 24px; text-align: center; border-top: 1px solid #1e293b;">
-          <p style="margin: 0; color: #475569; font-size: 11px;">© 2026 HeyEV • Cloudflare D1 Edge Network</p>
+          <p style="margin: 0; color: #475569; font-size: 11px;">© 2026 CNEVOZ • Cloudflare D1 Edge Network</p>
         </div>
       </div>
     </body>
@@ -422,7 +422,7 @@ async function sendOtpEmail(toEmail, otpCode, type = "verification", env) {
   try {
     const smtpResult = await sendGmailSmtp({
       to: cleanEmail,
-      subject: `${otpCode} is your HeyEV ${title}`,
+      subject: `${otpCode} is your CNEVOZ ${title}`,
       html: html,
       env: env,
     });
@@ -443,9 +443,9 @@ async function sendOtpEmail(toEmail, otpCode, type = "verification", env) {
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        from: "HeyEV <onboarding@resend.dev>",
+        from: "CNEVOZ <onboarding@resend.dev>",
         to: cleanEmail,
-        subject: `${otpCode} is your HeyEV ${title}`,
+        subject: `${otpCode} is your CNEVOZ ${title}`,
         html: html
       })
     });
@@ -478,12 +478,12 @@ async function sendAccountCreatedEmail(toEmail, displayName, env) {
         <div style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); padding: 26px; text-align: center;">
           <div style="display: inline-block; background: rgba(255,255,255,0.2); width: 48px; height: 48px; border-radius: 50%; line-height: 48px; font-size: 24px; margin-bottom: 8px;">🎉</div>
           <h1 style="margin: 0; color: #ffffff; font-size: 22px; font-weight: 800; letter-spacing: 0.5px;">Account Created Successfully!</h1>
-          <p style="margin: 4px 0 0 0; color: #d1fae5; font-size: 13px;">Welcome to HeyEV • Sent from ${gmailSender}</p>
+          <p style="margin: 4px 0 0 0; color: #d1fae5; font-size: 13px;">Welcome to CNEVOZ • Sent from ${gmailSender}</p>
         </div>
         <div style="padding: 28px 24px;">
           <h2 style="margin: 0 0 10px 0; color: #ffffff; font-size: 18px;">Hello ${name},</h2>
           <p style="margin: 0 0 18px 0; color: #94a3b8; font-size: 14px; line-height: 1.6;">
-            Your HeyEV account has been created and verified successfully. You can now access high-speed streaming, cloud playlists, IPTV channels, and your private vault!
+            Your CNEVOZ account has been created and verified successfully. You can now access high-speed streaming, cloud playlists, IPTV channels, and your private vault!
           </p>
           
           <div style="background: #0f172a; border: 1px solid #334155; border-radius: 12px; padding: 16px; margin: 20px 0;">
@@ -513,7 +513,7 @@ async function sendAccountCreatedEmail(toEmail, displayName, env) {
           </p>
         </div>
         <div style="background: #0b0f19; padding: 16px 24px; text-align: center; border-top: 1px solid #1e293b;">
-          <p style="margin: 0; color: #475569; font-size: 11px;">© 2026 HeyEV • Cloudflare D1 Edge Network</p>
+          <p style="margin: 0; color: #475569; font-size: 11px;">© 2026 CNEVOZ • Cloudflare D1 Edge Network</p>
         </div>
       </div>
     </body>
@@ -523,7 +523,7 @@ async function sendAccountCreatedEmail(toEmail, displayName, env) {
   try {
     await sendGmailSmtp({
       to: cleanEmail,
-      subject: `🎉 Account Created Successfully - Welcome to HeyEV, ${name}!`,
+      subject: `🎉 Account Created Successfully - Welcome to CNEVOZ, ${name}!`,
       html: html,
     });
     return { success: true, provider: "gmail_smtp" };
@@ -544,7 +544,7 @@ const memoryDB = {
     ["razorpay_key_secret", "rzp_secret_placeholder"],
     ["r2_public_domain", "https://pub-your-r2.r2.dev"],
     ["maintenance_mode", "false"],
-    ["announcement_banner", "Welcome to HeyEV Edge! Ultra fast high definition video playback."],
+    ["announcement_banner", "Welcome to CNEVOZ Edge! Ultra fast high definition video playback."],
     ["min_version_required", "1.0.0"],
   ]),
   coupons: new Map(),
@@ -732,7 +732,7 @@ function renderAdminHTML(origin) {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>HeyEV Cloudflare D1 Admin Portal</title>
+  <title>CNEVOZ Cloudflare D1 Admin Portal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
@@ -832,7 +832,7 @@ function renderAdminHTML(origin) {
         <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-tr from-indigo-600 via-purple-600 to-pink-500 flex items-center justify-center shadow-lg shadow-indigo-500/30 text-white text-2xl">
           <i class="fa-solid fa-shield-halved"></i>
         </div>
-        <h1 class="text-2xl font-bold tracking-tight text-white">HeyEV Admin Portal</h1>
+        <h1 class="text-2xl font-bold tracking-tight text-white">CNEVOZ Admin Portal</h1>
         <p class="text-xs text-slate-400 mt-1">Cloudflare D1 Serverless Database & System Control</p>
       </div>
 
@@ -874,7 +874,7 @@ function renderAdminHTML(origin) {
             </div>
             <div>
               <div class="font-bold text-white text-base tracking-wide flex items-center gap-1.5">
-                HeyEV
+                CNEVOZ
                 <span class="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">D1</span>
               </div>
               <div class="text-[11px] text-slate-400">Cloudflare Edge v5.0</div>
@@ -2174,7 +2174,7 @@ async function sendFcmHttpV1({ env, token, title, body, data, channelId, priorit
   // For generic broadcast notifications (non-chat/call), attach top-level notification object
   if (!isChatOrCall && (title || body)) {
     messageObj.notification = {
-      title: String(title || "HeyEV"),
+      title: String(title || "CNEVOZ"),
       body: String(body || "New update"),
     };
     messageObj.android.notification = {
@@ -2259,7 +2259,7 @@ export default {
     if (url.pathname === "/" || url.pathname === "/ping" || url.pathname === "/health") {
       return jsonResponse({
         status: "online",
-        service: "HeyEV Universal Cloudflare Edge Backend & Admin",
+        service: "CNEVOZ Universal Cloudflare Edge Backend & Admin",
         version: "5.0.0",
         d1_connected: !!env?.DB,
         timestamp: new Date().toISOString(),
@@ -2286,7 +2286,7 @@ export default {
       const authorizedEmails = env?.ADMIN_AUTHORIZED_EMAILS ? env.ADMIN_AUTHORIZED_EMAILS.split(",").map(e => e.trim()) : ADMIN_AUTHORIZED_EMAILS;
 
       if (pin && pin === masterPin) {
-        const token = await createJWT({ isAdmin: true, email: "admin@heyev.dev" }, jwtSecret);
+        const token = await createJWT({ isAdmin: true, email: "admin@cnevoz.app" }, jwtSecret);
         return jsonResponse({ success: true, token, message: "Admin authenticated successfully." });
       } else if (body.email && authorizedEmails.includes(body.email)) {
         const token = await createJWT({ isAdmin: true, email: body.email }, jwtSecret);
@@ -3393,7 +3393,7 @@ export default {
             await sendFcmHttpV1({
               env,
               token: fcmToken,
-              title: senderName || "HeyEV",
+              title: senderName || "CNEVOZ",
               body: displayBody,
               channelId: "chat_messages_channel",
               priority: "high",
