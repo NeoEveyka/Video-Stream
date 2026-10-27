@@ -187,6 +187,7 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final title = _detail?.album.title ?? widget.initialTitle ?? 'HotPic Album';
     final coverUrl = _detail?.album.coverUrl ?? widget.initialCoverUrl ?? '';
     final heroVideo = (_detail?.videos.isNotEmpty == true)
@@ -203,22 +204,41 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
             expandedHeight: 220,
             pinned: true,
             elevation: 0,
-            backgroundColor: AppColors.surface,
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-              onPressed: () => Navigator.pop(context),
+            backgroundColor: isDark ? AppColors.surface : AppColors.background,
+            leading: Padding(
+              padding: const EdgeInsets.all(8.0),
+              child: CircleAvatar(
+                backgroundColor: Colors.black.withValues(alpha: 0.45),
+                child: IconButton(
+                  icon: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 20),
+                  padding: EdgeInsets.zero,
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ),
             ),
             actions: [
-              IconButton(
-                icon: const Icon(Icons.share_rounded, color: Colors.white),
-                tooltip: "Share Album",
-                onPressed: _shareAlbum,
+              CircleAvatar(
+                backgroundColor: Colors.black.withValues(alpha: 0.45),
+                radius: 18,
+                child: IconButton(
+                  icon: const Icon(Icons.share_rounded, color: Colors.white, size: 18),
+                  padding: EdgeInsets.zero,
+                  tooltip: "Share Album",
+                  onPressed: _shareAlbum,
+                ),
               ),
-              IconButton(
-                icon: const Icon(Icons.refresh_rounded, color: Colors.white),
-                tooltip: "Reload",
-                onPressed: _loadAlbum,
+              const SizedBox(width: 8),
+              CircleAvatar(
+                backgroundColor: Colors.black.withValues(alpha: 0.45),
+                radius: 18,
+                child: IconButton(
+                  icon: const Icon(Icons.refresh_rounded, color: Colors.white, size: 18),
+                  padding: EdgeInsets.zero,
+                  tooltip: "Reload",
+                  onPressed: _loadAlbum,
+                ),
               ),
+              const SizedBox(width: 12),
             ],
             flexibleSpace: FlexibleSpaceBar(
               titlePadding: EdgeInsets.zero,
@@ -236,16 +256,16 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
                   else
                     Container(color: const Color(0xFF14141F)),
 
-                  // Gradient Dark Overlay
+                  // Gradient Dark Overlay — guarantees high contrast in both Light & Dark modes
                   Container(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         colors: [
-                          Colors.black.withValues(alpha: 0.35),
-                          Colors.black.withValues(alpha: 0.75),
-                          AppColors.background,
+                          Colors.black.withValues(alpha: 0.45),
+                          Colors.black.withValues(alpha: 0.2),
+                          Colors.black.withValues(alpha: 0.85),
                         ],
-                        stops: const [0.0, 0.6, 1.0],
+                        stops: const [0.0, 0.4, 1.0],
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                       ),
@@ -350,7 +370,7 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                               ),
-                              elevation: 3,
+                              elevation: 2,
                             ),
                             icon: const Icon(Icons.play_arrow_rounded, size: 20),
                             label: const Text(
@@ -365,24 +385,44 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
                         child: OutlinedButton.icon(
                           onPressed: _isImporting ? null : _importToApp,
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.white,
-                            side: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
-                            backgroundColor: AppColors.surface,
+                            foregroundColor: isDark ? Colors.white : AppColors.textPrimary,
+                            side: BorderSide(
+                              color: isDark
+                                  ? Colors.white.withValues(alpha: 0.2)
+                                  : AppColors.glassBorder.withValues(alpha: 0.9),
+                              width: 1.2,
+                            ),
+                            backgroundColor: isDark
+                                ? AppColors.surface
+                                : AppColors.surfaceLight,
                             padding: const EdgeInsets.symmetric(vertical: 11),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
                             ),
+                            elevation: isDark ? 0 : 1,
+                            shadowColor: Colors.black.withValues(alpha: 0.08),
                           ),
                           icon: _isImporting
-                              ? const SizedBox(
+                              ? SizedBox(
                                   width: 16,
                                   height: 16,
-                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: isDark ? Colors.white : AppColors.textPrimary,
+                                  ),
                                 )
-                              : const Icon(Icons.lock_outline_rounded, size: 18, color: Colors.amberAccent),
+                              : Icon(
+                                  Icons.lock_outline_rounded,
+                                  size: 18,
+                                  color: isDark ? Colors.amberAccent : const Color(0xFFD97706),
+                                ),
                           label: Text(
                             _isImporting ? "Saving Private..." : "Save to Private Albums",
-                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              color: isDark ? Colors.white : AppColors.textPrimary,
+                            ),
                           ),
                         ),
                       ),
@@ -397,13 +437,13 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
                       physics: const BouncingScrollPhysics(),
                       child: Row(
                         children: [
-                          _buildFilterTab("all", "All Media (${_detail!.totalCount})"),
+                          _buildFilterTab("all", "All Media (${_detail!.totalCount})", isDark),
                           const SizedBox(width: 8),
                           if (_detail!.videoCount > 0) ...[
-                            _buildFilterTab("videos", "Videos (${_detail!.videoCount})"),
+                            _buildFilterTab("videos", "Videos (${_detail!.videoCount})", isDark),
                             const SizedBox(width: 8),
                           ],
-                          _buildFilterTab("photos", "Photos (${_detail!.imageCount})"),
+                          _buildFilterTab("photos", "Photos (${_detail!.imageCount})", isDark),
                         ],
                       ),
                     ),
@@ -423,17 +463,24 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
                           return Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                             decoration: BoxDecoration(
-                              color: AppColors.surfaceLight.withValues(alpha: 0.5),
+                              color: isDark
+                                  ? AppColors.surfaceLight.withValues(alpha: 0.5)
+                                  : AppColors.surfaceLight,
                               borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: AppColors.glassBorder.withValues(alpha: 0.4), width: 0.7),
+                              border: Border.all(
+                                color: isDark
+                                    ? AppColors.glassBorder.withValues(alpha: 0.4)
+                                    : AppColors.glassBorder.withValues(alpha: 0.8),
+                                width: 0.8,
+                              ),
                             ),
                             child: Center(
                               child: Text(
                                 "#$tag",
                                 style: TextStyle(
-                                  color: AppColors.textSecondary,
+                                  color: isDark ? AppColors.textSecondary : AppColors.textPrimary,
                                   fontSize: 11,
-                                  fontWeight: FontWeight.w500,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ),
@@ -449,16 +496,16 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
 
           // ── 3. Content Grid ───────────────────────────────────────────────
           if (_isLoading)
-            const SliverFillRemaining(
+            SliverFillRemaining(
               child: Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    CircularProgressIndicator(color: Color(0xFFFF1744)),
-                    SizedBox(height: 14),
+                    const CircularProgressIndicator(color: Color(0xFFFF1744)),
+                    const SizedBox(height: 14),
                     Text(
                       "Extracting high-res album content...",
-                      style: TextStyle(color: Colors.white70, fontSize: 13),
+                      style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
                     ),
                   ],
                 ),
@@ -478,7 +525,7 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
                       Text(
                         _errorMessage!,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.white70, fontSize: 14),
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
                       ),
                       const SizedBox(height: 16),
                       ElevatedButton(
@@ -491,7 +538,7 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
               ),
             )
           else ...[
-            _buildMediaGrid(),
+            _buildMediaGrid(isDark),
             const SliverToBoxAdapter(child: SizedBox(height: 40)),
           ],
         ],
@@ -507,9 +554,9 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.15),
+        color: Colors.black.withValues(alpha: 0.4),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.35), width: 0.7),
+        border: Border.all(color: color.withValues(alpha: 0.6), width: 0.8),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -518,8 +565,8 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
           const SizedBox(width: 4),
           Text(
             text,
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.9),
+            style: const TextStyle(
+              color: Colors.white,
               fontSize: 10.5,
               fontWeight: FontWeight.w600,
             ),
@@ -529,35 +576,52 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
     );
   }
 
-  Widget _buildFilterTab(String key, String label) {
+  Widget _buildFilterTab(String key, String label, bool isDark) {
     final isSelected = _mediaFilter == key;
     return GestureDetector(
       onTap: () => setState(() => _mediaFilter = key),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
           color: isSelected
               ? const Color(0xFFFF1744)
-              : AppColors.surface,
+              : (isDark ? AppColors.surface : AppColors.surfaceLight),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: isSelected ? const Color(0xFFFF5252) : AppColors.glassBorder,
+            color: isSelected
+                ? const Color(0xFFFF5252)
+                : (isDark ? AppColors.glassBorder : AppColors.glassBorder.withValues(alpha: 0.8)),
+            width: isSelected ? 1.2 : 1.0,
           ),
+          boxShadow: [
+            if (!isDark && isSelected)
+              BoxShadow(
+                color: const Color(0xFFFF1744).withValues(alpha: 0.25),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            if (!isDark && !isSelected)
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 4,
+                offset: const Offset(0, 1),
+              ),
+          ],
         ),
         child: Text(
           label,
           style: TextStyle(
-            color: isSelected ? Colors.white : AppColors.textSecondary,
-            fontSize: 11.5,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+            color: isSelected ? Colors.white : AppColors.textPrimary,
+            fontSize: 12,
+            fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
           ),
         ),
       ),
     );
   }
 
-  Widget _buildMediaGrid() {
+  Widget _buildMediaGrid(bool isDark) {
     final detail = _detail!;
     List<HotPicMediaItem> displayItems;
 
@@ -570,13 +634,13 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
     }
 
     if (displayItems.isEmpty) {
-      return const SliverToBoxAdapter(
+      return SliverToBoxAdapter(
         child: Padding(
-          padding: EdgeInsets.all(40),
+          padding: const EdgeInsets.all(40),
           child: Center(
             child: Text(
               "No media items match this filter",
-              style: TextStyle(color: Colors.white54),
+              style: TextStyle(color: AppColors.textSecondary),
             ),
           ),
         ),
@@ -606,7 +670,7 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
           (context, index) {
             final item = displayItems[index];
             return RepaintBoundary(
-              child: _buildMediaCard(item, displayItems, index),
+              child: _buildMediaCard(item, displayItems, index, isDark),
             );
           },
           childCount: displayItems.length,
@@ -621,6 +685,7 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
     HotPicMediaItem item,
     List<HotPicMediaItem> currentList,
     int index,
+    bool isDark,
   ) {
     return GestureDetector(
       onTap: () {
@@ -639,13 +704,19 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
       },
       child: Container(
         decoration: BoxDecoration(
-          color: const Color(0xFF161622),
+          color: isDark ? const Color(0xFF161622) : AppColors.surface,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.glassBorder.withValues(alpha: 0.5)),
+          border: Border.all(
+            color: isDark
+                ? AppColors.glassBorder.withValues(alpha: 0.5)
+                : AppColors.glassBorder.withValues(alpha: 0.8),
+          ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.35),
-              blurRadius: 6,
+              color: isDark
+                  ? Colors.black.withValues(alpha: 0.35)
+                  : Colors.black.withValues(alpha: 0.08),
+              blurRadius: isDark ? 6 : 8,
               offset: const Offset(0, 3),
             ),
           ],
