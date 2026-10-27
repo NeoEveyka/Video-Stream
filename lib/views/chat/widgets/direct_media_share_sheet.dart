@@ -599,7 +599,7 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
                     Expanded(
                       flex: 4,
                       child: _buildActionButton(
-                        icon: Icons.share_rounded,
+                        icon: Icons.ios_share_rounded,
                         label: "Share via...",
                         onTap: _shareViaOtherApps,
                         backgroundColor: const Color(0xFF7C3AED).withValues(alpha: 0.14),

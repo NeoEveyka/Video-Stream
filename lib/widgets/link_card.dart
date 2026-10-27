@@ -475,8 +475,6 @@ class _LinkCardState extends State<LinkCard> {
                     ? Colors.amber.withValues(alpha: 0.6)
                     : isDemo
                     ? AppColors.successGreen.withValues(alpha: 0.6)
-                    : link.isImage
-                    ? Colors.cyan.withValues(alpha: 0.5)
                     : theme.glassBorderColor.withValues(alpha: 0.55)),
           width: _isHovered ? 1.5 : 1,
         ),
@@ -611,8 +609,14 @@ class _LinkCardState extends State<LinkCard> {
                                     vertical: 3.5,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: Colors.cyan.shade700,
+                                    color: Colors.black.withValues(alpha: 0.75),
                                     borderRadius: BorderRadius.circular(7),
+                                    border: Border.all(
+                                      color: AppColors.primaryLight.withValues(
+                                        alpha: 0.7,
+                                      ),
+                                      width: 0.9,
+                                    ),
                                     boxShadow: const [
                                       BoxShadow(
                                         color: Colors.black38,
@@ -620,19 +624,19 @@ class _LinkCardState extends State<LinkCard> {
                                       ),
                                     ],
                                   ),
-                                  child: const Row(
+                                  child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Icon(
                                         Icons.image_rounded,
-                                        color: Colors.white,
+                                        color: AppColors.primaryLight,
                                         size: 10.5,
                                       ),
-                                      SizedBox(width: 3),
+                                      const SizedBox(width: 3),
                                       Text(
                                         "IMAGE",
                                         style: TextStyle(
-                                          color: Colors.white,
+                                          color: AppColors.primaryLight,
                                           fontSize: 9.5,
                                           fontWeight: FontWeight.w800,
                                         ),
@@ -764,16 +768,16 @@ class _LinkCardState extends State<LinkCard> {
                                   color: Colors.black.withValues(alpha: 0.65),
                                   shape: BoxShape.circle,
                                   border: Border.all(
-                                    color: const Color(
-                                      0xFF38BDF8,
-                                    ).withValues(alpha: 0.75),
+                                    color: AppColors.primaryLight.withValues(
+                                      alpha: 0.75,
+                                    ),
                                     width: 1.0,
                                   ),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: const Color(
-                                        0xFF38BDF8,
-                                      ).withValues(alpha: 0.28),
+                                      color: AppColors.primary.withValues(
+                                        alpha: 0.28,
+                                      ),
                                       blurRadius: 6,
                                       offset: const Offset(0, 1.5),
                                     ),
@@ -784,11 +788,14 @@ class _LinkCardState extends State<LinkCard> {
                                     ),
                                   ],
                                 ),
-                                child: const Center(
-                                  child: Icon(
-                                    Icons.share_rounded,
-                                    color: Color(0xFF38BDF8),
-                                    size: 15.5,
+                                child: Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(bottom: 2),
+                                    child: Icon(
+                                      Icons.ios_share_rounded,
+                                      color: AppColors.primaryLight,
+                                      size: 15.5,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -863,18 +870,18 @@ class _LinkCardState extends State<LinkCard> {
                                         value: 'share',
                                         child: Row(
                                           children: [
-                                            const Icon(
-                                              Icons.send_rounded,
-                                              color: Color(0xFF2AABEE),
+                                            Icon(
+                                              Icons.ios_share_rounded,
+                                              color: AppColors.primaryLight,
                                               size: 18,
                                             ),
                                             const SizedBox(width: 10),
                                             Text(
-                                              'Share to Chat 🚀',
+                                              'Share to Chat',
                                               style: TextStyle(
                                                 color: AppColors.textPrimary,
                                                 fontSize: 13,
-                                                fontWeight: FontWeight.bold,
+                                                fontWeight: FontWeight.w600,
                                               ),
                                             ),
                                           ],
@@ -885,18 +892,18 @@ class _LinkCardState extends State<LinkCard> {
                                           value: 'party',
                                           child: Row(
                                             children: [
-                                              const Icon(
+                                              Icon(
                                                 Icons.groups_rounded,
-                                                color: Color(0xFFEC4899),
+                                                color: AppColors.primaryLight,
                                                 size: 18,
                                               ),
                                               const SizedBox(width: 10),
                                               Text(
-                                                'Watch Party 🎬',
+                                                'Watch Party',
                                                 style: TextStyle(
                                                   color: AppColors.textPrimary,
                                                   fontSize: 13,
-                                                  fontWeight: FontWeight.bold,
+                                                  fontWeight: FontWeight.w600,
                                                 ),
                                               ),
                                             ],

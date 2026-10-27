@@ -225,10 +225,10 @@ class _AlbumCardState extends State<AlbumCard> {
           bottom: 4,
           child: Container(
             decoration: BoxDecoration(
-              color: const Color(0xFF2C2F36),
+              color: AppColors.surfaceLight,
               borderRadius: BorderRadius.circular(_radius),
               border: Border.all(
-                color: const Color(0xFF6C5CE7).withValues(alpha: 0.4),
+                color: AppColors.primaryLight.withValues(alpha: 0.35),
                 width: 1,
               ),
               boxShadow: [
@@ -250,8 +250,8 @@ class _AlbumCardState extends State<AlbumCard> {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: compact ? 5 : 7, vertical: compact ? 2.5 : 3.5),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF6C5CE7), Color(0xFFA55EEA)],
+        gradient: LinearGradient(
+          colors: [AppColors.primary, AppColors.primaryLight],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),

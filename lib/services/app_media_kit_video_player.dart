@@ -59,10 +59,20 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
     }
   }
 
-  /// Get the underlying media_kit [Player] for a given [VideoPlayerController.playerId].
-  static Player? getPlayer([int? playerId]) {
-    if (playerId != null && instance._players.containsKey(playerId)) {
-      return instance._players[playerId];
+  /// Get the underlying media_kit [Player] for a given [VideoPlayerController] or playerId [int].
+  static Player? getPlayer([dynamic idOrController]) {
+    if (idOrController != null) {
+      if (idOrController is int) {
+        if (instance._players.containsKey(idOrController)) {
+          return instance._players[idOrController];
+        }
+      }
+      try {
+        final dynamic id = (idOrController as dynamic).playerId;
+        if (id is int && instance._players.containsKey(id)) {
+          return instance._players[id];
+        }
+      } catch (_) {}
     }
     return _lastActivePlayer ?? (instance._players.isNotEmpty ? instance._players.values.last : null);
   }
@@ -117,36 +127,22 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
   Future<int?> create(DataSource dataSource) async {
     final player = Player(
       configuration: const PlayerConfiguration(
-        pitch: false, // Prevents audio/video desync and stuttering during playback
-        bufferSize: 128 * 1024 * 1024, // 128 MB high-bitrate streaming buffer
+        pitch: true,
+        bufferSize: 32 * 1024 * 1024,
       ),
     );
     final completer = Completer<void>();
     final videoController = VideoController(
       player,
-      configuration: VideoControllerConfiguration(
+      configuration: const VideoControllerConfiguration(
         enableHardwareAcceleration: true,
-        hwdec: Platform.isAndroid ? 'auto-safe' : 'auto',
       ),
     );
     final streamController = StreamController<VideoEvent>();
     final streamSubscriptions = <StreamSubscription>[];
 
-    // Tune mpv core playback properties for butter-smooth seeking and instant startup
-    try {
-      final dynamic plat = player.platform;
-      plat?.command(['set', 'hr-seek', 'yes']);
-      plat?.command(['set', 'hr-seek-framedrop', 'yes']);
-      plat?.command(['set', 'demuxer-max-bytes', '134217728']); // 128 MB
-      plat?.command(['set', 'demuxer-max-back-bytes', '67108864']); // 64 MB
-      plat?.command(['set', 'cache-secs', '120']);
-      plat?.command(['set', 'force-seekable', 'yes']);
-      plat?.command(['set', 'network-timeout', '10']);
-    } catch (_) {}
-
     final textureId = player.hashCode;
 
-    _lastActivePlayer = player;
     _players[textureId] = player;
     _completers[textureId] = completer;
     _videoControllers[textureId] = videoController;
@@ -212,32 +208,47 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
     for (final entry in instance._players.entries) {
       if (entry.key != exceptTextureId) {
         try {
-          entry.value.pause();
+          if (entry.value.state.playing) {
+            entry.value.pause();
+          }
         } catch (_) {}
       }
     }
   }
 
   /// Pauses ALL active MPV player instances immediately.
-  static void pauseAllPlayers() {
-    for (final player in instance._players.values) {
-      try {
-        player.pause();
-      } catch (_) {}
+  static void pauseAllPlayers([int? exceptTextureId]) {
+    for (final entry in instance._players.entries) {
+      if (entry.key != exceptTextureId) {
+        try {
+          if (entry.value.state.playing) {
+            entry.value.pause();
+          }
+        } catch (_) {}
+      }
     }
   }
 
   /// Starts the video playback.
   @override
   Future<void> play(int textureId) async {
-    pauseAllOtherPlayers(textureId);
-    return _players[textureId]?.play();
+    final player = _players[textureId];
+    if (player != null) {
+      _lastActivePlayer = player;
+      pauseAllOtherPlayers(textureId);
+      if (!player.state.playing) {
+        return player.play();
+      }
+    }
   }
 
   /// Stops the video playback.
   @override
   Future<void> pause(int textureId) async {
-    return _players[textureId]?.pause();
+    final player = _players[textureId];
+    if (player != null && player.state.playing) {
+      return player.pause();
+    }
   }
 
   /// Sets the volume to a range between 0.0 and 1.0.
@@ -328,16 +339,6 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
         }
       }
 
-      // Fast-path initialization fallback: ensure stream initializes swiftly without hanging on slow headers
-      Timer(const Duration(milliseconds: 1600), () {
-        if (!completer.isCompleted) {
-          width ??= 1920;
-          height ??= 1080;
-          duration ??= (player.state.duration > Duration.zero ? player.state.duration : const Duration(seconds: 1));
-          notify();
-        }
-      });
-
       streamSubscriptions.add(
         player.stream.duration.listen(
           (event) {
@@ -362,7 +363,8 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
       streamSubscriptions.add(
         player.stream.tracks.listen(
           (event) {
-            if (event.video.length == 2 && event.audio.length > 2) {
+            // No video track is available i.e. audio-only media
+            if (event.video.length <= 2 && event.audio.length > 2) {
               width = 0;
               height = 0;
               notify();

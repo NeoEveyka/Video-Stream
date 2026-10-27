@@ -1169,14 +1169,12 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                   children: [
                                     ElevatedButton.icon(
                                       style: ElevatedButton.styleFrom(
-                                        backgroundColor: const Color(
-                                          0xFFE50914,
-                                        ),
+                                        backgroundColor: theme.primaryColor,
                                         foregroundColor: Colors.white,
                                         elevation: 4,
-                                        shadowColor: const Color(
-                                          0xFFE50914,
-                                        ).withValues(alpha: 0.4),
+                                        shadowColor: theme.primaryColor.withValues(
+                                          alpha: 0.35,
+                                        ),
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 18,
                                           vertical: 11,
@@ -1203,16 +1201,14 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                         const HdMoviesScreen(),
                                       ),
                                     ),
-                                    ElevatedButton.icon(
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: const Color(
-                                          0xFFFF8C00,
+                                    OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        backgroundColor: theme.cardBgColor,
+                                        foregroundColor: AppColors.textPrimary,
+                                        side: BorderSide(
+                                          color: theme.glassBorderColor,
+                                          width: 1.1,
                                         ),
-                                        foregroundColor: Colors.white,
-                                        elevation: 4,
-                                        shadowColor: const Color(
-                                          0xFFFF8C00,
-                                        ).withValues(alpha: 0.4),
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 18,
                                           vertical: 11,
@@ -1223,9 +1219,10 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                           ),
                                         ),
                                       ),
-                                      icon: const Icon(
+                                      icon: Icon(
                                         Icons.live_tv_rounded,
                                         size: 18,
+                                        color: theme.primaryColor,
                                       ),
                                       label: const Text(
                                         "Live TV",
@@ -1239,16 +1236,14 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                         const LiveTvScreen(),
                                       ),
                                     ),
-                                    ElevatedButton.icon(
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: const Color(
-                                          0xFF6366F1,
+                                    OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        backgroundColor: theme.cardBgColor,
+                                        foregroundColor: AppColors.textPrimary,
+                                        side: BorderSide(
+                                          color: theme.glassBorderColor,
+                                          width: 1.1,
                                         ),
-                                        foregroundColor: Colors.white,
-                                        elevation: 4,
-                                        shadowColor: const Color(
-                                          0xFF6366F1,
-                                        ).withValues(alpha: 0.4),
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 18,
                                           vertical: 11,
@@ -1259,9 +1254,10 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                           ),
                                         ),
                                       ),
-                                      icon: const Icon(
+                                      icon: Icon(
                                         Icons.extension_rounded,
                                         size: 18,
+                                        color: theme.primaryColor,
                                       ),
                                       label: const Text(
                                         "Plugins",
@@ -1981,7 +1977,7 @@ class _PublicFeedPluginsSubHeader extends StatelessWidget {
             label: "Public Posts",
             icon: Icons.public_rounded,
             isSelected: selectedFilter == 'public_posts',
-            accentColor: const Color(0xFF06B6D4),
+            accentColor: theme.primaryColor,
             onTap: () => onSelectFilter('public_posts'),
           ),
 
@@ -2026,19 +2022,19 @@ class _PublicFeedPluginsSubHeader extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
         decoration: BoxDecoration(
           color: isSelected
-              ? accentColor.withValues(alpha: 0.22)
+              ? accentColor.withValues(alpha: 0.18)
               : theme.cardBgColor,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: isSelected
-                ? accentColor.withValues(alpha: 0.9)
+                ? accentColor.withValues(alpha: 0.85)
                 : theme.glassBorderColor.withValues(alpha: 0.6),
             width: isSelected ? 1.4 : 1.0,
           ),
           boxShadow: isSelected
               ? [
                   BoxShadow(
-                    color: accentColor.withValues(alpha: 0.3),
+                    color: accentColor.withValues(alpha: 0.28),
                     blurRadius: 8,
                     offset: const Offset(0, 2),
                   ),
@@ -2057,7 +2053,9 @@ class _PublicFeedPluginsSubHeader extends StatelessWidget {
             Text(
               label,
               style: TextStyle(
-                color: isSelected ? Colors.white : AppColors.textSecondary,
+                color: isSelected
+                    ? (theme.isLightMode ? accentColor : Colors.white)
+                    : AppColors.textSecondary,
                 fontSize: 11,
                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                 letterSpacing: 0.1,
@@ -2076,32 +2074,24 @@ class _PublicFeedPluginsSubHeader extends StatelessWidget {
     required bool isSelected,
     required VoidCallback onTap,
   }) {
-    Color accentColor = theme.primaryColor;
+    final Color accentColor = theme.primaryColor;
     IconData icon = Icons.extension_rounded;
 
     if (plugin.isHdhub) {
-      accentColor = const Color(0xFFE50914);
       icon = Icons.movie_filter_rounded;
     } else if (plugin.isIptv) {
-      accentColor = const Color(0xFF10B981);
       icon = Icons.live_tv_rounded;
     } else if (plugin.isVegaMovies) {
-      accentColor = const Color(0xFF6366F1);
       icon = Icons.hd_rounded;
     } else if (plugin.isGaiaFlix) {
-      accentColor = const Color(0xFF8B5CF6);
       icon = Icons.video_library_rounded;
     } else if (plugin.isFrameXTV) {
-      accentColor = const Color(0xFF6366F1);
       icon = Icons.movie_filter_rounded;
     } else if (plugin.isHotPic) {
-      accentColor = const Color(0xFFEC4899);
       icon = Icons.photo_library_rounded;
     } else if (plugin.isKamaBaba) {
-      accentColor = const Color(0xFFFF6D00);
       icon = Icons.play_circle_fill_rounded;
     } else if (plugin.isPWStudy) {
-      accentColor = const Color(0xFF3B82F6);
       icon = Icons.school_rounded;
     }
 
@@ -2115,19 +2105,19 @@ class _PublicFeedPluginsSubHeader extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
         decoration: BoxDecoration(
           color: isSelected
-              ? accentColor.withValues(alpha: 0.22)
+              ? accentColor.withValues(alpha: 0.18)
               : theme.cardBgColor,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: isSelected
-                ? accentColor.withValues(alpha: 0.9)
+                ? accentColor.withValues(alpha: 0.85)
                 : theme.glassBorderColor.withValues(alpha: 0.6),
             width: isSelected ? 1.4 : 1.0,
           ),
           boxShadow: isSelected
               ? [
                   BoxShadow(
-                    color: accentColor.withValues(alpha: 0.3),
+                    color: accentColor.withValues(alpha: 0.28),
                     blurRadius: 8,
                     offset: const Offset(0, 2),
                   ),
@@ -2143,13 +2133,17 @@ class _PublicFeedPluginsSubHeader extends StatelessWidget {
               height: 5,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: accentColor,
-                boxShadow: [
-                  BoxShadow(
-                    color: accentColor.withValues(alpha: 0.6),
-                    blurRadius: 3,
-                  ),
-                ],
+                color: isSelected
+                    ? accentColor
+                    : accentColor.withValues(alpha: 0.6),
+                boxShadow: isSelected
+                    ? [
+                        BoxShadow(
+                          color: accentColor.withValues(alpha: 0.6),
+                          blurRadius: 3,
+                        ),
+                      ]
+                    : null,
               ),
             ),
             const SizedBox(width: 5),
@@ -2162,7 +2156,9 @@ class _PublicFeedPluginsSubHeader extends StatelessWidget {
             Text(
               plugin.cleanDisplayName,
               style: TextStyle(
-                color: isSelected ? Colors.white : AppColors.textSecondary,
+                color: isSelected
+                    ? (theme.isLightMode ? accentColor : Colors.white)
+                    : AppColors.textSecondary,
                 fontSize: 11,
                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                 letterSpacing: 0.1,

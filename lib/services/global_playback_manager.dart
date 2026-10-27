@@ -53,12 +53,7 @@ class GlobalPlaybackManager {
       debugPrint("GlobalPlaybackManager: error dismissing mini player: $e");
     }
 
-    // 3. Pause all underlying MPV / MediaKit player instances on native threads
-    try {
-      AppMediaKitVideoPlayer.pauseAllPlayers();
-    } catch (_) {}
-
-    // 4. Disable native PIP so background PIP video stops
+    // 3. Disable native PIP so background PIP video stops
     try {
       PipService.setPipEnabled(enabled: false, isPlaying: false);
     } catch (_) {}

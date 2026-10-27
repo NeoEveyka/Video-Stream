@@ -68,6 +68,7 @@ class VideoPlayerScreen extends StatefulWidget {
   final FrameXTVItem? frameXtvItem;
   final List<FrameXTVEpisode>? frameXtvEpisodes;
   final int? initialSeason;
+  final int? initialFrameXtvServer;
   final Map<String, String>? initialQualities;
   final Map<String, String>? initialSubtitles;
 
@@ -87,6 +88,7 @@ class VideoPlayerScreen extends StatefulWidget {
     this.frameXtvItem,
     this.frameXtvEpisodes,
     this.initialSeason,
+    this.initialFrameXtvServer,
     this.initialQualities,
     this.initialSubtitles,
     this.existingVideoPlayerController,
@@ -106,6 +108,7 @@ class VideoPlayerScreen extends StatefulWidget {
     FrameXTVItem? frameXtvItem,
     List<FrameXTVEpisode>? frameXtvEpisodes,
     int? initialSeason,
+    int? initialFrameXtvServer,
     Map<String, String>? initialQualities,
     Map<String, String>? initialSubtitles,
     VideoPlayerController? existingVideoPlayerController,
@@ -124,6 +127,7 @@ class VideoPlayerScreen extends StatefulWidget {
         frameXtvItem: frameXtvItem,
         frameXtvEpisodes: frameXtvEpisodes,
         initialSeason: initialSeason,
+        initialFrameXtvServer: initialFrameXtvServer,
         initialQualities: initialQualities,
         initialSubtitles: initialSubtitles,
         existingVideoPlayerController: existingVideoPlayerController,
@@ -446,15 +450,25 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     return null;
   }
 
+  int? _extractFrameXTVServerId() {
+    final srvMatch = RegExp(r'framextv_\d+_\d+_\d+_(\d+)').firstMatch(_currentLink.id);
+    if (srvMatch != null) return int.tryParse(srvMatch.group(1)!);
+    final urlMatch = RegExp(r'[?&](?:server|server_id)=(\d+)').firstMatch(_currentLink.originalUrl);
+    if (urlMatch != null) return int.tryParse(urlMatch.group(1)!);
+    return null;
+  }
+
   bool get _isFrameXTVSeries {
     if (!_isFrameXTVMedia) return false;
-    final cat = _currentLink.category.toLowerCase();
-    if (cat.contains('series') || cat.contains('tv') || cat.contains('show')) return true;
-    final idMatch = RegExp(r'framextv_(\d+)_(\d+)_(\d+)').firstMatch(_currentLink.id);
-    if (idMatch != null) return true;
-    if (_currentLink.originalUrl.contains('/tv/')) return true;
     final tmdbId = _extractFrameXTVTmdbId();
     if (_frameXtvItem != null && _frameXtvItem!.id == tmdbId) return _frameXtvItem!.isTv;
+    final cat = _currentLink.category.toLowerCase();
+    if (cat.contains('movie')) return false;
+    if (cat.contains('series') || cat.contains('tv') || cat.contains('show')) return true;
+    if (_currentLink.originalUrl.contains('/movie/')) return false;
+    if (_currentLink.originalUrl.contains('/tv/')) return true;
+    final idMatch = RegExp(r'framextv_(\d+)_(\d+)_(\d+)').firstMatch(_currentLink.id);
+    if (idMatch != null) return true;
     return false;
   }
 
@@ -655,6 +669,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
         _initializePlayer();
         context.read<LinkProvider>().recordVideoPlay(newLink.id, link: newLink);
+      } else if (!res.isDirectMedia && res.url.isNotEmpty) {
+        setState(() {
+          _isInitializing = false;
+          _statusMessage = "Loading web stream player...";
+        });
+        _initWebPlayer(res.url);
       } else {
         setState(() => _isInitializing = false);
         _showInPlayerToast("Stream protected by provider. Please choose another server.");
@@ -1405,6 +1425,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     _frameXtvItem = widget.frameXtvItem;
     _frameXtvEpisodes = widget.frameXtvEpisodes != null ? List.from(widget.frameXtvEpisodes!) : [];
     _frameXtvSelectedSeason = widget.initialSeason ?? 1;
+    if (widget.initialFrameXtvServer != null) {
+      final matchedSrv = FrameXTVStreamExtractor.servers.firstWhere(
+        (s) => s.id == widget.initialFrameXtvServer,
+        orElse: () => FrameXTVStreamExtractor.defaultServer,
+      );
+      _frameXtvActiveServer = matchedSrv.name;
+      _frameXtvActiveServerNotifier.value = matchedSrv.name;
+    }
     _initHdMediaContext();
     _initFrameXTVContext();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1936,7 +1964,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     // Instant playback auto-resume once target seek byte range finishes buffering
     if (value.isInitialized && _wasBuffering && !value.isBuffering && !_userPaused) {
       _wasBuffering = false;
-      _videoPlayerController!.play();
+      if (!_videoPlayerController!.value.isPlaying) {
+        _videoPlayerController!.play();
+      }
     } else if (value.isBuffering) {
       if (!_wasBuffering) {
         _wasBuffering = true;
@@ -2027,10 +2057,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       _parsedQualities.clear();
       _errorMessage = null;
       _statusMessage = "Loading video...";
-      // Reset FrameXTV cached item so switching playlist entries fetches the correct media
-      _frameXtvItem = null;
-      _frameXtvEpisodes.clear();
-      _frameXtvFetchedRecs.clear();
+      // Only reset FrameXTV cache if switching to a completely different media item
+      final newTmdbId = RegExp(r'framextv_(\d+)').firstMatch(_playlist[index].id)?.group(1);
+      final currentTmdbId = _frameXtvItem?.id.toString();
+      if (newTmdbId != null && currentTmdbId != null && newTmdbId != currentTmdbId) {
+        _frameXtvItem = null;
+        _frameXtvEpisodes.clear();
+        _frameXtvFetchedRecs.clear();
+      }
     });
     _initializePlayer();
     context.read<LinkProvider>().recordVideoPlay(_playlist[index].id, link: _playlist[index]);
@@ -3584,6 +3618,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         originalUrl.contains('films365.org');
 
     if (isFrameXTVLink) {
+      if (_frameXtvActiveServer == null) {
+        final linkServerId = _extractFrameXTVServerId() ?? widget.initialFrameXtvServer;
+        if (linkServerId != null) {
+          final matchedSrv = FrameXTVStreamExtractor.servers.firstWhere(
+            (s) => s.id == linkServerId,
+            orElse: () => FrameXTVStreamExtractor.defaultServer,
+          );
+          _frameXtvActiveServer = matchedSrv.name;
+        }
+      }
       _frameXtvActiveServer ??= FrameXTVStreamExtractor.defaultServer.name;
       _frameXtvActiveServerNotifier.value = _frameXtvActiveServer;
 
@@ -3605,7 +3649,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (!mounted) return;
       setState(() {
         _isExtractingInBackground = true;
-        _statusMessage = "⚡ Connecting to FrameXTV High-Speed Stream Server...";
+        _statusMessage = "⚡ Connecting to ${_frameXtvActiveServer ?? 'FrameXTV'} Stream Server...";
       });
 
       try {
@@ -3615,14 +3659,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         final ep = _currentFrameXTVEpisodeNumber;
 
         if (tmdbId != null) {
+          final targetServer = FrameXTVStreamExtractor.servers.firstWhere(
+            (srv) => srv.name == _frameXtvActiveServer,
+            orElse: () => FrameXTVStreamExtractor.defaultServer,
+          );
           final res = await FrameXTVStreamExtractor.instance.resolveStream(
-            serverId: FrameXTVStreamExtractor.defaultServer.id,
+            serverId: targetServer.id,
             mediaType: isTv ? 'tv' : 'movie',
             tmdbId: tmdbId,
             season: s,
             episode: ep,
           );
-          if (res.isDirectMedia && res.url.isNotEmpty && mounted) {
+          if (!mounted) return;
+
+          if (res.isDirectMedia && res.url.isNotEmpty) {
+            _healLinkWithWorkingUrl(res.url);
             setState(() {
               _isExtractingInBackground = false;
               _frameXtvActiveServer = res.serverName;
@@ -3672,6 +3723,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             }
             final ok2 = await _tryPlay(res.url, startAtPosition: startPosition);
             if (ok2) return;
+          } else if (!res.isDirectMedia && res.url.isNotEmpty) {
+            setState(() {
+              _isExtractingInBackground = false;
+              _statusMessage = "Loading web stream player...";
+            });
+            _initWebPlayer(res.url);
+            return;
           }
         }
       } catch (e) {
@@ -7091,7 +7149,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final lower = url.toLowerCase();
 
     // 1. Direct High-Speed MPV / MediaKit Audio Tracks Extraction & Live Stream Listener
-    final mpvPlayer = AppMediaKitVideoPlayer.getPlayer();
+    final mpvPlayer = AppMediaKitVideoPlayer.getPlayer(_videoPlayerController);
     if (mpvPlayer != null) {
       void updateFromMpv(mk.Tracks tracks) {
         final audioTracks = tracks.audio;
@@ -7478,7 +7536,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     // ── 2. Instant Native MPV / MediaKit Audio Track Switch (Zero Buffering & Instant) ──
-    final mpvPlayer = AppMediaKitVideoPlayer.getPlayer();
+    final mpvPlayer = AppMediaKitVideoPlayer.getPlayer(_videoPlayerController);
     if (mpvPlayer != null) {
       mk.AudioTrack? targetTrack;
       if (selectedTrack.rawName == "auto" || selectedTrack.displayName.contains("Auto")) {
@@ -7710,6 +7768,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           child: Stack(
             alignment: Alignment.center,
             children: [
+              if (_currentLink.thumbnailUrl.isNotEmpty)
+                Positioned.fill(
+                  child: Opacity(
+                    opacity: 0.35,
+                    child: CachedNetworkImage(
+                      imageUrl: _currentLink.thumbnailUrl,
+                      fit: BoxFit.cover,
+                      errorWidget: (context, url, error) => const SizedBox(),
+                    ),
+                  ),
+                ),
               Center(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -12701,48 +12770,6 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 crossAxisAlignment: CrossAxisAlignment.center,
                                 children: [
-                                  // PREVIOUS BUTTON
-                                  if (widget.hasPrevious || widget.onPrevious != null) ...[
-                                    Material(
-                                      color: Colors.transparent,
-                                      child: InkWell(
-                                        onTap: widget.onPrevious != null
-                                            ? () {
-                                                _startHideTimer();
-                                                HapticFeedback.selectionClick();
-                                                widget.onPrevious?.call();
-                                              }
-                                            : null,
-                                        borderRadius: BorderRadius.circular(24),
-                                        child: ClipRRect(
-                                          borderRadius: BorderRadius.circular(24),
-                                          child: BackdropFilter(
-                                            filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                                            child: Container(
-                                              width: 44,
-                                              height: 44,
-                                              decoration: BoxDecoration(
-                                                color: Colors.black.withValues(alpha: 0.40),
-                                                shape: BoxShape.circle,
-                                                border: Border.all(
-                                                  color: Colors.white.withValues(
-                                                    alpha: widget.onPrevious != null ? 0.25 : 0.10,
-                                                  ),
-                                                  width: 1.0,
-                                                ),
-                                              ),
-                                              child: Icon(
-                                                Icons.skip_previous_rounded,
-                                                color: widget.onPrevious != null ? Colors.white : Colors.white38,
-                                                size: 26,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 18),
-                                  ],
 
                                   // REPLAY -10s BUTTON (Frosted glass circle)
                                   Material(
@@ -12885,48 +12912,6 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                                     ),
                                   ),
 
-                                  // NEXT BUTTON
-                                  if (widget.hasNext || widget.onNext != null) ...[
-                                    const SizedBox(width: 18),
-                                    Material(
-                                      color: Colors.transparent,
-                                      child: InkWell(
-                                        onTap: widget.onNext != null
-                                            ? () {
-                                                _startHideTimer();
-                                                HapticFeedback.selectionClick();
-                                                widget.onNext?.call();
-                                              }
-                                            : null,
-                                        borderRadius: BorderRadius.circular(24),
-                                        child: ClipRRect(
-                                          borderRadius: BorderRadius.circular(24),
-                                          child: BackdropFilter(
-                                            filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                                            child: Container(
-                                              width: 44,
-                                              height: 44,
-                                              decoration: BoxDecoration(
-                                                color: Colors.black.withValues(alpha: 0.40),
-                                                shape: BoxShape.circle,
-                                                border: Border.all(
-                                                  color: Colors.white.withValues(
-                                                    alpha: widget.onNext != null ? 0.25 : 0.10,
-                                                  ),
-                                                  width: 1.0,
-                                                ),
-                                              ),
-                                              child: Icon(
-                                                Icons.skip_next_rounded,
-                                                color: widget.onNext != null ? Colors.white : Colors.white38,
-                                                size: 26,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
                                 ],
                               ),
                       ),

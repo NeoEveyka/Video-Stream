@@ -11,7 +11,6 @@ import '../../../services/framextv_stream_extractor.dart';
 import '../../../services/watch_history_service.dart';
 import '../../../utils/constants.dart';
 import '../../player/video_player_screen.dart';
-import 'framextv_in_app_player.dart';
 
 /// Rich Detail & Episode Screen for FrameXTV Movies and TV Series
 /// Structured with:
@@ -33,7 +32,6 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
   late FrameXTVItem _item;
   bool _isLoadingDetails = true;
   bool _isLoadingEpisodes = false;
-  bool _isResolvingStream = false;
   bool _isOverviewExpanded = false;
 
   int _selectedSeason = 1;
@@ -120,137 +118,107 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
     }
   }
 
-  /// Attempts to play inside Native CNEVOZ VideoPlayerScreen first.
-  /// If the server protects the raw stream, seamlessly falls back to the in-app player.
-  Future<void> _playNativeStream({int? season, int? episode, String? episodeTitle}) async {
-    if (_isResolvingStream) return;
-
+  /// Instantly opens VideoPlayerScreen, resolving streams live inside the player without waiting
+  void _playNativeStream({int? season, int? episode, String? episodeTitle}) {
     HapticFeedback.mediumImpact();
-    setState(() => _isResolvingStream = true);
 
     final s = season ?? (_item.isTv ? _selectedSeason : 1);
     final ep = episode ?? (_item.isTv ? 1 : 1);
 
-    try {
-      final result = await FrameXTVStreamExtractor.instance.resolveStream(
-        serverId: _selectedServer,
-        mediaType: _item.mediaType,
-        tmdbId: _item.id,
-        season: s,
-        episode: ep,
-      );
+    final auth = context.read<AuthProvider>();
+    final uid = auth.isAuthenticated ? auth.userModel.uid : 'guest';
+    final uName = auth.isAuthenticated ? auth.userModel.displayName : 'Guest User';
+    final uAvatar = auth.isAuthenticated ? auth.userModel.photoUrl : '';
 
-      if (!mounted) return;
-      setState(() => _isResolvingStream = false);
+    final epSuffix = _item.isTv
+        ? " S${s.toString().padLeft(2, '0')}E${ep.toString().padLeft(2, '0')}${episodeTitle != null ? ' - $episodeTitle' : ''}"
+        : "";
 
-      final epSuffix = _item.isTv
-          ? " S${s.toString().padLeft(2, '0')}E${ep.toString().padLeft(2, '0')}${episodeTitle != null ? ' - $episodeTitle' : ''}"
-          : "";
+    String epThumbnail = _item.posterUrl;
+    String epOverview = _item.overview;
+    String epDuration = _item.formattedRuntime;
 
-      if (result.isDirectMedia) {
-        final auth = context.read<AuthProvider>();
-        final uid = auth.isAuthenticated ? auth.userModel.uid : 'guest';
-        final uName = auth.isAuthenticated ? auth.userModel.displayName : 'Guest User';
-        final uAvatar = auth.isAuthenticated ? auth.userModel.photoUrl : '';
+    if (_item.isTv && _episodes.isNotEmpty) {
+      final matchEp = _episodes.where((e) => e.episodeNumber == ep).firstOrNull;
+      if (matchEp != null) {
+        if (matchEp.stillUrl.isNotEmpty) epThumbnail = matchEp.stillUrl;
+        if (matchEp.overview.isNotEmpty) epOverview = matchEp.overview;
+        if (matchEp.formattedRuntime.isNotEmpty) epDuration = matchEp.formattedRuntime;
+      }
+    }
 
-        final link = LinkModel(
-          id: 'framextv_${_item.id}_${s}_${ep}_$_selectedServer',
+    final initialEmbedUrl = FrameXTVStreamExtractor.instance.getEmbedUrlForServer(
+      serverId: _selectedServer,
+      mediaType: _item.mediaType,
+      tmdbId: _item.id,
+      season: s,
+      episode: ep,
+    );
+
+    final link = LinkModel(
+      id: _item.isTv
+          ? 'framextv_${_item.id}_${s}_${ep}_$_selectedServer'
+          : 'framextv_${_item.id}_movie_$_selectedServer',
+      userId: uid,
+      userName: uName,
+      userAvatar: uAvatar,
+      title: "${_item.title}$epSuffix",
+      description: epOverview,
+      duration: epDuration,
+      originalUrl: initialEmbedUrl,
+      extractedMp4Url: null, // Resolved live directly inside VideoPlayerScreen
+      thumbnailUrl: epThumbnail,
+      category: _item.isMovie ? 'Movies' : 'Series',
+      createdAt: DateTime.now(),
+    );
+
+    WatchHistoryService.record(link.id, link: link);
+
+    List<LinkModel>? playlist;
+    int playlistIdx = 0;
+    if (_item.isTv && _episodes.isNotEmpty) {
+      playlist = _episodes.map((episodeItem) {
+        final itemEmbedUrl = FrameXTVStreamExtractor.instance.getEmbedUrlForServer(
+          serverId: _selectedServer,
+          mediaType: _item.mediaType,
+          tmdbId: _item.id,
+          season: s,
+          episode: episodeItem.episodeNumber,
+        );
+        return LinkModel(
+          id: 'framextv_${_item.id}_${s}_${episodeItem.episodeNumber}_$_selectedServer',
           userId: uid,
           userName: uName,
           userAvatar: uAvatar,
-          title: "${_item.title}$epSuffix",
-          description: _item.overview,
-          originalUrl: result.url,
-          extractedMp4Url: result.url,
-          thumbnailUrl: _item.posterUrl,
-          category: _item.isMovie ? 'Movies' : 'Series',
+          title: "${_item.title} S${s.toString().padLeft(2, '0')}E${episodeItem.episodeNumber.toString().padLeft(2, '0')}${episodeItem.name.isNotEmpty ? ' - ${episodeItem.name}' : ''}",
+          description: episodeItem.overview.isNotEmpty ? episodeItem.overview : _item.overview,
+          duration: episodeItem.formattedRuntime.isNotEmpty ? episodeItem.formattedRuntime : _item.formattedRuntime,
+          originalUrl: itemEmbedUrl,
+          extractedMp4Url: null,
+          thumbnailUrl: episodeItem.stillUrl.isNotEmpty ? episodeItem.stillUrl : _item.posterUrl,
+          category: 'Series',
           createdAt: DateTime.now(),
         );
-
-        WatchHistoryService.record(link.id, link: link);
-
-        final initialQualities = result.qualities ??
-            (result.quality != null ? {result.quality!: result.url} : null);
-
-        List<LinkModel>? playlist;
-        int playlistIdx = 0;
-        if (_item.isTv && _episodes.isNotEmpty) {
-          playlist = _episodes.map((episodeItem) {
-            final isCurrent = episodeItem.episodeNumber == ep;
-            return LinkModel(
-              id: 'framextv_${_item.id}_${s}_${episodeItem.episodeNumber}',
-              userId: uid,
-              userName: uName,
-              userAvatar: uAvatar,
-              title: "${_item.title} S${s.toString().padLeft(2, '0')}E${episodeItem.episodeNumber.toString().padLeft(2, '0')}${episodeItem.name.isNotEmpty ? ' - ${episodeItem.name}' : ''}",
-              description: episodeItem.overview.isNotEmpty ? episodeItem.overview : _item.overview,
-              originalUrl: isCurrent
-                  ? result.url
-                  : FrameXTVStreamExtractor.instance.getEmbedUrlForServer(
-                      serverId: _selectedServer,
-                      mediaType: _item.mediaType,
-                      tmdbId: _item.id,
-                      season: s,
-                      episode: episodeItem.episodeNumber,
-                    ),
-              extractedMp4Url: isCurrent ? result.url : null,
-              thumbnailUrl: episodeItem.stillUrl.isNotEmpty ? episodeItem.stillUrl : _item.posterUrl,
-              category: 'Series',
-              createdAt: DateTime.now(),
-            );
-          }).toList();
-          playlistIdx = _episodes.indexWhere((e) => e.episodeNumber == ep);
-          if (playlistIdx < 0) playlistIdx = 0;
-        }
-
-        Navigator.push(
-          context,
-          VideoPlayerScreen.route(
-            link: link,
-            playlist: playlist,
-            playlistIndex: playlistIdx,
-            initialQualities: initialQualities,
-            initialSubtitles: result.subtitles,
-            frameXtvItem: _item,
-            frameXtvEpisodes: _episodes,
-            initialSeason: s,
-            isTempPlayback: true,
-          ),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("Stream protected by provider. Playing in Cinema Web Player..."),
-            backgroundColor: Color(0xFF6366F1),
-            duration: Duration(seconds: 2),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-
-        _openInAppWebPlayer(season: s, episode: ep, episodeTitle: episodeTitle);
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _isResolvingStream = false);
-      _openInAppWebPlayer(season: s, episode: ep, episodeTitle: episodeTitle);
+      }).toList();
+      playlistIdx = _episodes.indexWhere((e) => e.episodeNumber == ep);
+      if (playlistIdx < 0) playlistIdx = 0;
     }
-  }
 
-  void _openInAppWebPlayer({int? season, int? episode, String? episodeTitle}) {
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => FrameXTVInAppPlayerScreen(
-          item: _item,
-          season: season ?? (_item.isTv ? _selectedSeason : null),
-          episode: episode ?? (_item.isTv ? 1 : null),
-          episodeTitle: episodeTitle,
-          episodes: _episodes.isNotEmpty ? _episodes : null,
-          initialServer: _selectedServer,
-        ),
+      VideoPlayerScreen.route(
+        link: link,
+        playlist: playlist,
+        playlistIndex: playlistIdx,
+        frameXtvItem: _item,
+        frameXtvEpisodes: _episodes,
+        initialSeason: s,
+        initialFrameXtvServer: _selectedServer,
+        isTempPlayback: true,
       ),
     );
   }
+
 
   void _showServerPicker() {
     showModalBottomSheet(
@@ -716,19 +684,11 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
                     width: double.infinity,
                     height: 50,
                     child: ElevatedButton.icon(
-                      onPressed: _isResolvingStream ? null : () => _playNativeStream(),
-                      icon: _isResolvingStream
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                            )
-                          : const Icon(Icons.play_circle_filled_rounded, size: 24),
-                      label: Text(
-                        _isResolvingStream
-                            ? "Connecting..."
-                            : "Play",
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, letterSpacing: 0.3),
+                      onPressed: () => _playNativeStream(),
+                      icon: const Icon(Icons.play_circle_filled_rounded, size: 24),
+                      label: const Text(
+                        "Play",
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, letterSpacing: 0.3),
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primary,

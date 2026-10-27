@@ -55,25 +55,6 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
   PluginMediaItem get item => widget.item;
   PluginModel? get plugin => widget.plugin;
 
-  /// Returns tailored theme color based on plugin identity
-  Color get _pluginAccentColor {
-    final pId = item.pluginId.toLowerCase();
-    if (pId.contains('framextv')) return const Color(0xFF6366F1);
-    if (pId.contains('hdhub')) return const Color(0xFFE50914);
-    if (pId.contains('livetv') || pId.contains('iptv')) {
-      return const Color(0xFF10B981);
-    }
-    if (pId.contains('vegamovie')) return const Color(0xFF6366F1);
-    if (pId.contains('gaiaflix')) return const Color(0xFF8B5CF6);
-    if (pId.contains('hotpic')) return const Color(0xFFEC4899);
-    if (pId.contains('kamababa')) return const Color(0xFFFF6D00);
-    if (pId.contains('pwstudy') || pId.contains('study')) {
-      return const Color(0xFF3B82F6);
-    }
-    if (pId.contains('archive')) return const Color(0xFF0EA5E9);
-    if (pId.contains('dailymotion')) return const Color(0xFF0066DC);
-    return const Color(0xFF38BDF8);
-  }
 
   IconData get _pluginIcon {
     final pId = item.pluginId.toLowerCase();
@@ -306,7 +287,7 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
     final theme = context.watch<ThemeProvider>();
     final isDesktop = ResponsiveUtil.isDesktop(context);
     final inGrid = widget.inGrid || isDesktop;
-    final accent = _pluginAccentColor;
+    final accent = theme.primaryColor;
     final isLiveTv =
         item.pluginId.toLowerCase().contains('livetv') ||
         item.pluginId.toLowerCase().contains('iptv');
@@ -869,25 +850,28 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
               width: 32,
               height: 32,
               decoration: BoxDecoration(
-                color: const Color(0xFF38BDF8).withValues(alpha: 0.14),
+                color: accent.withValues(alpha: 0.14),
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: const Color(0xFF38BDF8).withValues(alpha: 0.65),
+                  color: accent.withValues(alpha: 0.65),
                   width: 1.0,
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: const Color(0xFF38BDF8).withValues(alpha: 0.25),
+                    color: accent.withValues(alpha: 0.25),
                     blurRadius: 6,
                     offset: const Offset(0, 1.5),
                   ),
                 ],
               ),
-              child: const Center(
-                child: Icon(
-                  Icons.share_rounded,
-                  size: 15,
-                  color: Color(0xFF38BDF8),
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: Icon(
+                    Icons.ios_share_rounded,
+                    size: 15.5,
+                    color: accent,
+                  ),
                 ),
               ),
             ),
