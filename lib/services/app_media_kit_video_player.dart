@@ -117,19 +117,32 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
   Future<int?> create(DataSource dataSource) async {
     final player = Player(
       configuration: const PlayerConfiguration(
-        pitch: true,
-        bufferSize: 64 * 1024 * 1024,
+        pitch: false, // Prevents audio/video desync and stuttering during playback
+        bufferSize: 128 * 1024 * 1024, // 128 MB high-bitrate streaming buffer
       ),
     );
     final completer = Completer<void>();
     final videoController = VideoController(
       player,
-      configuration: const VideoControllerConfiguration(
+      configuration: VideoControllerConfiguration(
         enableHardwareAcceleration: true,
+        hwdec: Platform.isAndroid ? 'auto-safe' : 'auto',
       ),
     );
     final streamController = StreamController<VideoEvent>();
     final streamSubscriptions = <StreamSubscription>[];
+
+    // Tune mpv core playback properties for butter-smooth seeking and instant startup
+    try {
+      final dynamic plat = player.platform;
+      plat?.command(['set', 'hr-seek', 'yes']);
+      plat?.command(['set', 'hr-seek-framedrop', 'yes']);
+      plat?.command(['set', 'demuxer-max-bytes', '134217728']); // 128 MB
+      plat?.command(['set', 'demuxer-max-back-bytes', '67108864']); // 64 MB
+      plat?.command(['set', 'cache-secs', '120']);
+      plat?.command(['set', 'force-seekable', 'yes']);
+      plat?.command(['set', 'network-timeout', '10']);
+    } catch (_) {}
 
     final textureId = player.hashCode;
 
@@ -314,6 +327,16 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
           }
         }
       }
+
+      // Fast-path initialization fallback: ensure stream initializes swiftly without hanging on slow headers
+      Timer(const Duration(milliseconds: 1600), () {
+        if (!completer.isCompleted) {
+          width ??= 1920;
+          height ??= 1080;
+          duration ??= (player.state.duration > Duration.zero ? player.state.duration : const Duration(seconds: 1));
+          notify();
+        }
+      });
 
       streamSubscriptions.add(
         player.stream.duration.listen(

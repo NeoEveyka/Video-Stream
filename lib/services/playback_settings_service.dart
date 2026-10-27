@@ -50,6 +50,7 @@ class PlaybackSettingsService {
 
   /// Whether 18+ adult plugins (KamaBaba, HotPic) should be concealed
   static bool get shouldHide18PlusPlugins => hideAllApp18Plus || hidePlugins18Plus;
+  static bool get hideAdultContent => shouldHide18PlusPlugins;
 
   static bool _isLoaded = false;
 

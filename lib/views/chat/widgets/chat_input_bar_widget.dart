@@ -77,6 +77,10 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
   late AnimationController _lockChevronController;
   late Animation<double> _lockChevronAnimation;
 
+  late AnimationController _sendAnimController;
+  late Animation<double> _sendScaleAnim;
+  late Animation<Offset> _sendOffsetAnim;
+
   late final FocusNode _inputFocusNode;
 
   @override
@@ -150,6 +154,34 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
     _lockChevronAnimation = Tween<double>(begin: 0.0, end: -6.0).animate(
       CurvedAnimation(parent: _lockChevronController, curve: Curves.easeInOut),
     );
+
+    // 🚀 Send transaction micro-animation
+    _sendAnimController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
+    );
+
+    _sendScaleAnim = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 1.0, end: 0.72).chain(CurveTween(curve: Curves.easeInQuad)),
+        weight: 35,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 0.72, end: 1.0).chain(CurveTween(curve: Curves.elasticOut)),
+        weight: 65,
+      ),
+    ]).animate(_sendAnimController);
+
+    _sendOffsetAnim = TweenSequence<Offset>([
+      TweenSequenceItem(
+        tween: Tween<Offset>(begin: Offset.zero, end: const Offset(3.5, -3.5)).chain(CurveTween(curve: Curves.easeOut)),
+        weight: 40,
+      ),
+      TweenSequenceItem(
+        tween: Tween<Offset>(begin: const Offset(3.5, -3.5), end: Offset.zero).chain(CurveTween(curve: Curves.elasticOut)),
+        weight: 60,
+      ),
+    ]).animate(_sendAnimController);
   }
 
   @override
@@ -161,6 +193,7 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
     _pulseController.dispose();
     _rippleController.dispose();
     _lockChevronController.dispose();
+    _sendAnimController.dispose();
     if (_isRecordingVoice) {
       VoiceRecorderService.cancelRecording();
     }
@@ -210,11 +243,13 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
   void _handleSend() {
     final text = widget.controller.text.trim();
     if (text.isNotEmpty) {
-      HapticFeedback.lightImpact();
+      HapticFeedback.mediumImpact();
       _typingDebounceTimer?.cancel();
       _isCurrentlyTyping = false;
       _lastTypingSignalSentTime = null;
       widget.onTypingChanged(false);
+
+      _sendAnimController.forward(from: 0.0);
 
       widget.controller.clear();
       widget.onSendText(text);
@@ -728,11 +763,23 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
                         ),
                       ],
                     ),
-                    child: const Center(
-                      child: Icon(
-                        Icons.send_rounded,
-                        color: Colors.white,
-                        size: 20,
+                    child: Center(
+                      child: AnimatedBuilder(
+                        animation: _sendAnimController,
+                        builder: (context, child) {
+                          return Transform.scale(
+                            scale: _sendScaleAnim.value,
+                            child: Transform.translate(
+                              offset: _sendOffsetAnim.value,
+                              child: child,
+                            ),
+                          );
+                        },
+                        child: const Icon(
+                          Icons.send_rounded,
+                          color: Colors.white,
+                          size: 20,
+                        ),
                       ),
                     ),
                   ),

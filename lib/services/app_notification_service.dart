@@ -593,18 +593,18 @@ class AppNotificationService {
           if (normChatId.isNotEmpty) {
             final replyMsgId = "reply_${DateTime.now().millisecondsSinceEpoch}";
             try {
-              // 1. WhatsApp Style: Append reply to conversation history with 'sending' indicator
+              // 1. WhatsApp Style: Append reply to conversation history with 'sent' status
               final history = await _loadNotificationHistory(normChatId);
               history.add(_NotificationHistoryItem(
                 text: replyText,
                 timestamp: DateTime.now().millisecondsSinceEpoch,
                 isMe: true,
                 messageId: replyMsgId,
-                status: 'sending',
+                status: 'sent',
               ));
-              await _saveNotificationHistory(normChatId, history);
+              unawaited(_saveNotificationHistory(normChatId, history));
 
-              // 2. Immediately re-render notification to display user's outgoing reply in thread
+              // 2. Immediately re-render notification to display user's outgoing reply (100% silent, 0ms latency)
               await _showConversationNotification(
                 notificationId: notificationId,
                 connectionId: normChatId,
@@ -613,35 +613,39 @@ class AppNotificationService {
                 history: history,
               );
 
-              // 3. Fast Dual Dispatch (WebSocket Relay + Cloudflare D1 Serverless)
-              final success = await DirectChatService.sendQuickReplyFromNotification(
-                connectionId: normChatId,
-                replyText: replyText,
-                targetUserId: senderId,
-              );
-
-              // 4. Update reply status to 'sent' or 'failed'
-              final updatedHistory = await _loadNotificationHistory(normChatId);
-              final itemIdx = updatedHistory.indexWhere((i) => i.messageId == replyMsgId);
-              if (itemIdx >= 0) {
-                updatedHistory[itemIdx] = _NotificationHistoryItem(
-                  text: replyText,
-                  timestamp: updatedHistory[itemIdx].timestamp,
-                  isMe: true,
-                  messageId: replyMsgId,
-                  status: success ? 'sent' : 'failed',
-                );
-                await _saveNotificationHistory(normChatId, updatedHistory);
-              }
-
-              // 5. Update notification with verified final state
-              await _showConversationNotification(
-                notificationId: notificationId,
-                connectionId: normChatId,
-                senderName: senderName,
-                senderId: senderId,
-                history: updatedHistory,
-              );
+              // 3. Fast Dual Dispatch (WebSocket Relay + Cloudflare D1 Serverless) & Mark as Read
+              unawaited(() async {
+                try {
+                  final success = await DirectChatService.sendQuickReplyFromNotification(
+                    connectionId: normChatId,
+                    replyText: replyText,
+                    targetUserId: senderId,
+                  );
+                  if (!success) {
+                    final updatedHistory = await _loadNotificationHistory(normChatId);
+                    final itemIdx = updatedHistory.indexWhere((i) => i.messageId == replyMsgId);
+                    if (itemIdx >= 0) {
+                      updatedHistory[itemIdx] = _NotificationHistoryItem(
+                        text: replyText,
+                        timestamp: updatedHistory[itemIdx].timestamp,
+                        isMe: true,
+                        messageId: replyMsgId,
+                        status: 'failed',
+                      );
+                      await _saveNotificationHistory(normChatId, updatedHistory);
+                      await _showConversationNotification(
+                        notificationId: notificationId,
+                        connectionId: normChatId,
+                        senderName: senderName,
+                        senderId: senderId,
+                        history: updatedHistory,
+                      );
+                    }
+                  }
+                } catch (e) {
+                  debugPrint("Background quick reply dispatch error: $e");
+                }
+              }());
             } catch (e) {
               debugPrint("Quick reply dispatch error: $e");
             }
@@ -855,6 +859,8 @@ class AppNotificationService {
         styleInformation: messagingStyleInfo,
         playSound: false,
         enableVibration: false,
+        onlyAlertOnce: true,
+        silent: true,
         ongoing: false,
         autoCancel: true,
         groupKey: 'com.linkstream.chat_messages',

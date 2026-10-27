@@ -743,26 +743,38 @@ class UrlExtractorService {
         clean.contains('framextv.tech') ||
         clean.contains('framextv.pro')) {
       try {
-        final movieMatch = RegExp(r'/embed/movie/(\d+)').firstMatch(clean);
-        final tvMatch = RegExp(r'/embed/tv/(\d+)(?:/(\d+))?(?:/(\d+))?').firstMatch(clean);
+        final movieMatch = RegExp(r'/(?:embed/movie|movie)/(\d+)').firstMatch(clean);
+        final tvMatch = RegExp(r'/(?:embed/tv|tv)/(\d+)(?:/(\d+))?(?:/(\d+))?').firstMatch(clean);
+        final idMatch = RegExp(r'framextv_(\d+)(?:_(\d+)_(\d+))?').firstMatch(clean);
 
         int? tmdbId;
-        bool isTv = false;
+        bool isTv = clean.toLowerCase().contains('/tv/') || clean.toLowerCase().contains('type=tv');
         int season = 1;
         int episode = 1;
 
         if (movieMatch != null) {
+          isTv = false;
           tmdbId = int.tryParse(movieMatch.group(1)!);
         } else if (tvMatch != null) {
           isTv = true;
           tmdbId = int.tryParse(tvMatch.group(1)!);
           season = int.tryParse(tvMatch.group(2) ?? '1') ?? 1;
           episode = int.tryParse(tvMatch.group(3) ?? '1') ?? 1;
+        } else if (idMatch != null) {
+          tmdbId = int.tryParse(idMatch.group(1)!);
+          if (idMatch.group(2) != null) {
+            season = int.tryParse(idMatch.group(2)!) ?? 1;
+            isTv = true;
+          }
+          if (idMatch.group(3) != null) {
+            episode = int.tryParse(idMatch.group(3)!) ?? 1;
+            isTv = true;
+          }
         }
 
         if (tmdbId != null) {
           final streamRes = await FrameXTVStreamExtractor.instance.resolveStream(
-            serverId: 1,
+            serverId: FrameXTVStreamExtractor.defaultServer.id,
             mediaType: isTv ? 'tv' : 'movie',
             tmdbId: tmdbId,
             season: season,

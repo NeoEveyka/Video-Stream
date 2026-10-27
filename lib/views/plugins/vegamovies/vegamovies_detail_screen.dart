@@ -110,7 +110,7 @@ class _VegaMovieDetailScreenState extends State<VegaMovieDetailScreen> {
 
     Navigator.push(
       context,
-      VideoPlayerScreen.route(link: link),
+      VideoPlayerScreen.route(link: link, isTempPlayback: true),
     );
   }
 

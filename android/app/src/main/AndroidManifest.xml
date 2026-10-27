@@ -48,10 +48,6 @@
               android:resource="@style/NormalTheme"
               />
             <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-            <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
@@ -70,20 +66,110 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="heyev" />
             </intent-filter>
-            <!-- HeyEV Universal Web App Links (https://go-video-stream-server.onrender.com/watch...) -->
+            <!-- CNEVOZ Custom Scheme Deep Links (cnevoz://watch, cnevoz://room, cnevoz://play, cnevoz://s) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="cnevoz" />
+            </intent-filter>
+            <!-- CNEVOZ Universal Web App Links (Cloudflare Edge & Direct Share) -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="go-video-stream-server.onrender.com" android:pathPrefix="/watch" />
-                <data android:scheme="https" android:host="go-video-stream-server.onrender.com" android:pathPrefix="/play" />
-                <data android:scheme="https" android:host="go-video-stream-server.onrender.com" android:pathPrefix="/share" />
-                <data android:scheme="https" android:host="go-video-stream-server.onrender.com" android:pathPrefix="/room" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/s" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/v" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/w" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/r" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/watch" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/play" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/share" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/room" />
+                <data android:scheme="https" android:host="go-video-stream-server.onrender.com" android:pathPrefix="/watch" />
+                <data android:scheme="https" android:host="go-video-stream-server.onrender.com" android:pathPrefix="/play" />
                 <data android:scheme="https" android:host="iptv-verifier-server.vercel.app" android:pathPrefix="/watch" />
             </intent-filter>
         </activity>
+
+        <!-- ── Dynamic Themed App Icon Aliases (Changes icon when Highlight Color is changed) ── -->
+        <activity-alias
+            android:name=".MainActivityDefault"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_default"
+            android:label="CNEVOZ"
+            android:targetActivity="video.play.in.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityBronze"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_bronze"
+            android:label="CNEVOZ"
+            android:targetActivity="video.play.in.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivitySky"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_sky"
+            android:label="CNEVOZ"
+            android:targetActivity="video.play.in.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityGreen"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_green"
+            android:label="CNEVOZ"
+            android:targetActivity="video.play.in.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityViolet"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_violet"
+            android:label="CNEVOZ"
+            android:targetActivity="video.play.in.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityGold"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_gold"
+            android:label="CNEVOZ"
+            android:targetActivity="video.play.in.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="chat_messages_channel" />

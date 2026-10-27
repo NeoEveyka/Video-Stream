@@ -172,20 +172,22 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
 
     Navigator.push(
       context,
-      VideoPlayerScreen.route(link: tempLink),
+      VideoPlayerScreen.route(link: tempLink, isTempPlayback: true),
     );
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: const Text("Playing shared video... Saving privately to your library."),
+        content: const Text("Playing shared video stream."),
         backgroundColor: AppColors.primary,
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 4),
+        action: SnackBarAction(
+          label: "Save",
+          textColor: Colors.amberAccent,
+          onPressed: () => _saveSharedLinkPrivately(cleanUrl, userId),
+        ),
       ),
     );
-
-    // 2. Save privately in background
-    _saveSharedLinkPrivately(cleanUrl, userId);
   }
 
   Future<void> _saveSharedLinkPrivately(String url, String userId) async {

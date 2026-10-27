@@ -206,7 +206,7 @@ class ChatLocalStorageService {
         }
       }
 
-      final sorted = uniqueMap.values.toList();
+      final sorted = uniqueMap.values.where((m) => !m.isExpired).toList();
       sorted.sort((a, b) => a.timestamp.compareTo(b.timestamp));
 
       final jsonList = sorted.map((m) => m.toMap()).toList();
@@ -260,9 +260,20 @@ class ChatLocalStorageService {
           }
         }
 
-        final allMsgs = uniqueMap.values.toList();
-        allMsgs.sort((a, b) => a.timestamp.compareTo(b.timestamp));
-        return allMsgs;
+        final validMsgs = <DirectChatMessageModel>[];
+        bool hadExpired = false;
+        for (final m in uniqueMap.values) {
+          if (m.isExpired) {
+            hadExpired = true;
+          } else {
+            validMsgs.add(m);
+          }
+        }
+        validMsgs.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+        if (hadExpired) {
+          unawaited(cacheMessagesLocally(chatId: chatId, messages: validMsgs));
+        }
+        return validMsgs;
       }
     } catch (e) {
       debugPrint("Load local cached messages error: $e");

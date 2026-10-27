@@ -26,6 +26,8 @@ import 'widgets/chat_theme_picker_sheet.dart';
 import 'widgets/chat_typing_indicator_widget.dart';
 import 'widgets/chat_input_bar_widget.dart';
 import 'widgets/chat_reaction_bar_widget.dart';
+import 'widgets/chat_header_status_ticker.dart';
+import 'widgets/chat_privacy_settings_sheet.dart';
 import '../../services/chat_theme_service.dart';
 import '../../services/direct_chat_service.dart';
 
@@ -170,15 +172,21 @@ class _DirectChatScreenState extends State<DirectChatScreen>
         }
       });
 
+      // Immediate presence probe for instant accuracy upon opening chat
+      if (peerId.isNotEmpty) {
+        DirectChatService.instance.probePeerPresence(peerId);
+      }
+      DirectChatService.instance.syncPendingMessageStatuses(specificChatId: canonicalConnId);
+
       // Periodically probe peer presence, refresh last-seen time, and sync delivery status in real-time
       _presenceProbeTimer?.cancel();
-      _presenceProbeTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      _presenceProbeTimer = Timer.periodic(const Duration(seconds: 10), (_) {
         if (!mounted) return;
         final auth = _authProvider ?? context.read<AuthProvider>();
         final myUid = auth.userModel.uid;
-        final peerId = widget.connection.getOtherUserId(myUid);
-        if (peerId.isNotEmpty) {
-          DirectChatService.instance.probePeerPresence(peerId);
+        final currentPeerId = widget.connection.getOtherUserId(myUid);
+        if (currentPeerId.isNotEmpty) {
+          DirectChatService.instance.probePeerPresence(currentPeerId);
         }
         DirectChatService.instance.syncPendingMessageStatuses(specificChatId: widget.connection.connectionId);
       });
@@ -241,6 +249,10 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     final isUser1 = widget.connection.user1Id == auth.userModel.uid;
     if (state == AppLifecycleState.resumed) {
       DirectChatService.instance.setAppInForeground(true);
+      final peerId = widget.connection.getOtherUserId(auth.userModel.uid);
+      if (peerId.isNotEmpty) {
+        DirectChatService.instance.probePeerPresence(peerId);
+      }
       chatProvider.setUserOnline(widget.connection.connectionId, true, isUser1: isUser1);
       final isViewingLatest = !_scrollController.hasClients || _scrollController.offset <= 80;
       chatProvider.setViewingLatestMessages(isViewingLatest, widget.connection.connectionId);
@@ -423,6 +435,125 @@ class _DirectChatScreenState extends State<DirectChatScreen>
   }
 
 
+
+  void _showDisappearingMessagesSheet(
+      BuildContext context, DirectConnectionModel connection) {
+    HapticFeedback.selectionClick();
+    final theme = ChatThemeService.instance.currentTheme;
+    final isLight = theme.isLight;
+    final currentTimer = connection.disappearingTimerHours;
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: isLight ? Colors.white : const Color(0xFF131A26),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: isLight ? Colors.black26 : Colors.white24,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.timer_outlined,
+                          color: Color(0xFFF59E0B), size: 22),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      "Disappearing Messages",
+                      style: TextStyle(
+                        color: theme.textPrimary,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  "New messages sent in this chat will automatically disappear for both users after the chosen duration.",
+                  style: TextStyle(
+                    color: theme.textSecondary,
+                    fontSize: 12.5,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                _buildTimerSheetOption(ctx, "Off", 0, currentTimer, connection),
+                _buildTimerSheetOption(ctx, "24 Hours", 24, currentTimer, connection),
+                _buildTimerSheetOption(ctx, "7 Days", 168, currentTimer, connection),
+                _buildTimerSheetOption(ctx, "90 Days", 2160, currentTimer, connection),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildTimerSheetOption(
+    BuildContext ctx,
+    String label,
+    int hours,
+    int currentSelected,
+    DirectConnectionModel connection,
+  ) {
+    final isSelected = hours == currentSelected;
+    final theme = ChatThemeService.instance.currentTheme;
+
+    return InkWell(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        Navigator.pop(ctx);
+        DirectChatService.instance.setDisappearingTimer(
+          connectionId: connection.connectionId,
+          timerHours: hours,
+        );
+      },
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: isSelected ? const Color(0xFF2563EB) : theme.textPrimary,
+                  fontSize: 15,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
+            ),
+            if (isSelected)
+              const Icon(Icons.check_circle_rounded,
+                  color: Color(0xFF2563EB), size: 20),
+          ],
+        ),
+      ),
+    );
+  }
 
   void _showMuteOptionsSheet(BuildContext context, String connectionId) {
     final chatProvider = context.read<DirectChatProvider>();
@@ -1398,10 +1529,21 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     final chatProvider = context.watch<DirectChatProvider>();
     var messages = chatProvider.activeMessages;
 
-    final currentConn = chatProvider.connections.firstWhere(
-      (c) => c.connectionId == widget.connection.connectionId,
-      orElse: () => widget.connection,
-    );
+    final initialOtherUid = widget.connection.getOtherUserId(myUid);
+    final canonicalConnId = (myUid.isNotEmpty && initialOtherUid.isNotEmpty && myUid != initialOtherUid)
+        ? DirectConnectionModel.getCanonicalId(myUid, initialOtherUid)
+        : DirectConnectionModel.canonicalize(widget.connection.connectionId);
+
+    final currentConn = chatProvider.getConnection(canonicalConnId) ??
+        chatProvider.getConnection(widget.connection.connectionId) ??
+        chatProvider.connections.firstWhere(
+          (c) =>
+              c.connectionId == canonicalConnId ||
+              c.connectionId == widget.connection.connectionId ||
+              DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id) == canonicalConnId ||
+              (initialOtherUid.isNotEmpty && (c.user1Id == initialOtherUid || c.user2Id == initialOtherUid)),
+          orElse: () => widget.connection,
+        );
     final otherUid = currentConn.getOtherUserId(myUid);
     final otherName = currentConn.getOtherUserName(myUid);
     final otherPhoto = currentConn.getOtherUserPhoto(myUid);
@@ -1630,28 +1772,31 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                   children: [
                     // Disappearing Messages Active Alert Pill
                     if (currentConn.hasDisappearingMessages)
-                      Container(
-                        margin: const EdgeInsets.only(top: 8, bottom: 4),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.amber.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                              color: Colors.amber.withValues(alpha: 0.3)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.timer_outlined,
-                                color: Colors.amber, size: 13),
-                            const SizedBox(width: 5),
-                            Text(
-                              "Disappearing messages on (${currentConn.disappearingTimerHours == 24 ? '24h' : '7d'})",
-                              style: const TextStyle(
-                                  color: Colors.amber, fontSize: 10.5),
-                            ),
-                          ],
+                      GestureDetector(
+                        onTap: () => _showDisappearingMessagesSheet(context, currentConn),
+                        child: Container(
+                          margin: const EdgeInsets.only(top: 8, bottom: 4),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                                color: Colors.amber.withValues(alpha: 0.35)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.timer_outlined,
+                                  color: Colors.amber, size: 13),
+                              const SizedBox(width: 5),
+                              Text(
+                                "Disappearing messages on (${currentConn.disappearingTimerHours == 24 ? '24h' : (currentConn.disappearingTimerHours == 168 ? '7d' : (currentConn.disappearingTimerHours == 2160 ? '90d' : '${currentConn.disappearingTimerHours}h'))}) • Tap to change",
+                                style: const TextStyle(
+                                    color: Colors.amber, fontSize: 11.0, fontWeight: FontWeight.w600),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
 
@@ -2181,19 +2326,6 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     final currentTheme = ChatThemeService.instance.currentTheme;
     final isLight = currentTheme.isLight;
 
-    String subtitleText;
-    Color subtitleColor;
-    if (isTyping) {
-      subtitleText = "typing...";
-      subtitleColor = currentTheme.accentColor;
-    } else if (isOnline) {
-      subtitleText = "Online";
-      subtitleColor = const Color(0xFF22C55E);
-    } else {
-      subtitleText = currentConn.getFormattedLastSeen(myUid);
-      subtitleColor = currentTheme.textSecondary;
-    }
-
     return PreferredSize(
       preferredSize: const Size.fromHeight(60),
       child: Container(
@@ -2274,8 +2406,8 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                               bottom: 0,
                               right: 0,
                               child: Container(
-                                width: 10,
-                                height: 10,
+                                width: 11,
+                                height: 11,
                                 decoration: BoxDecoration(
                                   color: const Color(0xFF22C55E),
                                   shape: BoxShape.circle,
@@ -2283,8 +2415,15 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                                     color: isLight
                                         ? Colors.white
                                         : currentTheme.podBackground,
-                                    width: 2,
+                                    width: 2.2,
                                   ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: const Color(0xFF22C55E).withValues(alpha: 0.6),
+                                      blurRadius: 4,
+                                      spreadRadius: 0.5,
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
@@ -2332,15 +2471,13 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                               ],
                             ),
                             const SizedBox(height: 1),
-                            Text(
-                              subtitleText,
-                              style: TextStyle(
-                                color: subtitleColor,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.normal,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                            ChatHeaderStatusTicker(
+                              isOnline: isOnline,
+                              isTyping: isTyping,
+                              formattedLastSeen: currentConn.getFormattedLastSeen(myUid),
+                              onlineColor: const Color(0xFF22C55E),
+                              typingColor: currentTheme.accentColor,
+                              textSecondaryColor: isLight ? const Color(0xFF64748B) : currentTheme.textSecondary,
                             ),
                           ],
                         ),
@@ -2404,6 +2541,13 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                             case 'wallpaper':
                               ChatThemePickerSheet.show(context);
                               break;
+                            case 'privacy':
+                              ChatPrivacySettingsSheet.show(context);
+                              break;
+                            case 'disappearing':
+                              _showDisappearingMessagesSheet(
+                                  context, currentConn);
+                              break;
                             case 'watch_party':
                               _showWatchTogetherSheet(
                                   context, otherUid, otherName);
@@ -2440,6 +2584,42 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                                     color: currentTheme.textSecondary, size: 20),
                                 const SizedBox(width: 12),
                                 Text("Search in chat",
+                                    style: TextStyle(
+                                        color: currentTheme.textPrimary,
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w500)),
+                              ],
+                            ),
+                          ),
+                          PopupMenuItem<String>(
+                            value: 'disappearing',
+                            height: 44,
+                            child: Row(
+                              children: [
+                                const Icon(Icons.timer_outlined,
+                                    color: Color(0xFFF59E0B), size: 20),
+                                const SizedBox(width: 12),
+                                Text(
+                                  currentConn.hasDisappearingMessages
+                                      ? "Disappearing messages (${currentConn.disappearingTimerHours == 24 ? '24h' : (currentConn.disappearingTimerHours == 168 ? '7d' : '${currentConn.disappearingTimerHours}h')})"
+                                      : "Disappearing messages",
+                                  style: TextStyle(
+                                      color: currentTheme.textPrimary,
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w500),
+                                ),
+                              ],
+                            ),
+                          ),
+                          PopupMenuItem<String>(
+                            value: 'privacy',
+                            height: 44,
+                            child: Row(
+                              children: [
+                                const Icon(Icons.security_rounded,
+                                    color: Color(0xFF38BDF8), size: 20),
+                                const SizedBox(width: 12),
+                                Text("Privacy & Online Status",
                                     style: TextStyle(
                                         color: currentTheme.textPrimary,
                                         fontSize: 14.5,

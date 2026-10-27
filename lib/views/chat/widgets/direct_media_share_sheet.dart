@@ -212,15 +212,36 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
   final Map<String, bool> _sendingState = {};
   final Set<String> _sentSet = {};
   String _searchQuery = '';
+  String? _shortShareUrl;
+  bool _isGeneratingShortLink = false;
 
   @override
   void initState() {
     super.initState();
+    _pregenerateShortLink();
     _searchController.addListener(() {
       setState(() {
         _searchQuery = _searchController.text.trim().toLowerCase();
       });
     });
+  }
+
+  void _pregenerateShortLink() async {
+    setState(() => _isGeneratingShortLink = true);
+    final link = await DeepLinkService.createShortShareUrl(
+      url: widget.url,
+      title: widget.title,
+      thumbnailUrl: widget.thumbnailUrl,
+      category: widget.category,
+      shareType: widget.shareType,
+      linkId: widget.extraMeta?['linkId']?.toString(),
+    );
+    if (mounted) {
+      setState(() {
+        _shortShareUrl = link;
+        _isGeneratingShortLink = false;
+      });
+    }
   }
 
   @override
@@ -289,22 +310,36 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
     }
   }
 
-  void _copyLink() {
-    final smartUrl = DeepLinkService.createVideoShareUrl(
-      url: widget.url,
+  void _copyLink() async {
+    final linkToCopy = _shortShareUrl ??
+        await DeepLinkService.createShortShareUrl(
+          url: widget.url,
+          title: widget.title,
+          thumbnailUrl: widget.thumbnailUrl,
+          category: widget.category,
+          shareType: widget.shareType,
+          linkId: widget.extraMeta?['linkId']?.toString(),
+        );
+
+    await Clipboard.setData(ClipboardData(text: linkToCopy));
+    if (mounted) {
+      InAppNotification.show(
+        context,
+        title: "Short Link Copied 📋",
+        message: linkToCopy,
+        type: NotificationType.success,
+      );
+    }
+  }
+
+  void _shareToWhatsApp() {
+    DeepLinkService.shareToWhatsApp(
       title: widget.title,
+      url: widget.url,
       thumbnailUrl: widget.thumbnailUrl,
       category: widget.category,
       shareType: widget.shareType,
       linkId: widget.extraMeta?['linkId']?.toString(),
-    );
-
-    Clipboard.setData(ClipboardData(text: smartUrl));
-    InAppNotification.show(
-      context,
-      title: "CNEVOZ Link Copied 📋",
-      message: "Direct App Play link copied to clipboard.",
-      type: NotificationType.success,
     );
   }
 
@@ -486,24 +521,90 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
                 ),
               ),
 
-              // 6. Bottom Action Quick-Buttons (Copy Link & Share to External Apps)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              // 6. Short Link Preview Pill
+              Container(
+                margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.04),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white10),
+                ),
                 child: Row(
                   children: [
+                    const Icon(Icons.link_rounded, color: Color(0xFFA855F7), size: 16),
+                    const SizedBox(width: 8),
                     Expanded(
+                      child: Text(
+                        _isGeneratingShortLink
+                            ? "Generating Short App Link..."
+                            : (_shortShareUrl ?? DeepLinkService.createVideoShareUrl(url: widget.url, title: widget.title)),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: _isGeneratingShortLink ? Colors.white38 : Colors.white70,
+                          fontFamily: 'monospace',
+                        ),
+                      ),
+                    ),
+                    if (_isGeneratingShortLink)
+                      const SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(strokeWidth: 1.5, color: Color(0xFFA855F7)),
+                      )
+                    else
+                      InkWell(
+                        onTap: _copyLink,
+                        borderRadius: BorderRadius.circular(6),
+                        child: const Padding(
+                          padding: EdgeInsets.all(4),
+                          child: Icon(Icons.copy_rounded, color: Colors.white54, size: 14),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+
+              // 7. Bottom Action Quick-Buttons (WhatsApp, Copy Link, Share via...)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                child: Row(
+                  children: [
+                    // Dedicated WhatsApp Share Button
+                    Expanded(
+                      flex: 4,
+                      child: _buildActionButton(
+                        icon: Icons.chat_bubble_rounded,
+                        label: "WhatsApp",
+                        onTap: _shareToWhatsApp,
+                        backgroundColor: const Color(0xFF25D366).withValues(alpha: 0.16),
+                        textColor: const Color(0xFF25D366),
+                        borderColor: const Color(0xFF25D366).withValues(alpha: 0.4),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    // Copy Link Button
+                    Expanded(
+                      flex: 3,
                       child: _buildActionButton(
                         icon: Icons.copy_rounded,
-                        label: "Copy Link",
+                        label: "Copy",
                         onTap: _copyLink,
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
+                    // Native Share Sheet Button
                     Expanded(
+                      flex: 4,
                       child: _buildActionButton(
-                        icon: Icons.share_outlined,
+                        icon: Icons.share_rounded,
                         label: "Share via...",
                         onTap: _shareViaOtherApps,
+                        backgroundColor: const Color(0xFF7C3AED).withValues(alpha: 0.14),
+                        textColor: const Color(0xFFA78BFA),
+                        borderColor: const Color(0xFF7C3AED).withValues(alpha: 0.35),
                       ),
                     ),
                   ],
@@ -859,31 +960,38 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
     );
   }
 
-  /// Quick Action Button (Copy link, Native Share)
+  /// Quick Action Button (Copy link, Native Share, WhatsApp)
   Widget _buildActionButton({
     required IconData icon,
     required String label,
     required VoidCallback onTap,
+    Color? backgroundColor,
+    Color? textColor,
+    Color? borderColor,
   }) {
+    final effectiveBg = backgroundColor ?? Colors.white.withValues(alpha: 0.08);
+    final effectiveText = textColor ?? Colors.white;
+    final effectiveBorder = borderColor ?? Colors.white12;
+
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.08),
+          color: effectiveBg,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.white12),
+          border: Border.all(color: effectiveBorder),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: Colors.white70, size: 16),
+            Icon(icon, color: effectiveText, size: 16),
             const SizedBox(width: 6),
             Text(
               label,
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: effectiveText,
                 fontWeight: FontWeight.w600,
                 fontSize: 12.5,
               ),

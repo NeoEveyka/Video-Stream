@@ -682,7 +682,7 @@ class ChatSharedMediaSheet extends StatelessWidget {
               extractedMp4Url: playable,
               createdAt: DateTime.now(),
             );
-            Navigator.of(context).push(VideoPlayerScreen.route(link: tempLink));
+            Navigator.of(context).push(VideoPlayerScreen.route(link: tempLink, isTempPlayback: true));
           },
           borderRadius: BorderRadius.circular(14),
           child: Container(
@@ -778,7 +778,7 @@ class ChatSharedMediaSheet extends StatelessWidget {
                     color: Color(0xFF10B981)),
                 onPressed: () {
                   final tempLink = LinkModel(
-                    id: 'link_${msg.id}',
+                    id: 'temp_link_${msg.id}',
                     userId: '',
                     title: title,
                     originalUrl: url,
@@ -786,7 +786,7 @@ class ChatSharedMediaSheet extends StatelessWidget {
                     createdAt: DateTime.now(),
                   );
                   Navigator.of(context)
-                      .push(VideoPlayerScreen.route(link: tempLink));
+                      .push(VideoPlayerScreen.route(link: tempLink, isTempPlayback: true));
                 },
               ),
             ],

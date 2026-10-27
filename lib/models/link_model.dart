@@ -75,6 +75,39 @@ class LinkModel {
 
   bool isSavedBy(String uid) => savedByUsers.contains(uid);
 
+  /// Checks whether an ID represents a temporary, transient, or un-saved stream link
+  static bool isTempId(String id) {
+    if (id.isEmpty) return true;
+    final lower = id.toLowerCase();
+    // Explicit manual save prefixes are never temporary
+    if (lower.startsWith('saved_') ||
+        lower.startsWith('vm_save_') ||
+        lower.startsWith('saved_url_') ||
+        lower.startsWith('saved_play_')) {
+      return false;
+    }
+    return lower.startsWith('url_play_') ||
+        lower.startsWith('temp_') ||
+        lower.startsWith('hist_') ||
+        lower.startsWith('auto_play_') ||
+        lower.startsWith('search_play_') ||
+        lower.startsWith('quick_') ||
+        lower.startsWith('plugin_play_') ||
+        lower.startsWith('hotpic_') ||
+        lower.startsWith('gaia_') ||
+        lower.startsWith('sports_') ||
+        lower.startsWith('framextv_') ||
+        (lower.startsWith('vm_') && !lower.startsWith('vm_save_')) ||
+        lower.startsWith('kb_') ||
+        lower.startsWith('study_') ||
+        lower.startsWith('pw_') ||
+        lower.startsWith('chat_vid_') ||
+        lower.startsWith('grid_vid_');
+  }
+
+  /// Whether this link is temporary and should not be saved automatically to library
+  bool get isTemp => isTempId(id);
+
   Map<String, dynamic> toMap() {
     return {
       'id': id,

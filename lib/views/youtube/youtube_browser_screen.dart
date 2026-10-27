@@ -150,7 +150,7 @@ class _YouTubeBrowserScreenState extends State<YouTubeBrowserScreen> {
     }
 
     final tempLink = LinkModel(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      id: 'temp_yt_${DateTime.now().millisecondsSinceEpoch}',
       userId: user.uid,
       userName: user.displayName,
       userAvatar: user.photoUrl,

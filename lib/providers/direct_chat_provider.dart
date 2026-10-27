@@ -257,6 +257,21 @@ class DirectChatProvider extends ChangeNotifier {
     }
   }
 
+  /// 🔍 Lookup active connection by connectionId, canonical ID, or participant UID
+  DirectConnectionModel? getConnection(String connectionId) {
+    if (connectionId.isEmpty) return null;
+    final canon = DirectConnectionModel.canonicalize(connectionId);
+    for (final c in _connections) {
+      if (c.connectionId == connectionId ||
+          c.connectionId == canon ||
+          DirectConnectionModel.canonicalize(c.connectionId) == canon ||
+          DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id) == canon) {
+        return c;
+      }
+    }
+    return null;
+  }
+
   /// 🚫 Check if a specific target user is blocked by me
   bool isUserBlocked(String targetUserId) {
     if (_currentUser == null) return false;

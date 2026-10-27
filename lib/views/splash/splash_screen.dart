@@ -289,10 +289,10 @@ class _SplashScreenState extends State<SplashScreen>
               children: [
                 // Layer 1: Ambient Pulsing Outer Glow Aura
                 Container(
-                  width: 140 + (breath * 20),
-                  height: 140 + (breath * 20),
+                  width: 116 + (breath * 14),
+                  height: 116 + (breath * 14),
                   decoration: BoxDecoration(
-                    shape: BoxShape.circle,
+                    borderRadius: BorderRadius.circular(32),
                     boxShadow: [
                       BoxShadow(
                         color: AppColors.primary.withValues(
@@ -309,24 +309,6 @@ class _SplashScreenState extends State<SplashScreen>
                         spreadRadius: 2,
                       ),
                     ],
-                  ),
-                ),
-
-                // Layer 2: Rotating Subtle Cosmic Orbital Ring
-                Transform.rotate(
-                  angle: breath * math.pi * 0.25,
-                  child: Container(
-                    width: 132,
-                    height: 132,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: AppColors.primaryLight.withValues(
-                          alpha: 0.18 + (breath * 0.12),
-                        ),
-                        width: 1.5,
-                      ),
-                    ),
                   ),
                 ),
 

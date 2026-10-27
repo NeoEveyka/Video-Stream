@@ -548,6 +548,7 @@ const memoryDB = {
     ["min_version_required", "1.0.0"],
   ]),
   coupons: new Map(),
+  short_shares: new Map(),
 };
 
 // ── D1 Schema Initialization ───────────────────────────────────────────────
@@ -649,11 +650,25 @@ async function initD1Tables(db) {
       extra_data TEXT,
       status TEXT DEFAULT 'sent',
       is_delivered INTEGER DEFAULT 0,
+      expires_at INTEGER DEFAULT NULL,
       timestamp INTEGER NOT NULL,
       created_at INTEGER NOT NULL
     );`,
     `CREATE INDEX IF NOT EXISTS idx_dm_recipient ON direct_messages(recipient_id, is_delivered);`,
     `CREATE INDEX IF NOT EXISTS idx_dm_chat_time ON direct_messages(chat_id, timestamp);`,
+    `CREATE INDEX IF NOT EXISTS idx_dm_expires ON direct_messages(expires_at);`,
+    `CREATE TABLE IF NOT EXISTS short_shares (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      url TEXT NOT NULL,
+      thumbnail_url TEXT DEFAULT '',
+      category TEXT DEFAULT '',
+      room_code TEXT DEFAULT '',
+      share_type TEXT DEFAULT 'video',
+      created_at INTEGER NOT NULL,
+      clicks INTEGER DEFAULT 0
+    );`,
+    `CREATE INDEX IF NOT EXISTS idx_short_shares_created ON short_shares(created_at);`,
   ];
 
   for (const q of queries) {
@@ -722,6 +737,331 @@ function rewriteM3U8(content, baseURL, workerProxyBase, referer) {
     out.push(full);
   }
   return out.join("\n");
+}
+
+// ── Short Share URL & HTML Landing Page Helpers ─────────────────────────────
+
+function escapeHtml(str) {
+  if (!str) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+function generateShortShareId(len = 6) {
+  const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+  let id = "";
+  for (let i = 0; i < len; i++) {
+    id += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return id;
+}
+
+function renderShareLandingHTML({ origin, shortId, title, url, thumb, category, roomCode, shareType }) {
+  const safeTitle = escapeHtml(title || "Shared Stream Video");
+  const safeThumb = escapeHtml(thumb || "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=800&auto=format&fit=crop&q=80");
+  const safeCat = escapeHtml(category || "Stream Media");
+  const isRoom = !!roomCode;
+  const canonicalUrl = `${origin}/s/${encodeURIComponent(shortId || "stream")}`;
+  const apkDownloadUrl = `${origin}/download`;
+  const appScheme = isRoom 
+    ? `cnevoz://room?code=${encodeURIComponent(roomCode)}`
+    : `cnevoz://watch?id=${encodeURIComponent(shortId || "")}&v=${encodeURIComponent(url || "")}&t=${encodeURIComponent(title || "")}`;
+  const androidIntent = isRoom
+    ? `intent://room?code=${encodeURIComponent(roomCode)}#Intent;scheme=cnevoz;package=video.play.in;end;`
+    : `intent://watch?id=${encodeURIComponent(shortId || "")}&v=${encodeURIComponent(url || "")}#Intent;scheme=cnevoz;package=video.play.in;S.title=${encodeURIComponent(title || "")};end;`;
+
+  return `<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>${safeTitle} • CNEVOZ Stream Player</title>
+  
+  <!-- Primary Meta Tags -->
+  <meta name="title" content="${safeTitle} • CNEVOZ Stream Player">
+  <meta name="description" content="Watch '${safeTitle}' in Ultra-HD on CNEVOZ. Click to open directly in app or install CNEVOZ.">
+  <meta name="theme-color" content="#8B5CF6">
+
+  <!-- Open Graph / Facebook / WhatsApp -->
+  <meta property="og:type" content="video.other">
+  <meta property="og:site_name" content="CNEVOZ Stream Player">
+  <meta property="og:url" content="${canonicalUrl}">
+  <meta property="og:title" content="🎬 ${safeTitle}">
+  <meta property="og:description" content="▶ Stream in Ultra-HD with Zero Lag, Subtitles & Watch Party on CNEVOZ. Tap to open or download app.">
+  <meta property="og:image" content="${safeThumb}">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="720">
+
+  <!-- Twitter / Telegram -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:url" content="${canonicalUrl}">
+  <meta name="twitter:title" content="🎬 ${safeTitle}">
+  <meta name="twitter:description" content="▶ Tap to watch directly in CNEVOZ Stream Player">
+  <meta name="twitter:image" content="${safeThumb}">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: #07090e;
+      background-image: 
+        radial-gradient(at 0% 0%, rgba(139, 92, 246, 0.18) 0px, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(59, 130, 246, 0.15) 0px, transparent 50%),
+        radial-gradient(at 50% 50%, rgba(236, 72, 153, 0.08) 0px, transparent 60%);
+      min-height: 100vh;
+    }
+    .brand-font {
+      font-family: 'Outfit', sans-serif;
+    }
+    .glass-card {
+      background: rgba(15, 18, 28, 0.78);
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
+    }
+    .glow-pulse {
+      animation: pulseGlow 2.5s infinite;
+    }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 20px rgba(139, 92, 246, 0.4); transform: scale(1); }
+      50% { box-shadow: 0 0 35px rgba(139, 92, 246, 0.75); transform: scale(1.02); }
+    }
+  </style>
+
+  <script>
+    const appScheme = "${appScheme}";
+    const androidIntent = "${androidIntent}";
+    const isAndroid = /Android/i.test(navigator.userAgent);
+
+    function launchApp() {
+      if (isAndroid) {
+        window.location.href = androidIntent;
+        setTimeout(() => {
+          const installBox = document.getElementById("install-section");
+          if (installBox) {
+            installBox.scrollIntoView({ behavior: "smooth" });
+            installBox.classList.add("ring-2", "ring-violet-500");
+          }
+        }, 1800);
+      } else {
+        window.location.href = appScheme;
+      }
+    }
+
+    // Auto-launch once on page visit for mobile users
+    window.addEventListener("DOMContentLoaded", () => {
+      const key = "cnevoz_autolaunch_" + "${shortId || 'default'}";
+      if (!sessionStorage.getItem(key)) {
+        sessionStorage.setItem(key, "1");
+        setTimeout(launchApp, 800);
+      }
+    });
+
+    function toggleBrowserPlayer() {
+      const playerWrapper = document.getElementById("player-container");
+      const posterWrapper = document.getElementById("poster-container");
+      const video = document.getElementById("browser-video");
+      const videoSrc = "${url}";
+
+      if (!videoSrc) {
+        alert("Direct video source unavailable. Please launch in CNEVOZ app!");
+        return;
+      }
+
+      posterWrapper.classList.add("hidden");
+      playerWrapper.classList.remove("hidden");
+
+      if (videoSrc.includes(".m3u8") && Hls.isSupported()) {
+        const hls = new Hls();
+        hls.loadSource(videoSrc);
+        hls.attachMedia(video);
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          video.play().catch(() => {});
+        });
+      } else {
+        video.src = videoSrc;
+        video.play().catch(() => {});
+      }
+    }
+
+    function copyShareLink() {
+      navigator.clipboard.writeText(window.location.href).then(() => {
+        const btn = document.getElementById("copy-btn-text");
+        if (btn) btn.innerText = "Link Copied! ✓";
+        setTimeout(() => {
+          if (btn) btn.innerText = "Copy Link";
+        }, 2000);
+      });
+    }
+  </script>
+</head>
+<body class="text-slate-100 flex flex-col justify-between p-4 sm:p-6 md:p-8">
+
+  <!-- Main Container -->
+  <main class="max-w-xl mx-auto w-full my-auto py-4">
+
+    <!-- Top App Brand Header -->
+    <header class="flex items-center justify-between mb-5 px-1">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-2xl bg-gradient-to-tr from-violet-600 via-indigo-500 to-fuchsia-500 flex items-center justify-center shadow-lg shadow-violet-500/30 ring-2 ring-white/10">
+          <i class="fa-solid fa-play text-white text-base"></i>
+        </div>
+        <div>
+          <h1 class="brand-font text-xl font-black tracking-tight text-white flex items-center gap-2">
+            CNEVOZ <span class="text-xs px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 font-semibold border border-violet-500/30">STREAM</span>
+          </h1>
+          <p class="text-[11px] text-slate-400 font-medium">Ultra-Fast 4K Video Engine & Watch Party</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+        Direct Link
+      </div>
+    </header>
+
+    <!-- Media Card -->
+    <div class="glass-card rounded-3xl p-5 sm:p-6 mb-5">
+      
+      <!-- Poster / Player Container -->
+      <div class="relative w-full aspect-video rounded-2xl overflow-hidden bg-black/60 shadow-inner border border-white/10 mb-4 group">
+        
+        <!-- Poster View -->
+        <div id="poster-container" class="w-full h-full relative cursor-pointer" onclick="launchApp()">
+          <img src="${safeThumb}" alt="${safeTitle}" class="w-full h-full object-cover group-hover:scale-105 transition-all duration-500" onerror="this.src='https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=800&auto=format&fit=crop&q=80'" />
+          <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"></div>
+          
+          <!-- Overlay Big Play Button -->
+          <div class="absolute inset-0 flex items-center justify-center">
+            <button class="w-16 h-16 rounded-full bg-violet-600/90 text-white flex items-center justify-center glow-pulse backdrop-blur-md group-hover:bg-violet-500 transition-all border border-white/20">
+              <i class="fa-solid fa-play text-xl ml-1"></i>
+            </button>
+          </div>
+
+          <!-- Bottom Quality Badges -->
+          <div class="absolute bottom-3 left-3 right-3 flex items-center justify-between text-xs font-semibold">
+            <span class="px-2.5 py-1 rounded-lg bg-black/70 backdrop-blur-md text-violet-300 border border-violet-500/30">
+              ${safeCat}
+            </span>
+            <span class="px-2.5 py-1 rounded-lg bg-black/70 backdrop-blur-md text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
+              <i class="fa-solid fa-bolt"></i> 4K Ultra-HD
+            </span>
+          </div>
+        </div>
+
+        <!-- Embedded Web Video Player (Hidden by default) -->
+        <div id="player-container" class="hidden w-full h-full bg-black relative">
+          <video id="browser-video" controls playsinline class="w-full h-full object-contain"></video>
+        </div>
+      </div>
+
+      <!-- Video Details -->
+      <div class="mb-5">
+        <h2 class="brand-font text-lg sm:text-xl font-bold text-white tracking-tight leading-snug mb-1">
+          ${safeTitle}
+        </h2>
+        <p class="text-xs text-slate-400 flex items-center gap-2">
+          <span><i class="fa-solid fa-circle-check text-violet-400"></i> Verified Stream</span>
+          <span>•</span>
+          <span>Shared via CNEVOZ</span>
+          ${isRoom ? `<span class="px-2 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-300 font-bold">Room #${roomCode}</span>` : ''}
+        </p>
+      </div>
+
+      <!-- Action Button 1: Open Directly in App -->
+      <button onclick="launchApp()" class="w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-violet-600 via-indigo-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 text-white font-bold text-base shadow-xl shadow-violet-600/30 flex items-center justify-center gap-3 active:scale-[0.98] transition-all duration-200 border border-white/20 mb-3">
+        <i class="fa-solid fa-play text-lg"></i>
+        <span>Open in CNEVOZ App</span>
+      </button>
+
+      <!-- Secondary Controls: Web Preview & Copy -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <button onclick="toggleBrowserPlayer()" class="py-2.5 px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-slate-300 flex items-center justify-center gap-2 transition-all">
+          <i class="fa-solid fa-globe text-violet-400"></i>
+          <span>Play in Browser</span>
+        </button>
+        <button onclick="copyShareLink()" class="py-2.5 px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-slate-300 flex items-center justify-center gap-2 transition-all">
+          <i class="fa-regular fa-copy text-slate-400"></i>
+          <span id="copy-btn-text">Copy Link</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Systematic "App Not Installed?" Section -->
+    <section id="install-section" class="glass-card rounded-3xl p-5 sm:p-6 border border-violet-500/30 bg-gradient-to-b from-violet-950/25 via-slate-900/60 to-slate-900/90 relative overflow-hidden transition-all duration-300">
+      
+      <!-- Top Badge -->
+      <div class="flex items-center gap-2 mb-3">
+        <div class="w-7 h-7 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-sm border border-emerald-500/30">
+          <i class="fa-brands fa-android"></i>
+        </div>
+        <h3 class="brand-font text-base font-bold text-white">App Not Installed on Your Phone?</h3>
+      </div>
+
+      <p class="text-xs text-slate-300 leading-relaxed mb-4">
+        Install the official <strong class="text-violet-300 font-semibold">CNEVOZ Android App</strong> to enjoy zero buffering, background PiP playback, live subtitles, and Watch Party with friends!
+      </p>
+
+      <!-- Big Download APK Button -->
+      <a href="${apkDownloadUrl}" target="_blank" class="w-full py-3.5 px-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 active:scale-[0.98] transition-all duration-200 mb-4">
+        <i class="fa-solid fa-download text-base"></i>
+        <span>Download CNEVOZ APK (Free v1.3.6)</span>
+      </a>
+
+      <!-- Systematic 3-Step Guide -->
+      <div class="pt-3 border-t border-white/10 space-y-2">
+        <h4 class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Quick Setup Guide</h4>
+        <div class="grid grid-cols-1 gap-2 text-xs text-slate-300">
+          <div class="flex items-start gap-2.5 bg-white/5 p-2.5 rounded-xl border border-white/5">
+            <span class="w-5 h-5 rounded-full bg-violet-600/40 text-violet-300 flex items-center justify-center text-[10px] font-black shrink-0 mt-0.5">1</span>
+            <span>Tap <strong>Download APK</strong> above and install the app on your Android device.</span>
+          </div>
+          <div class="flex items-start gap-2.5 bg-white/5 p-2.5 rounded-xl border border-white/5">
+            <span class="w-5 h-5 rounded-full bg-violet-600/40 text-violet-300 flex items-center justify-center text-[10px] font-black shrink-0 mt-0.5">2</span>
+            <span>Once installed, tap the <strong>Open in CNEVOZ App</strong> button above (or tap this link again).</span>
+          </div>
+          <div class="flex items-start gap-2.5 bg-white/5 p-2.5 rounded-xl border border-white/5">
+            <span class="w-5 h-5 rounded-full bg-violet-600/40 text-violet-300 flex items-center justify-center text-[10px] font-black shrink-0 mt-0.5">3</span>
+            <span>The video or watch party will start playing immediately!</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- App Highlights Footer Badges -->
+    <div class="mt-6 grid grid-cols-3 gap-2 text-center text-[11px] text-slate-400 font-medium">
+      <div class="p-2.5 rounded-xl bg-white/[0.03] border border-white/5">
+        <i class="fa-solid fa-shield-halved text-violet-400 block mb-1 text-sm"></i>
+        Ad-Free Stream
+      </div>
+      <div class="p-2.5 rounded-xl bg-white/[0.03] border border-white/5">
+        <i class="fa-solid fa-users text-fuchsia-400 block mb-1 text-sm"></i>
+        Watch Party
+      </div>
+      <div class="p-2.5 rounded-xl bg-white/[0.03] border border-white/5">
+        <i class="fa-solid fa-film text-cyan-400 block mb-1 text-sm"></i>
+        PiP Background
+      </div>
+    </div>
+  </main>
+
+  <!-- Bottom Brand Footer -->
+  <footer class="text-center py-4 text-xs text-slate-500 font-medium">
+    CNEVOZ Stream Player • v1.3.6 • Powered by Cloudflare Edge
+  </footer>
+
+</body>
+</html>`;
 }
 
 // ── HTML Web Admin Dashboard Single-Page App ────────────────────────────────
@@ -2275,6 +2615,207 @@ export default {
       return jsonResponse({ success: true, message: "Using in-memory fallback (D1 binding not configured)" });
     }
 
+    // ── DIGITAL ASSET LINKS FOR ANDROID APP LINKS ───────────────────────────
+    if (url.pathname === "/.well-known/assetlinks.json") {
+      return new Response(
+        JSON.stringify([
+          {
+            relation: ["delegate_permission/common.handle_all_urls"],
+            target: {
+              namespace: "android_app",
+              package_name: "video.play.in",
+              sha256_cert_fingerprints: [
+                "2B:12:08:92:44:8A:2F:32:AE:39:19:D9:D6:75:A0:67:E0:41:8B:13:9E:C0:B2:D6:8D:BC:23:4C:E6:DE:28:C2"
+              ]
+            }
+          }
+        ]),
+        {
+          headers: {
+            "Content-Type": "application/json",
+            ...CORS_HEADERS,
+          },
+        }
+      );
+    }
+
+    // ── DIRECT APK DOWNLOAD REDIRECT ────────────────────────────────────────
+    if (url.pathname === "/download" || url.pathname === "/apk") {
+      return Response.redirect("https://github.com/NeoEveyka/EV-Public/releases/latest", 302);
+    }
+
+    // ── SHORTEN SHARE LINK API ──────────────────────────────────────────────
+    // POST /api/share/shorten
+    if (url.pathname === "/api/share/shorten" && method === "POST") {
+      try {
+        const body = await parseRequestBody(request);
+        const { url: streamUrl, title, thumbnailUrl, category, shareType, roomCode } = body;
+        if (!streamUrl && !roomCode) {
+          return errorResponse("Stream URL or room code is required.", 400);
+        }
+
+        const shortId = generateShortShareId(6);
+        const now = Date.now();
+        const cleanTitle = (title || (roomCode ? `Watch Party #${roomCode}` : "Shared Video")).trim();
+        const cleanUrl = (streamUrl || "").trim();
+        const cleanThumb = (thumbnailUrl || "").trim();
+        const cleanCat = (category || "Shared Stream").trim();
+        const cleanRoom = (roomCode || "").trim();
+        const cleanType = (shareType || "video").trim();
+
+        if (env?.DB) {
+          try {
+            await env.DB.prepare(
+              "INSERT OR REPLACE INTO short_shares (id, title, url, thumbnail_url, category, room_code, share_type, created_at, clicks) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)"
+            ).bind(shortId, cleanTitle, cleanUrl, cleanThumb, cleanCat, cleanRoom, cleanType, now).run();
+          } catch (d1Err) {
+            console.error("D1 short_shares insert error:", d1Err);
+          }
+        }
+
+        memoryDB.short_shares.set(shortId, {
+          id: shortId,
+          title: cleanTitle,
+          url: cleanUrl,
+          thumbnail_url: cleanThumb,
+          category: cleanCat,
+          room_code: cleanRoom,
+          share_type: cleanType,
+          created_at: now,
+          clicks: 0,
+        });
+
+        const shortUrl = `${url.origin}/s/${shortId}`;
+        const appSchemeUrl = cleanRoom 
+          ? `cnevoz://room?code=${cleanRoom}` 
+          : `cnevoz://watch?id=${shortId}`;
+
+        return jsonResponse({
+          success: true,
+          id: shortId,
+          shortUrl,
+          appSchemeUrl,
+          title: cleanTitle,
+        });
+      } catch (e) {
+        return errorResponse("Shorten failed: " + e.message, 500);
+      }
+    }
+
+    // ── GET SHARE METADATA API ──────────────────────────────────────────────
+    // GET /api/share/:id
+    if (url.pathname.startsWith("/api/share/") && method === "GET") {
+      const shortId = url.pathname.replace("/api/share/", "").trim();
+      if (!shortId) return errorResponse("Share ID required", 400);
+
+      let share = null;
+      if (env?.DB) {
+        try {
+          share = await env.DB.prepare("SELECT * FROM short_shares WHERE id = ?").bind(shortId).first();
+          if (share) {
+            await env.DB.prepare("UPDATE short_shares SET clicks = clicks + 1 WHERE id = ?").bind(shortId).run();
+          }
+        } catch (_) {}
+      }
+
+      if (!share) {
+        share = memoryDB.short_shares.get(shortId);
+      }
+
+      if (!share) {
+        return errorResponse("Shared link not found or expired.", 404);
+      }
+
+      return jsonResponse({
+        success: true,
+        share: {
+          id: share.id,
+          title: share.title,
+          url: share.url,
+          thumbnailUrl: share.thumbnail_url,
+          category: share.category,
+          roomCode: share.room_code,
+          shareType: share.share_type,
+          createdAt: share.created_at,
+          clicks: (share.clicks || 0) + 1,
+        },
+      });
+    }
+
+    // ── PUBLIC SHARE WEB LANDING & DEEP LINK HANDLER ─────────────────────────
+    // Handles /s/:id, /v/:id, /r/:code, /watch, /room, /w, /share
+    const isShareRoute =
+      url.pathname.startsWith("/s/") ||
+      url.pathname.startsWith("/v/") ||
+      url.pathname.startsWith("/r/") ||
+      url.pathname === "/watch" ||
+      url.pathname === "/room" ||
+      url.pathname === "/w" ||
+      url.pathname === "/share";
+
+    if (isShareRoute && method === "GET") {
+      let shortId = "";
+      if (url.pathname.startsWith("/s/")) shortId = url.pathname.replace("/s/", "").trim();
+      else if (url.pathname.startsWith("/v/")) shortId = url.pathname.replace("/v/", "").trim();
+      else if (url.pathname.startsWith("/r/")) shortId = url.pathname.replace("/r/", "").trim();
+
+      let share = null;
+      if (shortId && env?.DB) {
+        try {
+          share = await env.DB.prepare("SELECT * FROM short_shares WHERE id = ?").bind(shortId).first();
+          if (share) {
+            await env.DB.prepare("UPDATE short_shares SET clicks = clicks + 1 WHERE id = ?").bind(shortId).run();
+          }
+        } catch (_) {}
+      }
+
+      if (shortId && !share) {
+        share = memoryDB.short_shares.get(shortId);
+      }
+
+      // Parameters fallback from query string if direct URL or /watch?v=...
+      const rawUrl = share?.url || url.searchParams.get("v") || url.searchParams.get("url") || url.searchParams.get("stream") || "";
+      const rawTitle = share?.title || url.searchParams.get("t") || url.searchParams.get("title") || "Shared Video";
+      const rawThumb = share?.thumbnail_url || url.searchParams.get("th") || url.searchParams.get("thumb") || url.searchParams.get("thumbnail") || "";
+      const rawCategory = share?.category || url.searchParams.get("c") || url.searchParams.get("cat") || url.searchParams.get("category") || "Shared Stream";
+      const rawRoomCode = share?.room_code || url.searchParams.get("code") || url.searchParams.get("room") || "";
+      const rawShareType = share?.share_type || url.searchParams.get("type") || "video";
+
+      // If client requests JSON
+      if (acceptHeader.includes("application/json") || url.searchParams.get("format") === "json") {
+        return jsonResponse({
+          success: true,
+          id: shortId,
+          title: rawTitle,
+          url: rawUrl,
+          thumbnailUrl: rawThumb,
+          category: rawCategory,
+          roomCode: rawRoomCode,
+          shareType: rawShareType,
+        });
+      }
+
+      // Render the rich Glassmorphic HTML landing page
+      const html = renderShareLandingHTML({
+        origin: url.origin,
+        shortId: shortId || rawRoomCode,
+        title: rawTitle,
+        url: rawUrl,
+        thumb: rawThumb,
+        category: rawCategory,
+        roomCode: rawRoomCode,
+        shareType: rawShareType,
+      });
+
+      return new Response(html, {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "public, max-age=60",
+          ...CORS_HEADERS,
+        },
+      });
+    }
+
     // ── ADMIN REST APIS ─────────────────────────────────────────────────────
 
     // POST /api/admin/auth
@@ -3342,14 +3883,30 @@ export default {
         const now = Date.now();
         const msgTime = timestamp ? Number(timestamp) : now;
 
+        let expiresAt = null;
+        if (body.expiresAt != null || body.expires_at != null) {
+          const rawExp = body.expiresAt != null ? body.expiresAt : body.expires_at;
+          if (typeof rawExp === "number") {
+            expiresAt = rawExp;
+          } else if (typeof rawExp === "string" && rawExp.trim().length > 0) {
+            const parsedInt = parseInt(rawExp, 10);
+            if (!isNaN(parsedInt) && parsedInt > 1000000000) {
+              expiresAt = parsedInt;
+            } else {
+              const d = new Date(rawExp).getTime();
+              if (!isNaN(d)) expiresAt = d;
+            }
+          }
+        }
+
         if (env?.DB) {
           await env.DB.prepare(
             `INSERT OR REPLACE INTO direct_messages (
               id, chat_id, sender_id, sender_name, sender_photo, recipient_id, text,
               type, media_url, media_duration_seconds, file_size_bytes,
               reply_to_message_id, reply_to_text, reply_to_sender_name,
-              extra_data, status, is_delivered, timestamp, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+              extra_data, status, is_delivered, expires_at, timestamp, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`
           )
             .bind(
               id,
@@ -3368,6 +3925,7 @@ export default {
               replyToSenderName || null,
               extraData ? JSON.stringify(extraData) : null,
               status || "sent",
+              expiresAt,
               msgTime,
               now
             )
@@ -3431,6 +3989,12 @@ export default {
         }
 
         if (env?.DB) {
+          const now = Date.now();
+          // Purge expired disappearing messages asynchronously
+          try {
+            await env.DB.prepare("DELETE FROM direct_messages WHERE expires_at IS NOT NULL AND expires_at <= ?").bind(now).run();
+          } catch (_) {}
+
           let rows = [];
           if (rawChatId) {
             let u1 = "", u2 = "";
@@ -3452,13 +4016,13 @@ export default {
             const canon = (u1 && u2 && u1 !== u2) ? (u1 < u2 ? `${u1}_${u2}` : `${u2}_${u1}`) : rawChatId;
 
             const res = await env.DB.prepare(
-              `SELECT * FROM direct_messages WHERE chat_id = ? OR chat_id = ? OR (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?) ORDER BY timestamp ASC LIMIT ?`
-            ).bind(rawChatId, canon, u1 || "", u2 || "", u2 || "", u1 || "", limit).all();
+              `SELECT * FROM direct_messages WHERE (chat_id = ? OR chat_id = ? OR (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)) AND (expires_at IS NULL OR expires_at > ?) ORDER BY timestamp ASC LIMIT ?`
+            ).bind(rawChatId, canon, u1 || "", u2 || "", u2 || "", u1 || "", now, limit).all();
             rows = res.results || [];
           } else if (userId) {
             const res = await env.DB.prepare(
-              `SELECT * FROM direct_messages WHERE sender_id = ? OR recipient_id = ? ORDER BY timestamp DESC LIMIT ?`
-            ).bind(userId, userId, limit).all();
+              `SELECT * FROM direct_messages WHERE (sender_id = ? OR recipient_id = ?) AND (expires_at IS NULL OR expires_at > ?) ORDER BY timestamp DESC LIMIT ?`
+            ).bind(userId, userId, now, limit).all();
             rows = res.results || [];
           }
 
@@ -3479,6 +4043,7 @@ export default {
             replyToSenderName: row.reply_to_sender_name,
             extraData: row.extra_data ? JSON.parse(row.extra_data) : null,
             status: row.status,
+            expiresAt: row.expires_at ? row.expires_at : null,
             timestamp: row.timestamp,
           }));
 
@@ -3503,10 +4068,11 @@ export default {
         }
 
         if (env?.DB) {
+          const now = Date.now();
           const res = await env.DB.prepare(
-            "SELECT * FROM direct_messages WHERE recipient_id = ? AND is_delivered = 0 ORDER BY timestamp ASC"
+            "SELECT * FROM direct_messages WHERE recipient_id = ? AND is_delivered = 0 AND (expires_at IS NULL OR expires_at > ?) ORDER BY timestamp ASC"
           )
-            .bind(userId)
+            .bind(userId, now)
             .all();
 
           const messages = (res.results || []).map((row) => ({
@@ -3526,6 +4092,7 @@ export default {
             replyToSenderName: row.reply_to_sender_name,
             extraData: row.extra_data ? JSON.parse(row.extra_data) : null,
             status: "delivered",
+            expiresAt: row.expires_at ? row.expires_at : null,
             timestamp: row.timestamp,
           }));
 
@@ -3563,6 +4130,28 @@ export default {
         return jsonResponse({ success: true });
       } catch (e) {
         return errorResponse("Mark delivered failed: " + e.message, 500);
+      }
+    }
+
+    // POST /api/chat/mark-read (Turns message into double green tick)
+    if (url.pathname === "/api/chat/mark-read" && method === "POST") {
+      try {
+        const body = await parseRequestBody(request);
+        const { messageIds, chatId, readBy } = body;
+        if (Array.isArray(messageIds) && messageIds.length > 0 && env?.DB) {
+          for (const id of messageIds) {
+            await env.DB.prepare("UPDATE direct_messages SET is_delivered = 1, status = 'read' WHERE id = ?")
+              .bind(id)
+              .run();
+          }
+        } else if (chatId && readBy && env?.DB) {
+          await env.DB.prepare("UPDATE direct_messages SET is_delivered = 1, status = 'read' WHERE (chat_id = ? OR connection_id = ?) AND sender_id != ?")
+            .bind(chatId, chatId, readBy)
+            .run();
+        }
+        return jsonResponse({ success: true });
+      } catch (e) {
+        return errorResponse("Mark read failed: " + e.message, 500);
       }
     }
 

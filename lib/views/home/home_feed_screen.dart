@@ -18,6 +18,8 @@ import '../../services/cloudflare_db_service.dart';
 import '../../services/watch_history_service.dart';
 import '../../utils/constants.dart';
 import '../../utils/responsive_util.dart';
+import '../../utils/app_router.dart';
+import '../../widgets/animated_pressable.dart';
 import '../../widgets/link_card.dart';
 import '../../widgets/album_card.dart';
 import '../../widgets/edit_link_dialog.dart';
@@ -54,6 +56,7 @@ import '../../models/gaiaflix_model.dart';
 import '../../models/plugin_model.dart';
 import '../../services/plugin_service.dart';
 import '../../widgets/plugin_feed_card.dart';
+import '../../widgets/home_installed_plugins_section.dart';
 import 'history_screen.dart';
 import 'dart:math';
 
@@ -303,13 +306,11 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
   }
 
   void _openChannel(BuildContext context, ChannelModel channel) {
-    Navigator.push(
+    AppRouter.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => LiveTvPlayerScreen(
-          channel: channel,
-          channelList: context.read<FavouriteChannelsProvider>().favourites,
-        ),
+      LiveTvPlayerScreen(
+        channel: channel,
+        channelList: context.read<FavouriteChannelsProvider>().favourites,
       ),
     );
   }
@@ -709,26 +710,43 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
         backgroundColor: theme.backgroundColor,
         body: Stack(
           children: [
-            // ── Scrollable Feed ──────────────────────────────────────────
-            NotificationListener<ScrollNotification>(
-              onNotification: (scrollNotification) {
-                if (scrollNotification is ScrollEndNotification) {
-                  _scrollStopTimer?.cancel();
-                  _scrollStopTimer = Timer(
-                    const Duration(milliseconds: 150),
-                    () {
-                      if (mounted && !_headerVisibleNotifier.value) {
-                        _headerVisibleNotifier.value = true;
-                        scrollBarVisible.value = true;
-                      }
-                    },
-                  );
+            // ── Scrollable Feed with Pull-To-Refresh ──────────────────────
+            RefreshIndicator(
+              color: theme.primaryColor,
+              backgroundColor: theme.cardBgColor,
+              displacement: isDesktop ? 30.0 : (70.0 + MediaQuery.of(context).padding.top),
+              onRefresh: () async {
+                HapticFeedback.mediumImpact();
+                await Future.wait([
+                  _loadEnabledPluginsFeed(),
+                  _loadLocalHistory(),
+                ]);
+                if (linkProvider.currentUserId.isNotEmpty) {
+                  linkProvider.listenToStreams(linkProvider.currentUserId);
                 }
-                return false;
               },
-              child: CustomScrollView(
-                scrollCacheExtent: const ScrollCacheExtent.pixels(1000.0),
-                controller: _scrollController,
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (scrollNotification) {
+                  if (scrollNotification is ScrollEndNotification) {
+                    _scrollStopTimer?.cancel();
+                    _scrollStopTimer = Timer(
+                      const Duration(milliseconds: 150),
+                      () {
+                        if (mounted && !_headerVisibleNotifier.value) {
+                          _headerVisibleNotifier.value = true;
+                          scrollBarVisible.value = true;
+                        }
+                      },
+                    );
+                  }
+                  return false;
+                },
+                child: CustomScrollView(
+                  physics: const BouncingScrollPhysics(
+                    parent: AlwaysScrollableScrollPhysics(),
+                  ),
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(1000.0),
+                  controller: _scrollController,
                 slivers: [
                   // Spacer for normal top header on mobile, or compact top spacing on desktop
                   SliverToBoxAdapter(
@@ -752,97 +770,81 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                   linkProvider.selectedCategory == cat;
                               return Padding(
                                 padding: const EdgeInsets.only(right: 8),
-                                child: MouseRegion(
-                                  cursor: SystemMouseCursors.click,
-                                  child: GestureDetector(
-                                    onTap: () {
-                                      if (cat == "Movies") {
-                                        Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) =>
-                                                const FrameXTVCatalogScreen(
-                                              initialCategory:
-                                                  FrameXTVCategoryType.movies,
-                                            ),
-                                          ),
-                                        );
-                                      } else if (cat == "Series") {
-                                        Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) =>
-                                                const FrameXTVCatalogScreen(
-                                              initialCategory:
-                                                  FrameXTVCategoryType.series,
-                                            ),
-                                          ),
-                                        );
-                                      } else if (cat == "Anime") {
-                                        Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) =>
-                                                const FrameXTVCatalogScreen(
-                                              initialCategory:
-                                                  FrameXTVCategoryType.anime,
-                                            ),
-                                          ),
-                                        );
-                                      } else if (cat == "Live") {
-                                        Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) =>
-                                                const LiveTvScreen(),
-                                          ),
-                                        );
-                                      } else if (cat == "Party") {
-                                        Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) =>
-                                                const WatchPartyLobbyScreen(),
-                                          ),
-                                        );
-                                      } else {
-                                        linkProvider.setCategory(cat);
-                                      }
-                                    },
-                                    child: AnimatedContainer(
-                                      duration: const Duration(
-                                        milliseconds: 180,
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 16,
-                                        vertical: 7,
-                                      ),
-                                      decoration: BoxDecoration(
+                                child: AnimatedPressable(
+                                  scaleFactor: 0.93,
+                                  borderRadius: BorderRadius.circular(20),
+                                  onTap: () {
+                                    if (cat == "Movies") {
+                                      AppRouter.push(
+                                        context,
+                                        const FrameXTVCatalogScreen(
+                                          initialCategory:
+                                              FrameXTVCategoryType.movies,
+                                        ),
+                                      );
+                                    } else if (cat == "Series") {
+                                      AppRouter.push(
+                                        context,
+                                        const FrameXTVCatalogScreen(
+                                          initialCategory:
+                                              FrameXTVCategoryType.series,
+                                        ),
+                                      );
+                                    } else if (cat == "Anime") {
+                                      AppRouter.push(
+                                        context,
+                                        const FrameXTVCatalogScreen(
+                                          initialCategory:
+                                              FrameXTVCategoryType.anime,
+                                        ),
+                                      );
+                                    } else if (cat == "Live") {
+                                      AppRouter.push(
+                                        context,
+                                        const LiveTvScreen(),
+                                      );
+                                    } else if (cat == "Party") {
+                                      AppRouter.push(
+                                        context,
+                                        const WatchPartyLobbyScreen(),
+                                      );
+                                    } else {
+                                      linkProvider.setCategory(cat);
+                                    }
+                                  },
+                                  child: AnimatedContainer(
+                                    duration: const Duration(
+                                      milliseconds: 180,
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 7,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isSelected
+                                          ? AppColors.primary
+                                          : theme.cardBgColor,
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(
                                         color: isSelected
-                                            ? AppColors.primary
-                                            : theme.cardBgColor,
-                                        borderRadius: BorderRadius.circular(20),
-                                        border: Border.all(
-                                          color: isSelected
-                                              ? AppColors.secondary
-                                              : theme.glassBorderColor,
-                                          width: isSelected ? 1.4 : 1.0,
-                                        ),
-                                        boxShadow: isSelected
-                                            ? AppColors.glowShadow
-                                            : null,
+                                            ? AppColors.secondary
+                                            : theme.glassBorderColor,
+                                        width: isSelected ? 1.4 : 1.0,
                                       ),
-                                      child: Text(
-                                        cat,
-                                        style: TextStyle(
-                                          color: isSelected
-                                              ? Colors.white
-                                              : AppColors.textSecondary,
-                                          fontWeight: isSelected
-                                              ? FontWeight.bold
-                                              : FontWeight.w600,
-                                          fontSize: 13,
-                                        ),
+                                      boxShadow: isSelected
+                                          ? AppColors.glowShadow
+                                          : null,
+                                    ),
+                                    child: Text(
+                                      cat,
+                                      style: TextStyle(
+                                        color: isSelected
+                                            ? Colors.white
+                                            : AppColors.textSecondary,
+                                        fontWeight: isSelected
+                                            ? FontWeight.bold
+                                            : FontWeight.w600,
+                                        fontSize: 13,
                                       ),
                                     ),
                                   ),
@@ -870,45 +872,35 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                         selectedCategory: linkProvider.selectedCategory,
                         onSelectCategory: (cat) {
                           if (cat == "Movies") {
-                            Navigator.push(
+                            AppRouter.push(
                               context,
-                              MaterialPageRoute(
-                                builder: (_) => const FrameXTVCatalogScreen(
-                                  initialCategory: FrameXTVCategoryType.movies,
-                                ),
+                              const FrameXTVCatalogScreen(
+                                initialCategory: FrameXTVCategoryType.movies,
                               ),
                             );
                           } else if (cat == "Series") {
-                            Navigator.push(
+                            AppRouter.push(
                               context,
-                              MaterialPageRoute(
-                                builder: (_) => const FrameXTVCatalogScreen(
-                                  initialCategory: FrameXTVCategoryType.series,
-                                ),
+                              const FrameXTVCatalogScreen(
+                                initialCategory: FrameXTVCategoryType.series,
                               ),
                             );
                           } else if (cat == "Anime") {
-                            Navigator.push(
+                            AppRouter.push(
                               context,
-                              MaterialPageRoute(
-                                builder: (_) => const FrameXTVCatalogScreen(
-                                  initialCategory: FrameXTVCategoryType.anime,
-                                ),
+                              const FrameXTVCatalogScreen(
+                                initialCategory: FrameXTVCategoryType.anime,
                               ),
                             );
                           } else if (cat == "Live") {
-                            Navigator.push(
+                            AppRouter.push(
                               context,
-                              MaterialPageRoute(
-                                builder: (_) => const LiveTvScreen(),
-                              ),
+                              const LiveTvScreen(),
                             );
                           } else if (cat == "Party") {
-                            Navigator.push(
+                            AppRouter.push(
                               context,
-                              MaterialPageRoute(
-                                builder: (_) => const WatchPartyLobbyScreen(),
-                              ),
+                              const WatchPartyLobbyScreen(),
                             );
                           } else {
                             linkProvider.setCategory(cat);
@@ -934,6 +926,25 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                     // 3. Trending Now Section
                     const SliverToBoxAdapter(
                       child: _CnevozTrendingNowSection(),
+                    ),
+
+                    const SliverToBoxAdapter(child: SizedBox(height: 20)),
+
+                    // 4. Installed Plugins & Extensions Section
+                    SliverToBoxAdapter(
+                      child: HomeInstalledPluginsSection(
+                        onManagePlugins: () {
+                          AppRouter.push(
+                            context,
+                            const PluginsScreen(),
+                          ).then((_) {
+                            if (mounted) {
+                              setState(() {});
+                              _loadEnabledPluginsFeed();
+                            }
+                          });
+                        },
+                      ),
                     ),
                   ],
 
@@ -979,11 +990,9 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                         color: const Color(0xFF818CF8),
                         actionLabel: "History",
                         actionIcon: Icons.history_rounded,
-                        onViewAll: () => Navigator.push(
+                        onViewAll: () => AppRouter.push(
                           context,
-                          MaterialPageRoute(
-                            builder: (_) => const HistoryScreen(),
-                          ),
+                          const HistoryScreen(),
                         ),
                       ),
                     ),
@@ -1034,11 +1043,9 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                         setState(() => _selectedFeedFilter = filterId);
                       },
                       onManagePlugins: () {
-                        Navigator.push(
+                        AppRouter.push(
                           context,
-                          MaterialPageRoute(
-                            builder: (_) => const PluginsScreen(),
-                          ),
+                          const PluginsScreen(),
                         ).then((_) {
                           if (mounted) _loadEnabledPluginsFeed();
                         });
@@ -1191,12 +1198,9 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                           fontSize: 13,
                                         ),
                                       ),
-                                      onPressed: () => Navigator.push(
+                                      onPressed: () => AppRouter.push(
                                         context,
-                                        MaterialPageRoute(
-                                          builder: (_) =>
-                                              const HdMoviesScreen(),
-                                        ),
+                                        const HdMoviesScreen(),
                                       ),
                                     ),
                                     ElevatedButton.icon(
@@ -1230,11 +1234,9 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                           fontSize: 13,
                                         ),
                                       ),
-                                      onPressed: () => Navigator.push(
+                                      onPressed: () => AppRouter.push(
                                         context,
-                                        MaterialPageRoute(
-                                          builder: (_) => const LiveTvScreen(),
-                                        ),
+                                        const LiveTvScreen(),
                                       ),
                                     ),
                                     ElevatedButton.icon(
@@ -1268,11 +1270,9 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                           fontSize: 13,
                                         ),
                                       ),
-                                      onPressed: () => Navigator.push(
+                                      onPressed: () => AppRouter.push(
                                         context,
-                                        MaterialPageRoute(
-                                          builder: (_) => const PluginsScreen(),
-                                        ),
+                                        const PluginsScreen(),
                                       ),
                                     ),
                                     if (linkProvider.selectedCategory != "All")
@@ -1461,6 +1461,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                 ],
               ),
             ),
+          ),
 
             // ── Standard Full-Width Top Header (Mobile Only) ────────
             if (!isDesktop)
@@ -1673,12 +1674,9 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                       crossAxisAlignment:
                                           CrossAxisAlignment.center,
                                       children: [
-                                        GestureDetector(
-                                          onTap: () {
-                                            HapticFeedback.lightImpact();
-                                            scrollToTop();
-                                          },
-                                          behavior: HitTestBehavior.opaque,
+                                        AnimatedPressable(
+                                          scaleFactor: 0.95,
+                                          onTap: scrollToTop,
                                           child: const CnevozBrandHeader(
                                             iconSize: 36,
                                             fontSize: 19,
@@ -1718,11 +1716,9 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                                   "Notifications & Requests",
                                               badgeCount: totalNotifs,
                                               onTap: () {
-                                                Navigator.of(context).push(
-                                                  MaterialPageRoute(
-                                                    builder: (_) =>
-                                                        const NotificationsScreen(),
-                                                  ),
+                                                AppRouter.push(
+                                                  context,
+                                                  const NotificationsScreen(),
                                                 );
                                               },
                                             );
@@ -1772,7 +1768,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
 }
 
 /// Structured circular/squircle action button for Header actions (Search, Notifications)
-class _HeaderActionButton extends StatelessWidget {
+class _HeaderActionButton extends StatefulWidget {
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
@@ -1786,64 +1782,129 @@ class _HeaderActionButton extends StatelessWidget {
   });
 
   @override
+  State<_HeaderActionButton> createState() => _HeaderActionButtonState();
+}
+
+class _HeaderActionButtonState extends State<_HeaderActionButton>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _pulseCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    );
+    if (widget.badgeCount > 0) {
+      _pulseCtrl.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _HeaderActionButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.badgeCount > 0 && !_pulseCtrl.isAnimating) {
+      _pulseCtrl.repeat(reverse: true);
+    } else if (widget.badgeCount <= 0 && _pulseCtrl.isAnimating) {
+      _pulseCtrl.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulseCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = context.watch<ThemeProvider>();
     final isLight = theme.isLightTheme;
 
     return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
-          child: Ink(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
+      message: widget.tooltip,
+      child: AnimatedPressable(
+        scaleFactor: 0.88,
+        onTap: widget.onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: isLight
+                ? const Color(0xFFF1F5F9)
+                : const Color(0xFF1E293B),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
               color: isLight
-                  ? const Color(0xFFF1F5F9)
-                  : const Color(0xFF1E293B),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: isLight
-                    ? const Color(0xFFE2E8F0)
-                    : const Color(0xFF334155),
-                width: 1,
+                  ? const Color(0xFFE2E8F0)
+                  : const Color(0xFF334155),
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isLight ? 0.05 : 0.2),
+                blurRadius: 4,
+                offset: const Offset(0, 1.5),
               ),
-            ),
-            child: Stack(
-              alignment: Alignment.center,
-              clipBehavior: Clip.none,
-              children: [
-                Icon(
-                  icon,
-                  color: isLight
-                      ? const Color(0xFF1E293B)
-                      : const Color(0xFFF1F5F9),
-                  size: 20,
-                ),
-                if (badgeCount > 0)
-                  Positioned(
-                    top: 6,
-                    right: 6,
-                    child: Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF1689D5),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: isLight
-                              ? Colors.white
-                              : const Color(0xFF1E293B),
-                          width: 1.5,
-                        ),
-                      ),
-                    ),
+            ],
+          ),
+          child: Stack(
+            alignment: Alignment.center,
+            clipBehavior: Clip.none,
+            children: [
+              Icon(
+                widget.icon,
+                color: isLight
+                    ? const Color(0xFF1E293B)
+                    : const Color(0xFFF1F5F9),
+                size: 20,
+              ),
+              if (widget.badgeCount > 0)
+                Positioned(
+                  top: 5,
+                  right: 5,
+                  child: AnimatedBuilder(
+                    animation: _pulseCtrl,
+                    builder: (context, _) {
+                      final scale = 0.85 + (_pulseCtrl.value * 0.35);
+                      return Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Transform.scale(
+                            scale: scale,
+                            child: Container(
+                              width: 11,
+                              height: 11,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: const Color(0xFF1689D5).withValues(
+                                  alpha: 0.35 * (1 - _pulseCtrl.value * 0.4),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF1689D5),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: isLight
+                                    ? Colors.white
+                                    : const Color(0xFF1E293B),
+                                width: 1.5,
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         ),
       ),
@@ -2176,22 +2237,35 @@ class _FeedItemAnimatorState extends State<_FeedItemAnimator>
   AnimationController? _ctrl;
   Animation<double>? _opacity;
   Animation<Offset>? _slide;
+  Animation<double>? _scale;
 
   @override
   void initState() {
     super.initState();
-    // Only animate the first 6 items on initial mount to ensure butter-smooth 60/120fps scrolling
-    if (widget.index < 6) {
-      final delay = Duration(milliseconds: widget.index * 35);
+    // Animate the first 8 items with smooth cascading entrance
+    if (widget.index < 8) {
+      final delay = Duration(milliseconds: widget.index * 40);
       _ctrl = AnimationController(
         vsync: this,
-        duration: const Duration(milliseconds: 240),
+        duration: const Duration(milliseconds: 320),
       );
-      _opacity = CurvedAnimation(parent: _ctrl!, curve: Curves.easeOut);
+      _opacity = CurvedAnimation(
+        parent: _ctrl!,
+        curve: const Interval(0.0, 0.8, curve: Curves.easeOut),
+      );
       _slide = Tween<Offset>(
         begin: const Offset(0, 0.04),
         end: Offset.zero,
-      ).animate(CurvedAnimation(parent: _ctrl!, curve: Curves.easeOutQuad));
+      ).animate(CurvedAnimation(
+        parent: _ctrl!,
+        curve: Curves.fastEaseInToSlowEaseOut,
+      ));
+      _scale = Tween<double>(begin: 0.95, end: 1.0).animate(
+        CurvedAnimation(
+          parent: _ctrl!,
+          curve: Curves.easeOutCubic,
+        ),
+      );
       Future.delayed(delay, () {
         if (mounted && _ctrl != null) _ctrl!.forward();
       });
@@ -2206,13 +2280,19 @@ class _FeedItemAnimatorState extends State<_FeedItemAnimator>
 
   @override
   Widget build(BuildContext context) {
-    if (_ctrl == null || _opacity == null || _slide == null) {
+    if (_ctrl == null || _opacity == null || _slide == null || _scale == null) {
       return RepaintBoundary(child: widget.child);
     }
     return RepaintBoundary(
       child: FadeTransition(
         opacity: _opacity!,
-        child: SlideTransition(position: _slide!, child: widget.child),
+        child: SlideTransition(
+          position: _slide!,
+          child: ScaleTransition(
+            scale: _scale!,
+            child: widget.child,
+          ),
+        ),
       ),
     );
   }
@@ -2318,41 +2398,50 @@ class _CnevozCategoryIconsRow extends StatelessWidget {
                     ? const Color(0xFF4B5563)
                     : theme.textSecondaryColor);
 
-          return GestureDetector(
-            onTap: () {
-              HapticFeedback.lightImpact();
-              onSelectCategory(item.id);
-            },
-            behavior: HitTestBehavior.opaque,
+          return AnimatedPressable(
+            scaleFactor: 0.90,
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => onSelectCategory(item.id),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  width: 50,
-                  height: 50,
-                  decoration: BoxDecoration(
-                    color: isSelected ? activeBg : inactiveBg,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: isSelected ? activeBorder : inactiveBorder,
-                      width: isSelected ? 1.4 : 1.0,
+                AnimatedScale(
+                  scale: isSelected ? 1.06 : 1.0,
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOutCubic,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    width: 50,
+                    height: 50,
+                    decoration: BoxDecoration(
+                      color: isSelected ? activeBg : inactiveBg,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: isSelected ? activeBorder : inactiveBorder,
+                        width: isSelected ? 1.5 : 1.0,
+                      ),
+                      boxShadow: [
+                        if (isSelected)
+                          BoxShadow(
+                            color: activeColor.withValues(alpha: 0.35),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          )
+                        else if (theme.isLightTheme)
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.04),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
+                          ),
+                      ],
                     ),
-                    boxShadow: theme.isLightTheme
-                        ? [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.04),
-                              blurRadius: 6,
-                              offset: const Offset(0, 2),
-                            ),
-                          ]
-                        : null,
-                  ),
-                  child: Center(
-                    child: Icon(
-                      item.icon,
-                      color: isSelected ? activeColor : inactiveColor,
-                      size: isSelected ? 23 : 21,
+                    child: Center(
+                      child: Icon(
+                        item.icon,
+                        color: isSelected ? activeColor : inactiveColor,
+                        size: isSelected ? 23 : 21,
+                      ),
                     ),
                   ),
                 ),
@@ -2486,9 +2575,9 @@ class _CnevozContinueWatchingSection extends StatelessWidget {
               ),
               GestureDetector(
                 onTap: () {
-                  Navigator.push(
+                  AppRouter.push(
                     context,
-                    MaterialPageRoute(builder: (_) => const HistoryScreen()),
+                    const HistoryScreen(),
                   ).then((_) => onRefreshHistory?.call());
                 },
                 behavior: HitTestBehavior.opaque,
@@ -2526,14 +2615,14 @@ class _CnevozContinueWatchingSection extends StatelessWidget {
             itemCount: cards.length,
             itemBuilder: (context, index) {
               final item = cards[index];
-              return GestureDetector(
+              return AnimatedPressable(
+                scaleFactor: 0.96,
+                borderRadius: BorderRadius.circular(16),
                 onTap: () {
-                  HapticFeedback.lightImpact();
                   if (item.link != null) {
                     onOpenLink(item.link!);
                   }
                 },
-                behavior: HitTestBehavior.opaque,
                 child: Container(
                   width: 260,
                   margin: const EdgeInsets.only(right: 14),
@@ -2805,17 +2894,12 @@ class _CnevozTrendingNowSectionState extends State<_CnevozTrendingNowSection> {
               GestureDetector(
                 onTap: () {
                   if (_selectedFilter == 'HDHub') {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const HdMoviesScreen()),
-                    );
+                    AppRouter.push(context, const HdMoviesScreen());
                   } else {
-                    Navigator.push(
+                    AppRouter.push(
                       context,
-                      MaterialPageRoute(
-                        builder: (_) => const FrameXTVCatalogScreen(
-                          initialCategory: FrameXTVCategoryType.movies,
-                        ),
+                      const FrameXTVCatalogScreen(
+                        initialCategory: FrameXTVCategoryType.movies,
                       ),
                     );
                   }
@@ -2946,22 +3030,19 @@ class _CnevozTrendingNowSectionState extends State<_CnevozTrendingNowSection> {
               itemCount: displayItems.length,
               itemBuilder: (context, index) {
                 final entry = displayItems[index];
-                return GestureDetector(
+                return AnimatedPressable(
+                  scaleFactor: 0.95,
+                  borderRadius: BorderRadius.circular(14),
                   onTap: () {
-                    HapticFeedback.lightImpact();
                     if (entry.isFrameX) {
-                      Navigator.push(
+                      AppRouter.push(
                         context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              FrameXTVDetailScreen(item: entry.frameXItem!),
-                        ),
+                        FrameXTVDetailScreen(item: entry.frameXItem!),
                       );
                     } else if (entry.hdMediaItem != null) {
                       HdEpisodeQualitySheet.show(context, entry.hdMediaItem!);
                     }
                   },
-                  behavior: HitTestBehavior.opaque,
                   child: Container(
                     width: cardWidth,
                     margin: const EdgeInsets.only(right: 12),
@@ -3206,9 +3287,10 @@ class _CnevozTrendingNowSectionState extends State<_CnevozTrendingNowSection> {
     required VoidCallback onTap,
   }) {
     final activeColor = accentColor ?? theme.primaryColor;
-    return InkWell(
-      onTap: onTap,
+    return AnimatedPressable(
+      scaleFactor: 0.93,
       borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -3227,6 +3309,15 @@ class _CnevozTrendingNowSectionState extends State<_CnevozTrendingNowSection> {
                     : theme.glassBorderColor),
             width: selected ? 1.2 : 1.0,
           ),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: activeColor.withValues(alpha: 0.25),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -3522,7 +3613,9 @@ class _HorizontalCardState extends State<_HorizontalCard> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
-      child: GestureDetector(
+      child: AnimatedPressable(
+        scaleFactor: 0.95,
+        borderRadius: BorderRadius.circular(16),
         onTap: widget.onTap,
         child: AnimatedScale(
           scale: _isHovered ? 1.025 : 1.0,
@@ -3922,7 +4015,9 @@ class _FavChannelCardState extends State<_FavChannelCard> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
-      child: GestureDetector(
+      child: AnimatedPressable(
+        scaleFactor: 0.94,
+        borderRadius: BorderRadius.circular(16),
         onTap: widget.onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
@@ -4090,12 +4185,10 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
       badgeText: "Direct CDN",
       gradientColors: const [Color(0xFFE50914)],
       onTap: () {
-        Navigator.push(
+        AppRouter.push(
           context,
-          MaterialPageRoute(
-            builder: (_) => const FrameXTVCatalogScreen(
-              initialCategory: FrameXTVCategoryType.movies,
-            ),
+          const FrameXTVCatalogScreen(
+            initialCategory: FrameXTVCategoryType.movies,
           ),
         );
       },
@@ -4111,10 +4204,7 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
         if (widget.onSelectTab != null) {
           widget.onSelectTab!(1);
         } else {
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const DirectChatListScreen()),
-          );
+          AppRouter.push(context, const DirectChatListScreen());
         }
       },
     );
@@ -4127,10 +4217,7 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
       badgeText: "PW Live",
       gradientColors: const [Color(0xFF6366F1)],
       onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const StudyHomeScreen()),
-        );
+        AppRouter.push(context, const StudyHomeScreen());
       },
     );
 
@@ -4141,10 +4228,7 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
       badgeText: "Public & Private",
       gradientColors: const [Color(0xFF8B5CF6)],
       onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const AlbumsScreen()),
-        );
+        AppRouter.push(context, const AlbumsScreen());
       },
     );
 
@@ -4158,10 +4242,7 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
         if (widget.onSelectTab != null) {
           widget.onSelectTab!(8);
         } else {
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const ExtractedLinksScreen()),
-          );
+          AppRouter.push(context, const ExtractedLinksScreen());
         }
       },
     );
@@ -4173,10 +4254,7 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
       badgeText: "Party Room",
       gradientColors: const [Color(0xFFF97316)],
       onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const WatchPartyLobbyScreen()),
-        );
+        AppRouter.push(context, const WatchPartyLobbyScreen());
       },
     );
 
@@ -4187,10 +4265,7 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
       badgeText: "Live Stream",
       gradientColors: const [Color(0xFFFF8C00)],
       onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const LiveTvScreen()),
-        );
+        AppRouter.push(context, const LiveTvScreen());
       },
     );
 
@@ -4201,10 +4276,7 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
       badgeText: "Public Git",
       gradientColors: const [Color(0xFF6366F1)],
       onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const PluginsScreen()),
-        );
+        AppRouter.push(context, const PluginsScreen());
       },
     );
 
@@ -4408,7 +4480,9 @@ class _BigFeatureCardState extends State<_BigFeatureCard> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
-      child: GestureDetector(
+      child: AnimatedPressable(
+        scaleFactor: 0.96,
+        borderRadius: BorderRadius.circular(16),
         onTap: widget.onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
@@ -4684,11 +4758,9 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
             gradientColors: const [Color(0xFF8B5CF6), Color(0xFFEC4899)],
             isParty: true,
             onTap: () {
-              Navigator.push(
+              AppRouter.push(
                 context,
-                MaterialPageRoute(
-                  builder: (_) => const WatchPartyLobbyScreen(),
-                ),
+                const WatchPartyLobbyScreen(),
               );
             },
           ),
@@ -4701,9 +4773,9 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
             badgeGradientColors: const [Color(0xFFE50914), Color(0xFFFF5252)],
             gradientColors: const [Color(0xFFE50914), Color(0xFFFF5252)],
             onTap: () {
-              Navigator.push(
+              AppRouter.push(
                 context,
-                MaterialPageRoute(builder: (_) => const HdMoviesScreen()),
+                const HdMoviesScreen(),
               );
             },
           ),
@@ -4721,11 +4793,9 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
                 Color(0xFFFF8C00),
               ],
               onTap: () {
-                Navigator.push(
+                AppRouter.push(
                   context,
-                  MaterialPageRoute(
-                    builder: (_) => const VegaMoviesExplorerScreen(),
-                  ),
+                  const VegaMoviesExplorerScreen(),
                 );
               },
             ),
@@ -4743,11 +4813,9 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
                 Color(0xFFE50914),
               ],
               onTap: () {
-                Navigator.push(
+                AppRouter.push(
                   context,
-                  MaterialPageRoute(
-                    builder: (_) => const GaiaFlixExplorerScreen(),
-                  ),
+                  const GaiaFlixExplorerScreen(),
                 );
               },
             ),
@@ -4765,11 +4833,9 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
                 Color(0xFF38BDF8),
               ],
               onTap: () {
-                Navigator.push(
+                AppRouter.push(
                   context,
-                  MaterialPageRoute(
-                    builder: (_) => const FrameXTVExplorerScreen(),
-                  ),
+                  const FrameXTVExplorerScreen(),
                 );
               },
             ),
@@ -4787,11 +4853,9 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
                 Color(0xFFFF8C00),
               ],
               onTap: () {
-                Navigator.push(
+                AppRouter.push(
                   context,
-                  MaterialPageRoute(
-                    builder: (_) => const HotPicExplorerScreen(),
-                  ),
+                  const HotPicExplorerScreen(),
                 );
               },
             ),
@@ -4809,11 +4873,9 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
                 Color(0xFFFF3D00),
               ],
               onTap: () {
-                Navigator.push(
+                AppRouter.push(
                   context,
-                  MaterialPageRoute(
-                    builder: (_) => const KamaBabaExplorerScreen(),
-                  ),
+                  const KamaBabaExplorerScreen(),
                 );
               },
             ),
@@ -4827,10 +4889,7 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
               badgeGradientColors: const [Color(0xFF6366F1), Color(0xFF8B5CF6)],
               gradientColors: const [Color(0xFF6366F1), Color(0xFF8B5CF6)],
               onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const StudyHomeScreen()),
-                );
+                AppRouter.push(context, const StudyHomeScreen());
               },
             ),
 
@@ -4854,11 +4913,9 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
                   Color(0xFFFF8C00),
                 ],
                 onTap: () {
-                  Navigator.push(
+                  AppRouter.push(
                     context,
-                    MaterialPageRoute(
-                      builder: (_) => VegaMovieDetailScreen(movie: movie),
-                    ),
+                    VegaMovieDetailScreen(movie: movie),
                   );
                 },
               );
@@ -4882,11 +4939,9 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
                   Color(0xFFE50914),
                 ],
                 onTap: () {
-                  Navigator.push(
+                  AppRouter.push(
                     context,
-                    MaterialPageRoute(
-                      builder: (_) => GaiaFlixDetailScreen(item: item),
-                    ),
+                    GaiaFlixDetailScreen(item: item),
                   );
                 },
               );

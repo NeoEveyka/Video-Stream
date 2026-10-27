@@ -53,6 +53,8 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool get enableAnimations => _enableAnimations;
   ThemeMode get themeMode => _themeMode;
   double get cornerRadius => _cornerRadius;
+  bool get isDarkMode => !isCurrentLight;
+  bool get isLightMode => isCurrentLight;
 
   static const List<ThemePreset> themes = [
     ThemePreset(
@@ -324,6 +326,7 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
       final prefs = await SharedPreferences.getInstance();
       _selectedThemeIndex = prefs.getInt(_prefThemeKey) ?? 0;
       _selectedColorIndex = prefs.getInt(_prefColorKey) ?? 0;
+      updateLauncherIcon(_selectedColorIndex);
       _enableAnimations = prefs.getBool(_prefAnimKey) ?? true;
       _cornerRadius = prefs.getDouble(_prefCornerRadiusKey) ?? 14.0;
       final modeStr = prefs.getString(_prefThemeModeKey) ?? 'system';
@@ -338,6 +341,29 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
       notifyListeners();
     } catch (e) {
       debugPrint("Error loading theme prefs: $e");
+    }
+  }
+
+  static const MethodChannel _iconChannel =
+      MethodChannel('video.play.in.link_saver/app_icon');
+
+  static const List<String> _iconAliasKeys = [
+    'default',
+    'bronze',
+    'sky',
+    'green',
+    'violet',
+    'gold',
+  ];
+
+  static Future<void> updateLauncherIcon(int colorIndex) async {
+    try {
+      if (colorIndex >= 0 && colorIndex < _iconAliasKeys.length) {
+        final iconKey = _iconAliasKeys[colorIndex];
+        await _iconChannel.invokeMethod('setAppIcon', {'iconName': iconKey});
+      }
+    } catch (e) {
+      debugPrint("Failed to update launcher app icon: $e");
     }
   }
 
@@ -361,6 +387,7 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
     _selectedColorIndex = index;
     _syncStaticValues();
     notifyListeners();
+    updateLauncherIcon(index);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_prefColorKey, index);
   }

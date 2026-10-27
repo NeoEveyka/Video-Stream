@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -431,27 +432,49 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   int? _extractFrameXTVTmdbId() {
-    if (_frameXtvItem != null && _frameXtvItem!.id > 0) return _frameXtvItem!.id;
+    // 1. Prioritize current link ID
     final idMatch = RegExp(r'framextv_(\d+)').firstMatch(_currentLink.id);
     if (idMatch != null) return int.tryParse(idMatch.group(1)!);
+    // 2. Original URL /movie/123 or /tv/123
     final urlMatch = RegExp(r'/(?:movie|tv)/(\d+)').firstMatch(_currentLink.originalUrl);
     if (urlMatch != null) return int.tryParse(urlMatch.group(1)!);
+    // 3. Query param id=123 or tmdb=123
+    final queryMatch = RegExp(r'[?&](?:id|tmdb|tmdb_id)=(\d+)').firstMatch(_currentLink.originalUrl);
+    if (queryMatch != null) return int.tryParse(queryMatch.group(1)!);
+    // 4. Fallback to _frameXtvItem only if it matches current link
+    if (_frameXtvItem != null && _frameXtvItem!.id > 0) return _frameXtvItem!.id;
     return null;
   }
 
   bool get _isFrameXTVSeries {
     if (!_isFrameXTVMedia) return false;
-    if (_frameXtvItem != null) return _frameXtvItem!.isTv;
-    if (_currentLink.category.toLowerCase().contains('series')) return true;
+    final cat = _currentLink.category.toLowerCase();
+    if (cat.contains('series') || cat.contains('tv') || cat.contains('show')) return true;
     final idMatch = RegExp(r'framextv_(\d+)_(\d+)_(\d+)').firstMatch(_currentLink.id);
-    return idMatch != null;
+    if (idMatch != null) return true;
+    if (_currentLink.originalUrl.contains('/tv/')) return true;
+    final tmdbId = _extractFrameXTVTmdbId();
+    if (_frameXtvItem != null && _frameXtvItem!.id == tmdbId) return _frameXtvItem!.isTv;
+    return false;
+  }
+
+  int get _currentFrameXTVSeasonNumber {
+    final idMatch = RegExp(r'framextv_(\d+)_(\d+)(?:_(\d+))?').firstMatch(_currentLink.id);
+    if (idMatch != null && idMatch.group(2) != null) return int.tryParse(idMatch.group(2)!) ?? 1;
+    final sMatch = RegExp(r'[Ss](\d+)').firstMatch(_currentLink.title);
+    if (sMatch != null) return int.tryParse(sMatch.group(1)!) ?? 1;
+    final urlMatch = RegExp(r'/embed/tv/\d+/(\d+)').firstMatch(_currentLink.originalUrl);
+    if (urlMatch != null) return int.tryParse(urlMatch.group(1)!) ?? 1;
+    return _frameXtvSelectedSeason;
   }
 
   int get _currentFrameXTVEpisodeNumber {
     final idMatch = RegExp(r'framextv_(\d+)_(\d+)_(\d+)').firstMatch(_currentLink.id);
     if (idMatch != null && idMatch.group(3) != null) return int.tryParse(idMatch.group(3)!) ?? 1;
-    final epMatch = RegExp(r'E(\d+)').firstMatch(_currentLink.title);
+    final epMatch = RegExp(r'[Ee](\d+)').firstMatch(_currentLink.title);
     if (epMatch != null) return int.tryParse(epMatch.group(1)!) ?? 1;
+    final urlMatch = RegExp(r'/embed/tv/\d+/\d+/(\d+)').firstMatch(_currentLink.originalUrl);
+    if (urlMatch != null) return int.tryParse(urlMatch.group(1)!) ?? 1;
     return 1;
   }
 
@@ -466,7 +489,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final tmdbId = _extractFrameXTVTmdbId();
     if (tmdbId == null) return;
 
-    final isTv = _currentLink.category.toLowerCase().contains('series') || (_frameXtvItem?.isTv ?? false);
+    final isTv = _isFrameXTVSeries;
+
+    // Reset cached details if current link is for a DIFFERENT media item
+    if (_frameXtvItem != null && _frameXtvItem!.id != tmdbId) {
+      _frameXtvItem = null;
+      _frameXtvEpisodes.clear();
+      _frameXtvFetchedRecs.clear();
+    }
 
     if (_frameXtvItem == null) {
       try {
@@ -765,13 +795,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         extractedAt: DateTime.now(),
       );
       setState(() => _currentLink = updatedLink);
-      context.read<LinkProvider>().updateLink(updatedLink);
-      context.read<AlbumProvider>().updateCachedLinkInAlbums(updatedLink);
-      if (!widget.isTempPlayback &&
-          !_currentLink.id.startsWith('url_play_') &&
-          !_currentLink.id.startsWith('temp_') &&
-          !_currentLink.id.startsWith('hist_') &&
-          !_currentLink.id.startsWith('auto_play_')) {
+      if (!widget.isTempPlayback && !_currentLink.isTemp) {
+        context.read<LinkProvider>().updateLink(updatedLink);
+        context.read<AlbumProvider>().updateCachedLinkInAlbums(updatedLink);
         CloudflareDbService.instance.updateLink(updatedLink);
       }
     } catch (e) {
@@ -1955,6 +1981,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       _parsedQualities.clear();
       _errorMessage = null;
       _statusMessage = "Loading video...";
+      // Reset FrameXTV cached item so switching playlist entries fetches the correct media
+      _frameXtvItem = null;
+      _frameXtvEpisodes.clear();
+      _frameXtvFetchedRecs.clear();
     });
     _initializePlayer();
     context.read<LinkProvider>().recordVideoPlay(_playlist[index].id, link: _playlist[index]);
@@ -1990,6 +2020,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       _parsedQualities.clear();
       _errorMessage = null;
       _statusMessage = "Loading video...";
+      // Reset FrameXTV cached item so new recommendation extracts the exact clicked media
+      _frameXtvItem = null;
+      _frameXtvEpisodes.clear();
+      _frameXtvFetchedRecs.clear();
     });
     _initializePlayer();
     context.read<LinkProvider>().recordVideoPlay(link.id, link: link);
@@ -2052,8 +2086,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           extractedAt: DateTime.now(),
         );
         setState(() => _currentLink = updatedLink);
-        context.read<LinkProvider>().updateLink(updatedLink);
-        context.read<AlbumProvider>().updateCachedLinkInAlbums(updatedLink);
+        if (!widget.isTempPlayback && !_currentLink.isTemp) {
+          context.read<LinkProvider>().updateLink(updatedLink);
+          context.read<AlbumProvider>().updateCachedLinkInAlbums(updatedLink);
+        }
 
         String targetPlayUrl = result.extractedMp4Url!;
         if (result.needsProxy && !targetPlayUrl.contains('/api/proxy?url=')) {
@@ -2335,28 +2371,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   void _discoverFrameXTVExtrasInBackground() {
     Future.microtask(() async {
       try {
-        final originalUrl = _currentLink.originalUrl;
-        final movieMatch = RegExp(r'/embed/movie/(\d+)').firstMatch(originalUrl);
-        final tvMatch = RegExp(r'/embed/tv/(\d+)(?:/(\d+))?(?:/(\d+))?').firstMatch(originalUrl);
-        final idMatch = RegExp(r'framextv_(\d+)(?:_(\d+)_(\d+))?').firstMatch(_currentLink.id);
-
-        int? tmdbId;
-        bool isTv = _currentLink.category == 'Series';
-        int s = 1;
-        int ep = 1;
-
-        if (movieMatch != null) {
-          tmdbId = int.tryParse(movieMatch.group(1)!);
-        } else if (tvMatch != null) {
-          isTv = true;
-          tmdbId = int.tryParse(tvMatch.group(1)!);
-          s = int.tryParse(tvMatch.group(2) ?? '1') ?? 1;
-          ep = int.tryParse(tvMatch.group(3) ?? '1') ?? 1;
-        } else if (idMatch != null) {
-          tmdbId = int.tryParse(idMatch.group(1)!);
-          if (idMatch.group(2) != null) s = int.tryParse(idMatch.group(2)!) ?? 1;
-          if (idMatch.group(3) != null) ep = int.tryParse(idMatch.group(3)!) ?? 1;
-        }
+        final tmdbId = _extractFrameXTVTmdbId();
+        final isTv = _isFrameXTVSeries;
+        final s = _currentFrameXTVSeasonNumber;
+        final ep = _currentFrameXTVEpisodeNumber;
 
         if (tmdbId != null) {
           final res = await FrameXTVStreamExtractor.instance.resolveStream(
@@ -3136,6 +3154,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     _checkSavedWatchPosition();
 
+    // Ensure FrameXTV context matches current link
+    if (_isFrameXTVMedia) {
+      _initFrameXTVContext();
+    }
+
     final originalUrl = _currentLink.originalUrl;
     final startPosition = _lastKnownPosition;
 
@@ -3512,27 +3535,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       });
 
       try {
-        final movieMatch = RegExp(r'/embed/movie/(\d+)').firstMatch(originalUrl);
-        final tvMatch = RegExp(r'/embed/tv/(\d+)(?:/(\d+))?(?:/(\d+))?').firstMatch(originalUrl);
-        final idMatch = RegExp(r'framextv_(\d+)(?:_(\d+)_(\d+))?').firstMatch(_currentLink.id);
-
-        int? tmdbId;
-        bool isTv = _currentLink.category == 'Series';
-        int s = 1;
-        int ep = 1;
-
-        if (movieMatch != null) {
-          tmdbId = int.tryParse(movieMatch.group(1)!);
-        } else if (tvMatch != null) {
-          isTv = true;
-          tmdbId = int.tryParse(tvMatch.group(1)!);
-          s = int.tryParse(tvMatch.group(2) ?? '1') ?? 1;
-          ep = int.tryParse(tvMatch.group(3) ?? '1') ?? 1;
-        } else if (idMatch != null) {
-          tmdbId = int.tryParse(idMatch.group(1)!);
-          if (idMatch.group(2) != null) s = int.tryParse(idMatch.group(2)!) ?? 1;
-          if (idMatch.group(3) != null) ep = int.tryParse(idMatch.group(3)!) ?? 1;
-        }
+        final tmdbId = _extractFrameXTVTmdbId();
+        final isTv = _isFrameXTVSeries;
+        final s = _currentFrameXTVSeasonNumber;
+        final ep = _currentFrameXTVEpisodeNumber;
 
         if (tmdbId != null) {
           final res = await FrameXTVStreamExtractor.instance.resolveStream(
@@ -3720,7 +3726,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       );
       if (!mounted) return;
       setState(() => _currentLink = updatedLink);
-      if (mounted) {
+      if (mounted && !widget.isTempPlayback && !_currentLink.isTemp) {
         context.read<LinkProvider>().updateLink(updatedLink);
         context.read<AlbumProvider>().updateCachedLinkInAlbums(updatedLink);
       }
@@ -5206,28 +5212,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     _showInPlayerToast("Connecting to ${server.name}...");
     final currentPos = _videoPlayerController?.value.position ?? Duration.zero;
 
-    // Parse TMDB ID
-    final movieMatch = RegExp(r'/embed/movie/(\d+)').firstMatch(_currentLink.originalUrl);
-    final tvMatch = RegExp(r'/embed/tv/(\d+)(?:/(\d+))?(?:/(\d+))?').firstMatch(_currentLink.originalUrl);
-    final idMatch = RegExp(r'framextv_(\d+)(?:_(\d+)_(\d+))?').firstMatch(_currentLink.id);
-
-    int? tmdbId;
-    bool isTv = _currentLink.category == 'Series';
-    int s = 1;
-    int ep = 1;
-
-    if (movieMatch != null) {
-      tmdbId = int.tryParse(movieMatch.group(1)!);
-    } else if (tvMatch != null) {
-      isTv = true;
-      tmdbId = int.tryParse(tvMatch.group(1)!);
-      s = int.tryParse(tvMatch.group(2) ?? '1') ?? 1;
-      ep = int.tryParse(tvMatch.group(3) ?? '1') ?? 1;
-    } else if (idMatch != null) {
-      tmdbId = int.tryParse(idMatch.group(1)!);
-      if (idMatch.group(2) != null) s = int.tryParse(idMatch.group(2)!) ?? 1;
-      if (idMatch.group(3) != null) ep = int.tryParse(idMatch.group(3)!) ?? 1;
-    }
+    // Centralized reliable TMDB & Series metadata resolution
+    final tmdbId = _extractFrameXTVTmdbId();
+    final isTv = _isFrameXTVSeries;
+    final s = _currentFrameXTVSeasonNumber;
+    final ep = _currentFrameXTVEpisodeNumber;
 
     if (tmdbId == null) {
       _isSwitchingServer = false;
@@ -11902,6 +11891,7 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
   Timer? _hideTimer;
   bool _isDragging = false;
   double _dragPositionMs = 0.0;
+  bool _showRemainingTime = false;
   VideoPlayerController? _lastController;
 
   // Double tap seek ripple indicators
@@ -11951,13 +11941,23 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
     });
   }
 
-  void _toggleControlsVisibility() {
-    setState(() {
-      _hideControls = !_hideControls;
-    });
+  void _hideControlsNow() {
+    _hideTimer?.cancel();
     if (!_hideControls) {
-      _startHideTimer();
+      setState(() {
+        _hideControls = true;
+      });
     }
+  }
+
+  void _showControlsNow() {
+    _hideTimer?.cancel();
+    if (_hideControls) {
+      setState(() {
+        _hideControls = false;
+      });
+    }
+    _startHideTimer();
   }
 
   void _triggerDoubleTapSeek(bool forward) {
@@ -12018,20 +12018,20 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
     return Stack(
       fit: StackFit.expand,
       children: [
-        // 1. Double tap seek gesture zones (left & right halves)
+        // 1. Double tap seek gesture zones (left & right halves when controls are hidden)
         Row(
           children: [
             Expanded(
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
-                onTap: _toggleControlsVisibility,
+                onTap: _showControlsNow,
                 onDoubleTap: () => _triggerDoubleTapSeek(false),
               ),
             ),
             Expanded(
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
-                onTap: _toggleControlsVisibility,
+                onTap: _showControlsNow,
                 onDoubleTap: () => _triggerDoubleTapSeek(true),
               ),
             ),
@@ -12078,354 +12078,430 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
             ),
           ),
 
-        // 3. Main Controls Overlay (Subtle gradient scrim + Buttons)
+        // 3. Main Controls Overlay (Single click dismiss anywhere on scrim, frosted glass controls)
         AnimatedOpacity(
           opacity: _hideControls ? 0.0 : 1.0,
-          duration: const Duration(milliseconds: 200),
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeInOutCubic,
           child: IgnorePointer(
             ignoring: _hideControls,
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black.withValues(alpha: 0.65),
-                    Colors.transparent,
-                    Colors.transparent,
-                    Colors.black.withValues(alpha: 0.85),
-                  ],
-                  stops: const [0.0, 0.25, 0.70, 1.0],
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _hideControlsNow, // SINGLE CLICK ON OVERLAY HIDES IT IMMEDIATELY
+              onDoubleTapDown: (details) {
+                final width = MediaQuery.of(context).size.width;
+                if (details.localPosition.dx < width / 2) {
+                  _triggerDoubleTapSeek(false);
+                } else {
+                  _triggerDoubleTapSeek(true);
+                }
+              },
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withValues(alpha: 0.72),
+                      Colors.transparent,
+                      Colors.transparent,
+                      Colors.black.withValues(alpha: 0.90),
+                    ],
+                    stops: const [0.0, 0.22, 0.68, 1.0],
+                  ),
                 ),
-              ),
-              child: Column(
-                children: [
-                  // --- TOP BAR: Dynamic Island Auto Next Play toggle + Options ---
-                  SafeArea(
-                    bottom: false,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      child: Row(
-                        children: [
-                          const Spacer(),
+                child: Column(
+                  children: [
+                    // --- TOP BAR: Dynamic Island Auto Next Play toggle + Server + Options ---
+                    SafeArea(
+                      bottom: false,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        child: Row(
+                          children: [
+                            const Spacer(),
 
-                          // 🟢 SERVER SELECTOR PILL (Beside Autoplay Toggle)
-                          _buildServerPill(),
+                            // 🟢 SERVER SELECTOR PILL (Beside Autoplay Toggle)
+                            _buildServerPill(),
 
-                          // DYNAMIC ISLAND AUTOPLAY PILL (See-through frosted glass)
-                          _buildAutoPlayIslandPill(),
+                            // DYNAMIC ISLAND AUTOPLAY PILL (See-through frosted glass)
+                            _buildAutoPlayIslandPill(),
 
-                          const SizedBox(width: 8),
+                            const SizedBox(width: 8),
 
-                          // OPTIONS / SETTINGS BUTTON (Frosted glass)
-                          if (widget.onOptionsPressed != null)
-                            Material(
-                              color: Colors.transparent,
-                              child: InkWell(
-                                onTap: () {
-                                  _startHideTimer();
-                                  widget.onOptionsPressed?.call();
-                                },
-                                borderRadius: BorderRadius.circular(20),
-                                child: Container(
-                                  width: 32,
-                                  height: 32,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xB31E1E28),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: Colors.white.withValues(alpha: 0.20),
-                                      width: 0.8,
+                            // OPTIONS / SETTINGS BUTTON (Frosted glass)
+                            if (widget.onOptionsPressed != null)
+                              Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  onTap: () {
+                                    _startHideTimer();
+                                    widget.onOptionsPressed?.call();
+                                  },
+                                  borderRadius: BorderRadius.circular(20),
+                                  child: Container(
+                                    width: 32,
+                                    height: 32,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xB31E1E28),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: Colors.white.withValues(alpha: 0.20),
+                                        width: 0.8,
+                                      ),
                                     ),
-                                  ),
-                                  child: const Icon(
-                                    Icons.more_vert_rounded,
-                                    color: Colors.white,
-                                    size: 18,
+                                    child: const Icon(
+                                      Icons.more_vert_rounded,
+                                      color: Colors.white,
+                                      size: 18,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    // --- CENTER CONTROLS: Structured, Systematic Spacing with Frosted Glass ---
+                    Expanded(
+                      child: Center(
+                        child: isBuffering
+                            ? SizedBox(
+                                width: 48,
+                                height: 48,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 3.2,
+                                  valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryLight),
+                                ),
+                              )
+                            : Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  // REPLAY -10s BUTTON (Frosted glass circle)
+                                  Material(
+                                    color: Colors.transparent,
+                                    child: InkWell(
+                                      onTap: () {
+                                        _startHideTimer();
+                                        final cur = controller.value.position;
+                                        final target = cur - const Duration(seconds: 10);
+                                        controller.seekTo(target < Duration.zero ? Duration.zero : target);
+                                      },
+                                      borderRadius: BorderRadius.circular(28),
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(28),
+                                        child: BackdropFilter(
+                                          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                                          child: Container(
+                                            width: 50,
+                                            height: 50,
+                                            decoration: BoxDecoration(
+                                              color: Colors.black.withValues(alpha: 0.45),
+                                              shape: BoxShape.circle,
+                                              border: Border.all(color: Colors.white.withValues(alpha: 0.25), width: 1.2),
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: Colors.black.withValues(alpha: 0.4),
+                                                  blurRadius: 10,
+                                                ),
+                                              ],
+                                            ),
+                                            child: const Icon(
+                                              Icons.replay_10_rounded,
+                                              color: Colors.white,
+                                              size: 28,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+
+                                  // Generous 32px spacing between Skip -10 and Play/Pause
+                                  const SizedBox(width: 32),
+
+                                  // PLAY / PAUSE / REPLAY CENTER BUTTON (Radiant Neon Gradient)
+                                  Material(
+                                    color: Colors.transparent,
+                                    child: InkWell(
+                                      onTap: () {
+                                        _startHideTimer();
+                                        if (isEnded) {
+                                          controller.seekTo(Duration.zero);
+                                          controller.play();
+                                        } else if (isPlaying) {
+                                          controller.pause();
+                                        } else {
+                                          controller.play();
+                                        }
+                                      },
+                                      borderRadius: BorderRadius.circular(36),
+                                      child: Container(
+                                        width: 64,
+                                        height: 64,
+                                        decoration: BoxDecoration(
+                                          gradient: LinearGradient(
+                                            begin: Alignment.topLeft,
+                                            end: Alignment.bottomRight,
+                                            colors: [
+                                              AppColors.primary,
+                                              AppColors.primaryLight,
+                                            ],
+                                          ),
+                                          shape: BoxShape.circle,
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: AppColors.primary.withValues(alpha: 0.50),
+                                              blurRadius: 20,
+                                              spreadRadius: 2,
+                                            ),
+                                            BoxShadow(
+                                              color: Colors.black.withValues(alpha: 0.6),
+                                              blurRadius: 12,
+                                            ),
+                                          ],
+                                        ),
+                                        child: Icon(
+                                          isEnded
+                                              ? Icons.replay_rounded
+                                              : (isPlaying
+                                                  ? Icons.pause_rounded
+                                                  : Icons.play_arrow_rounded),
+                                          color: Colors.white,
+                                          size: 38,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+
+                                  // Generous 32px spacing between Play/Pause and Skip +10
+                                  const SizedBox(width: 32),
+
+                                  // FORWARD +10s BUTTON (Frosted glass circle)
+                                  Material(
+                                    color: Colors.transparent,
+                                    child: InkWell(
+                                      onTap: () {
+                                        _startHideTimer();
+                                        final cur = controller.value.position;
+                                        final dur = controller.value.duration;
+                                        final target = cur + const Duration(seconds: 10);
+                                        controller.seekTo(target > dur ? dur : target);
+                                      },
+                                      borderRadius: BorderRadius.circular(28),
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(28),
+                                        child: BackdropFilter(
+                                          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                                          child: Container(
+                                            width: 50,
+                                            height: 50,
+                                            decoration: BoxDecoration(
+                                              color: Colors.black.withValues(alpha: 0.45),
+                                              shape: BoxShape.circle,
+                                              border: Border.all(color: Colors.white.withValues(alpha: 0.25), width: 1.2),
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: Colors.black.withValues(alpha: 0.4),
+                                                  blurRadius: 10,
+                                                ),
+                                              ],
+                                            ),
+                                            child: const Icon(
+                                              Icons.forward_10_rounded,
+                                              color: Colors.white,
+                                              size: 28,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                      ),
+                    ),
+
+                    // --- BOTTOM BAR: Time Display (Toggle remaining), YouTube Pink Scrubber Slider with Buffer Track & Fullscreen ---
+                    Padding(
+                      padding: const EdgeInsets.only(left: 12, right: 12, bottom: 6),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // Row: Timestamps + Speaker + Fullscreen
+                          Row(
+                            children: [
+                              // Current Position / Total Duration (Tap to toggle remaining time)
+                              Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  onTap: () {
+                                    _startHideTimer();
+                                    setState(() {
+                                      _showRemainingTime = !_showRemainingTime;
+                                    });
+                                  },
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                                    child: Text(
+                                      _showRemainingTime && duration > Duration.zero
+                                          ? "${_formatTime(position)} / -${_formatTime(duration - position > Duration.zero ? duration - position : Duration.zero)}"
+                                          : "${_formatTime(position)} / ${_formatTime(duration)}",
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.2,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+
+                              // Volume / Mute toggle
+                              Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  onTap: () {
+                                    _startHideTimer();
+                                    if (value.volume > 0) {
+                                      controller.setVolume(0.0);
+                                    } else {
+                                      controller.setVolume(1.0);
+                                    }
+                                  },
+                                  borderRadius: BorderRadius.circular(16),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(4),
+                                    child: Icon(
+                                      value.volume > 0
+                                          ? Icons.volume_up_rounded
+                                          : Icons.volume_off_rounded,
+                                      color: Colors.white,
+                                      size: 18,
+                                    ),
+                                  ),
+                                ),
+                              ),
+
+                              const Spacer(),
+
+                              // Fullscreen Button
+                              Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  onTap: () {
+                                    _startHideTimer();
+                                    chewie.toggleFullScreen();
+                                  },
+                                  borderRadius: BorderRadius.circular(16),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(4),
+                                    child: Icon(
+                                      chewie.isFullScreen
+                                          ? Icons.fullscreen_exit_rounded
+                                          : Icons.fullscreen_rounded,
+                                      color: Colors.white,
+                                      size: 22,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+
+                          // YouTube Style Pink Scrubber Slider with Buffer Track Underlay
+                          LayoutBuilder(
+                            builder: (context, constraints) {
+                              double bufferedFraction = 0.0;
+                              if (duration > Duration.zero && value.buffered.isNotEmpty) {
+                                final lastBuffered = value.buffered.last.end;
+                                bufferedFraction = (lastBuffered.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0);
+                              }
+
+                              return Stack(
+                                alignment: Alignment.centerLeft,
+                                children: [
+                                  // Buffer track line underlay (visualizes downloaded / cached segments)
+                                  if (bufferedFraction > 0.0)
+                                    Positioned(
+                                      left: 12,
+                                      right: 12,
+                                      child: Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: FractionallySizedBox(
+                                          widthFactor: bufferedFraction,
+                                          child: Container(
+                                            height: 3.2,
+                                            decoration: BoxDecoration(
+                                              color: Colors.white.withValues(alpha: 0.35),
+                                              borderRadius: BorderRadius.circular(2),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+
+                                  SliderTheme(
+                                    data: SliderTheme.of(context).copyWith(
+                                      trackHeight: 3.2,
+                                      activeTrackColor: AppColors.primary,
+                                      inactiveTrackColor: Colors.white.withValues(alpha: 0.20),
+                                      thumbColor: AppColors.primaryLight,
+                                      thumbShape: const RoundSliderThumbShape(
+                                        enabledThumbRadius: 6.0,
+                                        pressedElevation: 4.0,
+                                      ),
+                                      overlayColor: AppColors.primary.withValues(alpha: 0.25),
+                                      overlayShape: const RoundSliderOverlayShape(overlayRadius: 14.0),
+                                    ),
+                                    child: Slider(
+                                      min: 0.0,
+                                      max: duration.inMilliseconds.toDouble() > 0
+                                          ? duration.inMilliseconds.toDouble()
+                                          : 1.0,
+                                      value: isInitialized
+                                          ? position.inMilliseconds.toDouble().clamp(
+                                                0.0,
+                                                duration.inMilliseconds.toDouble() > 0
+                                                    ? duration.inMilliseconds.toDouble()
+                                                    : 1.0,
+                                              )
+                                          : 0.0,
+                                      onChangeStart: (val) {
+                                        _hideTimer?.cancel();
+                                        setState(() {
+                                          _isDragging = true;
+                                          _dragPositionMs = val;
+                                        });
+                                      },
+                                      onChanged: (val) {
+                                        setState(() {
+                                          _dragPositionMs = val;
+                                        });
+                                      },
+                                      onChangeEnd: (val) {
+                                        setState(() {
+                                          _isDragging = false;
+                                        });
+                                        controller.seekTo(Duration(milliseconds: val.toInt()));
+                                        _startHideTimer();
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
                         ],
                       ),
                     ),
-                  ),
-
-                  // --- CENTER CONTROLS: Structured, Systematic Spacing ---
-                  Expanded(
-                    child: Center(
-                      child: isBuffering
-                          ? SizedBox(
-                              width: 48,
-                              height: 48,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 3.2,
-                                valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryLight),
-                              ),
-                            )
-                          : Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                // PREVIOUS VIDEO BUTTON
-                                // REPLAY -10s BUTTON (Spaced systematically with glass backdrop)
-                                Material(
-                                  color: Colors.transparent,
-                                  child: InkWell(
-                                    onTap: () {
-                                      _startHideTimer();
-                                      final cur = controller.value.position;
-                                      final target = cur - const Duration(seconds: 10);
-                                      controller.seekTo(target < Duration.zero ? Duration.zero : target);
-                                    },
-                                    borderRadius: BorderRadius.circular(28),
-                                    child: Container(
-                                      width: 48,
-                                      height: 48,
-                                      decoration: BoxDecoration(
-                                        color: Colors.black.withValues(alpha: 0.60),
-                                        shape: BoxShape.circle,
-                                        border: Border.all(color: Colors.white30, width: 1.2),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: Colors.black.withValues(alpha: 0.4),
-                                            blurRadius: 8,
-                                          ),
-                                        ],
-                                      ),
-                                      child: const Icon(
-                                        Icons.replay_10_rounded,
-                                        color: Colors.white,
-                                        size: 28,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-
-                                // Generous 32px spacing between Skip -10 and Play/Pause
-                                const SizedBox(width: 32),
-
-                                // PLAY / PAUSE / REPLAY CENTER BUTTON
-                                Material(
-                                  color: Colors.transparent,
-                                  child: InkWell(
-                                    onTap: () {
-                                      _startHideTimer();
-                                      if (isEnded) {
-                                        controller.seekTo(Duration.zero);
-                                        controller.play();
-                                      } else if (isPlaying) {
-                                        controller.pause();
-                                      } else {
-                                        controller.play();
-                                      }
-                                    },
-                                    borderRadius: BorderRadius.circular(36),
-                                    child: Container(
-                                      width: 62,
-                                      height: 62,
-                                      decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                          colors: [
-                                            AppColors.primary,
-                                            AppColors.primaryLight,
-                                          ],
-                                        ),
-                                        shape: BoxShape.circle,
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: AppColors.primary.withValues(alpha: 0.45),
-                                            blurRadius: 16,
-                                            spreadRadius: 2,
-                                          ),
-                                          BoxShadow(
-                                            color: Colors.black.withValues(alpha: 0.5),
-                                            blurRadius: 10,
-                                          ),
-                                        ],
-                                      ),
-                                      child: Icon(
-                                        isEnded
-                                            ? Icons.replay_rounded
-                                            : (isPlaying
-                                                ? Icons.pause_rounded
-                                                : Icons.play_arrow_rounded),
-                                        color: Colors.white,
-                                        size: 38,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-
-                                // Generous 32px spacing between Play/Pause and Skip +10
-                                const SizedBox(width: 32),
-
-                                // FORWARD +10s BUTTON (Spaced systematically with glass backdrop)
-                                Material(
-                                  color: Colors.transparent,
-                                  child: InkWell(
-                                    onTap: () {
-                                      _startHideTimer();
-                                      final cur = controller.value.position;
-                                      final dur = controller.value.duration;
-                                      final target = cur + const Duration(seconds: 10);
-                                      controller.seekTo(target > dur ? dur : target);
-                                    },
-                                    borderRadius: BorderRadius.circular(28),
-                                    child: Container(
-                                      width: 48,
-                                      height: 48,
-                                      decoration: BoxDecoration(
-                                        color: Colors.black.withValues(alpha: 0.60),
-                                        shape: BoxShape.circle,
-                                        border: Border.all(color: Colors.white30, width: 1.2),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: Colors.black.withValues(alpha: 0.4),
-                                            blurRadius: 8,
-                                          ),
-                                        ],
-                                      ),
-                                      child: const Icon(
-                                        Icons.forward_10_rounded,
-                                        color: Colors.white,
-                                        size: 28,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                    ),
-                  ),
-
-                  // --- BOTTOM BAR: Time Display, YouTube Pink Scrubber Slider & Fullscreen ---
-                  Padding(
-                    padding: const EdgeInsets.only(left: 12, right: 12, bottom: 6),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // Row: Timestamps + Speaker + Fullscreen
-                        Row(
-                          children: [
-                            // Current Position / Total Duration
-                            Text(
-                              "${_formatTime(position)} / ${_formatTime(duration)}",
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.2,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-
-                            // Volume / Mute toggle
-                            Material(
-                              color: Colors.transparent,
-                              child: InkWell(
-                                onTap: () {
-                                  _startHideTimer();
-                                  if (value.volume > 0) {
-                                    controller.setVolume(0.0);
-                                  } else {
-                                    controller.setVolume(1.0);
-                                  }
-                                },
-                                borderRadius: BorderRadius.circular(16),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(4),
-                                  child: Icon(
-                                    value.volume > 0
-                                        ? Icons.volume_up_rounded
-                                        : Icons.volume_off_rounded,
-                                    color: Colors.white,
-                                    size: 18,
-                                  ),
-                                ),
-                              ),
-                            ),
-
-                            const Spacer(),
-
-                            // Fullscreen Button
-                            Material(
-                              color: Colors.transparent,
-                              child: InkWell(
-                                onTap: () {
-                                  _startHideTimer();
-                                  chewie.toggleFullScreen();
-                                },
-                                borderRadius: BorderRadius.circular(16),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(4),
-                                  child: Icon(
-                                    chewie.isFullScreen
-                                        ? Icons.fullscreen_exit_rounded
-                                        : Icons.fullscreen_rounded,
-                                    color: Colors.white,
-                                    size: 22,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-
-                        // YouTube Style Pink Scrubber Slider
-                        SliderTheme(
-                          data: SliderTheme.of(context).copyWith(
-                            trackHeight: 3.2,
-                            activeTrackColor: AppColors.primary,
-                            inactiveTrackColor: Colors.white.withValues(alpha: 0.25),
-                            thumbColor: AppColors.primaryLight,
-                            thumbShape: const RoundSliderThumbShape(
-                              enabledThumbRadius: 6.0,
-                              pressedElevation: 4.0,
-                            ),
-                            overlayColor: AppColors.primary.withValues(alpha: 0.25),
-                            overlayShape: const RoundSliderOverlayShape(overlayRadius: 14.0),
-                          ),
-                          child: Slider(
-                            min: 0.0,
-                            max: duration.inMilliseconds.toDouble() > 0
-                                ? duration.inMilliseconds.toDouble()
-                                : 1.0,
-                            value: isInitialized
-                                ? position.inMilliseconds.toDouble().clamp(
-                                      0.0,
-                                      duration.inMilliseconds.toDouble() > 0
-                                          ? duration.inMilliseconds.toDouble()
-                                          : 1.0,
-                                    )
-                                : 0.0,
-                            onChangeStart: (val) {
-                              _hideTimer?.cancel();
-                              setState(() {
-                                _isDragging = true;
-                                _dragPositionMs = val;
-                              });
-                            },
-                            onChanged: (val) {
-                              setState(() {
-                                _dragPositionMs = val;
-                              });
-                            },
-                            onChangeEnd: (val) {
-                              setState(() {
-                                _isDragging = false;
-                              });
-                              controller.seekTo(Duration(milliseconds: val.toInt()));
-                              _startHideTimer();
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

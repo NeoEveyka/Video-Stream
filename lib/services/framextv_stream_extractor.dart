@@ -86,12 +86,12 @@ class FrameXTVStreamExtractor {
   static final Map<String, _StreamResolutionCacheEntry> _streamCache = {};
   static final Map<String, Future<FrameXTVStreamResult>> _inFlightResolutions = {};
 
-  /// Official FrameXTV Go streaming API hosts with multi-region redundancy
+  /// Official FrameXTV Go streaming API hosts with multi-region redundancy (fastest online hosts first)
   static const List<String> _apiHosts = [
-    'https://api.framextv.xyz',
     'https://api.framextv.cc',
     'https://api.framextv.tech',
     'https://api.framextv.pro',
+    'https://api.framextv.xyz',
   ];
 
   static const Map<String, String> _requestHeaders = {
@@ -297,11 +297,12 @@ class FrameXTVStreamExtractor {
 
     // 1. Primary: High-Speed Go Backend Microservice Extraction (Bypasses ISP blocks, Cloud Caching, Auto Proxy)
     final providerParam = selectedServer.providerKey.isNotEmpty && selectedServer.providerKey != 'backup'
-        ? '?provider=${selectedServer.providerKey}'
+        ? '&provider=${selectedServer.providerKey}'
         : '';
+    final typeParam = isTv ? 'type=tv' : 'type=movie';
     final backendQueryUrl = isTv
-        ? 'https://framextv.cc/embed/tv/$tmdbId/$season/$episode$providerParam'
-        : 'https://framextv.cc/embed/movie/$tmdbId$providerParam';
+        ? 'https://framextv.cc/embed/tv/$tmdbId/$season/$episode?$typeParam$providerParam'
+        : 'https://framextv.cc/embed/movie/$tmdbId?$typeParam$providerParam';
 
     try {
       final ext = await BackendExtractorService.extract(backendQueryUrl).timeout(
@@ -416,8 +417,8 @@ class FrameXTVStreamExtractor {
     final s = season ?? 1;
     final ep = episode ?? 1;
     final baseQuery = isTv
-        ? 'id=$tmdbId&season=$s&episode=$ep'
-        : 'id=$tmdbId';
+        ? 'id=$tmdbId&type=tv&season=$s&episode=$ep'
+        : 'id=$tmdbId&type=movie';
 
     // 1. Try with the requested provider first (e.g. 'bowler', 'giant', 'royal_champion')
     if (selectedServer.providerKey.isNotEmpty && selectedServer.providerKey != 'backup') {
@@ -505,8 +506,8 @@ class FrameXTVStreamExtractor {
     // 1. Primary: High-Speed Go Backend Provider Extraction
     try {
       final backendQueryUrl = isTv
-          ? 'https://framextv.cc/embed/tv/$tmdbId/$s/$ep?provider=$providerKey'
-          : 'https://framextv.cc/embed/movie/$tmdbId?provider=$providerKey';
+          ? 'https://framextv.cc/embed/tv/$tmdbId/$s/$ep?type=tv&provider=$providerKey'
+          : 'https://framextv.cc/embed/movie/$tmdbId?type=movie&provider=$providerKey';
       final ext = await BackendExtractorService.extract(backendQueryUrl).timeout(
         const Duration(seconds: 4),
       );
@@ -549,8 +550,8 @@ class FrameXTVStreamExtractor {
     for (final host in _apiHosts) {
       try {
         final query = isTv
-            ? 'id=$tmdbId&season=$s&episode=$ep&provider=$providerKey'
-            : 'id=$tmdbId&provider=$providerKey';
+            ? 'id=$tmdbId&type=tv&season=$s&episode=$ep&provider=$providerKey'
+            : 'id=$tmdbId&type=movie&provider=$providerKey';
         final uri = Uri.parse('$host/api/stream?$query');
 
         final response = await http.get(
@@ -668,6 +669,10 @@ class FrameXTVStreamExtractor {
       if (src is! Map || src['url'] == null) continue;
       final rawUrl = src['url'].toString();
       if (rawUrl.isEmpty) continue;
+      final urlLower = rawUrl.toLowerCase();
+      if (urlLower.contains('bigtits') || urlLower.contains('ad_promo') || urlLower.contains('banner_click')) {
+        continue;
+      }
 
       final server = src['server']?.toString() ?? 'Server ${i + 1}';
       final qualityRaw = src['quality']?.toString() ?? 'Auto';
@@ -789,14 +794,40 @@ class FrameXTVStreamExtractor {
       }
     }
 
-    // Pick best primary playback source (prioritize Hindi or English or first 1080p/720p stream)
+    // Pick best primary playback source with intelligent quality & language scoring
     Map<String, dynamic> chosen = validSources.first;
+    int bestScore = -999;
     for (final s in validSources) {
+      int score = 0;
       final q = (s['quality'] ?? '').toString().toLowerCase();
       final srv = (s['server'] ?? '').toString().toLowerCase();
-      if (q.contains('hindi') || srv.contains('hindi') || q.contains('english') || srv.contains('english')) {
+      final u = (s['url'] ?? '').toString().toLowerCase();
+
+      if (q.contains('1080') || srv.contains('1080')) {
+        score += 50;
+      } else if (q.contains('720') || srv.contains('720')) {
+        score += 40;
+      } else if (q.contains('4k') || q.contains('2160')) {
+        score += 45;
+      } else if (q.contains('480') || srv.contains('480')) {
+        score += 20;
+      } else if (q.contains('dcloud')) {
+        score -= 50;
+      }
+
+      if (q.contains('hindi') || srv.contains('hindi')) {
+        score += 35;
+      } else if (q.contains('english') || srv.contains('english')) {
+        score += 30;
+      }
+
+      if (srv.contains('titan') || u.contains('.mp4')) {
+        score += 25;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
         chosen = s;
-        break;
       }
     }
 

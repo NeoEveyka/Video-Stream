@@ -11,7 +11,6 @@ import '../../providers/auth_provider.dart';
 import '../../providers/direct_chat_provider.dart';
 import '../../providers/direct_call_provider.dart';
 import '../../services/direct_chat_service.dart';
-import '../../services/chat_theme_service.dart';
 import '../../utils/responsive_util.dart';
 import '../../utils/constants.dart';
 import '../../widgets/cnevoz_brand_header.dart';
@@ -94,9 +93,12 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
       final auth = context.read<AuthProvider>();
       context.read<DirectChatProvider>().init(auth.userModel);
       context.read<DirectCallProvider>().init(auth.userModel);
+      if (auth.isAuthenticated) {
+        DirectChatService.instance.probeAllPeersPresence(auth.userModel.uid);
+      }
     });
 
-    _presencePollTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+    _presencePollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted) {
         final auth = context.read<AuthProvider>();
         if (auth.isAuthenticated) {
@@ -1271,9 +1273,6 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
               ? MessageDeliveryStatus.read
               : (isOnline ? MessageDeliveryStatus.delivered : MessageDeliveryStatus.sent));
 
-      final currentTheme = ChatThemeService.instance.currentTheme;
-      final accentTick = currentTheme.accentColor;
-
       switch (status) {
         case MessageDeliveryStatus.sending:
           tickIcon = const Icon(
@@ -1297,10 +1296,10 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
           );
           break;
         case MessageDeliveryStatus.read:
-          tickIcon = Icon(
+          tickIcon = const Icon(
             Icons.done_all_rounded,
             size: 15,
-            color: accentTick,
+            color: Color(0xFF25D366),
           );
           break;
         case MessageDeliveryStatus.failed:

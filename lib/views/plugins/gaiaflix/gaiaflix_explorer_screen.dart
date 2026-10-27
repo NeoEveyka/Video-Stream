@@ -1343,7 +1343,7 @@ class _GaiaFlixExplorerScreenState extends State<GaiaFlixExplorerScreen>
                     WatchHistoryService.record(link.id, link: link);
                     Navigator.push(
                       context,
-                      VideoPlayerScreen.route(link: link),
+                      VideoPlayerScreen.route(link: link, isTempPlayback: true),
                     );
                   },
                 ),

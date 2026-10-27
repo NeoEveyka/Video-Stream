@@ -614,30 +614,30 @@ class _ExtractedLinksScreenState extends State<ExtractedLinksScreen> {
     final Set<String> seenIds = {};
     final List<LinkModel> userAddedLinks = [];
 
-    final List<LinkModel> allCandidateLinks = [
-      ...linkProvider.uploadedLinks,
-      ...linkProvider.savedLinks,
-      ...linkProvider.allRawLinks,
-    ];
-
     if (widget.mode == 'Uploads') {
-      for (final l in allCandidateLinks) {
-        if (!seenIds.contains(l.id) && l.userId == currentUserId) {
+      for (final l in linkProvider.uploadedLinks) {
+        if (!seenIds.contains(l.id) && l.userId == currentUserId && !LinkModel.isTempId(l.id)) {
           seenIds.add(l.id);
           userAddedLinks.add(l);
         }
       }
     } else if (widget.mode == 'Saved') {
-      for (final l in allCandidateLinks) {
-        if (!seenIds.contains(l.id) && l.isSavedBy(currentUserId)) {
+      for (final l in linkProvider.savedLinks) {
+        if (!seenIds.contains(l.id) && l.isSavedBy(currentUserId) && !LinkModel.isTempId(l.id)) {
           seenIds.add(l.id);
           userAddedLinks.add(l);
         }
       }
     } else {
-      // Mode: 'Recent' / 'My Recent Added' — includes all links uploaded/added by user OR saved by user
-      for (final l in allCandidateLinks) {
-        if (!seenIds.contains(l.id) && (l.userId == currentUserId || l.isSavedBy(currentUserId))) {
+      // Mode: 'Recent' / 'My Recent Added' — includes ONLY links MANUALLY uploaded/added by user OR saved by user
+      for (final l in linkProvider.uploadedLinks) {
+        if (!seenIds.contains(l.id) && l.userId == currentUserId && !LinkModel.isTempId(l.id)) {
+          seenIds.add(l.id);
+          userAddedLinks.add(l);
+        }
+      }
+      for (final l in linkProvider.savedLinks) {
+        if (!seenIds.contains(l.id) && l.isSavedBy(currentUserId) && !LinkModel.isTempId(l.id)) {
           seenIds.add(l.id);
           userAddedLinks.add(l);
         }

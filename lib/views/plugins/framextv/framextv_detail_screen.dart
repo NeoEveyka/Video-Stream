@@ -214,6 +214,7 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
             frameXtvItem: _item,
             frameXtvEpisodes: _episodes,
             initialSeason: s,
+            isTempPlayback: true,
           ),
         );
       } else {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/link_model.dart';
+import '../utils/app_router.dart';
 import '../utils/constants.dart';
 import '../utils/content_filter_util.dart';
 import '../providers/auth_provider.dart';
@@ -12,6 +13,7 @@ import '../views/player/image_viewer_screen.dart';
 import '../views/watch_party/watch_party_lobby_screen.dart';
 import '../services/url_extractor_service.dart';
 import '../services/watch_history_service.dart';
+import 'animated_pressable.dart';
 import 'fast_network_image.dart';
 import 'in_app_notification.dart';
 import '../utils/responsive_util.dart';
@@ -246,14 +248,12 @@ class _LinkCardState extends State<LinkCard> {
                       ? widget.link.thumbnailUrl
                       : (_liveThumbnailUrl ?? '')));
 
-      Navigator.push(
+      AppRouter.push(
         context,
-        MaterialPageRoute(
-          builder: (_) => ImageViewerScreen(
-            imageUrl: fullResUrl,
-            title: widget.link.title,
-            originalUrl: widget.link.originalUrl,
-          ),
+        ImageViewerScreen(
+          imageUrl: fullResUrl,
+          title: widget.link.title,
+          originalUrl: widget.link.originalUrl,
         ),
       );
       return;
@@ -670,47 +670,13 @@ class _LinkCardState extends State<LinkCard> {
                           ),
                         ),
 
-                        // Top-Right Action Buttons (Share + Bookmark + 3-Dots Menu)
+                        // Top-Right Action Buttons (Save + Share + 3-Dots Menu)
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            // Direct Share to Chat Button (Instagram Style)
-                            GestureDetector(
-                              onTap: () {
-                                DirectMediaShareSheet.showForLink(
-                                  context,
-                                  link,
-                                );
-                              },
-                              child: Container(
-                                width: 28,
-                                height: 28,
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.68),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: const Color(
-                                      0xFF2AABEE,
-                                    ).withValues(alpha: 0.7),
-                                    width: 0.9,
-                                  ),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Colors.black45,
-                                      blurRadius: 5,
-                                      offset: Offset(0, 1.5),
-                                    ),
-                                  ],
-                                ),
-                                child: const Icon(
-                                  Icons.send_rounded,
-                                  color: Color(0xFF2AABEE),
-                                  size: 13.5,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 5),
-                            GestureDetector(
+                            // 1. Save / Bookmark Button (Now First)
+                            AnimatedPressable(
+                              scaleFactor: 0.88,
                               onTap: () {
                                 context.read<LinkProvider>().toggleBookmarkLink(
                                   currentUserId,
@@ -730,37 +696,104 @@ class _LinkCardState extends State<LinkCard> {
                                 );
                               },
                               child: Container(
-                                width: 28,
-                                height: 28,
+                                width: 32,
+                                height: 32,
                                 decoration: BoxDecoration(
+                                  gradient: isBookmarked
+                                      ? LinearGradient(
+                                          colors: [
+                                            AppColors.primary,
+                                            AppColors.primaryLight,
+                                          ],
+                                          begin: Alignment.topLeft,
+                                          end: Alignment.bottomRight,
+                                        )
+                                      : null,
                                   color: isBookmarked
-                                      ? AppColors.primary
-                                      : Colors.black.withValues(alpha: 0.68),
+                                      ? null
+                                      : Colors.black.withValues(alpha: 0.65),
                                   shape: BoxShape.circle,
                                   border: Border.all(
                                     color: isBookmarked
                                         ? AppColors.primaryLight
-                                        : Colors.white38,
-                                    width: 0.9,
+                                        : Colors.white.withValues(alpha: 0.35),
+                                    width: 1.0,
                                   ),
-                                  boxShadow: const [
+                                  boxShadow: [
+                                    if (isBookmarked)
+                                      BoxShadow(
+                                        color: AppColors.primary.withValues(
+                                          alpha: 0.45,
+                                        ),
+                                        blurRadius: 8,
+                                        offset: const Offset(0, 2),
+                                      )
+                                    else
+                                      const BoxShadow(
+                                        color: Colors.black45,
+                                        blurRadius: 5,
+                                        offset: Offset(0, 1.5),
+                                      ),
+                                  ],
+                                ),
+                                child: Center(
+                                  child: Icon(
+                                    isBookmarked
+                                        ? Icons.bookmark_rounded
+                                        : Icons.bookmark_border_rounded,
+                                    color: Colors.white,
+                                    size: 16.5,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            // 2. Direct Share to Chat Button (Now Second)
+                            AnimatedPressable(
+                              scaleFactor: 0.88,
+                              onTap: () {
+                                DirectMediaShareSheet.showForLink(
+                                  context,
+                                  link,
+                                );
+                              },
+                              child: Container(
+                                width: 32,
+                                height: 32,
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.65),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: const Color(
+                                      0xFF38BDF8,
+                                    ).withValues(alpha: 0.75),
+                                    width: 1.0,
+                                  ),
+                                  boxShadow: [
                                     BoxShadow(
+                                      color: const Color(
+                                        0xFF38BDF8,
+                                      ).withValues(alpha: 0.28),
+                                      blurRadius: 6,
+                                      offset: const Offset(0, 1.5),
+                                    ),
+                                    const BoxShadow(
                                       color: Colors.black45,
-                                      blurRadius: 5,
+                                      blurRadius: 4,
                                       offset: Offset(0, 1.5),
                                     ),
                                   ],
                                 ),
-                                child: Icon(
-                                  isBookmarked
-                                      ? Icons.bookmark_rounded
-                                      : Icons.bookmark_outline_rounded,
-                                  color: Colors.white,
-                                  size: 14,
+                                child: const Center(
+                                  child: Icon(
+                                    Icons.share_rounded,
+                                    color: Color(0xFF38BDF8),
+                                    size: 15.5,
+                                  ),
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 5),
+                            const SizedBox(width: 6),
                             Theme(
                               data: Theme.of(
                                 context,
@@ -768,12 +801,12 @@ class _LinkCardState extends State<LinkCard> {
                               child: PopupMenuButton<String>(
                                 padding: EdgeInsets.zero,
                                 constraints: const BoxConstraints(
-                                  minWidth: 28,
-                                  minHeight: 28,
+                                  minWidth: 32,
+                                  minHeight: 32,
                                 ),
-                                offset: const Offset(0, 32),
+                                offset: const Offset(0, 36),
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
+                                  borderRadius: BorderRadius.circular(14),
                                   side: BorderSide(
                                     color: AppColors.glassBorder,
                                     width: 1.1,
@@ -791,13 +824,11 @@ class _LinkCardState extends State<LinkCard> {
                                             link.extractedMp4Url!.isNotEmpty)
                                         ? link.extractedMp4Url!
                                         : link.originalUrl;
-                                    Navigator.push(
+                                    AppRouter.push(
                                       context,
-                                      MaterialPageRoute(
-                                        builder: (_) => WatchPartyLobbyScreen(
-                                          prefillUrl: playable,
-                                          prefillTitle: link.title,
-                                        ),
+                                      WatchPartyLobbyScreen(
+                                        prefillUrl: playable,
+                                        prefillTitle: link.title,
                                       ),
                                     );
                                   } else if (value == 'toggle_demo' &&
@@ -1043,27 +1074,29 @@ class _LinkCardState extends State<LinkCard> {
                                         ),
                                     ],
                                 child: Container(
-                                  width: 28,
-                                  height: 28,
+                                  width: 32,
+                                  height: 32,
                                   decoration: BoxDecoration(
                                     color: Colors.black.withValues(alpha: 0.65),
                                     shape: BoxShape.circle,
                                     border: Border.all(
-                                      color: Colors.white.withValues(alpha: 0.22),
-                                      width: 0.9,
+                                      color: Colors.white.withValues(alpha: 0.3),
+                                      width: 1.0,
                                     ),
                                     boxShadow: const [
                                       BoxShadow(
-                                        color: Colors.black38,
+                                        color: Colors.black45,
                                         blurRadius: 4,
                                         offset: Offset(0, 1.5),
                                       ),
                                     ],
                                   ),
-                                  child: const Icon(
-                                    Icons.more_vert_rounded,
-                                    color: Colors.white,
-                                    size: 15,
+                                  child: const Center(
+                                    child: Icon(
+                                      Icons.more_vert_rounded,
+                                      color: Colors.white,
+                                      size: 16.5,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -1384,20 +1417,57 @@ class _LinkCardState extends State<LinkCard> {
                                 letterSpacing: -0.1,
                               ),
                             ),
-                            const SizedBox(height: 3.5),
-                            Text(
-                              domainHost.isNotEmpty
-                                  ? "$domainHost • $cardDate"
-                                  : (link.userName.isNotEmpty
-                                        ? "${link.userName} • $cardDate"
-                                        : cardDate),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: AppColors.textSecondary,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w400,
-                              ),
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    domainHost.isNotEmpty
+                                        ? "$domainHost • $cardDate"
+                                        : (link.userName.isNotEmpty
+                                              ? "${link.userName} • $cardDate"
+                                              : cardDate),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: AppColors.textSecondary,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w400,
+                                    ),
+                                  ),
+                                ),
+                                if (link.category.isNotEmpty &&
+                                    link.category != 'Other') ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 5.5,
+                                      vertical: 1.5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.surfaceLight.withValues(
+                                        alpha: 0.8,
+                                      ),
+                                      borderRadius: BorderRadius.circular(5),
+                                      border: Border.all(
+                                        color: AppColors.glassBorder.withValues(
+                                          alpha: 0.75,
+                                        ),
+                                        width: 0.7,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      link.category,
+                                      maxLines: 1,
+                                      style: TextStyle(
+                                        color: AppColors.textSecondary,
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
                           ],
                         ),
@@ -1476,8 +1546,10 @@ class _LinkCardState extends State<LinkCard> {
         scale: _isHovered ? 1.015 : 1.0,
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
-        child: GestureDetector(
+        child: AnimatedPressable(
+          scaleFactor: 0.97,
           onTap: () => _openPlayer(context),
+          borderRadius: BorderRadius.circular(16),
           child: cardContent,
         ),
       ),

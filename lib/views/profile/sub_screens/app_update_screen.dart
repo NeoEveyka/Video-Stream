@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../providers/update_provider.dart';
 import '../../../utils/constants.dart';
+import '../../../widgets/cnevoz_brand_header.dart';
 
 class AppUpdateScreen extends StatefulWidget {
   final bool autoTriggerCheck;
@@ -250,18 +251,7 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with SingleTickerProv
                 child: child,
               );
             },
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(11),
-              child: Image.asset(
-                'assets/images/app_logo.png',
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) => const Icon(
-                  Icons.system_update_alt_rounded,
-                  color: Colors.white,
-                  size: 22,
-                ),
-              ),
-            ),
+            child: const CnevozLogoIcon(size: 38, useBadge: true),
           ),
           const SizedBox(width: 10),
 

@@ -27,7 +27,7 @@ type StreamProxy struct {
 
 func NewStreamProxy() *StreamProxy {
 	return &StreamProxy{
-		client: httpx.DefaultClient,
+		client: httpx.StreamingClient,
 	}
 }
 
@@ -239,21 +239,43 @@ func (p *StreamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if upstreamResp.StatusCode == http.StatusOK || upstreamResp.StatusCode == http.StatusPartialContent {
+		if w.Header().Get("Cache-Control") == "" {
+			w.Header().Set("Cache-Control", "public, max-age=86400, stale-while-revalidate=3600")
+		}
+	}
+
 	if cl := upstreamResp.Header.Get("Content-Length"); cl != "" {
 		w.Header().Set("Content-Length", cl)
 	}
 
 	w.WriteHeader(upstreamResp.StatusCode)
 
-	// Flush headers immediately so client players (ExoPlayer / AVPlayer) start decoding before entire stream downloads
-	if flusher, ok := w.(http.Flusher); ok {
+	// Flush headers immediately so client players (ExoPlayer / AVPlayer / MediaKit) start decoding before entire stream downloads
+	var flusher http.Flusher
+	if f, ok := w.(http.Flusher); ok {
+		flusher = f
 		flusher.Flush()
 	}
 
 	if method != "HEAD" {
 		bufPtr := httpx.LargeBufferPool.Get().(*[]byte)
 		defer httpx.LargeBufferPool.Put(bufPtr)
-		_, _ = io.CopyBuffer(w, upstreamResp.Body, *bufPtr)
+
+		// Low-latency initial burst: read first 32KB and flush immediately so player demuxer starts decoding instantly
+		firstChunkSize := 32 * 1024
+		firstBuf := (*bufPtr)[:firstChunkSize]
+		n, readErr := io.ReadFull(upstreamResp.Body, firstBuf)
+		if n > 0 {
+			_, _ = w.Write(firstBuf[:n])
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+		if readErr == nil || readErr == io.ErrUnexpectedEOF {
+			_, _ = io.CopyBuffer(w, upstreamResp.Body, *bufPtr)
+		}
 	}
 }
 

@@ -10,6 +10,7 @@ enum DirectMessageType {
   linkShare,
   connectionRequest,
   connectionAccepted,
+  systemNotice,
 }
 
 enum MessageDeliveryStatus {
@@ -79,11 +80,14 @@ class DirectChatMessageModel {
     this.extraData,
   });
 
-  /// Check if the 7-day cloud link has expired
-  bool get isCloudExpired {
+  /// Check if disappearing message or cloud media timer has expired
+  bool get isExpired {
     if (expiresAt == null) return false;
     return DateTime.now().isAfter(expiresAt!);
   }
+
+  /// Check if the 7-day cloud link has expired
+  bool get isCloudExpired => isExpired;
 
   /// Has valid offline local file on phone
   bool get hasLocalFile => localFilePath != null && localFilePath!.isNotEmpty;
@@ -196,6 +200,10 @@ class DirectChatMessageModel {
         case 'connectionAccepted':
         case 'connection_accepted':
           return DirectMessageType.connectionAccepted;
+        case 'systemNotice':
+        case 'system_notice':
+        case 'system':
+          return DirectMessageType.systemNotice;
         default:
           return DirectMessageType.text;
       }

@@ -141,6 +141,7 @@ class _GaiaFlixDetailScreenState extends State<GaiaFlixDetailScreen> {
           VideoPlayerScreen.route(
             link: link,
             initialQualities: initialQualities,
+            isTempPlayback: true,
           ),
         );
       } else {

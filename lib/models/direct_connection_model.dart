@@ -204,21 +204,21 @@ class DirectConnectionModel {
 
   String getFormattedLastSeen(String myId) {
     if (isOtherUserOnline(myId)) {
-      return "online";
+      return "Online";
     }
     final dt = getOtherUserLastSeen(myId);
-    if (dt == null) return "offline";
+    if (dt == null) return "Offline";
 
     final now = DateTime.now();
     final difference = now.difference(dt);
 
-    if (difference.isNegative || difference.inSeconds < 60) {
-      return "last seen just now";
+    if (difference.isNegative || difference.inSeconds < 45) {
+      return "Last seen just now";
     }
 
     if (difference.inMinutes < 60) {
       final mins = difference.inMinutes;
-      return "last seen $mins min${mins > 1 ? 's' : ''} ago";
+      return "Last seen $mins min${mins > 1 ? 's' : ''} ago";
     }
 
     final isToday = dt.year == now.year && dt.month == now.month && dt.day == now.day;
@@ -226,7 +226,7 @@ class DirectConnectionModel {
       final hour = dt.hour > 12 ? dt.hour - 12 : (dt.hour == 0 ? 12 : dt.hour);
       final minute = dt.minute.toString().padLeft(2, '0');
       final ampm = dt.hour >= 12 ? "PM" : "AM";
-      return "last seen today at $hour:$minute $ampm";
+      return "Last seen today at $hour:$minute $ampm";
     }
 
     final yesterday = now.subtract(const Duration(days: 1));
@@ -235,7 +235,7 @@ class DirectConnectionModel {
       final hour = dt.hour > 12 ? dt.hour - 12 : (dt.hour == 0 ? 12 : dt.hour);
       final minute = dt.minute.toString().padLeft(2, '0');
       final ampm = dt.hour >= 12 ? "PM" : "AM";
-      return "last seen yesterday at $hour:$minute $ampm";
+      return "Last seen yesterday at $hour:$minute $ampm";
     }
 
     const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -245,10 +245,10 @@ class DirectConnectionModel {
     final ampm = dt.hour >= 12 ? "PM" : "AM";
 
     if (dt.year == now.year) {
-      return "last seen ${dt.day} $monthName at $hour:$minute $ampm";
+      return "Last seen ${dt.day} $monthName at $hour:$minute $ampm";
     }
 
-    return "last seen ${dt.day} $monthName ${dt.year} at $hour:$minute $ampm";
+    return "Last seen ${dt.day} $monthName ${dt.year} at $hour:$minute $ampm";
   }
 
   DirectConnectionModel copyWithUserTyping({
@@ -269,13 +269,17 @@ class DirectConnectionModel {
     DateTime? lastSeen,
   }) {
     if (userId == user1Id) {
-      final updatedLastSeen = isOnline ? null : (lastSeen ?? (user1Online ? DateTime.now() : (user1LastSeen ?? DateTime.now())));
+      final updatedLastSeen = isOnline
+          ? (user1LastSeen ?? DateTime.now())
+          : (lastSeen ?? (user1Online ? null : user1LastSeen));
       return copyWith(
         user1Online: isOnline,
         user1LastSeen: updatedLastSeen,
       );
     } else if (userId == user2Id) {
-      final updatedLastSeen = isOnline ? null : (lastSeen ?? (user2Online ? DateTime.now() : (user2LastSeen ?? DateTime.now())));
+      final updatedLastSeen = isOnline
+          ? (user2LastSeen ?? DateTime.now())
+          : (lastSeen ?? (user2Online ? null : user2LastSeen));
       return copyWith(
         user2Online: isOnline,
         user2LastSeen: updatedLastSeen,

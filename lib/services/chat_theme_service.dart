@@ -93,9 +93,9 @@ class ChatThemeService extends ChangeNotifier {
   String _currentThemeId = 'cnevoz_light';
   bool _hasCustomUserSelection = false;
   bool _isDoodleEnabled = true;
-  double _doodleOpacity = 0.025;
+  double _doodleOpacity = 0.08;
   String? _customImagePath;
-  double _wallpaperDim = 0.35; // Default 35% dimming
+  double _wallpaperDim = 0.18; // Default 18% dimming for crisp, visible details
 
   String get currentThemeId => _currentThemeId;
   bool get isDoodleEnabled => _isDoodleEnabled;
@@ -428,8 +428,10 @@ class ChatThemeService extends ChangeNotifier {
         _currentThemeId = isDarkMode ? 'cnevoz_dark' : 'cnevoz_light';
       }
       _isDoodleEnabled = sp.getBool(_prefDoodleKey) ?? true;
-      _doodleOpacity = sp.getDouble(_prefDoodleOpacityKey) ?? 0.025;
-      _wallpaperDim = sp.getDouble(_prefWallpaperDimKey) ?? 0.35;
+      final savedDoodleOp = sp.getDouble(_prefDoodleOpacityKey);
+      _doodleOpacity = (savedDoodleOp == null || savedDoodleOp < 0.04) ? 0.08 : savedDoodleOp;
+      final savedDim = sp.getDouble(_prefWallpaperDimKey);
+      _wallpaperDim = (savedDim == null || savedDim == 0.35) ? 0.18 : savedDim;
       final savedPath = sp.getString(_prefCustomImageKey);
       if (savedPath != null && savedPath.isNotEmpty && File(savedPath).existsSync()) {
         _customImagePath = savedPath;

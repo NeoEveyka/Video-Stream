@@ -26,7 +26,12 @@ import '../models/framextv_model.dart';
 /// Central Core Service for Dynamic Community Plugins & Extensible Git Repositories
 class PluginService {
   static final PluginService instance = PluginService._internal();
-  PluginService._internal();
+  PluginService._internal() {
+    _installedPlugins.addAll([
+      hdhub4uOfficialPlugin.copyWith(isInstalled: true, isEnabled: true),
+      framextvOfficialPlugin.copyWith(isInstalled: true, isEnabled: true),
+    ]);
+  }
 
   static const String officialRepoUrl =
       'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/repo.json';
@@ -47,7 +52,16 @@ class PluginService {
   final List<PluginModel> _adminCustomPlugins = [];
   bool _isInitialized = false;
 
-  List<PluginModel> get installedPlugins => List.unmodifiable(_installedPlugins);
+  List<PluginModel> get installedPlugins {
+    final list = List<PluginModel>.from(_installedPlugins);
+    if (!list.any((p) => p.id == 'in.stream.hdhub4u' || p.isHdhub)) {
+      list.insert(0, hdhub4uOfficialPlugin.copyWith(isInstalled: true, isEnabled: true));
+    }
+    if (!list.any((p) => p.id == 'in.stream.framextv' || p.isFrameXTV)) {
+      list.insert(1.clamp(0, list.length), framextvOfficialPlugin.copyWith(isInstalled: true, isEnabled: true));
+    }
+    return List.unmodifiable(list);
+  }
   List<PluginRepositoryModel> get loadedRepositories => List.unmodifiable(_loadedRepositories);
   List<String> get repositoryUrls => List.unmodifiable(_repositoryUrls);
   Set<String> get verifiedPluginIds => Set.unmodifiable(_verifiedPluginIds);
@@ -381,7 +395,7 @@ class PluginService {
       'framextv.tech',
     ],
     isEnabled: true,
-    isInstalled: false,
+    isInstalled: true,
     isVerified: true,
     isFeatured: true,
     config: {
@@ -652,6 +666,17 @@ class PluginService {
       );
     }
 
+    // Ensure official HDHub4u plugin is always present in catalog/store
+    if (!map.containsKey('in.stream.hdhub4u')) {
+      final installedIndex = _installedPlugins.indexWhere((ip) => ip.id == 'in.stream.hdhub4u' || ip.isHdhub);
+      final isInst = installedIndex != -1;
+      final installed = isInst ? _installedPlugins[installedIndex] : null;
+      map['in.stream.hdhub4u'] = hdhub4uOfficialPlugin.copyWith(
+        isInstalled: isInst,
+        isEnabled: installed?.isEnabled ?? true,
+      );
+    }
+
     // Merge any Admin Custom Plugins deployed via Cloudflare D1
     for (final acp in _adminCustomPlugins) {
       if (!map.containsKey(acp.id)) {
@@ -743,6 +768,11 @@ class PluginService {
   }
 
   Future<void> uninstallPlugin(String pluginId) async {
+    // Prevent uninstallation of core default plugins (HDHub4u & FrameXTV)
+    if (pluginId == 'in.stream.hdhub4u' || pluginId == 'in.stream.framextv') {
+      debugPrint("Core default plugin $pluginId cannot be uninstalled");
+      return;
+    }
     _installedPlugins.removeWhere((p) => p.id == pluginId);
     await _saveInstalledPlugins();
   }
@@ -1778,7 +1808,7 @@ class PluginService {
     if (context.mounted) {
       Navigator.push(
         context,
-        VideoPlayerScreen.route(link: link),
+        VideoPlayerScreen.route(link: link, isTempPlayback: true),
       );
     }
   }

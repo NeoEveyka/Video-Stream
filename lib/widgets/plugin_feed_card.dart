@@ -11,7 +11,9 @@ import '../models/study_models.dart';
 import '../providers/auth_provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/plugin_service.dart';
+import '../utils/app_router.dart';
 import '../utils/constants.dart';
+import 'animated_pressable.dart';
 import '../services/domain_resolver_service.dart';
 import '../utils/responsive_util.dart';
 import 'fast_network_image.dart';
@@ -128,8 +130,15 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
         }
       }
       if (fxItem == null) {
-        final tmdbId = int.tryParse(item.id.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
-        final isTv = item.category.toLowerCase().contains('series') || item.category.toLowerCase().contains('tv');
+        final idMatch = RegExp(r'framextv_(\d+)').firstMatch(item.id);
+        final urlMatch = RegExp(r'/(?:movie|tv)/(\d+)').firstMatch(item.originalUrl);
+        final tmdbId = (idMatch != null ? int.tryParse(idMatch.group(1)!) : null) ??
+            (urlMatch != null ? int.tryParse(urlMatch.group(1)!) : null) ??
+            int.tryParse(item.id.split('_').where((part) => int.tryParse(part) != null).firstOrNull ?? '') ??
+            0;
+        final isTv = item.category.toLowerCase().contains('series') ||
+            item.category.toLowerCase().contains('tv') ||
+            item.originalUrl.contains('/tv/');
         fxItem = FrameXTVItem(
           id: tmdbId,
           title: item.title,
@@ -138,11 +147,9 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
           overview: item.description,
         );
       }
-      Navigator.push(
+      AppRouter.push(
         context,
-        MaterialPageRoute(
-          builder: (_) => FrameXTVDetailScreen(item: fxItem!),
-        ),
+        FrameXTVDetailScreen(item: fxItem),
       );
       return;
     }
@@ -165,17 +172,15 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
 
     // 2. VegaMovies -> Detail Screen
     if (pId.contains('vegamovie')) {
-      Navigator.push(
+      AppRouter.push(
         context,
-        MaterialPageRoute(
-          builder: (_) => VegaMovieDetailScreen(
-            movie: VegaMovieItem(
-              id: item.id,
-              title: item.title,
-              url: item.originalUrl,
-              posterUrl: item.thumbnailUrl,
-              category: item.category,
-            ),
+        VegaMovieDetailScreen(
+          movie: VegaMovieItem(
+            id: item.id,
+            title: item.title,
+            url: item.originalUrl,
+            posterUrl: item.thumbnailUrl,
+            category: item.category,
           ),
         ),
       );
@@ -185,20 +190,18 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
     // 3. GaiaFlix -> Detail Screen
     if (pId.contains('gaiaflix')) {
       final rawId = int.tryParse(item.id.replaceFirst('gaia_', '')) ?? 0;
-      Navigator.push(
+      AppRouter.push(
         context,
-        MaterialPageRoute(
-          builder: (_) => GaiaFlixDetailScreen(
-            item: GaiaFlixItem(
-              id: rawId,
-              title: item.title,
-              posterPath: item.thumbnailUrl,
-              mediaType:
-                  (item.category.toLowerCase().contains('series') ||
-                      item.category.toLowerCase().contains('tv'))
-                  ? 'tv'
-                  : 'movie',
-            ),
+        GaiaFlixDetailScreen(
+          item: GaiaFlixItem(
+            id: rawId,
+            title: item.title,
+            posterPath: item.thumbnailUrl,
+            mediaType:
+                (item.category.toLowerCase().contains('series') ||
+                    item.category.toLowerCase().contains('tv'))
+                ? 'tv'
+                : 'movie',
           ),
         ),
       );
@@ -207,14 +210,12 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
 
     // 4. HotPic -> Album Detail Screen
     if (pId.contains('hotpic')) {
-      Navigator.push(
+      AppRouter.push(
         context,
-        MaterialPageRoute(
-          builder: (_) => HotPicAlbumDetailScreen(
-            albumUrlOrId: item.originalUrl,
-            initialTitle: item.title,
-            initialCoverUrl: item.thumbnailUrl,
-          ),
+        HotPicAlbumDetailScreen(
+          albumUrlOrId: item.originalUrl,
+          initialTitle: item.title,
+          initialCoverUrl: item.thumbnailUrl,
         ),
       );
       return;
@@ -231,9 +232,9 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
         directStreamUrl: item.streamUrl ?? '',
         categories: item.category.isNotEmpty ? [item.category] : const [],
       );
-      Navigator.push(
+      AppRouter.push(
         context,
-        MaterialPageRoute(builder: (_) => KamaBabaDetailScreen(video: kbVideo)),
+        KamaBabaDetailScreen(video: kbVideo),
       );
       return;
     }
@@ -244,14 +245,14 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
         final batch = StudyBatch.fromJson(
           Map<String, dynamic>.from(item.extra['batch']),
         );
-        Navigator.push(
+        AppRouter.push(
           context,
-          MaterialPageRoute(builder: (_) => BatchDetailScreen(batch: batch)),
+          BatchDetailScreen(batch: batch),
         );
       } else {
-        Navigator.push(
+        AppRouter.push(
           context,
-          MaterialPageRoute(builder: (_) => const StudyHomeScreen()),
+          const StudyHomeScreen(),
         );
       }
       return;
@@ -318,8 +319,10 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
       onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(
+      child: AnimatedPressable(
+        scaleFactor: 0.97,
         onTap: () => _handleTap(context),
+        borderRadius: BorderRadius.circular(16),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           margin: EdgeInsets.only(bottom: inGrid ? 0 : 16),
@@ -470,47 +473,76 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
 
         // 2. Card Details
         Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
+          padding: const EdgeInsets.fromLTRB(12, 11, 12, 10),
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          item.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: AppColors.textPrimary,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            height: 1.3,
-                          ),
-                        ),
-                        if (item.description.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            item.description,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: AppColors.textSecondary,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
+              // Left: Plugin Source Avatar Circle
+              Container(
+                width: 36,
+                height: 36,
+                margin: const EdgeInsets.only(right: 11, top: 1),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.16),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: accent.withValues(alpha: 0.65),
+                    width: 1.2,
                   ),
-                  const SizedBox(width: 8),
-                  _buildQuickActionButtons(context, accent),
-                ],
+                  boxShadow: [
+                    BoxShadow(
+                      color: accent.withValues(alpha: 0.22),
+                      blurRadius: 4,
+                      offset: const Offset(0, 1.5),
+                    ),
+                  ],
+                ),
+                child: Center(
+                  child: Icon(
+                    _pluginIcon,
+                    color: accent,
+                    size: 18,
+                  ),
+                ),
               ),
+
+              // Center: Item Title + Subtitle Metadata (Plugin Name • Category/Description)
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        height: 1.25,
+                        letterSpacing: -0.1,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      item.description.isNotEmpty
+                          ? "$_pluginDisplayName • ${item.description}"
+                          : (item.category.isNotEmpty
+                                ? "$_pluginDisplayName • ${item.category}"
+                                : _pluginDisplayName),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w400,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              _buildQuickActionButtons(context, accent),
             ],
           ),
         ),
@@ -782,86 +814,80 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // 1. Direct Share to Chat Button
+        // 1. Save / Bookmark to Library Button (Now First)
         Tooltip(
-          message: "Share to Chat",
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () => _handleShareToChat(context),
-              borderRadius: BorderRadius.circular(20),
-              child: Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceLight.withValues(alpha: 0.75),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: AppColors.glassBorder.withValues(alpha: 0.85),
-                    width: 0.9,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.2),
-                      blurRadius: 4,
-                      offset: const Offset(0, 1),
-                    ),
-                  ],
+          message: "Save to Library",
+          child: AnimatedPressable(
+            scaleFactor: 0.88,
+            onTap: () => _handleSaveToLibrary(context),
+            child: Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: 0.16),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: accent.withValues(alpha: 0.6),
+                  width: 1.0,
                 ),
-                child: Center(
-                  child: Icon(
-                    Icons.send_rounded,
-                    size: 14.5,
-                    color: AppColors.primaryLight,
+                boxShadow: [
+                  BoxShadow(
+                    color: accent.withValues(alpha: 0.28),
+                    blurRadius: 6,
+                    offset: const Offset(0, 1.5),
                   ),
-                ),
+                ],
+              ),
+              child: Center(
+                child: _isSaving
+                    ? SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          valueColor: AlwaysStoppedAnimation<Color>(accent),
+                        ),
+                      )
+                    : Icon(
+                        Icons.bookmark_add_rounded,
+                        size: 16.5,
+                        color: accent,
+                      ),
               ),
             ),
           ),
         ),
         const SizedBox(width: 8),
 
-        // 2. Save / Bookmark to Library Button
+        // 2. Direct Share to Chat Button (Now Second)
         Tooltip(
-          message: "Save to Library",
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () => _handleSaveToLibrary(context),
-              borderRadius: BorderRadius.circular(20),
-              child: Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.14),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: accent.withValues(alpha: 0.42),
-                    width: 0.9,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: accent.withValues(alpha: 0.22),
-                      blurRadius: 4,
-                      offset: const Offset(0, 1),
-                    ),
-                  ],
+          message: "Share to Chat",
+          child: AnimatedPressable(
+            scaleFactor: 0.88,
+            onTap: () => _handleShareToChat(context),
+            child: Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: const Color(0xFF38BDF8).withValues(alpha: 0.14),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: const Color(0xFF38BDF8).withValues(alpha: 0.65),
+                  width: 1.0,
                 ),
-                child: Center(
-                  child: _isSaving
-                      ? SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor: AlwaysStoppedAnimation<Color>(accent),
-                          ),
-                        )
-                      : Icon(
-                          Icons.bookmark_add_rounded,
-                          size: 16,
-                          color: accent,
-                        ),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF38BDF8).withValues(alpha: 0.25),
+                    blurRadius: 6,
+                    offset: const Offset(0, 1.5),
+                  ),
+                ],
+              ),
+              child: const Center(
+                child: Icon(
+                  Icons.share_rounded,
+                  size: 15,
+                  color: Color(0xFF38BDF8),
                 ),
               ),
             ),

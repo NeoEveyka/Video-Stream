@@ -228,6 +228,7 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
           link: link,
           playlist: playlist.isNotEmpty ? playlist : null,
           playlistIndex: currentIndex >= 0 ? currentIndex : 0,
+          isTempPlayback: true,
         ),
       );
       return;

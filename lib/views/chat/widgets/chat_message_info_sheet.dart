@@ -369,7 +369,7 @@ class ChatMessageInfoSheet extends StatelessWidget {
           ),
           const SizedBox(height: 16),
 
-          // 1. Read / Seen Status Row
+          // 1. Read / Seen Status Row (Double Green Tick)
           _buildStatusRow(
             theme: theme,
             title: "Read / Seen",
@@ -377,10 +377,10 @@ class ChatMessageInfoSheet extends StatelessWidget {
                 ? dateFormat.format(readTime)
                 : "Not read yet (Waiting for recipient)",
             icon: Icons.done_all_rounded,
-            iconColor: isRead ? const Color(0xFFFF8A00) : (theme.isLight ? Colors.black26 : Colors.white24),
+            iconColor: isRead ? const Color(0xFF25D366) : (theme.isLight ? Colors.black26 : Colors.white24),
             isActive: isRead,
             badgeText: isRead ? "SEEN" : "PENDING",
-            badgeColor: isRead ? const Color(0xFFFF8A00) : Colors.grey,
+            badgeColor: isRead ? const Color(0xFF25D366) : Colors.grey,
           ),
 
           Padding(
@@ -389,12 +389,12 @@ class ChatMessageInfoSheet extends StatelessWidget {
               width: 2,
               height: 20,
               color: isRead
-                  ? const Color(0xFFFF8A00).withValues(alpha: 0.5)
+                  ? const Color(0xFF25D366).withValues(alpha: 0.5)
                   : (theme.isLight ? Colors.black12 : Colors.white12),
             ),
           ),
 
-          // 2. Delivered Status Row
+          // 2. Delivered Status Row (Double Grey Tick)
           _buildStatusRow(
             theme: theme,
             title: "Delivered",
@@ -403,11 +403,11 @@ class ChatMessageInfoSheet extends StatelessWidget {
                 : "Delivering to recipient device...",
             icon: Icons.done_all_rounded,
             iconColor: isDelivered
-                ? (theme.isLight ? const Color(0xFF0284C7) : const Color(0xFF38BDF8))
+                ? (theme.isLight ? const Color(0xFF6B7280) : const Color(0xFF9CA3AF))
                 : (theme.isLight ? Colors.black26 : Colors.white24),
             isActive: isDelivered,
             badgeText: isDelivered ? "DELIVERED" : "QUEUED",
-            badgeColor: isDelivered ? const Color(0xFF0284C7) : Colors.grey,
+            badgeColor: isDelivered ? const Color(0xFF6B7280) : Colors.grey,
           ),
 
           Padding(
@@ -416,21 +416,21 @@ class ChatMessageInfoSheet extends StatelessWidget {
               width: 2,
               height: 20,
               color: isDelivered
-                  ? const Color(0xFF0284C7).withValues(alpha: 0.5)
+                  ? const Color(0xFF6B7280).withValues(alpha: 0.5)
                   : (theme.isLight ? Colors.black12 : Colors.white12),
             ),
           ),
 
-          // 3. Sent Status Row
+          // 3. Sent Status Row (Single Tick)
           _buildStatusRow(
             theme: theme,
             title: "Sent",
             subtitle: dateFormat.format(sentTime),
             icon: Icons.check_rounded,
-            iconColor: const Color(0xFF10B981),
+            iconColor: const Color(0xFF6B7280),
             isActive: true,
             badgeText: "SENT",
-            badgeColor: const Color(0xFF10B981),
+            badgeColor: const Color(0xFF6B7280),
           ),
         ],
       ),

@@ -52,16 +52,8 @@ class LocalDbCacheService {
                   Map<String, dynamic>.from(item),
                   item['id']?.toString() ?? '',
                 ))
+            .where((l) => !LinkModel.isTempId(l.id) && (key != 'public' || l.isPublic))
             .toList();
-        if (key == 'public') {
-          list = list.where((l) =>
-              l.isPublic &&
-              !l.id.startsWith('url_play_') &&
-              !l.id.startsWith('temp_') &&
-              !l.id.startsWith('hist_') &&
-              !l.id.startsWith('auto_play_') &&
-              !l.id.startsWith('search_play_')).toList();
-        }
         _memoryLinksCache[key] = list;
         return list;
       }
@@ -72,15 +64,9 @@ class LocalDbCacheService {
   }
 
   Future<void> saveLinks(String key, List<LinkModel> links) async {
-    final toSave = (key == 'public')
-        ? links.where((l) =>
-            l.isPublic &&
-            !l.id.startsWith('url_play_') &&
-            !l.id.startsWith('temp_') &&
-            !l.id.startsWith('hist_') &&
-            !l.id.startsWith('auto_play_') &&
-            !l.id.startsWith('search_play_')).toList()
-        : links;
+    final toSave = links
+        .where((l) => !LinkModel.isTempId(l.id) && (key != 'public' || l.isPublic))
+        .toList();
     _memoryLinksCache[key] = toSave;
     try {
       final dir = await _getCacheDirectory();

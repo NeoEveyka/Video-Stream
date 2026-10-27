@@ -174,7 +174,7 @@ class _ChatInlineVideoPlayerState extends State<ChatInlineVideoPlayer> {
       extractedMp4Url: playablePath,
       createdAt: DateTime.now(),
     );
-    Navigator.of(context).push(VideoPlayerScreen.route(link: tempLink));
+    Navigator.of(context).push(VideoPlayerScreen.route(link: tempLink, isTempPlayback: true));
   }
 
   @override

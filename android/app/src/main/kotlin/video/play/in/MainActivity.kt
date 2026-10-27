@@ -68,6 +68,21 @@ class MainActivity : FlutterFragmentActivity() {
         methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
         pipChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PIP_CHANNEL)
 
+        val iconChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "video.play.in.link_saver/app_icon")
+        iconChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "setAppIcon" -> {
+                    val iconName = call.argument<String>("iconName")
+                    val success = setDynamicAppIcon(iconName)
+                    result.success(success)
+                }
+                "getCurrentIcon" -> {
+                    result.success(getCurrentDynamicAppIcon())
+                }
+                else -> result.notImplemented()
+            }
+        }
+
         try {
             val filter = IntentFilter(ACTION_PIP_CONTROL)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -775,5 +790,50 @@ class MainActivity : FlutterFragmentActivity() {
             }
         } catch (_: Exception) {}
         return result
+    }
+
+    private val iconAliases = mapOf(
+        "default" to "video.play.in.MainActivityDefault",
+        "bronze"  to "video.play.in.MainActivityBronze",
+        "sky"     to "video.play.in.MainActivitySky",
+        "green"   to "video.play.in.MainActivityGreen",
+        "violet"  to "video.play.in.MainActivityViolet",
+        "gold"    to "video.play.in.MainActivityGold"
+    )
+
+    private fun setDynamicAppIcon(targetKey: String?): Boolean {
+        val targetAlias = iconAliases[targetKey] ?: iconAliases["default"] ?: return false
+        val pm = applicationContext.packageManager
+
+        for ((_, alias) in iconAliases) {
+            val component = android.content.ComponentName(packageName, alias)
+            val newState = if (alias == targetAlias) {
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } else {
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            }
+            try {
+                pm.setComponentEnabledSetting(
+                    component,
+                    newState,
+                    PackageManager.DONT_KILL_APP
+                )
+            } catch (_: Exception) {}
+        }
+        return true
+    }
+
+    private fun getCurrentDynamicAppIcon(): String {
+        val pm = applicationContext.packageManager
+        for ((key, alias) in iconAliases) {
+            val component = android.content.ComponentName(packageName, alias)
+            try {
+                val state = pm.getComponentEnabledSetting(component)
+                if (state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+                    return key
+                }
+            } catch (_: Exception) {}
+        }
+        return "default"
     }
 }

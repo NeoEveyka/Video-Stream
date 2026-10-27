@@ -16,6 +16,7 @@ import '../../player/video_player_screen.dart';
 import '../widgets/chat_media_viewer_dialog.dart';
 import '../widgets/chat_qr_connect_sheet.dart';
 import '../widgets/chat_theme_picker_sheet.dart';
+import '../widgets/chat_privacy_settings_sheet.dart';
 import 'direct_call_screen.dart';
 
 class ChatProfileDetailScreen extends StatefulWidget {
@@ -1124,6 +1125,42 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
                     indent: 68,
                   ),
 
+                  // Privacy & Online Status
+                  ListTile(
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                    leading: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF38BDF8).withValues(alpha: 0.12),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.security_rounded,
+                          color: Color(0xFF38BDF8), size: 21),
+                    ),
+                    title: Text(
+                      "Chat Privacy & Status",
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    trailing: Icon(
+                      Icons.chevron_right_rounded,
+                      color: AppColors.textSecondary,
+                      size: 18,
+                    ),
+                    onTap: () => ChatPrivacySettingsSheet.show(context),
+                  ),
+
+                  Divider(
+                    color: AppColors.divider.withValues(alpha: 0.5),
+                    height: 1,
+                    indent: 68,
+                  ),
+
                   // Chat Wallpaper & Themes
                   ListTile(
                     contentPadding:
@@ -1468,8 +1505,9 @@ class _ChatProfileDetailScreenState extends State<ChatProfileDetailScreen>
               Navigator.of(context).push(
                 MaterialPageRoute(
                   builder: (_) => VideoPlayerScreen(
+                    isTempPlayback: true,
                     link: LinkModel(
-                      id: v.id,
+                      id: 'temp_chat_${v.id}',
                       userId: v.senderId,
                       title: v.text.isNotEmpty ? v.text : 'Shared Video',
                       originalUrl: url,

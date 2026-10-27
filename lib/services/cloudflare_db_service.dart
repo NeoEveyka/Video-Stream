@@ -63,16 +63,10 @@ class CloudflareDbService {
     return _linksCache[userId] ?? [];
   }
 
-  static bool _isTempId(String id) {
-    return id.startsWith('url_play_') ||
-        id.startsWith('temp_') ||
-        id.startsWith('hist_') ||
-        id.startsWith('auto_play_') ||
-        id.startsWith('search_play_');
-  }
+  static bool _isTempId(String id) => LinkModel.isTempId(id);
 
   Future<void> addLink(LinkModel link) async {
-    if (_isTempId(link.id)) return;
+    if (LinkModel.isTempId(link.id)) return;
 
     final curList = <LinkModel>[link, ...(_linksCache[link.userId] ?? [])];
     _linksCache[link.userId] = curList;
@@ -109,20 +103,17 @@ class CloudflareDbService {
   }
 
   Future<void> updateLink(LinkModel link) async {
-    if (_isTempId(link.id)) return;
+    if (LinkModel.isTempId(link.id)) return;
 
+    // Update existing user uploaded link only — NEVER insert on update!
     final list = _linksCache[link.userId] ?? [];
     final idx = list.indexWhere((l) => l.id == link.id);
     if (idx != -1) {
       list[idx] = link;
       await _localCache.saveLinks(link.userId, list);
-    } else {
-      list.insert(0, link);
-      _linksCache[link.userId] = list;
-      await _localCache.saveLinks(link.userId, list);
     }
 
-    // Synchronize public cache instantly
+    // Synchronize public cache only if the link already exists in public cache
     final pubList = _linksCache['public'] ?? await _localCache.loadLinks('public');
     final pIdx = pubList.indexWhere((l) => l.id == link.id);
     if (pIdx != -1) {
@@ -131,11 +122,14 @@ class CloudflareDbService {
       } else {
         pubList.removeAt(pIdx);
       }
-    } else if (link.isPublic) {
-      pubList.insert(0, link);
+      _linksCache['public'] = pubList;
+      await _localCache.saveLinks('public', pubList);
     }
-    _linksCache['public'] = pubList;
-    await _localCache.saveLinks('public', pubList);
+
+    // If the link does not exist in user uploaded or public lists, do not sync to backend
+    if (idx == -1 && pIdx == -1) {
+      return;
+    }
 
     final uri = Uri.parse("$_baseUrl/api/links");
     final body = jsonEncode({
@@ -192,42 +186,58 @@ class CloudflareDbService {
   }
 
   Stream<List<LinkModel>> getUploadedLinksStream(String userId) async* {
-    final cached = _linksCache[userId] ?? await _localCache.loadLinks(userId);
+    final cached = (_linksCache[userId] ?? await _localCache.loadLinks(userId))
+        .where((l) => !LinkModel.isTempId(l.id))
+        .toList();
     if (cached.isNotEmpty) {
       _linksCache[userId] = cached;
       yield cached;
     }
-    final fresh = await getLinks(userId);
+    final fresh = (await getLinks(userId))
+        .where((l) => !LinkModel.isTempId(l.id))
+        .toList();
     yield fresh;
   }
 
   Stream<List<LinkModel>> getUserUploadedLinksStream(String userId) async* {
-    final cached = _linksCache[userId] ?? await _localCache.loadLinks(userId);
+    final cached = (_linksCache[userId] ?? await _localCache.loadLinks(userId))
+        .where((l) => !LinkModel.isTempId(l.id))
+        .toList();
     if (cached.isNotEmpty) {
       _linksCache[userId] = cached;
       yield cached;
     }
-    final fresh = await getLinks(userId);
+    final fresh = (await getLinks(userId))
+        .where((l) => !LinkModel.isTempId(l.id))
+        .toList();
     yield fresh;
   }
 
   Stream<List<LinkModel>> getSavedLinksStream(String userId) async* {
-    final cached = _linksCache[userId] ?? await _localCache.loadLinks(userId);
+    final cached = (_linksCache[userId] ?? await _localCache.loadLinks(userId))
+        .where((l) => !LinkModel.isTempId(l.id))
+        .toList();
     if (cached.isNotEmpty) {
       _linksCache[userId] = cached;
       yield cached;
     }
-    final fresh = await getLinks(userId);
+    final fresh = (await getLinks(userId))
+        .where((l) => !LinkModel.isTempId(l.id))
+        .toList();
     yield fresh;
   }
 
   Stream<List<LinkModel>> getUserSavedLinksStream(String userId) async* {
-    final cached = _linksCache[userId] ?? await _localCache.loadLinks(userId);
+    final cached = (_linksCache[userId] ?? await _localCache.loadLinks(userId))
+        .where((l) => !LinkModel.isTempId(l.id))
+        .toList();
     if (cached.isNotEmpty) {
       _linksCache[userId] = cached;
       yield cached;
     }
-    final fresh = await getLinks(userId);
+    final fresh = (await getLinks(userId))
+        .where((l) => !LinkModel.isTempId(l.id))
+        .toList();
     yield fresh;
   }
 
@@ -600,6 +610,31 @@ class CloudflareDbService {
       return res.statusCode >= 200 && res.statusCode < 300;
     } catch (e) {
       debugPrint("CloudflareDbService markMessagesDelivered error: $e");
+      return false;
+    }
+  }
+
+  /// Mark messages as read/seen in Cloudflare D1 (Turns message into double green tick)
+  Future<bool> markMessagesRead(
+    List<String> messageIds, {
+    String? chatId,
+    String? readBy,
+  }) async {
+    if (messageIds.isEmpty && (chatId == null || chatId.isEmpty)) return true;
+    final uri = Uri.parse("$_baseUrl/api/chat/mark-read");
+    try {
+      final res = await http.post(
+        uri,
+        headers: _headers,
+        body: jsonEncode({
+          'messageIds': messageIds,
+          if (chatId != null && chatId.isNotEmpty) 'chatId': chatId,
+          if (readBy != null && readBy.isNotEmpty) 'readBy': readBy,
+        }),
+      ).timeout(const Duration(seconds: 6));
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (e) {
+      debugPrint("CloudflareDbService markMessagesRead error: $e");
       return false;
     }
   }

@@ -15,6 +15,7 @@ import 'framextv/framextv_explorer_screen.dart';
 import 'kamababa/kamababa_explorer_screen.dart';
 import '../study/study_home_screen.dart';
 import '../profile/sub_screens/adult_content_settings_screen.dart';
+import '../hd_movies/hd_movies_screen.dart';
 
 class PluginsScreen extends StatefulWidget {
   const PluginsScreen({super.key});
@@ -1236,14 +1237,41 @@ class _PluginsScreenState extends State<PluginsScreen>
                     constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                     onPressed: () => _showPluginInfoDialog(context, plugin),
                   ),
-                  const SizedBox(width: 8),
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 17),
-                    tooltip: "Uninstall",
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                    onPressed: () => _showUninstallDialog(context, plugin, prov),
-                  ),
+                  if (!plugin.isHdhub && !plugin.isFrameXTV) ...[
+                    const SizedBox(width: 8),
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 17),
+                      tooltip: "Uninstall",
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                      onPressed: () => _showUninstallDialog(context, plugin, prov),
+                    ),
+                  ] else ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF6366F1).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.verified_rounded, size: 11, color: Color(0xFF6366F1)),
+                          SizedBox(width: 3),
+                          Text(
+                            "CORE",
+                            style: TextStyle(
+                              color: Color(0xFF6366F1),
+                              fontSize: 9,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.3,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ],
@@ -1303,6 +1331,14 @@ class _PluginsScreenState extends State<PluginsScreen>
       onTap = () {
         if (!isEnabled) prov.togglePlugin(plugin.id, true);
         Navigator.push(context, MaterialPageRoute(builder: (_) => const GaiaFlixExplorerScreen()));
+      };
+    } else if (plugin.isHdhub) {
+      label = isEnabled ? "Explore HDHub" : "Turn ON & Explore";
+      icon = Icons.movie_filter_rounded;
+      color = const Color(0xFFE50914);
+      onTap = () {
+        if (!isEnabled) prov.togglePlugin(plugin.id, true);
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const HdMoviesScreen()));
       };
     } else if (plugin.isFrameXTV) {
       label = isEnabled ? "Explore FrameX" : "Turn ON & Explore";

@@ -14,6 +14,7 @@ import 'cloudflare_auth_service.dart';
 import 'cloudflare_db_service.dart';
 import 'go_relay_service.dart';
 import 'app_notification_service.dart';
+import 'chat_privacy_service.dart';
 
 /// High-Speed Direct Chat Engine powered strictly by Go Server Relay & Local Phone Storage
 /// 1. Messages are End-to-End Encrypted (E2EE)
@@ -43,6 +44,7 @@ class DirectChatService {
   StreamSubscription? _presenceSub;
   final Map<String, Timer> _typingTimers = {};
   Timer? _outboxTimer;
+  Timer? _disappearingPurgeTimer;
   bool _isSyncingOutbox = false;
   static const String _mainIsolatePortName = 'direct_chat_main_isolate_port';
   ReceivePort? _mainIsolateReceivePort;
@@ -96,6 +98,7 @@ class DirectChatService {
       _isViewingLatestMessages = false;
     }
     if (chatId != null && chatId.isNotEmpty) {
+      unawaited(purgeExpiredMessages(specificChatId: chatId));
       unawaited(syncPendingOutboxMessages(specificChatId: chatId));
       unawaited(syncPendingMessagesFromCloud());
     }
@@ -103,6 +106,7 @@ class DirectChatService {
 
   /// Cleanly resets all in-memory chat and connection state on user logout
   void resetSession() {
+    _disappearingPurgeTimer?.cancel();
     _chatMemoryCache.clear();
     _connectionsCache.clear();
     _activeChatId = null;
@@ -149,6 +153,14 @@ class DirectChatService {
     _initMainIsolatePort();
     _relay.isConnectedNotifier.addListener(_onRelayConnectionChange);
     _startOutboxWorker();
+    _startDisappearingMessagePurgeWorker();
+    ChatPrivacyService.instance.init();
+    ChatPrivacyService.instance.onPrivacyChanged = () {
+      final myUid = _relay.currentUser?.uid ?? '';
+      if (myUid.isNotEmpty) {
+        unawaited(broadcastPresence(myUid, _isAppInForeground));
+      }
+    };
 
     // Listen to real-time incoming messages from Go Server
     _incomingMessagesSub = _relay.chatMessageStream.listen((msg) async {
@@ -225,9 +237,39 @@ class DirectChatService {
               (myUid.isNotEmpty && peerId.isNotEmpty &&
                   c.connectionId == DirectConnectionModel.getCanonicalId(myUid, peerId)));
           if (idx >= 0) {
-            _connectionsCache[idx] = _connectionsCache[idx].copyWith(disappearingTimerHours: timerHours);
+            final conn = _connectionsCache[idx];
+            _connectionsCache[idx] = conn.copyWith(disappearingTimerHours: timerHours);
             await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
             _connectionsStreamController.add(List.of(_connectionsCache));
+
+            // Systematic system notice in chat for receiver
+            final peerName = conn.getOtherUserName(myUid);
+            final durationStr = timerHours == 0
+                ? "off"
+                : (timerHours == 24 ? "24 hours" : (timerHours == 168 ? "7 days" : (timerHours == 2160 ? "90 days" : "$timerHours hours")));
+            final noticeText = timerHours == 0
+                ? "⏱️ $peerName turned off disappearing messages"
+                : "⏱️ $peerName changed disappearing messages timer to $durationStr";
+
+            final sysNotice = DirectChatMessageModel(
+              id: "sys_${DateTime.now().millisecondsSinceEpoch}_${DateTime.now().microsecond}",
+              chatId: conn.connectionId,
+              senderId: peerId,
+              senderName: peerName,
+              receiverId: myUid,
+              text: noticeText,
+              type: DirectMessageType.systemNotice,
+              timestamp: DateTime.now(),
+              status: MessageDeliveryStatus.read,
+            );
+            final currentMsgs = await _getOrLoadMessages(conn.connectionId);
+            currentMsgs.add(sysNotice);
+            _chatMemoryCache[conn.connectionId] = currentMsgs;
+            _getChatController(conn.connectionId).add(List.of(currentMsgs));
+            unawaited(ChatLocalStorageService.cacheMessagesLocally(
+              chatId: conn.connectionId,
+              messages: currentMsgs,
+            ));
           }
         }
         return;
@@ -535,13 +577,15 @@ class DirectChatService {
 
         if (changed) {
           _chatMemoryCache[cId] = messages;
-          // ⚡ 0ms Instant UI update
+          // ⚡ 0ms Instant UI update for open chat screen
           _getChatController(cId).add(List.of(messages));
           // Async background local phone storage write
           unawaited(ChatLocalStorageService.cacheMessagesLocally(
             chatId: cId,
             messages: messages,
           ));
+          // Instant update for chat list screen ticks
+          _connectionsStreamController.add(List.of(_connectionsCache));
         }
       }
     });
@@ -716,6 +760,11 @@ class DirectChatService {
           'readBy': myUid,
           'status': 'read',
         }, targetId: msg.senderId);
+        unawaited(CloudflareDbService.instance.markMessagesRead(
+          [msg.id],
+          chatId: chatId,
+          readBy: myUid,
+        ));
       }
     }
 
@@ -960,7 +1009,8 @@ class DirectChatService {
           .where((m) =>
               m.senderId == myUid &&
               (m.status == MessageDeliveryStatus.sending ||
-                  m.status == MessageDeliveryStatus.sent))
+                  m.status == MessageDeliveryStatus.sent ||
+                  m.status == MessageDeliveryStatus.delivered))
           .map((m) => m.id)
           .where((id) => id.isNotEmpty)
           .toList();
@@ -1360,10 +1410,13 @@ class DirectChatService {
   Future<List<DirectChatMessageModel>> _getOrLoadMessages(
       String chatId) async {
     if (_chatMemoryCache.containsKey(chatId)) {
-      return _chatMemoryCache[chatId]!;
+      final cached = _chatMemoryCache[chatId]!;
+      cached.removeWhere((m) => m.isExpired);
+      return cached;
     }
     final local =
         await ChatLocalStorageService.loadLocalCachedMessages(chatId);
+    local.removeWhere((m) => m.isExpired);
     _chatMemoryCache[chatId] = local;
     return local;
   }
@@ -1374,10 +1427,10 @@ class DirectChatService {
     final current = _chatMemoryCache[chatId] ?? [];
     final map = <String, DirectChatMessageModel>{};
     for (final m in current) {
-      map[m.id] = m;
+      if (!m.isExpired) map[m.id] = m;
     }
     for (final m in local) {
-      map[m.id] = m;
+      if (!m.isExpired) map[m.id] = m;
     }
     final merged = map.values.toList();
     merged.sort((a, b) => a.timestamp.compareTo(b.timestamp));
@@ -1814,6 +1867,19 @@ class DirectChatService {
         // Transmit via Go Server WebSocket Relay
         _relay.sendChatMessage(outgoingWireMsg);
 
+        // Instantly transition local memory message from sending (clock) to sent (check)
+        final curMemoryList = _chatMemoryCache[effectiveChatId];
+        if (curMemoryList != null) {
+          final idx = curMemoryList.indexWhere((m) => m.id == msgId);
+          if (idx >= 0 && curMemoryList[idx].status == MessageDeliveryStatus.sending) {
+            curMemoryList[idx] = curMemoryList[idx].copyWith(status: MessageDeliveryStatus.sent);
+            _getChatController(effectiveChatId).add(List.of(curMemoryList));
+            if (connectionId.isNotEmpty && connectionId != effectiveChatId) {
+              _getChatController(connectionId).add(List.of(curMemoryList));
+            }
+          }
+        }
+
         // ☁️ Persist to Cloudflare D1 Database & Trigger FCM Push Notification
         final cloudMsgPayload = {
           'id': outgoingWireMsg.id,
@@ -1826,6 +1892,7 @@ class DirectChatService {
           'previewText': text,
           'type': outgoingWireMsg.type.name,
           'mediaUrl': outgoingWireMsg.mediaUrl,
+          'expiresAt': outgoingWireMsg.expiresAt?.millisecondsSinceEpoch,
           'mediaDurationSeconds': outgoingWireMsg.mediaDurationSeconds ?? 0,
           'fileSizeBytes': outgoingWireMsg.fileSizeBytes ?? 0,
           'replyToMessageId': outgoingWireMsg.replyToMessageId,
@@ -2328,6 +2395,10 @@ class DirectChatService {
     required bool isTyping,
     bool? isUser1,
   }) async {
+    // Suppress typing indicator if user enabled incognito / hide online status
+    if (ChatPrivacyService.instance.hideOnlineStatus && isTyping) {
+      return;
+    }
     final idx = _connectionsCache.indexWhere((c) => c.connectionId == connectionId);
     String targetId = '';
     if (idx >= 0) {
@@ -2362,10 +2433,14 @@ class DirectChatService {
       targetId = DirectConnectionModel.extractPeerId(connectionId, currentUserId);
     }
     if (targetId.isNotEmpty) {
+      final privacy = ChatPrivacyService.instance;
+      final effectiveIsOnline = isOnline && !privacy.hideOnlineStatus;
+      final effectiveLastSeen = (effectiveIsOnline || privacy.hideLastSeen) ? null : DateTime.now();
+
       _relay.sendPresenceStatus(
         targetId: targetId,
-        isOnline: isOnline,
-        lastSeen: isOnline ? null : DateTime.now(),
+        isOnline: effectiveIsOnline,
+        lastSeen: effectiveLastSeen,
       );
     }
   }
@@ -2391,13 +2466,17 @@ class DirectChatService {
   /// Broadcast online/offline presence to all active friend connections
   Future<void> broadcastPresence(String currentUserId, bool isOnline) async {
     await _ensureConnectionsLoaded();
+    final privacy = ChatPrivacyService.instance;
+    final effectiveIsOnline = isOnline && !privacy.hideOnlineStatus;
+    final effectiveLastSeen = (effectiveIsOnline || privacy.hideLastSeen) ? null : DateTime.now();
+
     for (final conn in _connectionsCache) {
       final otherId = conn.getOtherUserId(currentUserId);
       if (otherId.isNotEmpty) {
         _relay.sendPresenceStatus(
           targetId: otherId,
-          isOnline: isOnline,
-          lastSeen: isOnline ? null : DateTime.now(),
+          isOnline: effectiveIsOnline,
+          lastSeen: effectiveLastSeen,
         );
       }
     }
@@ -2430,8 +2509,10 @@ class DirectChatService {
   Stream<List<DirectChatMessageModel>> streamMessages(
       String connectionId) async* {
     final initial = await _getOrLoadMessages(connectionId);
-    yield List.of(initial);
-    yield* _getChatController(connectionId).stream;
+    yield List.of(initial.where((m) => !m.isExpired));
+    yield* _getChatController(connectionId)
+        .stream
+        .map((list) => list.where((m) => !m.isExpired).toList());
   }
 
   /// Mark Chat as Read: Updates local state, unread counts, and transmits read receipt
@@ -2472,10 +2553,15 @@ class DirectChatService {
     // Mark all incoming messages as read in chat memory & local cache
     final messages = await _getOrLoadMessages(targetConnId);
     bool msgChanged = false;
+    final readIds = <String>[];
     for (int i = 0; i < messages.length; i++) {
       if (messages[i].receiverId == currentUserId &&
           messages[i].status != MessageDeliveryStatus.read) {
-        messages[i] = messages[i].copyWith(status: MessageDeliveryStatus.read);
+        messages[i] = messages[i].copyWith(
+          status: MessageDeliveryStatus.read,
+          readAt: DateTime.now(),
+        );
+        readIds.add(messages[i].id);
         msgChanged = true;
       }
     }
@@ -2509,6 +2595,15 @@ class DirectChatService {
       }, targetId: otherUserId);
     }
 
+    // Persist read status in Cloudflare D1 cloud database (turns tick green even if peer was offline)
+    if (readIds.isNotEmpty) {
+      unawaited(CloudflareDbService.instance.markMessagesRead(
+        readIds,
+        chatId: targetConnId,
+        readBy: currentUserId,
+      ));
+    }
+
     if (currentUserId.isNotEmpty && hadUnread) {
       unawaited(_backupConnectionsToCloud(currentUserId));
     }
@@ -2536,6 +2631,35 @@ class DirectChatService {
 
       final myUid = _relay.currentUser?.uid ?? '';
       final otherUserId = conn.getOtherUserId(myUid);
+
+      // Systematic system notice in chat for sender
+      final durationStr = timerHours == 0
+          ? "off"
+          : (timerHours == 24 ? "24 hours" : (timerHours == 168 ? "7 days" : (timerHours == 2160 ? "90 days" : "$timerHours hours")));
+      final noticeText = timerHours == 0
+          ? "⏱️ You turned off disappearing messages"
+          : "⏱️ You set messages to disappear after $durationStr";
+
+      final sysNotice = DirectChatMessageModel(
+        id: "sys_${DateTime.now().millisecondsSinceEpoch}_${DateTime.now().microsecond}",
+        chatId: conn.connectionId,
+        senderId: myUid,
+        senderName: "You",
+        receiverId: otherUserId,
+        text: noticeText,
+        type: DirectMessageType.systemNotice,
+        timestamp: DateTime.now(),
+        status: MessageDeliveryStatus.read,
+      );
+      final currentMsgs = await _getOrLoadMessages(conn.connectionId);
+      currentMsgs.add(sysNotice);
+      _chatMemoryCache[conn.connectionId] = currentMsgs;
+      _getChatController(conn.connectionId).add(List.of(currentMsgs));
+      unawaited(ChatLocalStorageService.cacheMessagesLocally(
+        chatId: conn.connectionId,
+        messages: currentMsgs,
+      ));
+
       if (otherUserId.isNotEmpty) {
         _relay.sendMessageStatus('disappearing_timer', {
           'connectionId': connectionId,
@@ -2899,52 +3023,8 @@ class DirectChatService {
         'timestamp': replyMsg.createdAt.millisecondsSinceEpoch,
       };
 
-      // 3. Fast Dual Concurrent Transmission: Cloudflare D1 Serverless + Go WebSocket Relay
-      bool cloudSent = false;
-      bool relaySent = false;
-
-      final cloudFuture = CloudflareDbService.instance
-          .sendDirectMessageCloud(cloudMsgPayload)
-          .then((success) {
-        cloudSent = success;
-        return success;
-      }).catchError((e) {
-        debugPrint("Cloudflare sendDirectMessageCloud error: $e");
-        return false;
-      });
-
-      final relayFuture = () async {
-        try {
-          if (relay.isConnected) {
-            relay.sendChatMessage(replyMsg);
-            relaySent = true;
-            return true;
-          } else {
-            // Attempt fast 1.5s connection if socket is cold
-            await relay.connect(activeSender).timeout(const Duration(milliseconds: 1500));
-            if (relay.isConnected) {
-              relay.sendChatMessage(replyMsg);
-              relaySent = true;
-              return true;
-            }
-          }
-        } catch (e) {
-          debugPrint("Quick reply WebSocket dispatch note: $e");
-        }
-        return false;
-      }();
-
-      // Wait for transmission
-      await Future.wait([
-        cloudFuture.timeout(const Duration(seconds: 5), onTimeout: () => false),
-        relayFuture.timeout(const Duration(seconds: 3), onTimeout: () => false),
-      ]);
-
-      final isDelivered = cloudSent || relaySent;
-      final finalStatus = isDelivered ? MessageDeliveryStatus.sent : MessageDeliveryStatus.sending;
-
-      // 4. Persist locally with cleartext so it is immediately visible in chat screen
-      final localClearMsg = replyMsg.copyWith(text: replyText, status: finalStatus);
+      // 1. INSTANT LOCAL PERSISTENCE & IN-MEMORY CACHE UPDATE (0ms Optimistic UI)
+      final localClearMsg = replyMsg.copyWith(text: replyText, status: MessageDeliveryStatus.sent);
       try {
         final existingMsgs = await ChatLocalStorageService.loadLocalCachedMessages(canonicalChatId);
         if (!existingMsgs.any((m) => m.id == localClearMsg.id)) {
@@ -3010,8 +3090,28 @@ class DirectChatService {
         }
       } catch (_) {}
 
-      debugPrint("✅ Quick Reply dispatched: cloudSent=$cloudSent, relaySent=$relaySent, isDelivered=$isDelivered text: $replyText");
-      return isDelivered;
+      // 2. MARK ALL PREVIOUS INCOMING MESSAGES AS READ (Double Green Tick for peer)
+      unawaited(instance.markAsRead(canonicalChatId, activeSender.uid));
+
+      // 3. FAST DUAL CONCURRENT TRANSMISSION: Go WebSocket Relay + Cloudflare D1 Serverless
+      // WebSocket Relay send (instant if socket is open, or buffers to outbox)
+      try {
+        if (relay.isConnected) {
+          relay.sendChatMessage(replyMsg);
+        } else {
+          unawaited(relay.connect(activeSender).then((_) {
+            if (relay.isConnected) {
+              relay.sendChatMessage(replyMsg);
+            }
+          }).catchError((_) {}));
+        }
+      } catch (_) {}
+
+      // Cloudflare Serverless D1 HTTP (concurrent in background)
+      unawaited(CloudflareDbService.instance.sendDirectMessageCloud(cloudMsgPayload));
+
+      debugPrint("✅ Quick Reply dispatched instantaneously: text: $replyText");
+      return true;
     } catch (e) {
       debugPrint("❌ sendQuickReplyFromNotification error: $e");
       return false;
@@ -3138,6 +3238,7 @@ class DirectChatService {
                 'previewText': msg.text,
                 'type': outgoingWireMsg.type.name,
                 'mediaUrl': outgoingWireMsg.mediaUrl,
+                'expiresAt': outgoingWireMsg.expiresAt?.millisecondsSinceEpoch,
                 'mediaDurationSeconds': outgoingWireMsg.mediaDurationSeconds ?? 0,
                 'fileSizeBytes': outgoingWireMsg.fileSizeBytes ?? 0,
                 'replyToMessageId': outgoingWireMsg.replyToMessageId,
@@ -3240,6 +3341,7 @@ class DirectChatService {
   void dispose() {
     _relay.isConnectedNotifier.removeListener(_onRelayConnectionChange);
     _outboxTimer?.cancel();
+    _disappearingPurgeTimer?.cancel();
     _incomingMessagesSub?.cancel();
     _offlineMessagesSub?.cancel();
     _messageStatusSub?.cancel();
@@ -3251,6 +3353,32 @@ class DirectChatService {
     _connectionsStreamController.close();
     for (final ctrl in _chatStreamControllers.values) {
       ctrl.close();
+    }
+  }
+
+  void _startDisappearingMessagePurgeWorker() {
+    _disappearingPurgeTimer?.cancel();
+    _disappearingPurgeTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      unawaited(purgeExpiredMessages());
+    });
+  }
+
+  /// Systematically purges expired disappearing messages from in-memory cache, notifies UI streams, and updates disk
+  Future<void> purgeExpiredMessages({String? specificChatId}) async {
+    final chatKeys = specificChatId != null ? [specificChatId] : List<String>.from(_chatMemoryCache.keys);
+    for (final chatId in chatKeys) {
+      final msgs = _chatMemoryCache[chatId];
+      if (msgs == null || msgs.isEmpty) continue;
+      final beforeCount = msgs.length;
+      msgs.removeWhere((m) => m.isExpired);
+      if (msgs.length != beforeCount) {
+        _chatMemoryCache[chatId] = msgs;
+        _getChatController(chatId).add(List.of(msgs));
+        unawaited(ChatLocalStorageService.cacheMessagesLocally(
+          chatId: chatId,
+          messages: msgs,
+        ));
+      }
     }
   }
 }

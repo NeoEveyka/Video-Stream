@@ -77,7 +77,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     if (widget.animateEntrance) {
       _animController = AnimationController(
         vsync: this,
-        duration: const Duration(milliseconds: 320),
+        duration: const Duration(milliseconds: 360),
       );
 
       _sizeAnim = CurvedAnimation(
@@ -90,7 +90,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         curve: const Interval(0.0, 0.75, curve: Curves.easeOut),
       );
 
-      _scaleAnim = Tween<double>(begin: 0.88, end: 1.0).animate(
+      _scaleAnim = Tween<double>(begin: 0.82, end: 1.0).animate(
         CurvedAnimation(
           parent: _animController!,
           curve: Curves.easeOutBack,
@@ -98,7 +98,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
       );
 
       _slideAnim = Tween<Offset>(
-        begin: Offset(widget.isMe ? 0.04 : -0.04, 0.08),
+        begin: Offset(widget.isMe ? 0.05 : -0.05, 0.14),
         end: Offset.zero,
       ).animate(
         CurvedAnimation(
@@ -134,10 +134,12 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
 
     final currentTheme = ChatThemeService.instance.currentTheme;
 
-    // 0. Telegram Centered System Event Pill for Connection Requests / Acceptances
+    // 0. Telegram Centered System Event Pill for Connection Requests / Acceptances / System Notices
     if (message.type == DirectMessageType.connectionAccepted ||
-        message.type == DirectMessageType.connectionRequest) {
+        message.type == DirectMessageType.connectionRequest ||
+        message.type == DirectMessageType.systemNotice) {
       final isAccepted = message.type == DirectMessageType.connectionAccepted;
+      final isSystemNotice = message.type == DirectMessageType.systemNotice;
       final displayText = message.text.isNotEmpty
           ? message.text
           : (isAccepted
@@ -172,12 +174,16 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                isAccepted
-                    ? Icons.celebration_rounded
-                    : Icons.person_add_rounded,
-                color: isAccepted
-                    ? const Color(0xFF10B981)
-                    : const Color(0xFF38BDF8),
+                isSystemNotice
+                    ? Icons.timer_outlined
+                    : (isAccepted
+                        ? Icons.celebration_rounded
+                        : Icons.person_add_rounded),
+                color: isSystemNotice
+                    ? const Color(0xFFF59E0B)
+                    : (isAccepted
+                        ? const Color(0xFF10B981)
+                        : const Color(0xFF38BDF8)),
                 size: 16,
               ),
               const SizedBox(width: 8),
@@ -526,6 +532,14 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
       mainAxisAlignment: MainAxisAlignment.end,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
+        if (widget.message.expiresAt != null) ...[
+          Icon(
+            Icons.timer_outlined,
+            size: 11.0,
+            color: textColor,
+          ),
+          const SizedBox(width: 3.0),
+        ],
         Text(
           timeStr,
           style: TextStyle(
@@ -578,10 +592,10 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         );
         break;
       case MessageDeliveryStatus.read:
-        icon = Icon(
+        icon = const Icon(
           Icons.done_all_rounded,
-          key: const ValueKey('tick_read'),
-          color: currentTheme.accentColor,
+          key: ValueKey('tick_read'),
+          color: Color(0xFF25D366),
           size: 14.0,
         );
         break;
@@ -596,9 +610,9 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     }
 
     return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 220),
+      duration: const Duration(milliseconds: 260),
       transitionBuilder: (child, anim) => ScaleTransition(
-        scale: anim,
+        scale: CurvedAnimation(parent: anim, curve: Curves.easeOutBack),
         child: FadeTransition(opacity: anim, child: child),
       ),
       child: icon,
@@ -1804,7 +1818,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         child: InkWell(
           onTap: () {
             final linkModel = LinkModel(
-              id: extra['linkId']?.toString() ?? 'msg_${widget.message.id}',
+              id: extra['linkId']?.toString() ?? 'temp_msg_${widget.message.id}',
               userId: '',
               userName: 'CNEVOZ',
               title: title,
@@ -1821,7 +1835,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
             Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) => VideoPlayerScreen(link: linkModel),
+                builder: (_) => VideoPlayerScreen(link: linkModel, isTempPlayback: true),
               ),
             );
           },

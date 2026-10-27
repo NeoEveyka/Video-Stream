@@ -48,13 +48,7 @@ class LinkProvider extends ChangeNotifier {
     _loadInitialCache();
   }
 
-  static bool _isTempLink(LinkModel link) {
-    return link.id.startsWith('url_play_') ||
-        link.id.startsWith('temp_') ||
-        link.id.startsWith('hist_') ||
-        link.id.startsWith('auto_play_') ||
-        link.id.startsWith('search_play_');
-  }
+  static bool _isTempLink(LinkModel link) => LinkModel.isTempId(link.id);
 
   void _loadInitialCache() {
     final cached = _dbService.getMemoryLinks('public');
@@ -91,10 +85,10 @@ class LinkProvider extends ChangeNotifier {
   void listenToFirestoreStreams(String currentUserId) {
     _currentUserId = currentUserId;
 
-    // Load initial user cache immediately if available
+    // Load initial user cache immediately if available, strictly excluding temp/stream items
     final cachedUploaded = _dbService.getMemoryLinks(currentUserId);
     if (cachedUploaded != null && cachedUploaded.isNotEmpty) {
-      _uploadedLinks = List.from(cachedUploaded);
+      _uploadedLinks = cachedUploaded.where((l) => !_isTempLink(l)).toList();
     }
 
     _publicLinksSub?.cancel();
@@ -155,7 +149,7 @@ class LinkProvider extends ChangeNotifier {
     _uploadedLinksSub = _dbService.getUserUploadedLinksStream(currentUserId).listen((docs) {
       final List<LinkModel> uniqueList = [];
       final Set<String> seenUrls = {};
-      for (final link in docs) {
+      for (final link in docs.where((l) => !_isTempLink(l))) {
         final norm = _normalizeUrlForComparison(link.originalUrl);
         final key = norm.isNotEmpty ? norm : link.id;
         if (!seenUrls.contains(key)) {
@@ -172,7 +166,7 @@ class LinkProvider extends ChangeNotifier {
     _savedLinksSub = _dbService.getUserSavedLinksStream(currentUserId).listen((docs) {
       final List<LinkModel> uniqueList = [];
       final Set<String> seenUrls = {};
-      for (final link in docs.where((l) => l.isSavedBy(currentUserId))) {
+      for (final link in docs.where((l) => l.isSavedBy(currentUserId) && !_isTempLink(l))) {
         final norm = _normalizeUrlForComparison(link.originalUrl);
         final key = norm.isNotEmpty ? norm : link.id;
         if (!seenUrls.contains(key)) {
@@ -570,7 +564,8 @@ class LinkProvider extends ChangeNotifier {
       _dbService.saveWatchHistoryToFirestore(_currentUserId, updatedLink);
     }
 
-    if (!isTemp) {
+    // Only persist update to database if it actually exists in uploaded, saved, or public links!
+    if (!isTemp && (uIdx != -1 || sIdx != -1 || pIdx != -1)) {
       try {
         await _dbService.updateLink(updatedLink);
         return true;

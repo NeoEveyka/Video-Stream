@@ -79,6 +79,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
       !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
 
   bool _showControls = true;
+  Timer? _controlsHideTimer;
   double _zoomScale = 1.0;
   BoxFit _videoFit = BoxFit.contain;
 
@@ -593,6 +594,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
       if (mounted) {
         _initSystemLevels();
         _resetMouseHideTimer();
+        _startControlsHideTimer();
       }
     });
   }
@@ -685,6 +687,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     _lockOverlayTimer?.cancel();
     _toastHUDTimer?.cancel();
     _doubleTapTimer?.cancel();
+    _controlsHideTimer?.cancel();
 
     _restoreNormalScreenSystemUi();
     super.dispose();
@@ -695,8 +698,10 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     setState(() {
       if (widget.controller.value.isPlaying) {
         widget.controller.pause();
+        _cancelControlsHideTimer();
       } else {
         widget.controller.play();
+        _startControlsHideTimer();
       }
     });
   }
@@ -750,6 +755,23 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     });
   }
 
+  void _startControlsHideTimer() {
+    _controlsHideTimer?.cancel();
+    if (_showControls && !_isLocked) {
+      _controlsHideTimer = Timer(const Duration(milliseconds: 3500), () {
+        if (mounted && _showControls && !_isLocked && widget.controller.value.isPlaying && !_isScrubbing) {
+          setState(() {
+            _showControls = false;
+          });
+        }
+      });
+    }
+  }
+
+  void _cancelControlsHideTimer() {
+    _controlsHideTimer?.cancel();
+  }
+
   void _onScreenTap() {
     if (_isLocked) {
       setState(() {
@@ -761,9 +783,13 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
         _lockOverlayTimer?.cancel();
       }
     } else {
+      _cancelControlsHideTimer();
       setState(() {
         _showControls = !_showControls;
       });
+      if (_showControls) {
+        _startControlsHideTimer();
+      }
     }
   }
 
@@ -2047,8 +2073,14 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
 
                 // ── Full Player Controls Overlay (Active when NOT locked & controls visible)
                 if (_showControls && !_isLocked) ...[
-                  Container(
-                    color: Colors.black38,
+                  Positioned.fill(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _onScreenTap,
+                      child: Container(
+                        color: Colors.black.withValues(alpha: 0.38),
+                      ),
+                    ),
                   ),
                   // Top Header Bar (Full responsive layout with Gradient Scrim)
                   Positioned(
@@ -2571,6 +2603,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                                   min: 0.0,
                                   max: maxVal,
                                   onChangeStart: (val) {
+                                    _cancelControlsHideTimer();
                                     _safeSetState(() {
                                       _isScrubbing = true;
                                       _scrubValue = val;
@@ -2588,6 +2621,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                                     _safeSetState(() {
                                       _isScrubbing = false;
                                     });
+                                    _startControlsHideTimer();
                                   },
                                 ),
                               );

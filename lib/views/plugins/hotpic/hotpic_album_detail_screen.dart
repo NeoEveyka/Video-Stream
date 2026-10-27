@@ -145,6 +145,7 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
         link: link,
         playlist: playlist.isNotEmpty ? playlist : null,
         playlistIndex: currentIndex >= 0 ? currentIndex : 0,
+        isTempPlayback: true,
       ),
     );
   }

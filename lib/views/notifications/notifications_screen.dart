@@ -8,6 +8,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/direct_chat_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../utils/constants.dart';
+import '../../widgets/cnevoz_brand_header.dart';
 import '../chat/direct_chat_screen.dart';
 
 class NotificationsScreen extends StatefulWidget {
@@ -619,19 +620,23 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           Container(
             width: 44,
             height: 44,
-            padding: const EdgeInsets.all(8),
+            padding: const EdgeInsets.all(7),
             decoration: BoxDecoration(
-              color: const Color(0xFFFEF3C7),
-              shape: BoxShape.circle,
-              border: Border.all(color: const Color(0xFFFDE68A)),
+              gradient: AppColors.primaryGradient,
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.primary.withValues(alpha: 0.25),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
             ),
-            child: Image.asset(
-              'assets/images/image copy 3.png',
-              fit: BoxFit.contain,
-              errorBuilder: (_, _, _) => const Icon(
-                Icons.play_circle_filled_rounded,
-                color: Color(0xFFD97706),
-                size: 24,
+            child: const Center(
+              child: CnevozLogoIcon(
+                size: 26,
+                useBadge: false,
+                color: Colors.white,
               ),
             ),
           ),

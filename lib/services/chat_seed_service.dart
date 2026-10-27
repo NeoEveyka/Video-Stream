@@ -147,7 +147,7 @@ class ChatSeedService {
       user1Name: 'You',
       user2Id: 'official_cnevoz',
       user2Name: 'CNEVOZ Official',
-      user2Photo: 'assets/images/app_logo.png',
+      user2Photo: '',
       status: 'connected',
       lastMessage: 'New series added: Ratasan 🔥',
       lastMessageSenderId: 'official_cnevoz',

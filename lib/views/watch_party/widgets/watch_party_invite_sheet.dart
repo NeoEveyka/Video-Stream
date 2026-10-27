@@ -2,7 +2,6 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
-import 'package:share_plus/share_plus.dart';
 import '../../../models/watch_party_room_model.dart';
 import '../../../providers/watch_party_provider.dart';
 import '../../../providers/theme_provider.dart';
@@ -61,16 +60,6 @@ class _WatchPartyInviteSheetState extends State<WatchPartyInviteSheet> {
     return uri.toString();
   }
 
-  String _buildShareMessage() {
-    final link = _buildInvitationUrl();
-    final title = widget.room.videoTitle.isNotEmpty ? widget.room.videoTitle : 'Live Watch Party';
-
-    return "🍿 Join my Watch Party on CNEVOZ!\n"
-        "🎬 Watching: $title\n"
-        "🔑 Room Code: #${widget.room.roomCode}\n"
-        "⚡ Tap to join directly in app:\n$link";
-  }
-
   void _copyLink() {
     HapticFeedback.lightImpact();
     final url = _buildInvitationUrl();
@@ -93,13 +82,21 @@ class _WatchPartyInviteSheetState extends State<WatchPartyInviteSheet> {
     );
   }
 
+  void _shareToWhatsApp() {
+    DeepLinkService.shareToWhatsApp(
+      title: widget.room.videoTitle.isNotEmpty ? widget.room.videoTitle : 'Live Watch Party',
+      url: widget.room.originalUrl,
+      roomCode: widget.room.roomCode,
+      shareType: 'room',
+    );
+  }
+
   void _shareViaOtherApps() {
-    final text = _buildShareMessage();
-    SharePlus.instance.share(
-      ShareParams(
-        text: text,
-        subject: "Watch Party Invitation #${widget.room.roomCode}",
-      ),
+    DeepLinkService.shareMediaWithThumbnail(
+      title: widget.room.videoTitle.isNotEmpty ? widget.room.videoTitle : 'Live Watch Party',
+      url: widget.room.originalUrl,
+      roomCode: widget.room.roomCode,
+      shareType: 'room',
     );
   }
 
@@ -336,7 +333,7 @@ class _WatchPartyInviteSheetState extends State<WatchPartyInviteSheet> {
                   // WhatsApp Share Button
                   Expanded(
                     child: ElevatedButton.icon(
-                      onPressed: _shareViaOtherApps,
+                      onPressed: _shareToWhatsApp,
                       icon: const Icon(Icons.share_rounded, size: 16),
                       label: const Text("Share to WhatsApp", style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                       style: ElevatedButton.styleFrom(
@@ -344,6 +341,25 @@ class _WatchPartyInviteSheetState extends State<WatchPartyInviteSheet> {
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  // Share via Other Apps Button
+                  InkWell(
+                    onTap: _shareViaOtherApps,
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      padding: const EdgeInsets.all(11),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.white12),
+                      ),
+                      child: const Icon(
+                        Icons.share_outlined,
+                        color: Colors.white,
+                        size: 20,
                       ),
                     ),
                   ),

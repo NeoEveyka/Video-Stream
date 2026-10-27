@@ -274,9 +274,16 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   void _openPlayer(BuildContext context, LinkModel link) {
+    final linkProv = context.read<LinkProvider>();
+    final isAlreadySaved = linkProv.isUrlAlreadySaved(link.originalUrl) ||
+        linkProv.uploadedLinks.any((l) => l.id == link.id) ||
+        linkProv.savedLinks.any((l) => l.id == link.id);
     Navigator.push(
       context,
-      VideoPlayerScreen.route(link: link),
+      VideoPlayerScreen.route(
+        link: link,
+        isTempPlayback: !isAlreadySaved,
+      ),
     ).then((_) => _loadHistory());
   }
 

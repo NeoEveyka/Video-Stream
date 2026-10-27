@@ -108,24 +108,27 @@ class _CinemaDoodlePatternPainter extends CustomPainter {
   final bool isLight;
 
   _CinemaDoodlePatternPainter({
-    this.opacity = 0.035,
+    this.opacity = 0.08,
     this.isLight = true,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final effectiveOpacity = isLight ? 0.055 : 0.035;
-    final Color doodleColor = isLight ? const Color(0xFF6B4636) : Colors.white;
+    // Smooth, distinct visibility curve tailored for both light & dark backdrops
+    final effectiveOpacity = (opacity * (isLight ? 1.55 : 1.35)).clamp(0.075, 0.22);
+    final Color doodleColor = isLight ? const Color(0xFF5D4037) : Colors.white;
 
     final paint = Paint()
       ..color = doodleColor.withValues(alpha: effectiveOpacity)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2
+      ..strokeWidth = 1.35
+      ..isAntiAlias = true
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
 
     final fillPaint = Paint()
-      ..color = doodleColor.withValues(alpha: effectiveOpacity * 0.45)
+      ..color = doodleColor.withValues(alpha: effectiveOpacity * 0.32)
+      ..isAntiAlias = true
       ..style = PaintingStyle.fill;
 
     const double stepX = 110.0;
@@ -140,7 +143,7 @@ class _CinemaDoodlePatternPainter extends CustomPainter {
         canvas.save();
         canvas.translate(x, y);
 
-        // Small rotation for playful doodle feel
+        // Gentle playful angle for organic doodle aesthetic
         final angle = ((itemIdx % 7) - 3) * 0.07;
         canvas.rotate(angle);
 
@@ -152,22 +155,22 @@ class _CinemaDoodlePatternPainter extends CustomPainter {
             _drawClapperboard(canvas, paint, fillPaint);
             break;
           case 2:
-            _drawCamera(canvas, paint);
+            _drawCamera(canvas, paint, fillPaint);
             break;
           case 3:
             _drawStar(canvas, paint, fillPaint);
             break;
           case 4:
-            _drawGamepad(canvas, paint);
+            _drawGamepad(canvas, paint, fillPaint);
             break;
           case 5:
             _drawHeart(canvas, paint, fillPaint);
             break;
           case 6:
-            _drawChatBubble(canvas, paint);
+            _drawChatBubble(canvas, paint, fillPaint);
             break;
           case 7:
-            _drawFilmReel(canvas, paint);
+            _drawFilmReel(canvas, paint, fillPaint);
             break;
         }
 
@@ -178,50 +181,55 @@ class _CinemaDoodlePatternPainter extends CustomPainter {
   }
 
   void _drawPopcorn(Canvas canvas, Paint paint, Paint fillPaint) {
-    // Tub body
+    // Tub body with soft fill
     final tub = Path()
       ..moveTo(-10, -2)
       ..lineTo(-7, 14)
       ..lineTo(7, 14)
       ..lineTo(10, -2)
       ..close();
+    canvas.drawPath(tub, fillPaint);
     canvas.drawPath(tub, paint);
 
     // Tub vertical stripes
-    canvas.drawLine(const Offset(-2, -2), const Offset(-1.5, 14), paint);
-    canvas.drawLine(const Offset(2, -2), const Offset(1.5, 14), paint);
+    canvas.drawLine(const Offset(-3.5, -2), const Offset(-2.5, 14), paint);
+    canvas.drawLine(const Offset(3.5, -2), const Offset(2.5, 14), paint);
 
     // Popcorn puffs on top
-    canvas.drawCircle(const Offset(-6, -7), 4.0, paint);
-    canvas.drawCircle(const Offset(0, -9), 4.5, paint);
-    canvas.drawCircle(const Offset(6, -7), 4.0, paint);
+    canvas.drawCircle(const Offset(-6, -7), 4.2, fillPaint);
+    canvas.drawCircle(const Offset(-6, -7), 4.2, paint);
+    canvas.drawCircle(const Offset(0, -9), 4.6, fillPaint);
+    canvas.drawCircle(const Offset(0, -9), 4.6, paint);
+    canvas.drawCircle(const Offset(6, -7), 4.2, fillPaint);
+    canvas.drawCircle(const Offset(6, -7), 4.2, paint);
   }
 
   void _drawClapperboard(Canvas canvas, Paint paint, Paint fillPaint) {
-    // Slate body
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(const Rect.fromLTWH(-11, -3, 22, 17), const Radius.circular(2)),
-      paint,
-    );
+    // Slate body with soft fill
+    final slate = RRect.fromRectAndRadius(const Rect.fromLTWH(-11, -3, 22, 17), const Radius.circular(2.5));
+    canvas.drawRRect(slate, fillPaint);
+    canvas.drawRRect(slate, paint);
+
     // Angled clapper bar on top
     canvas.save();
-    canvas.rotate(-0.15);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(const Rect.fromLTWH(-12, -9, 24, 6), const Radius.circular(2)),
-      paint,
-    );
+    canvas.rotate(-0.14);
+    final clapperBar = RRect.fromRectAndRadius(const Rect.fromLTWH(-12, -9, 24, 6), const Radius.circular(2));
+    canvas.drawRRect(clapperBar, fillPaint);
+    canvas.drawRRect(clapperBar, paint);
+
     // Stripes on clapper
     canvas.drawLine(const Offset(-6, -9), const Offset(-3, -3), paint);
     canvas.drawLine(const Offset(1, -9), const Offset(4, -3), paint);
+    canvas.drawLine(const Offset(8, -9), const Offset(11, -3), paint);
     canvas.restore();
   }
 
-  void _drawCamera(Canvas canvas, Paint paint) {
-    // Body
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(const Rect.fromLTWH(-10, -6, 17, 14), const Radius.circular(3)),
-      paint,
-    );
+  void _drawCamera(Canvas canvas, Paint paint, Paint fillPaint) {
+    // Body with soft fill
+    final body = RRect.fromRectAndRadius(const Rect.fromLTWH(-10, -6, 17, 14), const Radius.circular(3.5));
+    canvas.drawRRect(body, fillPaint);
+    canvas.drawRRect(body, paint);
+
     // Lens
     final lens = Path()
       ..moveTo(7, -3)
@@ -229,16 +237,23 @@ class _CinemaDoodlePatternPainter extends CustomPainter {
       ..lineTo(12, 7)
       ..lineTo(7, 3)
       ..close();
+    canvas.drawPath(lens, fillPaint);
     canvas.drawPath(lens, paint);
 
+    // Inner camera objective circle
+    canvas.drawCircle(const Offset(-1.5, 1), 3.2, paint);
+
     // Flash / shutter bump
-    canvas.drawRect(const Rect.fromLTWH(-6, -9, 5, 3), paint);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(const Rect.fromLTWH(-6, -9, 5, 3), const Radius.circular(1)),
+      paint,
+    );
   }
 
   void _drawStar(Canvas canvas, Paint paint, Paint fillPaint) {
     const int points = 5;
-    const double outerRadius = 8.5;
-    const double innerRadius = 3.8;
+    const double outerRadius = 8.8;
+    const double innerRadius = 4.0;
     final path = Path();
 
     for (int i = 0; i < points * 2; i++) {
@@ -253,48 +268,59 @@ class _CinemaDoodlePatternPainter extends CustomPainter {
       }
     }
     path.close();
+    canvas.drawPath(path, fillPaint);
     canvas.drawPath(path, paint);
   }
 
-  void _drawGamepad(Canvas canvas, Paint paint) {
-    // Controller body
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(const Rect.fromLTWH(-12, -6, 24, 13), const Radius.circular(6)),
-      paint,
-    );
-    // D-pad cross on left
-    canvas.drawLine(const Offset(-8, -1), const Offset(-4, -1), paint);
-    canvas.drawLine(const Offset(-6, -3), const Offset(-6, 1), paint);
+  void _drawGamepad(Canvas canvas, Paint paint, Paint fillPaint) {
+    // Controller body with soft fill
+    final body = RRect.fromRectAndRadius(const Rect.fromLTWH(-12, -6, 24, 13), const Radius.circular(6));
+    canvas.drawRRect(body, fillPaint);
+    canvas.drawRRect(body, paint);
 
-    // 2 buttons on right
-    canvas.drawCircle(const Offset(5, -2), 1.2, paint);
-    canvas.drawCircle(const Offset(7, 1), 1.2, paint);
+    // D-pad cross on left
+    canvas.drawLine(const Offset(-8.5, 0), const Offset(-3.5, 0), paint);
+    canvas.drawLine(const Offset(-6, -2.5), const Offset(-6, 2.5), paint);
+
+    // 2 action buttons on right
+    canvas.drawCircle(const Offset(4.5, -2), 1.4, fillPaint);
+    canvas.drawCircle(const Offset(4.5, -2), 1.4, paint);
+    canvas.drawCircle(const Offset(7.5, 1), 1.4, fillPaint);
+    canvas.drawCircle(const Offset(7.5, 1), 1.4, paint);
   }
 
   void _drawHeart(Canvas canvas, Paint paint, Paint fillPaint) {
     final path = Path();
-    path.moveTo(0, 3);
-    path.cubicTo(-8, -5, -8, -11, 0, -6);
-    path.cubicTo(8, -11, 8, -5, 0, 3);
+    path.moveTo(0, 3.5);
+    path.cubicTo(-8.5, -5.5, -8.5, -11.5, 0, -6.5);
+    path.cubicTo(8.5, -11.5, 8.5, -5.5, 0, 3.5);
+    canvas.drawPath(path, fillPaint);
     canvas.drawPath(path, paint);
   }
 
-  void _drawChatBubble(Canvas canvas, Paint paint) {
+  void _drawChatBubble(Canvas canvas, Paint paint, Paint fillPaint) {
     final bubble = Path();
-    bubble.addRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-10, -8, 20, 14), const Radius.circular(5)));
+    bubble.addRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-10, -8, 20, 14), const Radius.circular(5.5)));
     // Tail
     bubble.moveTo(-5, 6);
     bubble.lineTo(-8, 10);
     bubble.lineTo(-2, 6);
+    canvas.drawPath(bubble, fillPaint);
     canvas.drawPath(bubble, paint);
+
+    // Three inner message dots
+    canvas.drawCircle(const Offset(-4.5, -1), 1.1, paint);
+    canvas.drawCircle(const Offset(0, -1), 1.1, paint);
+    canvas.drawCircle(const Offset(4.5, -1), 1.1, paint);
   }
 
-  void _drawFilmReel(Canvas canvas, Paint paint) {
-    canvas.drawCircle(Offset.zero, 8.5, paint);
-    canvas.drawCircle(Offset.zero, 3.0, paint);
+  void _drawFilmReel(Canvas canvas, Paint paint, Paint fillPaint) {
+    canvas.drawCircle(Offset.zero, 8.8, fillPaint);
+    canvas.drawCircle(Offset.zero, 8.8, paint);
+    canvas.drawCircle(Offset.zero, 3.2, paint);
     for (int i = 0; i < 4; i++) {
       final a = i * math.pi / 2;
-      canvas.drawCircle(Offset(5.5 * math.cos(a), 5.5 * math.sin(a)), 1.4, paint);
+      canvas.drawCircle(Offset(5.8 * math.cos(a), 5.8 * math.sin(a)), 1.5, paint);
     }
   }
 

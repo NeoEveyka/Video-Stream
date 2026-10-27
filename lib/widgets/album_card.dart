@@ -7,7 +7,9 @@ import '../providers/album_provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/cloudflare_db_service.dart';
 import '../services/domain_resolver_service.dart';
+import '../utils/app_router.dart';
 import '../utils/constants.dart';
+import 'animated_pressable.dart';
 import '../utils/content_filter_util.dart';
 import '../views/albums/album_detail_screen.dart';
 import '../views/profile/public_profile_screen.dart';
@@ -194,10 +196,12 @@ class _AlbumCardState extends State<AlbumCard> {
           scale: _isHovered ? 1.02 : 1.0,
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOutCubic,
-          child: GestureDetector(
-            onTap: () => Navigator.push(
+          child: AnimatedPressable(
+            scaleFactor: 0.96,
+            borderRadius: BorderRadius.circular(_radius),
+            onTap: () => AppRouter.push(
               context,
-              MaterialPageRoute(builder: (_) => AlbumDetailScreen(album: widget.album)),
+              AlbumDetailScreen(album: widget.album),
             ),
             child: Padding(
               padding: const EdgeInsets.only(top: 4),
