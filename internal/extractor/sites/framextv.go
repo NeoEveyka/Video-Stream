@@ -20,12 +20,12 @@ var (
 	framexGenericId = regexp.MustCompile(`(?i)framextv_(\d+)(?:_(\d+)_(\d+))?`)
 )
 
-// FrameXTV API Hosts with multi-region CDN redundancy
+// FrameXTV API Hosts with multi-region CDN redundancy (fastest online hosts first)
 var framexApiHosts = []string{
-	"https://api.framextv.xyz",
 	"https://api.framextv.cc",
 	"https://api.framextv.tech",
 	"https://api.framextv.pro",
+	"https://api.framextv.xyz",
 }
 
 type FrameXTVExtractor struct {
@@ -73,14 +73,19 @@ func (e *FrameXTVExtractor) Extract(ctx context.Context, rawURL string) (*models
 	isTV := strings.Contains(lower, "/tv/") ||
 		strings.Contains(lower, "type=tv") ||
 		strings.Contains(lower, "media_type=tv") ||
-		strings.Contains(lower, "framextv_tv_") ||
-		strings.Contains(lower, "season=") ||
-		strings.Contains(lower, "s=")
+		strings.Contains(lower, "framextv_tv_")
+
+	// If explicit movie path/type, force isTV = false
+	if strings.Contains(lower, "/embed/movie/") || strings.Contains(lower, "/movie/") || strings.Contains(lower, "type=movie") || strings.Contains(lower, "media_type=movie") {
+		isTV = false
+	}
 
 	tmdbID := ""
 	season := "1"
 	episode := "1"
 	provider := ""
+	customTitle := ""
+	customThumb := ""
 
 	// Parse query params if valid URL
 	if parsed, err := url.Parse(cleanURL); err == nil {
@@ -91,6 +96,16 @@ func (e *FrameXTVExtractor) Extract(ctx context.Context, rawURL string) (*models
 			tmdbID = tmdb
 		} else if tmdbId := q.Get("tmdb_id"); tmdbId != "" {
 			tmdbID = tmdbId
+		}
+
+		if t := strings.ToLower(q.Get("type")); t == "tv" {
+			isTV = true
+		} else if t == "movie" {
+			isTV = false
+		} else if mt := strings.ToLower(q.Get("media_type")); mt == "tv" {
+			isTV = true
+		} else if mt == "movie" {
+			isTV = false
 		}
 
 		if s := q.Get("season"); s != "" {
@@ -114,6 +129,15 @@ func (e *FrameXTVExtractor) Extract(ctx context.Context, rawURL string) (*models
 		} else if p := q.Get("server"); p != "" {
 			provider = p
 		}
+
+		if t := q.Get("title"); t != "" {
+			customTitle = t
+		}
+		if th := q.Get("thumb"); th != "" {
+			customThumb = th
+		} else if th := q.Get("thumbnail"); th != "" {
+			customThumb = th
+		}
 	}
 
 	// Regex matching if query param wasn't explicit
@@ -128,6 +152,7 @@ func (e *FrameXTVExtractor) Extract(ctx context.Context, rawURL string) (*models
 				episode = m[3]
 			}
 		} else if m := framexMovieRe.FindStringSubmatch(cleanURL); len(m) > 1 {
+			isTV = false
 			tmdbID = m[1]
 		} else if m := framexGenericId.FindStringSubmatch(cleanURL); len(m) > 1 {
 			tmdbID = m[1]
@@ -163,18 +188,34 @@ func (e *FrameXTVExtractor) Extract(ctx context.Context, rawURL string) (*models
 		"Accept":     "application/json, text/plain, */*",
 	}
 
-	// Strategy 1: Targeted provider query (if specified) or general probe
-	providersToTry := []string{}
+	// Strategy 1: Targeted provider query if requested
 	if provider != "" {
-		providersToTry = append(providersToTry, provider)
-	}
-	// Default fallbacks: empty (all online engines) and 'bowler' / 'giant'
-	providersToTry = append(providersToTry, "", "bowler", "giant", "royal_champion", "titan")
-
-	for _, prov := range providersToTry {
-		resp, err := e.queryApiHosts(ctx, tmdbID, isTV, season, episode, prov, headers, cleanURL)
+		pCtx, pCancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+		resp, err := e.queryApiHosts(pCtx, tmdbID, isTV, season, episode, provider, headers, cleanURL, customTitle, customThumb)
+		pCancel()
 		if err == nil && resp != nil && resp.Success && resp.PlayableURL != "" {
 			return resp, nil
+		}
+	}
+
+	// Strategy 2: Universal cluster probe (provider="") - FrameXTV cluster races all online engines
+	// and returns the fastest verified stream in 200-400ms!
+	resp, err := e.queryApiHosts(ctx, tmdbID, isTV, season, episode, "", headers, cleanURL, customTitle, customThumb)
+	if err == nil && resp != nil && resp.Success && resp.PlayableURL != "" {
+		return resp, nil
+	}
+
+	// Strategy 3: Dedicated fallbacks
+	fallbacks := []string{"titan", "bowler", "giant", "royal_champion", "executioner"}
+	for _, prov := range fallbacks {
+		if prov == provider {
+			continue // Already tried
+		}
+		fCtx, fCancel := context.WithTimeout(ctx, 2*time.Second)
+		fbResp, fbErr := e.queryApiHosts(fCtx, tmdbID, isTV, season, episode, prov, headers, cleanURL, customTitle, customThumb)
+		fCancel()
+		if fbErr == nil && fbResp != nil && fbResp.Success && fbResp.PlayableURL != "" {
+			return fbResp, nil
 		}
 	}
 
@@ -188,22 +229,29 @@ func (e *FrameXTVExtractor) queryApiHosts(
 	season, episode, provider string,
 	headers map[string]string,
 	originalURL string,
+	customTitle string,
+	customThumb string,
 ) (*models.ExtractResponse, error) {
 	// Construct candidate requests across all redundant API hosts
 	var candidates []httpx.CandidateRequest
+	mediaTypeParam := "type=movie"
+	if isTV {
+		mediaTypeParam = "type=tv"
+	}
+
 	for _, host := range framexApiHosts {
 		var reqURL string
 		if isTV {
 			if provider != "" {
-				reqURL = fmt.Sprintf("%s/api/stream?id=%s&season=%s&episode=%s&provider=%s", host, tmdbID, season, episode, url.QueryEscape(provider))
+				reqURL = fmt.Sprintf("%s/api/stream?id=%s&%s&season=%s&episode=%s&provider=%s", host, tmdbID, mediaTypeParam, season, episode, url.QueryEscape(provider))
 			} else {
-				reqURL = fmt.Sprintf("%s/api/stream?id=%s&season=%s&episode=%s", host, tmdbID, season, episode)
+				reqURL = fmt.Sprintf("%s/api/stream?id=%s&%s&season=%s&episode=%s", host, tmdbID, mediaTypeParam, season, episode)
 			}
 		} else {
 			if provider != "" {
-				reqURL = fmt.Sprintf("%s/api/stream?id=%s&provider=%s", host, tmdbID, url.QueryEscape(provider))
+				reqURL = fmt.Sprintf("%s/api/stream?id=%s&%s&provider=%s", host, tmdbID, mediaTypeParam, url.QueryEscape(provider))
 			} else {
-				reqURL = fmt.Sprintf("%s/api/stream?id=%s", host, tmdbID)
+				reqURL = fmt.Sprintf("%s/api/stream?id=%s&%s", host, tmdbID, mediaTypeParam)
 			}
 		}
 
@@ -214,7 +262,7 @@ func (e *FrameXTVExtractor) queryApiHosts(
 	}
 
 	// Race all candidate hosts concurrently
-	raceCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	raceCtx, cancel := context.WithTimeout(ctx, 3500*time.Millisecond)
 	defer cancel()
 
 	result, err := e.client.RaceFetch(raceCtx, candidates, func(code int, body []byte) bool {
@@ -226,7 +274,7 @@ func (e *FrameXTVExtractor) queryApiHosts(
 	}
 
 	// Parse JSON payload
-	return e.parseApiResponse(result.Body, tmdbID, isTV, season, episode, originalURL)
+	return e.parseApiResponse(result.Body, tmdbID, isTV, season, episode, originalURL, customTitle, customThumb)
 }
 
 type framexApiSource struct {
@@ -260,6 +308,8 @@ func (e *FrameXTVExtractor) parseApiResponse(
 	isTV bool,
 	season, episode string,
 	originalURL string,
+	customTitle string,
+	customThumb string,
 ) (*models.ExtractResponse, error) {
 	var data framexApiResponse
 	if err := json.Unmarshal(body, &data); err != nil {
@@ -280,6 +330,13 @@ func (e *FrameXTVExtractor) parseApiResponse(
 	for _, src := range data.Sources {
 		rawURL := strings.TrimSpace(src.URL)
 		if rawURL == "" {
+			continue
+		}
+		rawLower := strings.ToLower(rawURL)
+		// Filter obvious spam/ad video links
+		if strings.Contains(rawLower, "bigtits") ||
+			strings.Contains(rawLower, "ad_promo") ||
+			strings.Contains(rawLower, "banner_click") {
 			continue
 		}
 
@@ -409,23 +466,59 @@ func (e *FrameXTVExtractor) parseApiResponse(
 		})
 	}
 
-	// Choose best primary stream: prioritize Hindi / English or 1080p
-	chosen := validSources[0]
+	// Choose best primary stream with intelligent scoring:
+	// Prioritize 1080p, 720p, Hindi/English audio, or high-performance Titan Direct MP4
+	var chosen framexApiSource
+	bestScore := -999
+
 	for _, s := range validSources {
+		score := 0
 		q := strings.ToLower(s.Quality)
 		srv := strings.ToLower(s.Server)
-		if strings.Contains(q, "hindi") || strings.Contains(srv, "hindi") ||
-			strings.Contains(q, "english") || strings.Contains(srv, "english") {
+		u := strings.ToLower(s.URL)
+
+		if strings.Contains(q, "1080") || strings.Contains(srv, "1080") {
+			score += 50
+		} else if strings.Contains(q, "720") || strings.Contains(srv, "720") {
+			score += 40
+		} else if strings.Contains(q, "4k") || strings.Contains(q, "2160") {
+			score += 45
+		} else if strings.Contains(q, "480") || strings.Contains(srv, "480") {
+			score += 20
+		} else if strings.Contains(q, "dcloud") {
+			score -= 50
+		}
+
+		if strings.Contains(q, "hindi") || strings.Contains(srv, "hindi") {
+			score += 35
+		} else if strings.Contains(q, "english") || strings.Contains(srv, "english") {
+			score += 30
+		}
+
+		if strings.Contains(srv, "titan") || strings.Contains(u, ".mp4") {
+			score += 25
+		}
+
+		if score > bestScore {
+			bestScore = score
 			chosen = s
-			break
 		}
 	}
+	if chosen.URL == "" && len(validSources) > 0 {
+		chosen = validSources[0]
+	}
 
-	// Title
-	title := fmt.Sprintf("FrameXTV Movie (TMDB %s)", tmdbID)
+	// Title & Thumbnail resolution
+	title := customTitle
+	if title == "" {
+		if isTV {
+			title = fmt.Sprintf("FrameXTV TV S%02sE%02s (TMDB %s)", season, episode, tmdbID)
+		} else {
+			title = fmt.Sprintf("FrameXTV Movie (TMDB %s)", tmdbID)
+		}
+	}
 	category := "Movies"
 	if isTV {
-		title = fmt.Sprintf("FrameXTV TV S%02sE%02s (TMDB %s)", season, episode, tmdbID)
 		category = "Series"
 	}
 
@@ -440,6 +533,7 @@ func (e *FrameXTVExtractor) parseApiResponse(
 		PlayableURL:    chosen.URL,
 		Format:         format,
 		Title:          title,
+		ThumbnailURL:   customThumb,
 		Category:       category,
 		Qualities:      qualities,
 		AudioTracks:    audioTracks,

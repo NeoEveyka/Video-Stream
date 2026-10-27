@@ -21,16 +21,19 @@ var (
 		},
 	}
 
-	// LargeBufferPool pools 128KB byte slices for high-bitrate video proxying
+	// LargeBufferPool pools 256KB byte slices for high-bitrate video proxying
 	LargeBufferPool = sync.Pool{
 		New: func() interface{} {
-			b := make([]byte, 128*1024)
+			b := make([]byte, 256*1024)
 			return &b
 		},
 	}
 
-	// DefaultClient is a globally tuned, high-throughput, DNS-cached HTTP client
+	// DefaultClient is a globally tuned, high-throughput, DNS-cached HTTP client for HTML/API extraction
 	DefaultClient *Client
+
+	// StreamingClient is dedicated to unbounded, zero-timeout high-bandwidth video chunk and segment streaming
+	StreamingClient *Client
 )
 
 // dnsCacheEntry holds cached IP addresses and expiration
@@ -81,6 +84,14 @@ func init() {
 		ConnectTimeout:      3 * time.Second,
 		RequestTimeout:      10 * time.Second,
 	})
+
+	StreamingClient = NewClient(ClientConfig{
+		MaxIdleConns:        5000,
+		MaxIdleConnsPerHost: 1000,
+		IdleConnTimeout:     300 * time.Second,
+		ConnectTimeout:      5 * time.Second,
+		RequestTimeout:      -1, // -1 = unbounded (0 timeout) for continuous video streaming
+	})
 }
 
 // ClientConfig holds network transport tuning knobs
@@ -112,13 +123,16 @@ func NewClient(cfg ClientConfig) *Client {
 	if cfg.ConnectTimeout == 0 {
 		cfg.ConnectTimeout = 3 * time.Second
 	}
-	if cfg.RequestTimeout == 0 {
-		cfg.RequestTimeout = 10 * time.Second
+	timeout := cfg.RequestTimeout
+	if timeout < 0 {
+		timeout = 0 // Unbounded for streaming!
+	} else if timeout == 0 {
+		timeout = 10 * time.Second
 	}
 
 	dialer := &net.Dialer{
 		Timeout:   cfg.ConnectTimeout,
-		KeepAlive: 30 * time.Second,
+		KeepAlive: 60 * time.Second,
 		DualStack: true,
 	}
 
@@ -146,23 +160,25 @@ func NewClient(cfg ClientConfig) *Client {
 		DialContext:           cachedDialContext,
 		MaxIdleConns:          cfg.MaxIdleConns,
 		MaxIdleConnsPerHost:   cfg.MaxIdleConnsPerHost,
-		MaxConnsPerHost:       1000,
+		MaxConnsPerHost:       2000,
 		IdleConnTimeout:       cfg.IdleConnTimeout,
-		TLSHandshakeTimeout:   3 * time.Second,
+		TLSHandshakeTimeout:   4 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
-		ResponseHeaderTimeout: 8 * time.Second,
+		ResponseHeaderTimeout: 15 * time.Second,
+		WriteBufferSize:       128 * 1024,
+		ReadBufferSize:        128 * 1024,
 		DisableCompression:    false,
 		ForceAttemptHTTP2:     true,
 		TLSClientConfig: &tls.Config{
 			InsecureSkipVerify: true, // Required for certain edge mirrors and CDN proxies
-			ClientSessionCache: tls.NewLRUClientSessionCache(1000),
+			ClientSessionCache: tls.NewLRUClientSessionCache(2000),
 		},
 	}
 
 	return &Client{
 		httpClient: &http.Client{
 			Transport: transport,
-			Timeout:   cfg.RequestTimeout,
+			Timeout:   timeout,
 		},
 		transport: transport,
 	}
