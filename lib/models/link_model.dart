@@ -263,4 +263,58 @@ class LinkModel {
 
   /// Convenience getter for display thumbnail
   String get effectiveThumbnailUrl => thumbnailUrl.isNotEmpty ? thumbnailUrl : originalUrl;
+
+  /// Safely parse duration string into a Duration object
+  static Duration? parseDuration(String? str) {
+    if (str == null || str.trim().isEmpty) return null;
+    final s = str.trim();
+    if (s.contains(':')) {
+      final parts = s.split(':').map((e) => int.tryParse(e.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0).toList();
+      if (parts.length == 3) {
+        return Duration(hours: parts[0], minutes: parts[1], seconds: parts[2]);
+      } else if (parts.length == 2) {
+        return Duration(minutes: parts[0], seconds: parts[1]);
+      }
+    }
+    if (s.contains('h') || s.contains('m') || s.contains('s') || s.contains('min')) {
+      int h = 0, m = 0, sec = 0;
+      final hMatch = RegExp(r'(\d+)\s*h', caseSensitive: false).firstMatch(s);
+      if (hMatch != null) h = int.tryParse(hMatch.group(1)!) ?? 0;
+      final mMatch = RegExp(r'(\d+)\s*(?:m|min)', caseSensitive: false).firstMatch(s);
+      if (mMatch != null) m = int.tryParse(mMatch.group(1)!) ?? 0;
+      final sMatch = RegExp(r'(\d+)\s*s', caseSensitive: false).firstMatch(s);
+      if (sMatch != null) sec = int.tryParse(sMatch.group(1)!) ?? 0;
+      final total = Duration(hours: h, minutes: m, seconds: sec);
+      if (total > Duration.zero) return total;
+    }
+    final numVal = int.tryParse(s.replaceAll(RegExp(r'[^0-9]'), ''));
+    if (numVal != null && numVal > 0) {
+      if (numVal > 100000) return Duration(milliseconds: numVal);
+      return Duration(seconds: numVal);
+    }
+    return null;
+  }
+
+  /// Parsed Duration object if available
+  Duration? get parsedDuration => parseDuration(duration);
+
+  /// Clean display duration string (e.g. "2h 22m", "45:10", "12:34")
+  String get displayDuration {
+    if (duration != null && duration!.trim().isNotEmpty) {
+      final d = duration!.trim();
+      if (d != "00:00" && d != "0:00") return d;
+    }
+    final p = parsedDuration;
+    if (p != null && p > Duration.zero) {
+      final h = p.inHours;
+      final m = p.inMinutes.remainder(60);
+      final s = p.inSeconds.remainder(60);
+      if (h > 0) {
+        return "${h}h ${m.toString().padLeft(2, '0')}m";
+      }
+      return "${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}";
+    }
+    return "";
+  }
 }
+

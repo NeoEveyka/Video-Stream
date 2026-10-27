@@ -123,6 +123,10 @@ class CnevozLogoIcon extends StatelessWidget {
 
     final double badgeRadius = (size * 0.28).clamp(8.0, 32.0);
     final double innerSize = size * 0.58;
+    final theme = Theme.of(context);
+    final isLight = theme.brightness == Brightness.light;
+    final primaryBrand = color ?? (isLight ? const Color(0xFF0284C7) : AppColors.primary);
+    final accentGlow = isLight ? const Color(0xFF38BDF8) : AppColors.primaryLight;
 
     return Container(
       width: size,
@@ -131,14 +135,33 @@ class CnevozLogoIcon extends StatelessWidget {
         gradient: AppColors.primaryGradient,
         borderRadius: BorderRadius.circular(badgeRadius),
         border: Border.all(
-          color: Colors.white.withValues(alpha: 0.28),
+          color: Colors.white.withValues(alpha: isLight ? 0.45 : 0.32),
           width: 1.2,
         ),
         boxShadow: [
+          // 1. Omnidirectional Radiant Side Glow (Visible all around the left, right, top & bottom)
           BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.35),
-            blurRadius: size * 0.22,
-            offset: Offset(0, size * 0.08),
+            color: primaryBrand.withValues(
+              alpha: isLight ? 0.45 : 0.55,
+            ),
+            blurRadius: size * 0.38,
+            spreadRadius: 1.5,
+          ),
+          // 2. Wide Soft Ambient Aura
+          BoxShadow(
+            color: accentGlow.withValues(
+              alpha: isLight ? 0.30 : 0.35,
+            ),
+            blurRadius: size * 0.65,
+            spreadRadius: 0.5,
+          ),
+          // 3. Crisp Depth & Grounding Shadow
+          BoxShadow(
+            color: isLight
+                ? const Color(0xFF0F172A).withValues(alpha: 0.18)
+                : Colors.black.withValues(alpha: 0.45),
+            blurRadius: size * 0.25,
+            offset: Offset(0, size * 0.10),
           ),
         ],
       ),

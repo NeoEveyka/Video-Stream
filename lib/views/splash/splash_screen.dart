@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/favourite_channels_provider.dart';
+import '../../providers/theme_provider.dart';
 import '../../utils/constants.dart';
 import '../../widgets/cnevoz_brand_header.dart';
 import '../auth/login_screen.dart';
@@ -223,8 +224,11 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
+    final themeProv = context.watch<ThemeProvider>();
+    final isDark = themeProv.isDarkMode;
+
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: isDark ? AppColors.background : const Color(0xFFF8FAFC),
       body: Stack(
         fit: StackFit.expand,
         children: [
@@ -233,6 +237,7 @@ class _SplashScreenState extends State<SplashScreen>
             animation: _ambientController,
             builder: (context, _) => _SplashAuroraBackground(
               progress: _ambientController.value,
+              isDark: isDark,
             ),
           ),
 
@@ -248,15 +253,15 @@ class _SplashScreenState extends State<SplashScreen>
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       // 1. Animated Luxury Emblem Logo
-                      _buildAnimatedLogo(),
+                      _buildAnimatedLogo(isDark),
                       const SizedBox(height: 32),
 
                       // 2. High-End Brand Typography & Modern Tag
-                      _buildAnimatedBrandHeader(),
+                      _buildAnimatedBrandHeader(isDark),
                       const SizedBox(height: 36),
 
                       // 3. Dynamic Status Capsule with Micro-Progress Bar
-                      _buildAnimatedStatusCapsule(),
+                      _buildAnimatedStatusCapsule(isDark),
                     ],
                   ),
                 ),
@@ -265,7 +270,7 @@ class _SplashScreenState extends State<SplashScreen>
           ),
 
           // 🛡️ Elegant Floating Security & Version Footer
-          _buildAnimatedFooter(),
+          _buildAnimatedFooter(isDark),
         ],
       ),
     );
@@ -273,7 +278,7 @@ class _SplashScreenState extends State<SplashScreen>
 
   // ── Sub-Components ─────────────────────────────────────────────────────────
 
-  Widget _buildAnimatedLogo() {
+  Widget _buildAnimatedLogo(bool isDark) {
     return AnimatedBuilder(
       animation: Listenable.merge([_entranceController, _ambientController]),
       builder: (context, _) {
@@ -295,15 +300,19 @@ class _SplashScreenState extends State<SplashScreen>
                     borderRadius: BorderRadius.circular(32),
                     boxShadow: [
                       BoxShadow(
-                        color: AppColors.primary.withValues(
-                          alpha: 0.28 + (breath * 0.14),
+                        color: (isDark ? AppColors.primary : const Color(0xFF0284C7)).withValues(
+                          alpha: isDark
+                              ? (0.28 + (breath * 0.14))
+                              : (0.16 + (breath * 0.08)),
                         ),
                         blurRadius: auraRadius,
                         spreadRadius: 8 + (breath * 6),
                       ),
                       BoxShadow(
-                        color: AppColors.primaryLight.withValues(
-                          alpha: 0.20 + (breath * 0.10),
+                        color: (isDark ? AppColors.primaryLight : const Color(0xFF38BDF8)).withValues(
+                          alpha: isDark
+                              ? (0.20 + (breath * 0.10))
+                              : (0.10 + (breath * 0.05)),
                         ),
                         blurRadius: auraRadius * 0.7,
                         spreadRadius: 2,
@@ -327,13 +336,15 @@ class _SplashScreenState extends State<SplashScreen>
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.35),
-                        blurRadius: 24,
+                        color: isDark
+                            ? Colors.black.withValues(alpha: 0.35)
+                            : const Color(0xFF0284C7).withValues(alpha: 0.22),
+                        blurRadius: isDark ? 24 : 20,
                         offset: const Offset(0, 10),
                       ),
                       BoxShadow(
-                        color: AppColors.primary.withValues(
-                          alpha: 0.45 + (breath * 0.15),
+                        color: (isDark ? AppColors.primary : const Color(0xFF0284C7)).withValues(
+                          alpha: isDark ? (0.45 + (breath * 0.15)) : 0.25,
                         ),
                         blurRadius: 28,
                         spreadRadius: 2,
@@ -398,10 +409,18 @@ class _SplashScreenState extends State<SplashScreen>
     );
   }
 
-  Widget _buildAnimatedBrandHeader() {
+  Widget _buildAnimatedBrandHeader(bool isDark) {
     return AnimatedBuilder(
       animation: _entranceController,
       builder: (context, _) {
+        final badgeColor = isDark ? AppColors.primaryLight : const Color(0xFF0284C7);
+        final badgeBg = isDark
+            ? AppColors.primary.withValues(alpha: 0.16)
+            : const Color(0xFF0284C7).withValues(alpha: 0.10);
+        final badgeBorder = isDark
+            ? AppColors.primaryLight.withValues(alpha: 0.40)
+            : const Color(0xFF0284C7).withValues(alpha: 0.28);
+
         return FadeTransition(
           opacity: _titleFade,
           child: Transform.translate(
@@ -416,15 +435,15 @@ class _SplashScreenState extends State<SplashScreen>
                     vertical: 3.5,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.primary.withValues(alpha: 0.16),
+                    color: badgeBg,
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(
-                      color: AppColors.primaryLight.withValues(alpha: 0.40),
+                      color: badgeBorder,
                       width: 1.0,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: AppColors.primary.withValues(alpha: 0.20),
+                        color: badgeColor.withValues(alpha: isDark ? 0.20 : 0.08),
                         blurRadius: 10,
                         spreadRadius: 0,
                       ),
@@ -438,10 +457,10 @@ class _SplashScreenState extends State<SplashScreen>
                         height: 6,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: AppColors.primaryLight,
+                          color: badgeColor,
                           boxShadow: [
                             BoxShadow(
-                              color: AppColors.primaryLight,
+                              color: badgeColor.withValues(alpha: 0.6),
                               blurRadius: 6,
                               spreadRadius: 1,
                             ),
@@ -452,7 +471,7 @@ class _SplashScreenState extends State<SplashScreen>
                       Text(
                         "NEXT-GEN CLOUD STREAMING",
                         style: GoogleFonts.inter(
-                          color: AppColors.primaryLight,
+                          color: badgeColor,
                           fontSize: 10.5,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 1.2,
@@ -469,12 +488,19 @@ class _SplashScreenState extends State<SplashScreen>
                     return LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
-                      colors: [
-                        Colors.white,
-                        const Color(0xFFF1F5F9),
-                        AppColors.primaryLight,
-                        const Color(0xFF38BDF8),
-                      ],
+                      colors: isDark
+                          ? [
+                              Colors.white,
+                              const Color(0xFFF1F5F9),
+                              AppColors.primaryLight,
+                              const Color(0xFF38BDF8),
+                            ]
+                          : [
+                              const Color(0xFF0F172A),
+                              const Color(0xFF1E293B),
+                              const Color(0xFF0284C7),
+                              const Color(0xFF0EA5E9),
+                            ],
                       stops: const [0.0, 0.35, 0.75, 1.0],
                     ).createShader(bounds);
                   },
@@ -495,10 +521,10 @@ class _SplashScreenState extends State<SplashScreen>
                 Text(
                   "Universal Video Player • Watch Party • Vault",
                   style: GoogleFonts.inter(
-                    color: AppColors.textMuted,
+                    color: isDark ? AppColors.textMuted : const Color(0xFF475569),
                     fontSize: 12.8,
                     letterSpacing: 0.8,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
@@ -509,10 +535,12 @@ class _SplashScreenState extends State<SplashScreen>
     );
   }
 
-  Widget _buildAnimatedStatusCapsule() {
+  Widget _buildAnimatedStatusCapsule(bool isDark) {
     return AnimatedBuilder(
       animation: Listenable.merge([_entranceController, _progressController]),
       builder: (context, _) {
+        final dotColor = isDark ? AppColors.primaryLight : const Color(0xFF0284C7);
+
         return FadeTransition(
           opacity: _statusFade,
           child: Transform.translate(
@@ -521,82 +549,94 @@ class _SplashScreenState extends State<SplashScreen>
               mainAxisSize: MainAxisSize.min,
               children: [
                 // Floating Glass Status Pill
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 9,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface.withValues(alpha: 0.65),
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(
-                      color: AppColors.glassBorder.withValues(alpha: 0.70),
-                      width: 1.1,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.25),
-                        blurRadius: 14,
-                        offset: const Offset(0, 4),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(24),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 9,
                       ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // Pulsing Status Dot Indicator
-                      AnimatedBuilder(
-                        animation: _ambientController,
-                        builder: (context, _) {
-                          final v = _ambientController.value;
-                          return Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: AppColors.primaryLight,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: AppColors.primaryLight.withValues(
-                                    alpha: 0.4 + (v * 0.5),
-                                  ),
-                                  blurRadius: 6 + (v * 4),
-                                  spreadRadius: 1 + (v * 1.5),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                      const SizedBox(width: 10),
-
-                      // Smooth Animated Switcher for Text
-                      AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 280),
-                        transitionBuilder: (child, anim) {
-                          return FadeTransition(
-                            opacity: anim,
-                            child: SlideTransition(
-                              position: Tween<Offset>(
-                                begin: const Offset(0.0, 0.25),
-                                end: Offset.zero,
-                              ).animate(anim),
-                              child: child,
-                            ),
-                          );
-                        },
-                        child: Text(
-                          _statusMessage,
-                          key: ValueKey<String>(_statusMessage),
-                          style: GoogleFonts.inter(
-                            color: AppColors.textSecondary,
-                            fontSize: 12.2,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.3,
-                          ),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? AppColors.surface.withValues(alpha: 0.65)
+                            : Colors.white.withValues(alpha: 0.90),
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(
+                          color: isDark
+                              ? AppColors.glassBorder.withValues(alpha: 0.70)
+                              : const Color(0xFFE2E8F0),
+                          width: 1.1,
                         ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: isDark
+                                ? Colors.black.withValues(alpha: 0.25)
+                                : const Color(0xFF64748B).withValues(alpha: 0.12),
+                            blurRadius: 16,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
                       ),
-                    ],
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // Pulsing Status Dot Indicator
+                          AnimatedBuilder(
+                            animation: _ambientController,
+                            builder: (context, _) {
+                              final v = _ambientController.value;
+                              return Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: dotColor,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: dotColor.withValues(
+                                        alpha: 0.4 + (v * 0.5),
+                                      ),
+                                      blurRadius: 6 + (v * 4),
+                                      spreadRadius: 1 + (v * 1.5),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                          const SizedBox(width: 10),
+
+                          // Smooth Animated Switcher for Text
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 280),
+                            transitionBuilder: (child, anim) {
+                              return FadeTransition(
+                                opacity: anim,
+                                child: SlideTransition(
+                                  position: Tween<Offset>(
+                                    begin: const Offset(0.0, 0.25),
+                                    end: Offset.zero,
+                                  ).animate(anim),
+                                  child: child,
+                                ),
+                              );
+                            },
+                            child: Text(
+                              _statusMessage,
+                              key: ValueKey<String>(_statusMessage),
+                              style: GoogleFonts.inter(
+                                color: isDark ? AppColors.textSecondary : const Color(0xFF1E293B),
+                                fontSize: 12.2,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.3,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 18),
@@ -606,7 +646,9 @@ class _SplashScreenState extends State<SplashScreen>
                   width: 160,
                   height: 3.5,
                   decoration: BoxDecoration(
-                    color: AppColors.surfaceLight.withValues(alpha: 0.45),
+                    color: isDark
+                        ? AppColors.surfaceLight.withValues(alpha: 0.45)
+                        : const Color(0xFFE2E8F0),
                     borderRadius: BorderRadius.circular(3),
                   ),
                   child: Align(
@@ -617,15 +659,21 @@ class _SplashScreenState extends State<SplashScreen>
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(3),
                           gradient: LinearGradient(
-                            colors: [
-                              AppColors.primary,
-                              AppColors.primaryLight,
-                              const Color(0xFF38BDF8),
-                            ],
+                            colors: isDark
+                                ? [
+                                    AppColors.primary,
+                                    AppColors.primaryLight,
+                                    const Color(0xFF38BDF8),
+                                  ]
+                                : [
+                                    const Color(0xFF0284C7),
+                                    const Color(0xFF38BDF8),
+                                  ],
                           ),
                           boxShadow: [
                             BoxShadow(
-                              color: AppColors.primaryLight.withValues(alpha: 0.55),
+                              color: (isDark ? AppColors.primaryLight : const Color(0xFF0284C7))
+                                  .withValues(alpha: isDark ? 0.55 : 0.30),
                               blurRadius: 6,
                               spreadRadius: 0.5,
                             ),
@@ -643,7 +691,7 @@ class _SplashScreenState extends State<SplashScreen>
     );
   }
 
-  Widget _buildAnimatedFooter() {
+  Widget _buildAnimatedFooter(bool isDark) {
     return Positioned(
       bottom: 24,
       left: 0,
@@ -659,13 +707,17 @@ class _SplashScreenState extends State<SplashScreen>
                 Icon(
                   Icons.verified_user_rounded,
                   size: 13,
-                  color: AppColors.primaryLight.withValues(alpha: 0.65),
+                  color: isDark
+                      ? AppColors.primaryLight.withValues(alpha: 0.65)
+                      : const Color(0xFF0284C7),
                 ),
                 const SizedBox(width: 6),
                 Text(
                   "256-BIT ENCRYPTED • CLOUD SYNC",
                   style: GoogleFonts.inter(
-                    color: AppColors.textMuted.withValues(alpha: 0.70),
+                    color: isDark
+                        ? AppColors.textMuted.withValues(alpha: 0.70)
+                        : const Color(0xFF64748B),
                     fontSize: 10.5,
                     fontWeight: FontWeight.w600,
                     letterSpacing: 0.7,
@@ -677,13 +729,17 @@ class _SplashScreenState extends State<SplashScreen>
                   height: 3,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: AppColors.textMuted.withValues(alpha: 0.40),
+                    color: isDark
+                        ? AppColors.textMuted.withValues(alpha: 0.40)
+                        : const Color(0xFF94A3B8),
                   ),
                 ),
                 Text(
                   "v${AppConstants.appVersion}",
                   style: GoogleFonts.inter(
-                    color: AppColors.textMuted.withValues(alpha: 0.60),
+                    color: isDark
+                        ? AppColors.textMuted.withValues(alpha: 0.60)
+                        : const Color(0xFF64748B),
                     fontSize: 10.5,
                     fontWeight: FontWeight.w700,
                   ),
@@ -700,8 +756,12 @@ class _SplashScreenState extends State<SplashScreen>
 /// Dynamic Aurora Mesh & Ambient Particle Background
 class _SplashAuroraBackground extends StatelessWidget {
   final double progress;
+  final bool isDark;
 
-  const _SplashAuroraBackground({required this.progress});
+  const _SplashAuroraBackground({
+    required this.progress,
+    required this.isDark,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -711,16 +771,19 @@ class _SplashAuroraBackground extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         // Base Deep Background
-        Container(color: AppColors.background),
-
-        // Ambient Particle Dust & Star Grid
-        CustomPaint(
-          size: size,
-          painter: _AtmosphericParticlePainter(
-            accentColor: AppColors.primaryLight,
-            pulse: progress,
-          ),
+        Container(
+          color: isDark ? AppColors.background : const Color(0xFFF8FAFC),
         ),
+
+        // Ambient Particle Dust & Star Grid (Shown only in dark mode to keep light mode pristine)
+        if (isDark)
+          CustomPaint(
+            size: size,
+            painter: _AtmosphericParticlePainter(
+              accentColor: AppColors.primaryLight,
+              pulse: progress,
+            ),
+          ),
 
         // Orb 1: Top-Right Glowing Primary/Cyan Aurora
         Positioned(
@@ -732,18 +795,24 @@ class _SplashAuroraBackground extends StatelessWidget {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               gradient: RadialGradient(
-                colors: [
-                  AppColors.primary.withValues(alpha: 0.28 + (progress * 0.08)),
-                  AppColors.primaryLight.withValues(alpha: 0.12),
-                  Colors.transparent,
-                ],
+                colors: isDark
+                    ? [
+                        AppColors.primary.withValues(alpha: 0.28 + (progress * 0.08)),
+                        AppColors.primaryLight.withValues(alpha: 0.12),
+                        Colors.transparent,
+                      ]
+                    : [
+                        const Color(0xFF38BDF8).withValues(alpha: 0.20 + (progress * 0.05)),
+                        const Color(0xFFBAE6FD).withValues(alpha: 0.12),
+                        Colors.transparent,
+                      ],
                 stops: const [0.0, 0.45, 1.0],
               ),
             ),
           ),
         ),
 
-        // Orb 2: Bottom-Left Deep Indigo/Violet Aurora
+        // Orb 2: Bottom-Left Deep Aurora
         Positioned(
           bottom: -110 - (progress * 20),
           left: -90 - (progress * 16),
@@ -753,11 +822,17 @@ class _SplashAuroraBackground extends StatelessWidget {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               gradient: RadialGradient(
-                colors: [
-                  AppColors.accentPink.withValues(alpha: 0.18 + (progress * 0.06)),
-                  AppColors.primary.withValues(alpha: 0.08),
-                  Colors.transparent,
-                ],
+                colors: isDark
+                    ? [
+                        AppColors.accentPink.withValues(alpha: 0.18 + (progress * 0.06)),
+                        AppColors.primary.withValues(alpha: 0.08),
+                        Colors.transparent,
+                      ]
+                    : [
+                        const Color(0xFF818CF8).withValues(alpha: 0.14 + (progress * 0.04)),
+                        const Color(0xFFE0E7FF).withValues(alpha: 0.08),
+                        Colors.transparent,
+                      ],
                 stops: const [0.0, 0.50, 1.0],
               ),
             ),
@@ -772,10 +847,15 @@ class _SplashAuroraBackground extends StatelessWidget {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               gradient: RadialGradient(
-                colors: [
-                  AppColors.primary.withValues(alpha: 0.08 + (progress * 0.04)),
-                  Colors.transparent,
-                ],
+                colors: isDark
+                    ? [
+                        AppColors.primary.withValues(alpha: 0.08 + (progress * 0.04)),
+                        Colors.transparent,
+                      ]
+                    : [
+                        const Color(0xFF0284C7).withValues(alpha: 0.04 + (progress * 0.02)),
+                        Colors.transparent,
+                      ],
                 stops: const [0.0, 0.70],
               ),
             ),

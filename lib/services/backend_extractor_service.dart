@@ -241,7 +241,13 @@ class BackendExtractorService {
         lower.contains('spankbang') ||
         lower.contains('gaiaflix') ||
         lower.contains('media.bin') ||
-        lower.contains('rousav')) {
+        lower.contains('rousav') ||
+        lower.contains('framextv') ||
+        lower.contains('dragonballzfans') ||
+        lower.contains('fcxmb') ||
+        lower.contains('films365') ||
+        lower.contains('vdrk.site') ||
+        lower.contains('hybrows.workers.dev')) {
       String defaultRef = referer ?? '';
       if (defaultRef.isEmpty) {
         if (lower.contains('phncdn.com') || lower.contains('pornhub.com')) {
@@ -250,6 +256,13 @@ class BackendExtractorService {
           defaultRef = 'https://www.eporner.com/';
         } else if (lower.contains('gaiaflix') || lower.contains('media.bin') || lower.contains('rousav')) {
           defaultRef = 'https://gaiaflix.live/';
+        } else if (lower.contains('framextv') ||
+            lower.contains('dragonballzfans') ||
+            lower.contains('fcxmb') ||
+            lower.contains('films365') ||
+            lower.contains('vdrk.site') ||
+            lower.contains('hybrows.workers.dev')) {
+          defaultRef = 'https://framextv.cc/';
         }
       }
       String cfRes = "${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(cleanUrl)}";

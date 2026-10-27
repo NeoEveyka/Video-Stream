@@ -36,6 +36,7 @@ class FullScreenVideoPlayer extends StatefulWidget {
   final bool hasPrevious;
   final VoidCallback? onNext;
   final VoidCallback? onPrevious;
+  final Duration? fallbackDuration;
 
   const FullScreenVideoPlayer({
     super.key,
@@ -56,6 +57,7 @@ class FullScreenVideoPlayer extends StatefulWidget {
     this.hasPrevious = false,
     this.onNext,
     this.onPrevious,
+    this.fallbackDuration,
   });
 
   @override
@@ -63,6 +65,16 @@ class FullScreenVideoPlayer extends StatefulWidget {
 }
 
 class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
+  Duration get _effectiveDuration {
+    if (widget.controller.value.isInitialized && widget.controller.value.duration > Duration.zero) {
+      return widget.controller.value.duration;
+    }
+    if (widget.fallbackDuration != null && widget.fallbackDuration! > Duration.zero) {
+      return widget.fallbackDuration!;
+    }
+    return Duration.zero;
+  }
+
   static const MethodChannel _platformChannel =
       MethodChannel('video.play.in.link_saver/media_scanner');
 
@@ -507,7 +519,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
       });
     } else if (dx > (screenWidth * 0.58)) {
       final pos = val.position;
-      final duration = val.duration;
+      final duration = val.duration > Duration.zero ? val.duration : _effectiveDuration;
       final target = pos + const Duration(seconds: 10);
       final clamped = duration > Duration.zero
           ? (target >= duration
@@ -833,7 +845,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     final val = widget.controller.value;
     if (!val.isInitialized) return;
 
-    final duration = val.duration;
+    final duration = val.duration > Duration.zero ? val.duration : _effectiveDuration;
     if (duration <= Duration.zero) return;
 
     final secondsDelta = (_dragAccumulator / 70.0 * 10).round();
@@ -871,7 +883,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     final val = widget.controller.value;
     if (!val.isInitialized) return;
 
-    final duration = val.duration;
+    final duration = val.duration > Duration.zero ? val.duration : _effectiveDuration;
     if (duration <= Duration.zero) return;
 
     final secondsDelta = (_dragAccumulator / 70.0 * 10).round();
@@ -2545,7 +2557,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                             ],
                           ),
                           child: Text(
-                            "${_formatDuration(_scrubTargetDuration)} / ${_formatDuration(widget.controller.value.duration)}",
+                            "${_formatDuration(_scrubTargetDuration)} / ${_formatDuration(_effectiveDuration)}",
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 14,
@@ -2568,7 +2580,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                           valueListenable: widget.controller,
                           builder: (context, value, child) {
                             final position = _isScrubbing ? _scrubTargetDuration : value.position;
-                            final duration = value.duration;
+                            final duration = value.duration > Duration.zero ? value.duration : _effectiveDuration;
 
                             return Text(
                               "${_formatDuration(position)} / ${_formatDuration(duration)}",
@@ -2581,7 +2593,8 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                           child: ValueListenableBuilder<VideoPlayerValue>(
                             valueListenable: widget.controller,
                             builder: (context, value, child) {
-                              final duration = value.duration.inMilliseconds.toDouble();
+                              final totalDur = value.duration > Duration.zero ? value.duration : _effectiveDuration;
+                              final duration = totalDur.inMilliseconds.toDouble();
                               final position = value.position.inMilliseconds.toDouble();
                               final maxVal = duration > 0 ? duration : 1.0;
                               final currentVal = _isScrubbing

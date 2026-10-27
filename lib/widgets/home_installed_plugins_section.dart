@@ -39,8 +39,9 @@ class HomeInstalledPluginsSection extends StatelessWidget {
     return Consumer<PluginProvider>(
       builder: (context, pluginProv, _) {
         // Collect installed plugins and ensure core default plugins (HDHub4u & FrameXTV)
-        // are pinned at the front.
+        // are pinned at the front, while hiding utility extractor plugins like Dailymotion & Archive.org
         final List<PluginModel> plugins = _getOrderedInstalledPlugins(pluginProv);
+        final activeCount = plugins.where((p) => p.isEnabled).length;
 
         return Container(
           margin: const EdgeInsets.symmetric(vertical: 4),
@@ -48,7 +49,7 @@ class HomeInstalledPluginsSection extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // ── 1. Professional Section Header ────────────────────────────
-              _buildSectionHeader(context, theme, plugins.length),
+              _buildSectionHeader(context, theme, activeCount),
 
               const SizedBox(height: 12),
 
@@ -86,9 +87,20 @@ class HomeInstalledPluginsSection extends StatelessWidget {
     );
   }
 
-  /// Organizes installed plugins so HDHub4u and FrameXTV are always present and at index 0 & 1
+  /// Organizes installed plugins so HDHub4u and FrameXTV are always present and at index 0 & 1,
+  /// while excluding extractor/utility plugins like Dailymotion and Archive.org
   List<PluginModel> _getOrderedInstalledPlugins(PluginProvider pluginProv) {
-    final list = List<PluginModel>.from(pluginProv.installedPlugins);
+    final list = List<PluginModel>.from(
+      pluginProv.installedPlugins.where(
+        (p) =>
+            !p.isDailyMotion &&
+            !p.isArchiveOrg &&
+            !p.id.toLowerCase().contains('dailymotion') &&
+            !p.id.toLowerCase().contains('archive') &&
+            !p.name.toLowerCase().contains('dailymotion') &&
+            !p.name.toLowerCase().contains('archive'),
+      ),
+    );
 
     // Ensure HDHub4u is present
     if (!list.any((p) => p.isHdhub)) {
@@ -225,8 +237,10 @@ class HomeInstalledPluginsSection extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   "Streaming engines & direct media scrapers",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 11,
                     color: theme.textSecondaryColor,
                     fontWeight: FontWeight.w500,
                   ),
@@ -234,27 +248,28 @@ class HomeInstalledPluginsSection extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(width: 8),
 
           // "Explore Hub" Action Button
           AnimatedPressable(
             scaleFactor: 0.94,
             onTap: () => _openPluginsHub(context),
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(16),
             child: Container(
               padding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 5,
+                horizontal: 8,
+                vertical: 3.5,
               ),
               decoration: BoxDecoration(
                 color: isDark
                     ? const Color(0xFF1F2433)
                     : const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(16),
                 border: Border.all(
                   color: isDark
                       ? const Color(0xFF334155)
                       : const Color(0xFFCBD5E1),
-                  width: 1,
+                  width: 0.9,
                 ),
               ),
               child: Row(
@@ -262,22 +277,22 @@ class HomeInstalledPluginsSection extends StatelessWidget {
                 children: [
                   const Icon(
                     Icons.travel_explore_rounded,
-                    size: 13,
+                    size: 11,
                     color: Color(0xFF6366F1),
                   ),
-                  const SizedBox(width: 5),
+                  const SizedBox(width: 4),
                   Text(
                     "Plugins Hub",
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: 10.5,
                       fontWeight: FontWeight.w700,
                       color: theme.textPrimaryColor,
                     ),
                   ),
-                  const SizedBox(width: 3),
+                  const SizedBox(width: 2.5),
                   Icon(
                     Icons.arrow_forward_ios_rounded,
-                    size: 9,
+                    size: 7.5,
                     color: theme.textSecondaryColor,
                   ),
                 ],

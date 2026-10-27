@@ -419,8 +419,10 @@ class _LibraryScreenState extends State<LibraryScreen>
 
     final userUploaded = linkProv.uploadedLinks;
     final bookmarkedVideos = linkProv.savedLinks;
-    final installedPlugins = pluginProv.installedPlugins;
-    final activePluginsCount = pluginProv.activeCount;
+    final installedPlugins = pluginProv.installedPlugins
+        .where((p) => !p.isDailyMotion && !p.isArchiveOrg)
+        .toList();
+    final activePluginsCount = installedPlugins.where((p) => p.isEnabled).length;
     final currentPartyRoom = partyProv.currentRoom;
 
     final query = _searchController.text.trim().toLowerCase();
