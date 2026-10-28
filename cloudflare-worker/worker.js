@@ -3596,6 +3596,46 @@ export default {
       }
     }
 
+    // GET /api/auth/profile?userId=... or ?email=...
+    if (url.pathname === "/api/auth/profile" && method === "GET") {
+      try {
+        const qUserId = url.searchParams.get("userId");
+        const qEmail = url.searchParams.get("email");
+        let user = null;
+
+        if (env?.DB) {
+          if (qUserId) {
+            user = await env.DB.prepare("SELECT id, email, display_name, photo_url, is_verified, created_at FROM users WHERE id = ?").bind(qUserId).first();
+          } else if (qEmail) {
+            user = await env.DB.prepare("SELECT id, email, display_name, photo_url, is_verified, created_at FROM users WHERE email = ?").bind(qEmail.trim().toLowerCase()).first();
+          }
+        } else {
+          if (qUserId) {
+            user = Array.from(memoryDB.users.values()).find(u => u.id === qUserId);
+          } else if (qEmail) {
+            user = memoryDB.users.get(qEmail.trim().toLowerCase());
+          }
+        }
+
+        if (!user) {
+          return errorResponse("User not found.", 404);
+        }
+
+        return jsonResponse({
+          success: true,
+          user: {
+            uid: user.id,
+            email: user.email,
+            displayName: user.display_name,
+            photoUrl: user.photo_url || "",
+            createdAt: new Date(user.created_at || Date.now()).toISOString(),
+          },
+        });
+      } catch (e) {
+        return errorResponse("Fetch profile failed: " + e.message, 500);
+      }
+    }
+
     // POST /api/auth/update-profile
     if (url.pathname === "/api/auth/update-profile" && method === "POST") {
       try {

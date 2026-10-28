@@ -188,7 +188,7 @@ func (h *Hub) HandleMessage(msg *WebSocketMessage) {
 		if msg.TargetID != "" {
 			h.relayToUser(msg.TargetID, msg)
 		} else {
-			h.broadcastToAll(msg, msg.SenderID)
+			h.broadcastToAll(msg, "")
 		}
 	case EventCallOffer, EventCallAnswer, EventCallCandidate, EventCallRinging, EventCallReject, EventCallEnd, EventCallBusy, EventCallMediaState:
 		h.handleCallSignal(msg)
