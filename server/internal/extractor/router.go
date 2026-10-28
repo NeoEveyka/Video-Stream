@@ -43,6 +43,8 @@ func NewRouter(cfg *config.Config) *Router {
 		sites.NewHubDriveExtractor(),
 		sites.NewKVSExtractor(),
 		sites.NewDesiTubeExtractor(),
+		sites.NewDesi49Extractor(),
+		sites.NewAuntyMazaExtractor(),
 		sites.NewVKExtractor(),
 		sites.NewHotPicExtractor(),
 		sites.NewVegaMoviesExtractor(),

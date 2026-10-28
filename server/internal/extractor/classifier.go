@@ -24,6 +24,7 @@ var (
 		"4tube", "pornone", "pussyspace", "xfantasy", "xmovies", "desiuncut", "desitales", "fapnado",
 		"kamareels", "youx", "kamababa", "indiansexstories", "bhabhixxx", "desisex", "hotsex", "xhamsterlive",
 		"streamporn", "porn555", "tubegalore", "pornhat", "gotporn", "upornia", "hotpic", "kiwi99", "kiwi100",
+		"desi49", "pvtcdn", "auntymaza", "luluvido", "luluvdo", "lulustream",
 	}
 
 	// Adult Keywords & Transliterated Hindi/Desi terms

@@ -74,25 +74,34 @@ func (r *PartyRoom) ToSummary() *PartyRoomSummary {
 // Hub manages active WebSocket clients, offline queues, calls, and party rooms
 type Hub struct {
 	mu           sync.RWMutex
-	clients      map[string]map[*Client]bool        // Key: UserID -> Set of active device connections
-	offlineQueue map[string][]*QueuedOfflineMessage // Key: Recipient UserID
-	pendingCalls map[string]*PendingCall            // Key: Target UserID -> Active incoming call offer
-	rooms        map[string]*PartyRoom              // Key: RoomID
-	connectCodes map[string]*ConnectCodeData        // Key: 6-digit code
-	userCodes    map[string]string                  // Key: UserID -> 6-digit code
-	lastSeenTimes map[string]int64                  // Key: UserID -> Timestamp (millis) when user went offline
+	clients           map[string]map[*Client]bool        // Key: UserID -> Set of active device connections
+	offlineQueue      map[string][]*QueuedOfflineMessage // Key: Recipient UserID
+	offlineStatusQueue map[string][]*QueuedOfflineStatus // Key: Recipient UserID -> buffered status events (e.g. delete_message)
+	pendingCalls      map[string]*PendingCall            // Key: Target UserID -> Active incoming call offer
+	rooms             map[string]*PartyRoom              // Key: RoomID
+	connectCodes      map[string]*ConnectCodeData        // Key: 6-digit code
+	userCodes         map[string]string                  // Key: UserID -> 6-digit code
+	lastSeenTimes     map[string]int64                  // Key: UserID -> Timestamp (millis) when user went offline
 
 	Register   chan *Client
 	Unregister chan *Client
 	Broadcast  chan *WebSocketMessage
 }
 
+// QueuedOfflineStatus holds undelivered status events (like delete_message) for offline users
+type QueuedOfflineStatus struct {
+	Message   *WebSocketMessage `json:"message"`
+	QueuedAt  time.Time         `json:"queuedAt"`
+	ExpiresAt time.Time         `json:"expiresAt"`
+}
+
 // NewHub initializes a new Realtime Hub instance
 func NewHub() *Hub {
 	h := &Hub{
-		clients:      make(map[string]map[*Client]bool),
-		offlineQueue: make(map[string][]*QueuedOfflineMessage),
-		pendingCalls: make(map[string]*PendingCall),
+		clients:            make(map[string]map[*Client]bool),
+		offlineQueue:       make(map[string][]*QueuedOfflineMessage),
+		offlineStatusQueue: make(map[string][]*QueuedOfflineStatus),
+		pendingCalls:       make(map[string]*PendingCall),
 		rooms:        make(map[string]*PartyRoom),
 		connectCodes: make(map[string]*ConnectCodeData),
 		userCodes:    make(map[string]string),
@@ -185,6 +194,8 @@ func (h *Hub) HandleMessage(msg *WebSocketMessage) {
 		h.handleCallSignal(msg)
 	case EventPartyJoin, EventPartyLeave, EventPartySyncAction, EventPartyChatMessage, EventPartyMeshSignal, EventPartyQueryActive, EventPartyCreated, EventPartyEnded:
 		h.handlePartyEvent(msg)
+	case EventDeleteMessage:
+		h.handleDeleteMessage(msg)
 	case EventPing:
 		h.relayToUser(msg.SenderID, &WebSocketMessage{
 			Event:     EventPong,
@@ -283,34 +294,133 @@ func (h *Hub) handleChatMessage(msg *WebSocketMessage) {
 	}
 }
 
-// deliverOfflineMessages flushes queued messages to a newly connected user
-func (h *Hub) deliverOfflineMessages(client *Client) {
-	h.mu.Lock()
-	messages, exists := h.offlineQueue[client.UserID]
-	if !exists || len(messages) == 0 {
-		h.mu.Unlock()
-		return
-	}
-	delete(h.offlineQueue, client.UserID)
-	h.mu.Unlock()
+// handleDeleteMessage handles message deletion for everyone, updating in-memory offline queue and buffering for offline peers
+func (h *Hub) handleDeleteMessage(msg *WebSocketMessage) {
+	targetUserID := msg.TargetID
+	var msgID string
+	var senderID string
 
-	log.Printf("📬 Flushing %d offline buffered messages to user %s...", len(messages), client.UserID)
-
-	deliveredPayloads := make([]*ChatMessagePayload, 0, len(messages))
-	now := time.Now()
-	for _, q := range messages {
-		if now.Before(q.ExpiresAt) {
-			deliveredPayloads = append(deliveredPayloads, q.Message)
+	if pMap, ok := msg.Payload.(map[string]interface{}); ok {
+		if targetUserID == "" {
+			if r, ok := pMap["recipientId"].(string); ok && r != "" {
+				targetUserID = r
+			} else if r, ok := pMap["receiverId"].(string); ok && r != "" {
+				targetUserID = r
+			}
+		}
+		if id, ok := pMap["messageId"].(string); ok && id != "" {
+			msgID = id
+		} else if id, ok := pMap["id"].(string); ok && id != "" {
+			msgID = id
+		}
+		if s, ok := pMap["senderId"].(string); ok && s != "" {
+			senderID = s
 		}
 	}
 
-	if len(deliveredPayloads) > 0 {
-		client.SendJSON(&WebSocketMessage{
-			Event:     EventOfflineDelivered,
-			TargetID:  client.UserID,
-			Timestamp: time.Now().UnixMilli(),
-			Payload:   deliveredPayloads,
-		})
+	if targetUserID == "" && msg.TargetID != "" {
+		targetUserID = msg.TargetID
+	}
+	if senderID == "" && msg.SenderID != "" {
+		senderID = msg.SenderID
+	}
+
+	h.mu.Lock()
+	// 1. If the message is currently in the recipient's offline queue, mark it as deleted in the queue!
+	if targetUserID != "" && msgID != "" {
+		if queue, exists := h.offlineQueue[targetUserID]; exists {
+			for _, q := range queue {
+				if q.Message != nil && q.Message.ID == msgID {
+					q.Message.EncryptedText = "🚫 This message was deleted"
+					q.Message.MediaURL = ""
+					if q.Message.ExtraData == nil {
+						q.Message.ExtraData = make(map[string]interface{})
+					}
+					q.Message.ExtraData["isDeleted"] = true
+					q.Message.ExtraData["deletedAt"] = time.Now().UnixMilli()
+					log.Printf("🗑️ In-memory offline message %s marked deleted for user %s", msgID, targetUserID)
+				}
+			}
+		}
+	}
+
+	// 2. Check if recipient is online
+	clientMap, isOnline := h.clients[targetUserID]
+	var targetClients []*Client
+	if isOnline && len(clientMap) > 0 {
+		for c := range clientMap {
+			targetClients = append(targetClients, c)
+		}
+	}
+
+	// 3. If recipient is offline, buffer the delete event so it delivers as soon as recipient connects!
+	if len(targetClients) == 0 && targetUserID != "" {
+		queued := &QueuedOfflineStatus{
+			Message:   msg,
+			QueuedAt:  time.Now(),
+			ExpiresAt: time.Now().Add(72 * time.Hour), // 72-hour TTL
+		}
+		h.offlineStatusQueue[targetUserID] = append(h.offlineStatusQueue[targetUserID], queued)
+		log.Printf("📦 Recipient %s offline. Buffered delete_message event for message %s (Total in status queue: %d)",
+			targetUserID, msgID, len(h.offlineStatusQueue[targetUserID]))
+	}
+	h.mu.Unlock()
+
+	// 4. If online, deliver immediately to all connected devices of the user
+	if len(targetClients) > 0 {
+		data, err := json.Marshal(msg)
+		if err == nil {
+			for _, c := range targetClients {
+				c.SendRaw(data)
+			}
+			log.Printf("⚡ delete_message event routed live to %s (%d sessions)", targetUserID, len(targetClients))
+		}
+	}
+}
+
+// deliverOfflineMessages flushes queued messages and status events to a newly connected user
+func (h *Hub) deliverOfflineMessages(client *Client) {
+	h.mu.Lock()
+	messages, exists := h.offlineQueue[client.UserID]
+	if exists {
+		delete(h.offlineQueue, client.UserID)
+	}
+
+	statuses, existsStatus := h.offlineStatusQueue[client.UserID]
+	if existsStatus {
+		delete(h.offlineStatusQueue, client.UserID)
+	}
+	h.mu.Unlock()
+
+	now := time.Now()
+
+	// 1. Deliver undelivered chat messages
+	if len(messages) > 0 {
+		log.Printf("📬 Flushing %d offline buffered messages to user %s...", len(messages), client.UserID)
+		deliveredPayloads := make([]*ChatMessagePayload, 0, len(messages))
+		for _, q := range messages {
+			if now.Before(q.ExpiresAt) {
+				deliveredPayloads = append(deliveredPayloads, q.Message)
+			}
+		}
+		if len(deliveredPayloads) > 0 {
+			client.SendJSON(&WebSocketMessage{
+				Event:     EventOfflineDelivered,
+				TargetID:  client.UserID,
+				Timestamp: time.Now().UnixMilli(),
+				Payload:   deliveredPayloads,
+			})
+		}
+	}
+
+	// 2. Deliver buffered status events (e.g. delete_message)
+	if len(statuses) > 0 {
+		log.Printf("📬 Flushing %d offline buffered status events to user %s...", len(statuses), client.UserID)
+		for _, st := range statuses {
+			if now.Before(st.ExpiresAt) {
+				client.SendJSON(st.Message)
+			}
+		}
 	}
 }
 
@@ -337,6 +447,23 @@ func (h *Hub) startOfflineQueueCleaner(interval time.Duration) {
 			}
 		}
 
+		// Clean expired offline status events (e.g. delete_message)
+		for userID, queue := range h.offlineStatusQueue {
+			var valid []*QueuedOfflineStatus
+			for _, item := range queue {
+				if now.Before(item.ExpiresAt) {
+					valid = append(valid, item)
+				} else {
+					totalExpired++
+				}
+			}
+			if len(valid) == 0 {
+				delete(h.offlineStatusQueue, userID)
+			} else {
+				h.offlineStatusQueue[userID] = valid
+			}
+		}
+
 		// Clean expired pending call offers
 		for userID, pending := range h.pendingCalls {
 			if now.After(pending.ExpiresAt) {
@@ -345,7 +472,7 @@ func (h *Hub) startOfflineQueueCleaner(interval time.Duration) {
 		}
 		h.mu.Unlock()
 		if totalExpired > 0 {
-			log.Printf("🧹 Cleaned %d expired offline messages from memory", totalExpired)
+			log.Printf("🧹 Cleaned %d expired offline messages & statuses from memory", totalExpired)
 		}
 	}
 }

@@ -2,6 +2,8 @@ package sites
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -39,25 +41,133 @@ func (e *VegaMoviesExtractor) Name() string {
 
 func (e *VegaMoviesExtractor) Domains() []string {
 	return []string{
-		"vegamoviess.build", "vegamoviess.io", "vegamovies.yt", "vegamovies.im",
-		"vegamovies.ph", "vegamovies.dad", "vegamovies.ws", "vegamovies.is",
-		"vegamovies.ps", "vegamovies.pe", "vegamovies.vg", "vegamovies.to",
-		"vegamovies", "slast430did.com", "allmovieland.link", "qixno442run.com",
+		"vegamoviess.actor", "vegamoviess.nl", "vegamoviess.io", "vegamoviess.build",
+		"vegamovies.yt", "vegamovies.im", "vegamovies.ph", "vegamovies.dad",
+		"vegamovies.ws", "vegamovies.is", "vegamovies.ps", "vegamovies.pe",
+		"vegamovies", "fast-dl.one", "nexdrive.you", "nexdrive.bet",
+		"slast430did.com", "allmovieland.link", "qixno442run.com",
 	}
 }
 
 func (e *VegaMoviesExtractor) IsMatch(rawURL string) bool {
 	lower := strings.ToLower(rawURL)
 	return strings.Contains(lower, "vegamovies") ||
+		strings.Contains(lower, "fast-dl") ||
+		strings.Contains(lower, "nexdrive") ||
 		strings.Contains(lower, "slast") ||
 		strings.Contains(lower, "allmovieland.link") ||
 		strings.Contains(lower, "qixno442run.com")
+}
+
+func (e *VegaMoviesExtractor) resolveFastDlStream(ctx context.Context, fastDlURL string) (string, error) {
+	headers := map[string]string{
+		"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+		"Referer":    "https://nexdrive.you/",
+		"Accept":     "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+	}
+
+	body, code, err := e.client.FastGet(ctx, fastDlURL, headers, 1024*1024)
+	if err != nil || code != 200 {
+		return "", fmt.Errorf("failed to fetch fast-dl page (code %d): %v", code, err)
+	}
+
+	dlMatch := regexp.MustCompile(`(?i)href=["'](dl\.php\?[^"']+)["']`).FindStringSubmatch(string(body))
+	if len(dlMatch) < 2 {
+		return "", fmt.Errorf("dl.php link not found on fast-dl page")
+	}
+
+	rawDl := strings.ReplaceAll(dlMatch[1], "&amp;", "&")
+	randBytes := make([]byte, 12)
+	rand.Read(randBytes)
+	hash := hex.EncodeToString(randBytes)
+
+	randBytes8 := make([]byte, 8)
+	rand.Read(randBytes8)
+	cfs := hex.EncodeToString(randBytes8)
+
+	prepareURL := fmt.Sprintf("https://fast-dl.one/dl/%s&prepare=1&hash=%s&cfs=%s", rawDl, hash, cfs)
+
+	reqHeaders := map[string]string{
+		"User-Agent":       headers["User-Agent"],
+		"Accept":           "application/json",
+		"Referer":          fastDlURL,
+		"X-Requested-With": "XMLHttpRequest",
+	}
+
+	respBody, respCode, err := e.client.FastGet(ctx, prepareURL, reqHeaders, 512*1024)
+	if err != nil || respCode != 200 {
+		return "", fmt.Errorf("failed to call fast-dl prepare API (code %d): %v", respCode, err)
+	}
+
+	var data struct {
+		OK  bool   `json:"ok"`
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal(respBody, &data); err != nil {
+		return "", fmt.Errorf("failed to decode fast-dl json: %v", err)
+	}
+
+	if !data.OK || data.URL == "" {
+		return "", fmt.Errorf("fast-dl returned ok=false or empty url")
+	}
+
+	return data.URL, nil
+}
+
+func (e *VegaMoviesExtractor) resolveNexdriveStream(ctx context.Context, nexURL string) (string, error) {
+	headers := map[string]string{
+		"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+		"Referer":    "https://vegamoviess.actor/",
+		"Accept":     "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+	}
+
+	body, code, err := e.client.FastGet(ctx, nexURL, headers, 1024*1024)
+	if err != nil || code != 200 {
+		return "", fmt.Errorf("failed to fetch nexdrive page: %v", err)
+	}
+
+	m := regexp.MustCompile(`https?://(?:www\.)?fast-dl\.[a-zA-Z0-9.-]+/dl/[a-zA-Z0-9_-]+`).FindString(string(body))
+	if m != "" {
+		return e.resolveFastDlStream(ctx, m)
+	}
+
+	return "", fmt.Errorf("no fast-dl link found on nexdrive page")
 }
 
 func (e *VegaMoviesExtractor) Extract(ctx context.Context, rawURL string) (*models.ExtractResponse, error) {
 	cleanURL := strings.TrimSpace(rawURL)
 	if cleanURL == "" {
 		return nil, fmt.Errorf("empty url")
+	}
+
+	// ── Fast Path 1: Fast-DL direct link ──
+	if strings.Contains(cleanURL, "fast-dl.") {
+		playableURL, err := e.resolveFastDlStream(ctx, cleanURL)
+		if err == nil && playableURL != "" {
+			return &models.ExtractResponse{
+				Success:     true,
+				OriginalURL: cleanURL,
+				PlayableURL: playableURL,
+				Format:      "mp4",
+				Title:       "VegaMovies Fast 10Gbps Stream",
+				Category:    "VegaMovies",
+			}, nil
+		}
+	}
+
+	// ── Fast Path 2: Nexdrive direct link ──
+	if strings.Contains(cleanURL, "nexdrive.") {
+		playableURL, err := e.resolveNexdriveStream(ctx, cleanURL)
+		if err == nil && playableURL != "" {
+			return &models.ExtractResponse{
+				Success:     true,
+				OriginalURL: cleanURL,
+				PlayableURL: playableURL,
+				Format:      "mp4",
+				Title:       "VegaMovies Fast 10Gbps Stream",
+				Category:    "VegaMovies",
+			}, nil
+		}
 	}
 
 	headers := map[string]string{
@@ -153,6 +263,23 @@ func (e *VegaMoviesExtractor) Extract(ctx context.Context, rawURL string) (*mode
 			poster = imgMatch[1]
 		} else if imgMatch := regexp.MustCompile(`(?i)property=["']og:image["']\s+content=["']([^"']+)["']`).FindStringSubmatch(htmlStr); len(imgMatch) > 1 {
 			poster = imgMatch[1]
+		}
+
+		// Check for Nexdrive / Fast-DL links on post page (vegamoviess.actor)
+		nexMatches := regexp.MustCompile(`https?://nexdrive\.[a-zA-Z0-9.-]+/[a-zA-Z0-9_-]+/?`).FindAllString(htmlStr, -1)
+		if len(nexMatches) > 0 {
+			directStream, nErr := e.resolveNexdriveStream(ctx, nexMatches[0])
+			if nErr == nil && directStream != "" {
+				return &models.ExtractResponse{
+					Success:      true,
+					OriginalURL:  cleanURL,
+					PlayableURL:  directStream,
+					Format:       "mp4",
+					Title:        title,
+					ThumbnailURL: poster,
+					Category:     "VegaMovies",
+				}, nil
+			}
 		}
 
 		// Extract IndStreamPlayerConfigs

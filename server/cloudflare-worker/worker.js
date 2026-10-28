@@ -4026,26 +4026,38 @@ export default {
             rows = res.results || [];
           }
 
-          const messages = rows.map((row) => ({
-            id: row.id,
-            chatId: row.chat_id,
-            senderId: row.sender_id,
-            senderName: row.sender_name,
-            senderPhoto: row.sender_photo,
-            recipientId: row.recipient_id,
-            text: row.text,
-            type: row.type,
-            mediaUrl: row.media_url,
-            mediaDurationSeconds: row.media_duration_seconds,
-            fileSizeBytes: row.file_size_bytes,
-            replyToMessageId: row.reply_to_message_id,
-            replyToText: row.reply_to_text,
-            replyToSenderName: row.reply_to_sender_name,
-            extraData: row.extra_data ? JSON.parse(row.extra_data) : null,
-            status: row.status,
-            expiresAt: row.expires_at ? row.expires_at : null,
-            timestamp: row.timestamp,
-          }));
+          const messages = rows.map((row) => {
+            let isDel = false;
+            let ed = null;
+            if (row.extra_data) {
+              try {
+                ed = JSON.parse(row.extra_data);
+                if (ed && (ed.isDeleted === true || ed.is_deleted === true)) isDel = true;
+              } catch (_) {}
+            }
+            if (row.text === "🚫 This message was deleted" || row.status === "deleted") isDel = true;
+            return {
+              id: row.id,
+              chatId: row.chat_id,
+              senderId: row.sender_id,
+              senderName: row.sender_name,
+              senderPhoto: row.sender_photo,
+              recipientId: row.recipient_id,
+              text: isDel ? "🚫 This message was deleted" : row.text,
+              type: isDel ? "text" : row.type,
+              mediaUrl: isDel ? null : row.media_url,
+              mediaDurationSeconds: row.media_duration_seconds,
+              fileSizeBytes: row.file_size_bytes,
+              replyToMessageId: row.reply_to_message_id,
+              replyToText: row.reply_to_text,
+              replyToSenderName: row.reply_to_sender_name,
+              extraData: ed,
+              isDeleted: isDel,
+              status: isDel ? "deleted" : row.status,
+              expiresAt: row.expires_at ? row.expires_at : null,
+              timestamp: row.timestamp,
+            };
+          });
 
           return jsonResponse({ success: true, messages });
         }
@@ -4075,26 +4087,38 @@ export default {
             .bind(userId, now)
             .all();
 
-          const messages = (res.results || []).map((row) => ({
-            id: row.id,
-            chatId: row.chat_id,
-            senderId: row.sender_id,
-            senderName: row.sender_name,
-            senderPhoto: row.sender_photo,
-            recipientId: row.recipient_id,
-            text: row.text,
-            type: row.type,
-            mediaUrl: row.media_url,
-            mediaDurationSeconds: row.media_duration_seconds,
-            fileSizeBytes: row.file_size_bytes,
-            replyToMessageId: row.reply_to_message_id,
-            replyToText: row.reply_to_text,
-            replyToSenderName: row.reply_to_sender_name,
-            extraData: row.extra_data ? JSON.parse(row.extra_data) : null,
-            status: "delivered",
-            expiresAt: row.expires_at ? row.expires_at : null,
-            timestamp: row.timestamp,
-          }));
+          const messages = (res.results || []).map((row) => {
+            let isDel = false;
+            let ed = null;
+            if (row.extra_data) {
+              try {
+                ed = JSON.parse(row.extra_data);
+                if (ed && (ed.isDeleted === true || ed.is_deleted === true)) isDel = true;
+              } catch (_) {}
+            }
+            if (row.text === "🚫 This message was deleted" || row.status === "deleted") isDel = true;
+            return {
+              id: row.id,
+              chatId: row.chat_id,
+              senderId: row.sender_id,
+              senderName: row.sender_name,
+              senderPhoto: row.sender_photo,
+              recipientId: row.recipient_id,
+              text: isDel ? "🚫 This message was deleted" : row.text,
+              type: isDel ? "text" : row.type,
+              mediaUrl: isDel ? null : row.media_url,
+              mediaDurationSeconds: row.media_duration_seconds,
+              fileSizeBytes: row.file_size_bytes,
+              replyToMessageId: row.reply_to_message_id,
+              replyToText: row.reply_to_text,
+              replyToSenderName: row.reply_to_sender_name,
+              extraData: ed,
+              isDeleted: isDel,
+              status: isDel ? "deleted" : "delivered",
+              expiresAt: row.expires_at ? row.expires_at : null,
+              timestamp: row.timestamp,
+            };
+          });
 
           // Mark retrieved messages as delivered
           if (messages.length > 0) {
@@ -4155,7 +4179,7 @@ export default {
       }
     }
 
-    // POST /api/chat/message-statuses (Query real-time delivery and read status of sent messages)
+    // POST /api/chat/message-statuses (Query real-time delivery, read, and deletion status of messages)
     if (url.pathname === "/api/chat/message-statuses" && method === "POST") {
       try {
         const body = await parseRequestBody(request);
@@ -4169,12 +4193,23 @@ export default {
           for (let i = 0; i < messageIds.length; i += chunkSize) {
             const chunk = messageIds.slice(i, i + chunkSize);
             const placeholders = chunk.map(() => "?").join(",");
-            const query = `SELECT id, status, is_delivered FROM direct_messages WHERE id IN (${placeholders})`;
+            const query = `SELECT id, status, is_delivered, text, extra_data FROM direct_messages WHERE id IN (${placeholders})`;
             const res = await env.DB.prepare(query).bind(...chunk).all();
             for (const row of res.results || []) {
+              let isDel = false;
+              if (row.text === "🚫 This message was deleted" || row.status === "deleted") {
+                isDel = true;
+              }
+              if (row.extra_data) {
+                try {
+                  const ed = JSON.parse(row.extra_data);
+                  if (ed && (ed.isDeleted === true || ed.is_deleted === true)) isDel = true;
+                } catch (_) {}
+              }
               statuses[row.id] = {
-                status: row.status || (row.is_delivered ? "delivered" : "sent"),
+                status: isDel ? "deleted" : (row.status || (row.is_delivered ? "delivered" : "sent")),
                 isDelivered: row.is_delivered === 1,
+                isDeleted: isDel,
               };
             }
           }
@@ -4182,6 +4217,68 @@ export default {
         return jsonResponse({ statuses });
       } catch (e) {
         return errorResponse("Fetch message statuses failed: " + e.message, 500);
+      }
+    }
+
+    // POST /api/chat/delete-message (Delete message for everyone - WhatsApp style within 48 hours)
+    if (url.pathname === "/api/chat/delete-message" && method === "POST") {
+      try {
+        const body = await parseRequestBody(request);
+        const { messageId, id, chatId, senderId, deleteType } = body;
+        const targetMsgId = messageId || id;
+        if (!targetMsgId) {
+          return errorResponse("messageId is required.");
+        }
+
+        const authUser = await getAuthUser(request, env);
+        const isAdmin = await isAdminAuthorized(request, env);
+
+        if (env?.DB) {
+          const row = await env.DB.prepare(
+            "SELECT * FROM direct_messages WHERE id = ?"
+          ).bind(targetMsgId).first();
+
+          if (!row) {
+            return jsonResponse({ success: true, message: "Message not found or already deleted." });
+          }
+
+          // Security: Only sender (or admin) can delete for everyone
+          if (senderId && row.sender_id !== senderId && (!authUser || authUser.uid !== row.sender_id) && !isAdmin) {
+            return errorResponse("Unauthorized: Only the sender can delete this message for everyone.", 403);
+          }
+
+          // WhatsApp 48-Hour time limit enforcement
+          const limitMs = 48 * 60 * 60 * 1000; // 48 hours
+          const msgTimestamp = Number(row.timestamp || row.created_at || 0);
+          if (msgTimestamp > 0 && Date.now() - msgTimestamp > limitMs) {
+            return errorResponse("This message was sent more than 48 hours ago. 'Delete for everyone' has expired.", 400);
+          }
+
+          let extra = {};
+          if (row.extra_data) {
+            try {
+              extra = JSON.parse(row.extra_data);
+            } catch (_) {}
+          }
+          extra.isDeleted = true;
+          extra.deletedAt = Date.now();
+
+          await env.DB.prepare(
+            "UPDATE direct_messages SET text = ?, media_url = NULL, type = 'text', status = 'deleted', extra_data = ? WHERE id = ?"
+          )
+            .bind("🚫 This message was deleted", JSON.stringify(extra), targetMsgId)
+            .run();
+
+          return jsonResponse({
+            success: true,
+            messageId: targetMsgId,
+            message: "Message successfully deleted for everyone.",
+          });
+        }
+
+        return jsonResponse({ success: true });
+      } catch (e) {
+        return errorResponse("Delete message failed: " + e.message, 500);
       }
     }
 
