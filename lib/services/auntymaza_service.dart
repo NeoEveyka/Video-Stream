@@ -375,83 +375,88 @@ class AuntyMazaService {
     });
   }
 
-  /// Lightning-fast AuntyMaza stream resolver (0.8 - 1.5s response)
+  /// Lightning-fast AuntyMaza stream resolver — fully parallel race strategy (~1.5-2.5s)
   Future<String?> resolveStreamFast(AuntyMazaVideoItem video) async {
     try {
-      String pageBody = '';
       final pageHeaders = {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
         'Referer': 'https://auntymaza.co.im/',
       };
+      final pageProxy = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(video.url)}&referer=${Uri.encodeComponent('https://auntymaza.co.im/')}';
 
-      // 1. Fetch AuntyMaza video page (try direct first, fallback to CF Worker proxy)
-      try {
-        final res = await http.get(Uri.parse(video.url), headers: pageHeaders)
-            .timeout(const Duration(milliseconds: 2200));
-        if (res.statusCode == 200 && res.body.isNotEmpty) {
-          pageBody = res.body;
-        }
-      } catch (_) {}
-
-      if (pageBody.isEmpty) {
-        final pageProxy = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(video.url)}&referer=${Uri.encodeComponent('https://auntymaza.co.im/')}';
-        final pageRes = await http.get(Uri.parse(pageProxy), headers: pageHeaders)
-            .timeout(const Duration(seconds: 3));
-        if (pageRes.statusCode == 200) {
-          pageBody = pageRes.body;
+      // ── Step 1: Race direct page fetch vs CF proxy in parallel ──
+      final Completer<String> pageCompleter = Completer<String>();
+      int pagePending = 2;
+      void onPage(String body) {
+        if (!pageCompleter.isCompleted) {
+          if (body.isNotEmpty && body.length > 300) {
+            pageCompleter.complete(body);
+          } else {
+            pagePending--;
+            if (pagePending <= 0) pageCompleter.complete('');
+          }
         }
       }
+      http.get(Uri.parse(video.url), headers: pageHeaders)
+          .timeout(const Duration(milliseconds: 1800))
+          .then((r) => onPage(r.statusCode == 200 ? r.body : ''))
+          .catchError((_) => onPage(''));
+      http.get(Uri.parse(pageProxy), headers: pageHeaders)
+          .timeout(const Duration(milliseconds: 2500))
+          .then((r) => onPage(r.statusCode == 200 ? r.body : ''))
+          .catchError((_) => onPage(''));
+
+      final pageBody = await pageCompleter.future.timeout(
+        const Duration(seconds: 3),
+        onTimeout: () => '',
+      );
 
       if (pageBody.isEmpty) return null;
 
-      // Extract embed iframe
-      String embedUrl = '';
+      // Quick check: direct video URL in page HTML (fastest path — no embed needed)
+      final directMatch = RegExp(r'''https?://[^\s"'<>]+\.(?:mp4|m3u8)[^\s"'<>]*''', caseSensitive: false).firstMatch(pageBody);
+      if (directMatch != null) return directMatch.group(0);
+
+      // Extract embed iframe src
       final iframeMatch = RegExp(r'''<iframe[^>]+src=["']([^"']+)["']''', caseSensitive: false).firstMatch(pageBody);
-      if (iframeMatch != null) {
-        embedUrl = iframeMatch.group(1) ?? '';
-      }
+      final embedUrl = iframeMatch?.group(1) ?? '';
+      if (embedUrl.isEmpty) return null;
 
-      if (embedUrl.isEmpty) {
-        final directMatch = RegExp(r'''https?://[^\s"'<>]+\.(?:mp4|m3u8)[^\s"'<>]*''', caseSensitive: false).firstMatch(pageBody);
-        if (directMatch != null) return directMatch.group(0);
-        return null;
-      }
-
-      // 2. Fetch embed player HTML directly so token binds to user's device IP!
-      String embedBody = '';
-      final embedHeaders = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-        'Referer': 'https://auntymaza.co.im/',
-      };
-      try {
-        final res = await http.get(Uri.parse(embedUrl), headers: embedHeaders)
-            .timeout(const Duration(milliseconds: 2200));
-        if (res.statusCode == 200 && res.body.isNotEmpty) {
-          embedBody = res.body;
-        }
-      } catch (_) {}
-
-      if (embedBody.isEmpty) {
-        final embedProxy = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(embedUrl)}&referer=${Uri.encodeComponent('https://auntymaza.co.im/')}';
-        final embedRes = await http.get(Uri.parse(embedProxy), headers: embedHeaders)
-            .timeout(const Duration(seconds: 3));
-        if (embedRes.statusCode == 200) {
-          embedBody = embedRes.body;
+      // ── Step 2: Race embed fetch vs CF embed proxy in parallel ──
+      final embedProxy = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(embedUrl)}&referer=${Uri.encodeComponent('https://auntymaza.co.im/')}';
+      final Completer<String> embedCompleter = Completer<String>();
+      int embedPending = 2;
+      void onEmbed(String body) {
+        if (!embedCompleter.isCompleted) {
+          if (body.isNotEmpty && body.length > 100) {
+            embedCompleter.complete(body);
+          } else {
+            embedPending--;
+            if (embedPending <= 0) embedCompleter.complete('');
+          }
         }
       }
+      http.get(Uri.parse(embedUrl), headers: pageHeaders)
+          .timeout(const Duration(milliseconds: 1800))
+          .then((r) => onEmbed(r.statusCode == 200 ? r.body : ''))
+          .catchError((_) => onEmbed(''));
+      http.get(Uri.parse(embedProxy), headers: pageHeaders)
+          .timeout(const Duration(milliseconds: 2500))
+          .then((r) => onEmbed(r.statusCode == 200 ? r.body : ''))
+          .catchError((_) => onEmbed(''));
+
+      final embedBody = await embedCompleter.future.timeout(
+        const Duration(seconds: 3),
+        onTimeout: () => '',
+      );
 
       if (embedBody.isEmpty) return null;
 
-      // 3. Unpack Dean Edwards script in 0ms
+      // ── Step 3: Unpack Dean Edwards + extract stream URL ──
       final unpacked = unpackDeanEdwards(embedBody);
-
-      // Extract master.m3u8 from unpacked code
       final m3u8Match = RegExp(r'''https?://[^\s"'\\]+?\.(?:m3u8|mp4)[^\s"'\\]*''', caseSensitive: false).firstMatch(unpacked) ??
           RegExp(r'''https?://[^\s"'\\]+?\.(?:m3u8|mp4)[^\s"'\\]*''', caseSensitive: false).firstMatch(embedBody);
-
-      if (m3u8Match != null) {
-        return m3u8Match.group(0);
-      }
+      if (m3u8Match != null) return m3u8Match.group(0);
     } catch (e) {
       debugPrint("AuntyMaza resolveStreamFast error: $e");
     }

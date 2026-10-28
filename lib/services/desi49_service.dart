@@ -359,6 +359,13 @@ class Desi49Service {
   /// Lightning-fast client-side resolver (0.5 - 1.0 second response)
   Future<String?> resolveStreamFast(Desi49VideoItem video) async {
     try {
+      // ⚡ Zero-latency path: already have a direct stream URL
+      if (video.directStreamUrl.isNotEmpty &&
+          (video.directStreamUrl.contains('.mp4') || video.directStreamUrl.contains('.m3u8')) &&
+          !video.directStreamUrl.contains('/ads/')) {
+        return video.directStreamUrl;
+      }
+
       final headers = {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
         'Referer': 'https://www.desi49.nl/',

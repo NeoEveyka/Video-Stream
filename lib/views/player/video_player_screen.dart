@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
@@ -3194,8 +3194,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       bool isControllerBroken(VideoPlayerController c) =>
           !c.value.isInitialized || c.value.hasError;
 
-      // 1. Direct Play â€” fast timeout for cached link validation
-      final directTimeout = isCachedAttempt ? const Duration(seconds: 5) : const Duration(seconds: 15);
+      // 1. Direct Play - smart timeout based on stream source type
+      // Desi49/AuntyMaza/pvtcdn are reliable direct CDN streams - use 8s to fail fast
+      final bool isFastCdnStream = lowerEffectiveUrl.contains('pvtcdn') ||
+          lowerEffectiveUrl.contains('desi49') ||
+          lowerEffectiveUrl.contains('luluvido') ||
+          lowerEffectiveUrl.contains('tnmr.org') ||
+          (lowerEffectiveUrl.contains('.mp4') && !lowerEffectiveUrl.contains('phncdn'));
+      final directTimeout = isCachedAttempt
+          ? const Duration(seconds: 5)
+          : isFastCdnStream
+              ? const Duration(seconds: 8)
+              : const Duration(seconds: 15);
       VideoPlayerController controller = _createVideoController(effectiveUrl);
 
       bool initFailed = false;
@@ -3411,6 +3421,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         originalUrl.contains('auntymaza.co.im');
 
     if (isAuntyMazaLink) {
+      // Pre-set headers upfront so every _tryPlay call has correct Referer
+      _activeStreamHeaders = {
+        'Referer': 'https://luluvido.com/',
+        'Origin': 'https://luluvido.com',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+      };
+
       var candidateStream = _currentLink.extractedMp4Url;
       if (candidateStream != null && candidateStream.isNotEmpty) {
         if (!mounted) return;
@@ -3456,18 +3473,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           .catchError((_) => onCandidate(null));
 
       final resolvedUrl = await raceCompleter.future.timeout(
-        const Duration(seconds: 6),
+        const Duration(seconds: 8),
         onTimeout: () => null,
       );
 
       if (mounted) setState(() => _isExtractingInBackground = false);
 
       if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
-        _activeStreamHeaders = {
-          'Referer': 'https://luluvido.com/',
-          'Origin': 'https://luluvido.com',
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        };
         _healLinkWithWorkingUrl(resolvedUrl);
         if (!mounted) return;
         setState(() => _statusMessage = "Buffering AuntyMaza HD stream...");
@@ -3493,6 +3505,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         originalUrl.contains('desi49.nl');
 
     if (isDesi49Link) {
+      // Pre-set headers upfront so every _tryPlay call has correct Referer
+      _activeStreamHeaders = {
+        'Referer': 'https://www.desi49.nl/',
+        'Origin': 'https://www.desi49.nl',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+      };
+
       var candidateStream = _currentLink.extractedMp4Url;
       if (candidateStream != null && candidateStream.isNotEmpty) {
         if (!mounted) return;
@@ -3538,18 +3557,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           .catchError((_) => onCandidate(null));
 
       final resolvedUrl = await raceCompleter.future.timeout(
-        const Duration(seconds: 6),
+        const Duration(seconds: 8),
         onTimeout: () => null,
       );
 
       if (mounted) setState(() => _isExtractingInBackground = false);
 
       if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
-        _activeStreamHeaders = {
-          'Referer': 'https://www.desi49.nl/',
-          'Origin': 'https://www.desi49.nl',
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        };
         _healLinkWithWorkingUrl(resolvedUrl);
         if (!mounted) return;
         setState(() => _statusMessage = "Buffering Desi49 HD stream...");
@@ -8146,11 +8160,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 Positioned.fill(
                   child: Opacity(
                     opacity: 0.35,
-                    child: CachedNetworkImage(
-                      imageUrl: _currentLink.thumbnailUrl,
-                      fit: BoxFit.cover,
-                      errorWidget: (context, url, error) => const SizedBox(),
-                    ),
+                    child: Builder(builder: (context) {
+                      final thumbUrl = _sanitizeThumbnailUrl(_currentLink.thumbnailUrl);
+                      final thumbHeaders = _getNetworkImageHeaders(thumbUrl);
+                      return CachedNetworkImage(
+                        imageUrl: thumbUrl,
+                        httpHeaders: thumbHeaders ?? const {},
+                        fit: BoxFit.cover,
+                        errorWidget: (context, url, error) => const SizedBox(),
+                      );
+                    }),
                   ),
                 ),
               Center(
@@ -9959,7 +9978,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 const SizedBox(width: 8),
                 _buildActionButton(
                   icon: Icons.groups_rounded,
-                  label: "Party ðŸŽ¬",
+                  label: "Party u{1F3AC}",
                   gradient: AppColors.primaryGradient,
                   onTap: () => _openWatchParty(context),
                 ),
@@ -12190,7 +12209,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     return u;
   }
 
-  /// Headers needed to bypass anti-hotlinking CDN protections (e.g. Kiwi / HotPic / KamaBaba)
+  /// Headers needed to bypass anti-hotlinking CDN protections (e.g. Kiwi / HotPic / KamaBaba / Desi49)
   Map<String, String>? _getNetworkImageHeaders(String url) {
     final lower = url.toLowerCase();
     if (lower.contains('kiwi') || lower.contains('hotpic')) {
@@ -12203,6 +12222,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (lower.contains('kamababa') || lower.contains('kb_')) {
       return const {
         'Referer': 'https://www.mykamababa.com/',
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      };
+    }
+    if (lower.contains('desi49') || lower.contains('pvtcdn')) {
+      return const {
+        'Referer': 'https://www.desi49.nl/',
+        'Origin': 'https://www.desi49.nl',
         'User-Agent':
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
       };
