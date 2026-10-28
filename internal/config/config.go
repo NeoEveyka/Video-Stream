@@ -5,8 +5,8 @@ import (
 )
 
 // Cloudflare Worker — Single Source of Truth for backend
-const CFWorkerHost = "https://2ndbackendterastrem.baniarohan009.workers.dev"
-const CFWorkerProxyBase = "https://2ndbackendterastrem.baniarohan009.workers.dev/proxy?url="
+const CFWorkerHost = "https://cnevoz.surify.online"
+const CFWorkerProxyBase = "https://cnevoz.surify.online/proxy?url="
 
 type Config struct {
 	Port         string

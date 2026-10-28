@@ -13,6 +13,7 @@ const (
 	EventMessageDelivered    = "message_delivered"
 	EventMessageRead         = "message_read"
 	EventOfflineDelivered    = "offline_messages_delivered"
+	EventDeleteMessage       = "delete_message"
 	EventUserTyping          = "user_typing"
 	EventUserPresence        = "user_presence"
 	EventPresenceQuery       = "presence_query"

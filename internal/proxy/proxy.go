@@ -144,6 +144,15 @@ func (p *StreamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else if strings.Contains(lowerTarget, "kiwi") || strings.Contains(lowerTarget, "hotpic") {
 			upstreamReq.Header.Set("Referer", "https://hotpic2.cc/")
 			upstreamReq.Header.Set("Origin", "https://hotpic2.cc")
+		} else if strings.Contains(lowerTarget, "pvtcdn") || strings.Contains(lowerTarget, "desi49") {
+			upstreamReq.Header.Set("Referer", "https://www.desi49.nl/")
+			upstreamReq.Header.Set("Origin", "https://www.desi49.nl")
+		} else if strings.Contains(lowerTarget, "auntymaza") {
+			upstreamReq.Header.Set("Referer", "https://auntymaza.co.im/")
+			upstreamReq.Header.Set("Origin", "https://auntymaza.co.im")
+		} else if strings.Contains(lowerTarget, "luluvido") || strings.Contains(lowerTarget, "luluvdo") || strings.Contains(lowerTarget, "lulustream") || strings.Contains(lowerTarget, "tnmr.org") {
+			upstreamReq.Header.Set("Referer", "https://luluvido.com/")
+			upstreamReq.Header.Set("Origin", "https://luluvido.com")
 		}
 	}
 
