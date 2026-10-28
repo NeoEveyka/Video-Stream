@@ -413,13 +413,27 @@ class AuntyMazaService {
 
       if (pageBody.isEmpty) return null;
 
-      // Quick check: direct video URL in page HTML (fastest path — no embed needed)
-      final directMatch = RegExp(r'''https?://[^\s"'<>]+\.(?:mp4|m3u8)[^\s"'<>]*''', caseSensitive: false).firstMatch(pageBody);
-      if (directMatch != null) return directMatch.group(0);
+      // 1. Direct video tag check (ignore mirror/download links like shavetape or tpead)
+      final sourceMatch = RegExp(r'''<(?:source|video)[^>]+(?:src|data-src)=["']([^"']+\.(?:mp4|m3u8)[^"']*)["']''', caseSensitive: false).firstMatch(pageBody);
+      if (sourceMatch != null) {
+        final cand = sourceMatch.group(1) ?? '';
+        if (cand.isNotEmpty && !cand.contains('shavetape') && !cand.contains('tpead') && !cand.contains('/ads/')) {
+          return cand;
+        }
+      }
 
-      // Extract embed iframe src
+      // 2. Extract LuluStream embed iframe URL
+      String embedUrl = '';
       final iframeMatch = RegExp(r'''<iframe[^>]+src=["']([^"']+)["']''', caseSensitive: false).firstMatch(pageBody);
-      final embedUrl = iframeMatch?.group(1) ?? '';
+      if (iframeMatch != null) {
+        embedUrl = iframeMatch.group(1) ?? '';
+      }
+      if (embedUrl.isEmpty) {
+        final luluRegex = RegExp(r'''https?://(?:www\.)?lulu[a-z0-9.\-_]*/[ed]/([a-zA-Z0-9]+)''', caseSensitive: false).firstMatch(pageBody);
+        if (luluRegex != null) {
+          embedUrl = 'https://luluvido.com/e/${luluRegex.group(1)}';
+        }
+      }
       if (embedUrl.isEmpty) return null;
 
       // ── Step 2: Race embed fetch vs CF embed proxy in parallel ──
@@ -456,7 +470,13 @@ class AuntyMazaService {
       final unpacked = unpackDeanEdwards(embedBody);
       final m3u8Match = RegExp(r'''https?://[^\s"'\\]+?\.(?:m3u8|mp4)[^\s"'\\]*''', caseSensitive: false).firstMatch(unpacked) ??
           RegExp(r'''https?://[^\s"'\\]+?\.(?:m3u8|mp4)[^\s"'\\]*''', caseSensitive: false).firstMatch(embedBody);
-      if (m3u8Match != null) return m3u8Match.group(0);
+      if (m3u8Match != null) {
+        final rawStream = m3u8Match.group(0)!;
+        if (rawStream.contains('tnmr.org') || rawStream.contains('luluvido') || rawStream.contains('luluvdo')) {
+          return '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(rawStream)}&referer=${Uri.encodeComponent('https://luluvido.com/')}';
+        }
+        return rawStream;
+      }
     } catch (e) {
       debugPrint("AuntyMaza resolveStreamFast error: $e");
     }

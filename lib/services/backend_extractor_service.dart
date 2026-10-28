@@ -249,6 +249,11 @@ class BackendExtractorService {
         lower.contains('vdrk.site') ||
         lower.contains('pvtcdn') ||
         lower.contains('desi49') ||
+        lower.contains('tnmr.org') ||
+        lower.contains('luluvido') ||
+        lower.contains('luluvdo') ||
+        lower.contains('lulustream') ||
+        lower.contains('auntymaza') ||
         lower.contains('hybrows.workers.dev')) {
       String defaultRef = referer ?? '';
       if (defaultRef.isEmpty) {
@@ -256,6 +261,8 @@ class BackendExtractorService {
           defaultRef = 'https://www.pornhub.com/';
         } else if (lower.contains('pvtcdn') || lower.contains('desi49')) {
           defaultRef = 'https://www.desi49.nl/';
+        } else if (lower.contains('tnmr.org') || lower.contains('luluvido') || lower.contains('luluvdo') || lower.contains('lulustream') || lower.contains('auntymaza')) {
+          defaultRef = 'https://luluvido.com/';
         } else if (lower.contains('eporner')) {
           defaultRef = 'https://www.eporner.com/';
         } else if (lower.contains('gaiaflix') || lower.contains('media.bin') || lower.contains('rousav')) {

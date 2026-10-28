@@ -9745,7 +9745,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           const SizedBox(height: 6),
 
           // 2. Views, Upload Date & Badges (YouTube style inline subtitle)
-          Row(
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            child: Row(
             children: [
               Text(
                 (_currentLink.videoUploadDate != null && _currentLink.videoUploadDate!.isNotEmpty)
@@ -9824,6 +9827,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 ),
               ],
             ],
+            ),
           ),
           const SizedBox(height: 14),
 
@@ -13364,9 +13368,14 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                       bottom: false,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        child: Row(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            physics: const BouncingScrollPhysics(),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Spacer(),
 
                             // 🟢 SERVER SELECTOR PILL (Beside Autoplay Toggle)
                             _buildServerPill(),
@@ -13425,7 +13434,9 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                               ),
                           ],
                         ),
-                      ),
+                              ),
+                            ),
+                          ),
                     ),
 
                     // --- CENTER CONTROLS: Previous, Replay -10s, Play/Pause, Forward +10s, Next ---
