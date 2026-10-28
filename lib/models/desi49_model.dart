@@ -84,21 +84,21 @@ class Desi49VideoItem {
       );
 
   LinkModel toLinkModel(String userId, {String? streamUrl, String? description}) {
-    final effectiveStream = (streamUrl != null && streamUrl.isNotEmpty)
+    final effectiveStream = (streamUrl != null && streamUrl.isNotEmpty && streamUrl != url)
         ? streamUrl
-        : (directStreamUrl.isNotEmpty ? directStreamUrl : url);
+        : (directStreamUrl.isNotEmpty && directStreamUrl != url ? directStreamUrl : null);
     return LinkModel(
       id: id.isNotEmpty ? 'desi49_$id' : 'desi49_${DateTime.now().millisecondsSinceEpoch}',
       userId: userId,
       title: title.isNotEmpty ? title : 'Desi49 Video',
       description: description ?? 'Desi49 Stream • $duration • $views',
       originalUrl: url,
-      extractedMp4Url: effectiveStream.isNotEmpty ? effectiveStream : null,
+      extractedMp4Url: effectiveStream != null && effectiveStream.isNotEmpty ? effectiveStream : null,
       thumbnailUrl: posterUrl,
       category: '18+ / Adult',
       duration: duration.isNotEmpty ? duration : null,
       createdAt: DateTime.now(),
-      extractedAt: effectiveStream.isNotEmpty ? DateTime.now() : null,
+      extractedAt: (effectiveStream != null && effectiveStream.isNotEmpty) ? DateTime.now() : null,
     );
   }
 }

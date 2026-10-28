@@ -3396,6 +3396,19 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
 
   // â”€â”€ Main Player Initialization â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  bool _isValidDirectMediaUrl(String? u, String originalUrl) {
+    if (u == null || u.trim().isEmpty) return false;
+    final clean = u.trim().toLowerCase();
+    final orig = originalUrl.trim().toLowerCase();
+    if (clean == orig) return false;
+    if (clean.contains('auntymaza.co.im') || clean.contains('desi49.nl') || clean.contains('vegamovies') || clean.contains('hotpic')) {
+      if (!clean.contains('.mp4') && !clean.contains('.m3u8') && !clean.contains('video.') && !clean.contains('/video/')) {
+        return false;
+      }
+    }
+    return clean.contains('.mp4') || clean.contains('.m3u8') || clean.contains('tnmr.org') || clean.contains('pvtcdn') || clean.contains('googlevideo') || clean.contains('cloudfront');
+  }
+
   Future<void> _initializePlayer() async {
     if (!mounted) return;
     setState(() {
@@ -3429,10 +3442,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       };
 
       var candidateStream = _currentLink.extractedMp4Url;
-      if (candidateStream != null && candidateStream.isNotEmpty) {
+      if (_isValidDirectMediaUrl(candidateStream, originalUrl)) {
         if (!mounted) return;
         setState(() => _statusMessage = "Buffering AuntyMaza HD stream...");
-        final ok = await _tryPlay(candidateStream, startAtPosition: startPosition);
+        final ok = await _tryPlay(candidateStream!, startAtPosition: startPosition);
         if (ok) return;
       }
 
@@ -3513,10 +3526,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       };
 
       var candidateStream = _currentLink.extractedMp4Url;
-      if (candidateStream != null && candidateStream.isNotEmpty) {
+      if (_isValidDirectMediaUrl(candidateStream, originalUrl)) {
         if (!mounted) return;
         setState(() => _statusMessage = "Buffering Desi49 HD stream...");
-        final ok = await _tryPlay(candidateStream, startAtPosition: startPosition);
+        final ok = await _tryPlay(candidateStream!, startAtPosition: startPosition);
         if (ok) return;
       }
 
@@ -11345,16 +11358,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                               "Now Playing",
                                               style: TextStyle(
                                                 color: themeColor,
-                                                fontSize: 9.5,
+                                                fontSize: 9,
                                                 fontWeight: FontWeight.bold,
                                               ),
                                             ),
                                           ],
                                         ),
                                       ),
-                                      const SizedBox(width: 6),
+                                      const SizedBox(width: 5),
                                     ],
-                                    Flexible(
+                                    Expanded(
                                       child: Text(
                                         _extractChannelName(item),
                                         maxLines: 1,
@@ -11368,7 +11381,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                     ),
                                     const SizedBox(width: 4),
                                     Text(
-                                      "â€¢",
+                                      "•",
                                       style: TextStyle(color: AppColors.textMuted, fontSize: 10),
                                     ),
                                     const SizedBox(width: 4),
@@ -11376,12 +11389,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                       "Video ${index + 1}/${_playlist.length}",
                                       style: TextStyle(
                                         color: AppColors.textMuted,
-                                        fontSize: 10.5,
+                                        fontSize: 10,
                                         fontWeight: FontWeight.w500,
                                       ),
                                     ),
                                   ],
-                                ),
+                                )
                               ],
                             ),
                           ),

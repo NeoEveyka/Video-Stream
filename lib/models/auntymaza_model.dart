@@ -90,9 +90,9 @@ class AuntyMazaVideoItem {
       );
 
   LinkModel toLinkModel(String userId, {String? streamUrl, String? description}) {
-    final effectiveStream = (streamUrl != null && streamUrl.isNotEmpty)
+    final effectiveStream = (streamUrl != null && streamUrl.isNotEmpty && streamUrl != url)
         ? streamUrl
-        : (directStreamUrl.isNotEmpty ? directStreamUrl : url);
+        : (directStreamUrl.isNotEmpty && directStreamUrl != url ? directStreamUrl : null);
     return LinkModel(
       id: id.isNotEmpty
           ? 'auntymaza_$id'
@@ -101,12 +101,12 @@ class AuntyMazaVideoItem {
       title: title.isNotEmpty ? title : 'AuntyMaza Video',
       description: description ?? 'AuntyMaza Stream • $duration • $views',
       originalUrl: url,
-      extractedMp4Url: effectiveStream.isNotEmpty ? effectiveStream : null,
+      extractedMp4Url: effectiveStream != null && effectiveStream.isNotEmpty ? effectiveStream : null,
       thumbnailUrl: posterUrl,
       category: '18+ / Adult',
       duration: duration.isNotEmpty ? duration : null,
       createdAt: DateTime.now(),
-      extractedAt: effectiveStream.isNotEmpty ? DateTime.now() : null,
+      extractedAt: (effectiveStream != null && effectiveStream.isNotEmpty) ? DateTime.now() : null,
     );
   }
 }
