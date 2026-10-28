@@ -828,8 +828,22 @@ class DirectChatService {
       unawaited(AppNotificationService.clearChatNotification(chatId));
     }
 
+    // Calculate exact unread count from the current message list
+    final actualUnread = isViewing
+        ? 0
+        : currentList
+            .where((m) =>
+                m.senderId != myUid &&
+                m.status != MessageDeliveryStatus.read &&
+                !m.isDeleted)
+            .length;
+
     // 6. Update connection preview, unread counts, and ensure connection exists in conversation list
-    await _updateConnectionWithLastMessage(chatId, displayMsg);
+    await _updateConnectionWithLastMessage(
+      chatId,
+      displayMsg,
+      explicitUnreadCount: actualUnread,
+    );
   }
 
   /// ☁️ Backup User Connections to Cloud Database (Permanent cloud persistence)
@@ -1111,28 +1125,46 @@ class DirectChatService {
       )).toList(),
     );
 
-    // Reconcile connection lastMessage with ground truth messages on disk/in memory
+    // Reconcile connection lastMessage and unreadCount with ground truth messages on disk/in memory
+    final myUid = _relay.currentUser?.uid ?? '';
     bool anyReconciled = false;
     for (int i = 0; i < _connectionsCache.length; i++) {
-      final conn = _connectionsCache[i];
+      var conn = _connectionsCache[i];
       final msgs = await ChatLocalStorageService.loadLocalCachedMessages(conn.connectionId);
       if (msgs.isNotEmpty) {
         final lastMsg = msgs.last;
+        bool changed = false;
         if (conn.lastMessage != lastMsg.text || conn.lastMessageSenderId != lastMsg.senderId) {
-          _connectionsCache[i] = conn.copyWith(
+          conn = conn.copyWith(
             lastMessage: lastMsg.text,
             lastMessageType: lastMsg.type.name,
             lastMessageSenderId: lastMsg.senderId,
             lastMessageTime: lastMsg.timestamp,
           );
+          changed = true;
+        }
+        if (myUid.isNotEmpty) {
+          final trueUnread = msgs.where((m) => m.senderId != myUid && m.status != MessageDeliveryStatus.read && !m.isDeleted).length;
+          if (myUid == conn.user1Id && conn.unreadCountUser1 != trueUnread) {
+            conn = conn.copyWith(unreadCountUser1: trueUnread);
+            changed = true;
+          } else if (myUid == conn.user2Id && conn.unreadCountUser2 != trueUnread) {
+            conn = conn.copyWith(unreadCountUser2: trueUnread);
+            changed = true;
+          }
+        }
+        if (changed) {
+          _connectionsCache[i] = conn;
           anyReconciled = true;
         }
       } else {
-        // If there are 0 messages inside the chat, connection MUST NOT show a stale preview message
-        if (conn.lastMessage.isNotEmpty) {
+        // If there are 0 messages inside the chat, connection MUST NOT show a stale preview message or unread count
+        if (conn.lastMessage.isNotEmpty || conn.unreadCountUser1 > 0 || conn.unreadCountUser2 > 0) {
           _connectionsCache[i] = conn.copyWith(
             lastMessage: '',
             lastMessageType: 'text',
+            unreadCountUser1: 0,
+            unreadCountUser2: 0,
           );
           anyReconciled = true;
         }
@@ -1231,7 +1263,7 @@ class DirectChatService {
   }
 
   Future<void> _updateConnectionWithLastMessage(
-      String connectionId, DirectChatMessageModel msg) async {
+      String connectionId, DirectChatMessageModel msg, {int? explicitUnreadCount}) async {
     await _ensureConnectionsLoaded();
 
     final myUid = _relay.currentUser?.uid ?? '';
@@ -1309,6 +1341,7 @@ class DirectChatService {
         }
       }
 
+      final msgsForCount = _chatMemoryCache[canonicalId] ?? _chatMemoryCache[connectionId];
       final updated = oldConn.copyWith(
         user1Name: u1Name,
         user1Photo: u1Photo,
@@ -1320,12 +1353,24 @@ class DirectChatService {
         lastMessageType: msg.type.name,
         lastMessageSenderId: msg.senderId,
         lastMessageTime: msg.createdAt,
-        unreadCountUser1: (shouldIncrementUnread && isUser1)
-            ? oldConn.unreadCountUser1 + 1
-            : (isUser1 && isChatActiveAndViewing ? 0 : oldConn.unreadCountUser1),
-        unreadCountUser2: (shouldIncrementUnread && !isUser1)
-            ? oldConn.unreadCountUser2 + 1
-            : (!isUser1 && isChatActiveAndViewing ? 0 : oldConn.unreadCountUser2),
+        unreadCountUser1: isChatActiveAndViewing
+            ? (isUser1 ? 0 : oldConn.unreadCountUser1)
+            : (explicitUnreadCount != null && isUser1
+                ? explicitUnreadCount
+                : (shouldIncrementUnread && isUser1
+                    ? (msgsForCount != null
+                        ? msgsForCount.where((m) => m.senderId != myUid && m.status != MessageDeliveryStatus.read && !m.isDeleted).length
+                        : oldConn.unreadCountUser1 + 1)
+                    : oldConn.unreadCountUser1)),
+        unreadCountUser2: isChatActiveAndViewing
+            ? (!isUser1 ? 0 : oldConn.unreadCountUser2)
+            : (explicitUnreadCount != null && !isUser1
+                ? explicitUnreadCount
+                : (shouldIncrementUnread && !isUser1
+                    ? (msgsForCount != null
+                        ? msgsForCount.where((m) => m.senderId != myUid && m.status != MessageDeliveryStatus.read && !m.isDeleted).length
+                        : oldConn.unreadCountUser2 + 1)
+                    : oldConn.unreadCountUser2)),
       );
       _connectionsCache[idx] = updated;
       _connectionsCache.sort(
@@ -1362,8 +1407,8 @@ class DirectChatService {
         lastMessageType: msg.type.name,
         lastMessageSenderId: msg.senderId,
         lastMessageTime: msg.createdAt,
-        unreadCountUser1: (isFromOther && isUser1) ? 1 : 0,
-        unreadCountUser2: (isFromOther && !isUser1) ? 1 : 0,
+        unreadCountUser1: (isFromOther && isUser1) ? (explicitUnreadCount ?? 1) : 0,
+        unreadCountUser2: (isFromOther && !isUser1) ? (explicitUnreadCount ?? 1) : 0,
         createdAt: DateTime.now(),
         disappearingTimerHours: 0,
       );
