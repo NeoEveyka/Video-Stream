@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"url-video-stream-server/internal/config"
 	"url-video-stream-server/internal/httpx"
 	"url-video-stream-server/internal/models"
 )
@@ -91,6 +92,10 @@ func (e *AuntyMazaExtractor) Extract(ctx context.Context, rawURL string) (*model
 	} else {
 		// 1. Fetch AuntyMaza page
 		bodyBytes, code, err := httpx.DefaultClient.FastGet(ctx, rawURL, headers, 512*1024)
+		if (err != nil || code >= 400) && !strings.Contains(rawURL, "workers.dev") && !strings.Contains(rawURL, "surify.online") {
+			cfURL := fmt.Sprintf("%s%s&referer=%s", config.CFWorkerProxyBase, url.QueryEscape(rawURL), url.QueryEscape("https://auntymaza.co.im/"))
+			bodyBytes, code, err = httpx.DefaultClient.FastGet(ctx, cfURL, headers, 512*1024)
+		}
 		if err != nil || code >= 400 {
 			return nil, fmt.Errorf("failed to fetch auntymaza page: %v (code: %d)", err, code)
 		}
@@ -145,6 +150,10 @@ func (e *AuntyMazaExtractor) Extract(ctx context.Context, rawURL string) (*model
 		"Referer":    "https://auntymaza.co.im/",
 	}
 	embedBytes, embedCode, embedErr := httpx.DefaultClient.FastGet(ctx, embedURL, embedHeaders, 512*1024)
+	if (embedErr != nil || embedCode >= 400) && !strings.Contains(embedURL, "workers.dev") && !strings.Contains(embedURL, "surify.online") {
+		cfURL := fmt.Sprintf("%s%s&referer=%s", config.CFWorkerProxyBase, url.QueryEscape(embedURL), url.QueryEscape("https://auntymaza.co.im/"))
+		embedBytes, embedCode, embedErr = httpx.DefaultClient.FastGet(ctx, cfURL, embedHeaders, 512*1024)
+	}
 	if embedErr != nil || embedCode >= 400 {
 		return nil, fmt.Errorf("failed to fetch embed player: %v (code: %d)", embedErr, embedCode)
 	}

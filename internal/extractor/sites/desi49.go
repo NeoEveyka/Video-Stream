@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"url-video-stream-server/internal/config"
 	"url-video-stream-server/internal/httpx"
 	"url-video-stream-server/internal/models"
 )
@@ -60,6 +61,10 @@ func (e *Desi49Extractor) Extract(ctx context.Context, rawURL string) (*models.E
 	}
 
 	bodyBytes, code, err := httpx.DefaultClient.FastGet(ctx, rawURL, headers, 512*1024)
+	if (err != nil || code >= 400) && !strings.Contains(rawURL, "workers.dev") && !strings.Contains(rawURL, "surify.online") {
+		cfURL := fmt.Sprintf("%s%s&referer=%s", config.CFWorkerProxyBase, url.QueryEscape(rawURL), url.QueryEscape("https://www.desi49.nl/"))
+		bodyBytes, code, err = httpx.DefaultClient.FastGet(ctx, cfURL, headers, 512*1024)
+	}
 	if err != nil || code >= 400 {
 		return nil, fmt.Errorf("failed to fetch desi49 page: %v (code: %d)", err, code)
 	}

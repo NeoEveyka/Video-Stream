@@ -156,8 +156,8 @@ func (p *StreamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// phncdn / pornhub streams block datacenter IPs. Route them directly through Cloudflare Edge Worker
-	if strings.Contains(lowerTarget, "phncdn") || strings.Contains(lowerTarget, "pornhub") {
+	// phncdn / pornhub / pvtcdn / tnmr streams block datacenter IPs. Route them directly through Cloudflare Edge Worker
+	if strings.Contains(lowerTarget, "phncdn") || strings.Contains(lowerTarget, "pornhub") || strings.Contains(lowerTarget, "pvtcdn") || strings.Contains(lowerTarget, "desi49") || strings.Contains(lowerTarget, "tnmr.org") || strings.Contains(lowerTarget, "luluvido") || strings.Contains(lowerTarget, "luluvdo") || strings.Contains(lowerTarget, "lulustream") {
 		workerURL := fmt.Sprintf("%s%s", config.CFWorkerProxyBase, url.QueryEscape(targetURL))
 		if ref := upstreamReq.Header.Get("Referer"); ref != "" {
 			workerURL += "&referer=" + url.QueryEscape(ref)
