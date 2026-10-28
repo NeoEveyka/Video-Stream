@@ -47,6 +47,7 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
   void initState() {
     super.initState();
     _item = widget.item;
+    _selectedServer = FrameXTVStreamExtractor.getDefaultServer(mediaType: widget.item.mediaType).id;
     _cast = widget.item.cast;
     _recommendations = widget.item.recommendations;
     _fetchDetails();

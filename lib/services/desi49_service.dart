@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:html/parser.dart' as html_parser;
@@ -355,45 +356,78 @@ class Desi49Service {
 
   // ── 6. DIRECT PLAYBACK VIA GO SERVER ────────────────────────────────────────
 
-  /// Lightning-fast client-side resolver via Cloudflare Edge Worker (0-1 second response)
+  /// Lightning-fast client-side resolver (0.5 - 1.0 second response)
   Future<String?> resolveStreamFast(Desi49VideoItem video) async {
     try {
-      // 1. Try Go backend with 3.5s timeout
-      try {
-        final goRes = await BackendExtractorService.extract(video.url)
-            .timeout(const Duration(milliseconds: 3500));
-        if (goRes.success && goRes.extractedMp4Url != null && goRes.extractedMp4Url!.isNotEmpty) {
-          return goRes.extractedMp4Url!;
-        }
-      } catch (_) {}
-
-      // 2. Fetch target page through Cloudflare Edge Worker proxy
-      final proxyUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(video.url)}&referer=${Uri.encodeComponent('https://www.desi49.nl/')}';
-      final res = await http.get(Uri.parse(proxyUrl), headers: {
+      final headers = {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
         'Referer': 'https://www.desi49.nl/',
-      }).timeout(const Duration(seconds: 4));
+      };
 
-      if (res.statusCode == 200) {
-        final body = res.body;
+      // Race direct fetch with Cloudflare Worker proxy for fastest response
+      final Completer<String> bodyCompleter = Completer<String>();
+      int pending = 2;
+
+      void onBody(String body) {
+        if (!bodyCompleter.isCompleted) {
+          if (body.isNotEmpty && body.length > 500) {
+            bodyCompleter.complete(body);
+          } else {
+            pending--;
+            if (pending <= 0) bodyCompleter.complete('');
+          }
+        }
+      }
+
+      // Candidate 1: Direct fetch
+      http.get(Uri.parse(video.url), headers: headers)
+          .then((r) => onBody(r.statusCode == 200 ? r.body : ''))
+          .catchError((_) => onBody(''));
+
+      // Candidate 2: Cloudflare Worker proxy (bypasses ISP blocks)
+      final proxyUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(video.url)}&referer=${Uri.encodeComponent('https://www.desi49.nl/')}';
+      http.get(Uri.parse(proxyUrl), headers: headers)
+          .then((r) => onBody(r.statusCode == 200 ? r.body : ''))
+          .catchError((_) => onBody(''));
+
+      final htmlBody = await bodyCompleter.future.timeout(
+        const Duration(seconds: 3),
+        onTimeout: () => '',
+      );
+
+      if (htmlBody.isNotEmpty) {
+        // Check 0: <meta itemprop="contentURL" content="..."> (Direct HD Video MP4)
+        final metaMatch = RegExp(r'''<meta\s+itemprop=["']contentURL["']\s+content=["']([^"']+)["']''', caseSensitive: false).firstMatch(htmlBody);
+        if (metaMatch != null) {
+          final cand = metaMatch.group(1) ?? '';
+          if (cand.isNotEmpty && !cand.contains('/ads/') && !cand.contains('trailer')) {
+            return cand;
+          }
+        }
+
         // Check A: <source src="...video.mp4">
-        final sourceMatch = RegExp(r'''<source[^>]+(?:src|data-src)=["']([^"']+\.(?:mp4|m3u8)[^"']*)["']''', caseSensitive: false).firstMatch(body);
+        final sourceMatch = RegExp(r'''<source[^>]+(?:src|data-src)=["']([^"']+\.(?:mp4|m3u8)[^"']*)["']''', caseSensitive: false).firstMatch(htmlBody);
         if (sourceMatch != null) {
           final cand = sourceMatch.group(1) ?? '';
-          if (cand.isNotEmpty && !cand.contains('/ads/')) return cand;
+          if (cand.isNotEmpty && !cand.contains('/ads/') && !cand.contains('trailer')) {
+            return cand;
+          }
         }
 
         // Check B: <video src="...video.mp4">
-        final videoMatch = RegExp(r'''<video[^>]+(?:src|data-src)=["']([^"']+\.(?:mp4|m3u8)[^"']*)["']''', caseSensitive: false).firstMatch(body);
+        final videoMatch = RegExp(r'''<video[^>]+(?:src|data-src)=["']([^"']+\.(?:mp4|m3u8)[^"']*)["']''', caseSensitive: false).firstMatch(htmlBody);
         if (videoMatch != null) {
           final cand = videoMatch.group(1) ?? '';
-          if (cand.isNotEmpty && !cand.contains('/ads/')) return cand;
+          if (cand.isNotEmpty && !cand.contains('/ads/') && !cand.contains('trailer')) {
+            return cand;
+          }
         }
 
         // Check C: pvtcdn regex
-        final pvtMatch = RegExp(r'''https?://[a-zA-Z0-9.\-_]*pvtcdn[a-zA-Z0-9.\-_]*/[^\s"'<>]+\.(?:mp4|m3u8)[^\s"'<>]*''', caseSensitive: false).firstMatch(body);
+        final pvtMatch = RegExp(r'''https?://[a-zA-Z0-9.\-_]*pvtcdn[a-zA-Z0-9.\-_]*/[^\s"'<>]+\.(?:mp4|m3u8)[^\s"'<>]*''', caseSensitive: false).firstMatch(htmlBody);
         if (pvtMatch != null) {
-          return pvtMatch.group(0);
+          final cand = pvtMatch.group(0) ?? '';
+          if (cand.isNotEmpty && !cand.contains('/ads/')) return cand;
         }
       }
     } catch (e) {

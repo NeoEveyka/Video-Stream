@@ -12,6 +12,8 @@ import '../../../models/call_session_model.dart';
 import '../../../providers/direct_call_provider.dart';
 import '../../watch_party/widgets/safe_rtc_video_view.dart';
 import '../../../widgets/cnevoz_brand_header.dart';
+import '../../../utils/responsive_util.dart';
+import 'widgets/direct_call_desktop_view.dart';
 
 /// Systematic High-Fidelity Audio & Video Call Screen matching exact CNEVOZ design specifications
 class DirectCallScreen extends StatefulWidget {
@@ -53,6 +55,9 @@ class _DirectCallScreenState extends State<DirectCallScreen>
   @override
   void initState() {
     super.initState();
+    if (ResponsiveUtil.isNativeDesktop || kIsWeb) {
+      _isCoverFit = false; // Default to natural contain fit on PC to prevent stretched/flat ("chapta") video
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         final prov = context.read<DirectCallProvider>();
@@ -157,6 +162,7 @@ class _DirectCallScreenState extends State<DirectCallScreen>
     }
 
     final screenSize = MediaQuery.of(context).size;
+    final isDesktop = ResponsiveUtil.isDesktop(context) || (!isMobile && screenSize.width >= 800);
     final pipWidth = isMobile ? 120.0 : 160.0;
     final pipHeight = isMobile ? 165.0 : 135.0;
     final clampedX = _localPipOffset.dx.clamp(
@@ -212,9 +218,50 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                 fit: StackFit.expand,
                 children: [
                   // ═══════════════════════════════════════════════════════════
-                  // MAIN VIEW: AUDIO CALL vs VIDEO CALL
+                  // MAIN VIEW: DESKTOP PC vs MOBILE VIEW
                   // ═══════════════════════════════════════════════════════════
-                  if (isVideoCall)
+                  if (isDesktop)
+                    DirectCallDesktopView(
+                      callProvider: callProvider,
+                      activeCall: activeCall,
+                      otherUserName: otherUserName,
+                      otherUserPhoto: otherUserPhoto,
+                      isConnected: isConnected,
+                      isVideoCall: isVideoCall,
+                      hasRemoteVideo: hasRemoteVideo,
+                      hasLocalVideo: hasLocalVideo,
+                      isCoverFit: _isCoverFit,
+                      isBeautyOn: _isBeautyOn,
+                      isBlurOn: _isBlurOn,
+                      selectedFilterIndex: _selectedFilterIndex,
+                      onToggleAspectFit: _toggleAspectFit,
+                      onToggleBeauty: () {
+                        final next = !_isBeautyOn;
+                        setState(() => _isBeautyOn = next);
+                        callProvider.setFilterState(isBeautyOn: next);
+                        _showToast(next ? 'Beauty Glow: ON' : 'Beauty Glow: OFF');
+                      },
+                      onToggleBlur: () {
+                        final next = !_isBlurOn;
+                        setState(() => _isBlurOn = next);
+                        callProvider.setFilterState(isBlurOn: next);
+                        _showToast(next ? 'Background Blur: ON' : 'Background Blur: OFF');
+                      },
+                      onSelectFilter: (idx) {
+                        setState(() => _selectedFilterIndex = idx);
+                        callProvider.setFilterState(filterIndex: idx);
+                      },
+                      onMinimizeToPip: () {
+                        HapticFeedback.lightImpact();
+                        callProvider.setPipActive(true);
+                        Navigator.of(context).pop();
+                      },
+                      onShowOptions: () => _showCallOptionsSheet(context, callProvider, isVideoCall),
+                      pulseController: _pulseController,
+                      waveController: _waveController,
+                      applyFilter: _applyVideoFilterToFeed,
+                    )
+                  else if (isVideoCall)
                     _buildVideoCallBody(
                       context,
                       callProvider: callProvider,

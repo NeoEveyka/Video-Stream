@@ -601,6 +601,8 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
       widget.controller.setPlaybackSpeed(_currentPlaybackSpeed);
     }
 
+    widget.controller.addListener(_checkFullscreenVideoCompletion);
+
     // Defer platform channel calls to next frame so transition is butter smooth
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -675,6 +677,23 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     } catch (_) {}
   }
 
+  bool _hasTriggeredAutoNext = false;
+
+  void _checkFullscreenVideoCompletion() {
+    if (!mounted || _hasTriggeredAutoNext) return;
+    final val = widget.controller.value;
+    if (val.isInitialized && val.duration > Duration.zero) {
+      final isNearEnd = val.position >= val.duration ||
+          (val.duration.inMilliseconds - val.position.inMilliseconds).abs() <= 650;
+      if (isNearEnd && !val.isPlaying && !val.isBuffering && PlaybackSettingsService.autoPlayNext) {
+        if (widget.hasNext) {
+          _hasTriggeredAutoNext = true;
+          widget.onNext?.call();
+        }
+      }
+    }
+  }
+
   void _exitFullScreen(BuildContext context) {
     if (_isLocked) {
       _showToast("Screen is locked. Press 'L' to unlock.", Icons.lock_outline_rounded);
@@ -689,6 +708,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
   @override
   void dispose() {
     try {
+      widget.controller.removeListener(_checkFullscreenVideoCompletion);
       widget.controller.removeListener(_onControllerInitCheck);
     } catch (_) {}
     _focusNode.dispose();
@@ -2458,6 +2478,15 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                         return Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
+                            if (widget.hasPrevious) ...[
+                              IconButton(
+                                padding: const EdgeInsets.all(8),
+                                icon: const Icon(Icons.skip_previous_rounded, color: Colors.white, size: 36),
+                                tooltip: "Previous Video",
+                                onPressed: widget.onPrevious,
+                              ),
+                              const SizedBox(width: 16),
+                            ],
                             IconButton(
                               padding: const EdgeInsets.all(12),
                               icon: const Icon(Icons.replay_10_rounded, color: Colors.white, size: 40),
@@ -2468,7 +2497,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                                 widget.controller.seekTo(target < Duration.zero ? Duration.zero : target);
                               },
                             ),
-                            const SizedBox(width: 48),
+                            const SizedBox(width: 32),
                             CircleAvatar(
                               radius: 28,
                               backgroundColor: Colors.white24,
@@ -2490,7 +2519,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                                       onPressed: _togglePlay,
                                     ),
                             ),
-                            const SizedBox(width: 48),
+                            const SizedBox(width: 32),
                             IconButton(
                               padding: const EdgeInsets.all(12),
                               icon: const Icon(Icons.forward_10_rounded, color: Colors.white, size: 40),
@@ -2509,6 +2538,15 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                                 widget.controller.seekTo(clamped);
                               },
                             ),
+                            if (widget.hasNext) ...[
+                              const SizedBox(width: 16),
+                              IconButton(
+                                padding: const EdgeInsets.all(8),
+                                icon: const Icon(Icons.skip_next_rounded, color: Colors.white, size: 36),
+                                tooltip: "Next Video",
+                                onPressed: widget.onNext,
+                              ),
+                            ],
                           ],
                         );
                       },

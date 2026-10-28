@@ -5,6 +5,7 @@ import '../../models/plugin_model.dart';
 import '../../providers/plugin_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../utils/constants.dart';
+import '../../utils/responsive_util.dart';
 import '../../services/plugin_service.dart';
 import '../../services/playback_settings_service.dart';
 import 'plugin_catalog_screen.dart';
@@ -864,15 +865,38 @@ class _PluginsScreenState extends State<PluginsScreen>
               : _selectedInstalledCategory == 'All'
                   ? _buildStructuredGroupedInstalledList(
                       context, statusFiltered, prov, theme, hideAdult)
-                  : ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
-                      itemCount: displayList.length,
-                      itemBuilder: (context, index) {
-                        return _buildInstalledPluginCard(
-                          context,
-                          displayList[index],
-                          prov,
-                          theme,
+                  : Builder(
+                      builder: (ctx) {
+                        final isDesktop = ResponsiveUtil.isDesktop(ctx);
+                        final isTablet = ResponsiveUtil.isTablet(ctx);
+                        final cols = isDesktop ? 3 : (isTablet ? 2 : 1);
+                        if (cols > 1) {
+                          return GridView.builder(
+                            padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+                            itemCount: displayList.length,
+                            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: cols,
+                              mainAxisExtent: 118,
+                              crossAxisSpacing: 10,
+                              mainAxisSpacing: 10,
+                            ),
+                            itemBuilder: (context, index) => _buildInstalledPluginCard(
+                              context,
+                              displayList[index],
+                              prov,
+                              theme,
+                            ),
+                          );
+                        }
+                        return ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+                          itemCount: displayList.length,
+                          itemBuilder: (context, index) => _buildInstalledPluginCard(
+                            context,
+                            displayList[index],
+                            prov,
+                            theme,
+                          ),
                         );
                       },
                     ),
@@ -999,12 +1023,40 @@ class _PluginsScreenState extends State<PluginsScreen>
                   color: _getCategoryColor(cat),
                   icon: _getCategoryIcon(cat),
                 ),
-                ...catPlugins.map((plugin) => _buildInstalledPluginCard(
-                      context,
-                      plugin,
-                      prov,
-                      theme,
-                    )),
+                Builder(
+                  builder: (ctx) {
+                    final isDesktop = ResponsiveUtil.isDesktop(ctx);
+                    final isTablet = ResponsiveUtil.isTablet(ctx);
+                    final cols = isDesktop ? 3 : (isTablet ? 2 : 1);
+                    if (cols > 1) {
+                      return GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: catPlugins.length,
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: cols,
+                          mainAxisExtent: 118,
+                          crossAxisSpacing: 10,
+                          mainAxisSpacing: 10,
+                        ),
+                        itemBuilder: (context, i) => _buildInstalledPluginCard(
+                          context,
+                          catPlugins[i],
+                          prov,
+                          theme,
+                        ),
+                      );
+                    }
+                    return Column(
+                      children: catPlugins.map((plugin) => _buildInstalledPluginCard(
+                        context,
+                        plugin,
+                        prov,
+                        theme,
+                      )).toList(),
+                    );
+                  },
+                ),
                 const SizedBox(height: 6),
               ],
             );
@@ -1241,13 +1293,31 @@ class _PluginsScreenState extends State<PluginsScreen>
                   ),
                   if (!plugin.isHdhub && !plugin.isFrameXTV) ...[
                     const SizedBox(width: 8),
-                    IconButton(
-                      icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 17),
-                      tooltip: "Uninstall",
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                      onPressed: () => _showUninstallDialog(context, plugin, prov),
-                    ),
+                    if (prov.isPluginUninstalling(plugin.id))
+                      const SizedBox(
+                        width: 28,
+                        height: 28,
+                        child: Center(
+                          child: SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Color(0xFFEF4444),
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 17),
+                        tooltip: "Uninstall",
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                        onPressed: prov.isPluginBusy(plugin.id)
+                            ? null
+                            : () => _showUninstallDialog(context, plugin, prov),
+                      ),
                   ] else ...[
                     const SizedBox(width: 8),
                     Container(
@@ -1440,9 +1510,19 @@ class _PluginsScreenState extends State<PluginsScreen>
             child: const Text("Cancel"),
           ),
           ElevatedButton(
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(ctx);
-              prov.uninstallPlugin(plugin.id);
+              final messenger = ScaffoldMessenger.of(context);
+              await prov.uninstallPlugin(plugin.id);
+              if (context.mounted) {
+                messenger.showSnackBar(
+                  SnackBar(
+                    content: Text("Uninstalled ${plugin.name}"),
+                    behavior: SnackBarBehavior.floating,
+                    duration: const Duration(seconds: 2),
+                  ),
+                );
+              }
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFEF4444),
@@ -1577,13 +1657,37 @@ class _PluginsScreenState extends State<PluginsScreen>
                     )
                   : (_selectedDiscoverCategory == 'All' && _searchQuery.isEmpty)
                       ? _buildStructuredGroupedDiscoverList(context, available, prov, theme, hideAdult)
-                      : ListView.builder(
-                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
-                          itemCount: filtered.length,
-                          itemBuilder: (context, index) {
-                            final plugin = filtered[index];
-                            final isInstalled = prov.installedPlugins.any((ip) => ip.id == plugin.id);
-                            return _buildDiscoverPluginCard(context, plugin, isInstalled, prov, theme);
+                      : Builder(
+                          builder: (ctx) {
+                            final isDesktop = ResponsiveUtil.isDesktop(ctx);
+                            final isTablet = ResponsiveUtil.isTablet(ctx);
+                            final cols = isDesktop ? 3 : (isTablet ? 2 : 1);
+                            if (cols > 1) {
+                              return GridView.builder(
+                                padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+                                itemCount: filtered.length,
+                                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: cols,
+                                  mainAxisExtent: 96,
+                                  crossAxisSpacing: 10,
+                                  mainAxisSpacing: 10,
+                                ),
+                                itemBuilder: (context, index) {
+                                  final plugin = filtered[index];
+                                  final isInstalled = prov.installedPlugins.any((ip) => ip.id == plugin.id);
+                                  return _buildDiscoverPluginCard(context, plugin, isInstalled, prov, theme);
+                                },
+                              );
+                            }
+                            return ListView.builder(
+                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+                              itemCount: filtered.length,
+                              itemBuilder: (context, index) {
+                                final plugin = filtered[index];
+                                final isInstalled = prov.installedPlugins.any((ip) => ip.id == plugin.id);
+                                return _buildDiscoverPluginCard(context, plugin, isInstalled, prov, theme);
+                              },
+                            );
                           },
                         ),
         ),
@@ -1619,10 +1723,37 @@ class _PluginsScreenState extends State<PluginsScreen>
                   color: _getCategoryColor(cat),
                   icon: _getCategoryIcon(cat),
                 ),
-                ...catPlugins.map((plugin) {
-                  final isInstalled = prov.installedPlugins.any((ip) => ip.id == plugin.id);
-                  return _buildDiscoverPluginCard(context, plugin, isInstalled, prov, theme);
-                }),
+                Builder(
+                  builder: (ctx) {
+                    final isDesktop = ResponsiveUtil.isDesktop(ctx);
+                    final isTablet = ResponsiveUtil.isTablet(ctx);
+                    final cols = isDesktop ? 3 : (isTablet ? 2 : 1);
+                    if (cols > 1) {
+                      return GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: catPlugins.length,
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: cols,
+                          mainAxisExtent: 96,
+                          crossAxisSpacing: 10,
+                          mainAxisSpacing: 10,
+                        ),
+                        itemBuilder: (context, i) {
+                          final plugin = catPlugins[i];
+                          final isInstalled = prov.installedPlugins.any((ip) => ip.id == plugin.id);
+                          return _buildDiscoverPluginCard(context, plugin, isInstalled, prov, theme);
+                        },
+                      );
+                    }
+                    return Column(
+                      children: catPlugins.map((plugin) {
+                        final isInstalled = prov.installedPlugins.any((ip) => ip.id == plugin.id);
+                        return _buildDiscoverPluginCard(context, plugin, isInstalled, prov, theme);
+                      }).toList(),
+                    );
+                  },
+                ),
                 const SizedBox(height: 6),
               ],
             );
@@ -1740,45 +1871,107 @@ class _PluginsScreenState extends State<PluginsScreen>
 
           // Action Button
           if (isInstalled)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.success.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.success.withValues(alpha: 0.3)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.check_circle_rounded, color: AppColors.success, size: 12),
+                      const SizedBox(width: 3),
+                      Text(
+                        "Installed",
+                        style: TextStyle(
+                          color: AppColors.success,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!plugin.isHdhub && !plugin.isFrameXTV) ...[
+                  const SizedBox(width: 4),
+                  if (prov.isPluginUninstalling(plugin.id))
+                    const SizedBox(
+                      width: 26,
+                      height: 26,
+                      child: Center(
+                        child: SizedBox(
+                          width: 13,
+                          height: 13,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Color(0xFFEF4444),
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 16),
+                      tooltip: "Uninstall",
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+                      onPressed: prov.isPluginBusy(plugin.id)
+                          ? null
+                          : () => _showUninstallDialog(context, plugin, prov),
+                    ),
+                ],
+              ],
+            )
+          else if (prov.isPluginInstalling(plugin.id))
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
-                color: AppColors.success.withValues(alpha: 0.12),
+                color: (plugin.is18Plus ? const Color(0xFFFF1744) : AppColors.primary).withValues(alpha: 0.7),
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: AppColors.success.withValues(alpha: 0.3)),
               ),
-              child: Row(
+              child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.check_circle_rounded, color: AppColors.success, size: 12),
-                  const SizedBox(width: 3),
-                  Text(
-                    "Installed",
-                    style: TextStyle(
-                      color: AppColors.success,
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.bold,
+                  SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
                     ),
+                  ),
+                  SizedBox(width: 5),
+                  Text(
+                    "Installing...",
+                    style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
                   ),
                 ],
               ),
             )
           else
             InkWell(
-              onTap: () async {
-                HapticFeedback.mediumImpact();
-                final messenger = ScaffoldMessenger.of(context);
-                final success = await prov.installPlugin(plugin);
-                if (mounted) {
-                  messenger.showSnackBar(
-                    SnackBar(
-                      content: Text(success ? "Installed ${plugin.name}!" : "Failed to install plugin."),
-                      backgroundColor: success ? AppColors.success : const Color(0xFFEF4444),
-                      behavior: SnackBarBehavior.floating,
-                    ),
-                  );
-                }
-              },
+              onTap: prov.isPluginBusy(plugin.id)
+                  ? null
+                  : () async {
+                      HapticFeedback.mediumImpact();
+                      final messenger = ScaffoldMessenger.of(context);
+                      final success = await prov.installPlugin(plugin);
+                      if (context.mounted) {
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text(success ? "Installed ${plugin.name}!" : "Failed to install plugin."),
+                            backgroundColor: success ? AppColors.success : const Color(0xFFEF4444),
+                            behavior: SnackBarBehavior.floating,
+                            duration: const Duration(seconds: 2),
+                          ),
+                        );
+                      }
+                    },
               borderRadius: BorderRadius.circular(8),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -2093,10 +2286,26 @@ class _PluginsScreenState extends State<PluginsScreen>
                   ),
                 ),
                 if (!isOfficial)
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 18),
-                    onPressed: () => prov.removeRepository(url),
-                  ),
+                  if (prov.isRepoRemoving(url))
+                    const SizedBox(
+                      width: 32,
+                      height: 32,
+                      child: Center(
+                        child: SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Color(0xFFEF4444),
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 18),
+                      onPressed: () => prov.removeRepository(url),
+                    ),
               ],
             ),
           );

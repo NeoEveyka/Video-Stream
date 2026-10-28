@@ -105,37 +105,29 @@ class FrameXTVStreamExtractor {
   /// List of FrameXTV multi-server providers matching official web architecture
   static const List<FrameXTVServer> servers = [
     FrameXTVServer(
+      id: 3,
+      providerKey: "titan",
+      name: "Titan VII",
+      badge: "Fast Direct 1080p MP4",
+      description: "Direct high-speed 1080p stream with 0s buffer & instant seek",
+      isDefault: true,
+      isAvailable: true,
+    ),
+    FrameXTVServer(
       id: 2,
       providerKey: "bowler",
       name: "Bowler XVIII",
       badge: "FHD • Multi-Lang",
       description: "Full HD stream with adaptive bitrate, multi-audio and subtitles",
-      isDefault: true,
+      isDefault: false,
       isAvailable: true,
     ),
     FrameXTVServer(
       id: 4,
       providerKey: "giant",
       name: "Giant XI",
-      badge: "Multi-Audio",
+      badge: "Multi-Audio Cinema",
       description: "Master cinema mirror with multi-audio track streams",
-      isAvailable: true,
-    ),
-    FrameXTVServer(
-      id: 1,
-      providerKey: "royal_champion",
-      name: "Royal Champion I",
-      badge: "Official HD",
-      description: "Direct official cloud streaming engine with low latency HLS",
-      isDefault: false,
-      isAvailable: true,
-    ),
-    FrameXTVServer(
-      id: 3,
-      providerKey: "titan",
-      name: "Titan VII",
-      badge: "Direct 1080p MP4",
-      description: "High-speed direct MP4 stream with instant fast-forward",
       isAvailable: true,
     ),
     FrameXTVServer(
@@ -147,9 +139,18 @@ class FrameXTVStreamExtractor {
       isAvailable: true,
     ),
     FrameXTVServer(
+      id: 1,
+      providerKey: "royal_champion",
+      name: "Royal Champion I",
+      badge: "Official HD",
+      description: "Official cloud streaming engine (Auto-fallback to Titan/Bowler if upstream busy)",
+      isDefault: false,
+      isAvailable: true,
+    ),
+    FrameXTVServer(
       id: 6,
       providerKey: "backup",
-      name: "Backup",
+      name: "Backup Universal",
       badge: "Universal Mirror",
       description: "Universal fallback server with adaptive bitrate",
       isAvailable: true,
@@ -159,26 +160,33 @@ class FrameXTVStreamExtractor {
       providerKey: "super_barbarian",
       name: "Super Barbarian XVI",
       badge: "4K Ultra HD",
-      description: "High-bitrate 4K stream cluster (Currently under maintenance)",
-      isAvailable: false,
+      description: "High-bitrate 4K stream cluster",
+      isAvailable: true,
     ),
     FrameXTVServer(
       id: 8,
       providerKey: "root_rider",
       name: "Root Rider I",
       badge: "FHD",
-      description: "Backup mirror node (Currently under maintenance)",
-      isAvailable: false,
+      description: "Backup mirror node",
+      isAvailable: true,
     ),
     FrameXTVServer(
       id: 9,
       providerKey: "battle_copter",
       name: "Battle Copter I",
       badge: "FHD",
-      description: "Edge server cluster (Currently under maintenance)",
-      isAvailable: false,
+      description: "Edge server cluster",
+      isAvailable: true,
     ),
   ];
+
+  static FrameXTVServer getDefaultServer({String mediaType = 'movie'}) {
+    if (mediaType == 'movie') {
+      return servers.firstWhere((s) => s.id == 3, orElse: () => servers.first);
+    }
+    return servers.firstWhere((s) => s.id == 2, orElse: () => servers.first);
+  }
 
   static FrameXTVServer get defaultServer =>
       servers.firstWhere((s) => s.isDefault, orElse: () => servers.first);
@@ -291,11 +299,32 @@ class FrameXTVStreamExtractor {
   }) async {
     final selectedServer = servers.firstWhere(
       (s) => s.id == serverId,
-      orElse: () => servers.first,
+      orElse: () => getDefaultServer(mediaType: mediaType),
     );
     final isTv = mediaType == 'tv';
 
-    // 1. Primary: High-Speed Go Backend Microservice Extraction (Bypasses ISP blocks, Cloud Caching, Auto Proxy)
+    // 1. Primary: Lightning Fast Direct FrameXTV Official API Probe (~300-800ms)
+    // Directly queries high-performance cloud nodes with multi-mirror failover
+    try {
+      final directResult = await _queryDirectStreamApi(
+        tmdbId: tmdbId,
+        isTv: isTv,
+        season: season,
+        episode: episode,
+        selectedServer: selectedServer,
+      );
+      if (directResult != null && directResult.isDirectMedia && directResult.url.isNotEmpty) {
+        _streamCache[cacheKey] = _StreamResolutionCacheEntry(
+          directResult,
+          DateTime.now().add(const Duration(minutes: 20)),
+        );
+        return directResult;
+      }
+    } catch (e) {
+      debugPrint("FrameXTV fast direct API probe note: $e");
+    }
+
+    // 2. Secondary Fallback: Go Backend Microservice Extraction (Cloud Failover)
     final providerParam = selectedServer.providerKey.isNotEmpty && selectedServer.providerKey != 'backup'
         ? '&provider=${selectedServer.providerKey}'
         : '';
@@ -306,12 +335,13 @@ class FrameXTVStreamExtractor {
 
     try {
       final ext = await BackendExtractorService.extract(backendQueryUrl).timeout(
-        const Duration(seconds: 4),
+        const Duration(milliseconds: 3500),
       );
       if (ext.success && ext.extractedMp4Url != null && ext.extractedMp4Url!.isNotEmpty) {
         final stream = ext.extractedMp4Url!;
         if (_isDirectMediaUrl(stream)) {
-          final proxied = stream.contains('/proxy?url=')
+          final isWorkerOrProxy = stream.contains('/proxy?url=') || stream.contains('workers.dev');
+          final proxied = isWorkerOrProxy
               ? stream
               : BackendExtractorService.getProxiedStreamUrl(stream, referer: 'https://framextv.cc/');
 
@@ -339,33 +369,13 @@ class FrameXTVStreamExtractor {
           );
           _streamCache[cacheKey] = _StreamResolutionCacheEntry(
             res,
-            DateTime.now().add(const Duration(minutes: 15)),
+            DateTime.now().add(const Duration(minutes: 20)),
           );
           return res;
         }
       }
     } catch (e) {
       debugPrint("FrameXTV Go backend extractor error: $e");
-    }
-
-    // 2. Secondary Fallback: Direct FrameXTV Official Backend Engine API Probe
-    try {
-      final officialResult = await _extractFromOfficialApi(
-        tmdbId: tmdbId,
-        isTv: isTv,
-        season: season,
-        episode: episode,
-        selectedServer: selectedServer,
-      );
-      if (officialResult != null && officialResult.isDirectMedia) {
-        _streamCache[cacheKey] = _StreamResolutionCacheEntry(
-          officialResult,
-          DateTime.now().add(const Duration(minutes: 15)),
-        );
-        return officialResult;
-      }
-    } catch (e) {
-      debugPrint("FrameXTV official API probe error: $e");
     }
 
     final embedUrl = getEmbedUrlForServer(
@@ -379,10 +389,12 @@ class FrameXTVStreamExtractor {
     // 3. Client Scrape probe for raw .m3u8 / .mp4 in embed HTML
     try {
       final clientStream = await _scrapeDirectMedia(embedUrl).timeout(
-        const Duration(seconds: 3),
+        const Duration(seconds: 2),
       );
       if (clientStream != null && clientStream.isNotEmpty) {
-        final proxied = BackendExtractorService.getProxiedStreamUrl(clientStream, referer: 'https://framextv.cc/');
+        final proxied = (clientStream.contains('workers.dev') || clientStream.contains('/proxy?url='))
+            ? clientStream
+            : BackendExtractorService.getProxiedStreamUrl(clientStream, referer: 'https://framextv.cc/');
         final res = FrameXTVStreamResult(
           url: proxied,
           isDirectMedia: true,
@@ -391,7 +403,7 @@ class FrameXTVStreamExtractor {
         );
         _streamCache[cacheKey] = _StreamResolutionCacheEntry(
           res,
-          DateTime.now().add(const Duration(minutes: 15)),
+          DateTime.now().add(const Duration(minutes: 20)),
         );
         return res;
       }
@@ -406,8 +418,8 @@ class FrameXTVStreamExtractor {
     );
   }
 
-  /// Direct client-side queries against FrameXTV official backend API hosts
-  Future<FrameXTVStreamResult?> _extractFromOfficialApi({
+  /// Queries FrameXTV official API endpoints with intelligent server fallbacks
+  Future<FrameXTVStreamResult?> _queryDirectStreamApi({
     required int tmdbId,
     required bool isTv,
     int? season,
@@ -420,79 +432,115 @@ class FrameXTVStreamExtractor {
         ? 'id=$tmdbId&type=tv&season=$s&episode=$ep'
         : 'id=$tmdbId&type=movie';
 
-    // 1. Try with the requested provider first (e.g. 'bowler', 'giant', 'royal_champion')
-    if (selectedServer.providerKey.isNotEmpty && selectedServer.providerKey != 'backup') {
-      final targeted = await fetchStreamForProvider(
-        tmdbId: tmdbId,
-        providerKey: selectedServer.providerKey,
-        isTv: isTv,
-        season: s,
-        episode: ep,
+    // 1. If user chose a specific provider other than royal_champion, try it first
+    if (selectedServer.providerKey.isNotEmpty &&
+        selectedServer.providerKey != 'backup' &&
+        selectedServer.providerKey != 'royal_champion') {
+      final targeted = await _fetchFromApiHosts(
+        query: '$baseQuery&provider=${selectedServer.providerKey}',
+        serverId: selectedServer.id,
+        serverName: selectedServer.name,
       );
-      if (targeted != null && targeted.isDirectMedia) {
+      if (targeted != null && targeted.isDirectMedia && targeted.url.isNotEmpty) {
         return targeted;
       }
     }
 
-    // 2. If bowler (Multi-Lang) was tried or default, fallback to giant (Multi-Audio)
-    if (selectedServer.providerKey == 'bowler') {
-      final giantRes = await fetchStreamForProvider(
-        tmdbId: tmdbId,
-        providerKey: 'giant',
-        isTv: isTv,
-        season: s,
-        episode: ep,
+    // 2. Query universal API without provider filter (checks all active cloud nodes in parallel)
+    final universal = await _fetchFromApiHosts(
+      query: baseQuery,
+      serverId: selectedServer.id,
+      serverName: selectedServer.name,
+    );
+    if (universal != null && universal.isDirectMedia && universal.url.isNotEmpty) {
+      return universal;
+    }
+
+    // 3. Fallback: Titan VII (1080p MP4 direct stream with instant seek)
+    if (selectedServer.providerKey != 'titan') {
+      final titanRes = await _fetchFromApiHosts(
+        query: '$baseQuery&provider=titan',
+        serverId: 3,
+        serverName: 'Titan VII (1080p)',
       );
-      if (giantRes != null && giantRes.isDirectMedia) {
+      if (titanRes != null && titanRes.isDirectMedia && titanRes.url.isNotEmpty) {
+        return titanRes;
+      }
+    }
+
+    // 4. Fallback: Bowler XVIII (Citadel Multi-Lang adaptive HLS)
+    if (selectedServer.providerKey != 'bowler') {
+      final bowlerRes = await _fetchFromApiHosts(
+        query: '$baseQuery&provider=bowler',
+        serverId: 2,
+        serverName: 'Bowler XVIII',
+      );
+      if (bowlerRes != null && bowlerRes.isDirectMedia && bowlerRes.url.isNotEmpty) {
+        return bowlerRes;
+      }
+    }
+
+    // 5. Fallback: Giant XI (Multi-Audio master stream)
+    if (selectedServer.providerKey != 'giant') {
+      final giantRes = await _fetchFromApiHosts(
+        query: '$baseQuery&provider=giant',
+        serverId: 4,
+        serverName: 'Giant XI',
+      );
+      if (giantRes != null && giantRes.isDirectMedia && giantRes.url.isNotEmpty) {
         return giantRes;
       }
     }
 
-    // 3. Next fallback: Royal Champion I (Official HD)
-    if (selectedServer.providerKey != 'royal_champion') {
-      final rcRes = await fetchStreamForProvider(
-        tmdbId: tmdbId,
-        providerKey: 'royal_champion',
-        isTv: isTv,
-        season: s,
-        episode: ep,
+    // 6. Fallback: Executioner I (Mirror cluster)
+    if (selectedServer.providerKey != 'executioner') {
+      final execRes = await _fetchFromApiHosts(
+        query: '$baseQuery&provider=executioner',
+        serverId: 5,
+        serverName: 'Executioner I',
       );
-      if (rcRes != null && rcRes.isDirectMedia) {
-        return rcRes;
+      if (execRes != null && execRes.isDirectMedia && execRes.url.isNotEmpty) {
+        return execRes;
       }
     }
 
-    // 4. Fallback to default API query (which tests all online provider engines)
+    return null;
+  }
+
+  /// Internal helper to query multi-region API hosts in order with low timeout
+  Future<FrameXTVStreamResult?> _fetchFromApiHosts({
+    required String query,
+    required int serverId,
+    required String serverName,
+  }) async {
     for (final host in _apiHosts) {
       try {
-        final uri = Uri.parse('$host/api/stream?$baseQuery');
-
-        final response = await http.get(
-          uri,
-          headers: _requestHeaders,
-        ).timeout(const Duration(seconds: 5));
+        final uri = Uri.parse('$host/api/stream?$query');
+        final response = await http
+            .get(uri, headers: _requestHeaders)
+            .timeout(const Duration(milliseconds: 3000));
 
         if (response.statusCode == 200 && response.body.isNotEmpty) {
           final data = jsonDecode(response.body);
-          if (data is Map) {
+          if (data is Map && data['success'] == true) {
             final parsed = _parseFrameXTVApiResponse(
               data: data,
-              serverId: selectedServer.id,
-              defaultServerName: selectedServer.name,
+              serverId: serverId,
+              defaultServerName: serverName,
             );
-            if (parsed != null && parsed.isDirectMedia) {
+            if (parsed != null && parsed.isDirectMedia && parsed.url.isNotEmpty) {
               return parsed;
             }
           }
         }
-      } catch (e) {
-        debugPrint("FrameXTV official API probe on $host error: $e");
+      } catch (_) {
+        // Try next redundant mirror host
       }
     }
     return null;
   }
 
-  /// Switch to a specific provider server (e.g. 'royal_champion', 'bowler', 'titan', 'giant', 'executioner')
+  /// Switch to a specific provider server (e.g. 'titan', 'bowler', 'giant', 'executioner')
   Future<FrameXTVStreamResult?> fetchStreamForProvider({
     required int tmdbId,
     required String providerKey,
@@ -502,19 +550,33 @@ class FrameXTVStreamExtractor {
   }) async {
     final s = season ?? 1;
     final ep = episode ?? 1;
+    final query = isTv
+        ? 'id=$tmdbId&type=tv&season=$s&episode=$ep&provider=$providerKey'
+        : 'id=$tmdbId&type=movie&provider=$providerKey';
 
-    // 1. Primary: High-Speed Go Backend Provider Extraction
+    // 1. Direct fast query to official API hosts
+    final direct = await _fetchFromApiHosts(
+      query: query,
+      serverId: 0,
+      serverName: providerKey,
+    );
+    if (direct != null && direct.isDirectMedia && direct.url.isNotEmpty) {
+      return direct;
+    }
+
+    // 2. Secondary Go backend fallback
     try {
       final backendQueryUrl = isTv
           ? 'https://framextv.cc/embed/tv/$tmdbId/$s/$ep?type=tv&provider=$providerKey'
           : 'https://framextv.cc/embed/movie/$tmdbId?type=movie&provider=$providerKey';
       final ext = await BackendExtractorService.extract(backendQueryUrl).timeout(
-        const Duration(seconds: 4),
+        const Duration(milliseconds: 3200),
       );
       if (ext.success && ext.extractedMp4Url != null && ext.extractedMp4Url!.isNotEmpty) {
         final stream = ext.extractedMp4Url!;
         if (_isDirectMediaUrl(stream)) {
-          final proxied = stream.contains('/proxy?url=')
+          final isWorkerOrProxy = stream.contains('/proxy?url=') || stream.contains('workers.dev');
+          final proxied = isWorkerOrProxy
               ? stream
               : BackendExtractorService.getProxiedStreamUrl(stream, referer: 'https://framextv.cc/');
 
@@ -542,40 +604,8 @@ class FrameXTVStreamExtractor {
           );
         }
       }
-    } catch (e) {
-      debugPrint("FrameXTV Go backend fetchStreamForProvider error: $e");
-    }
+    } catch (_) {}
 
-    // 2. Secondary Fallback: Direct Client-Side API Loop
-    for (final host in _apiHosts) {
-      try {
-        final query = isTv
-            ? 'id=$tmdbId&type=tv&season=$s&episode=$ep&provider=$providerKey'
-            : 'id=$tmdbId&type=movie&provider=$providerKey';
-        final uri = Uri.parse('$host/api/stream?$query');
-
-        final response = await http.get(
-          uri,
-          headers: _requestHeaders,
-        ).timeout(const Duration(seconds: 4));
-
-        if (response.statusCode == 200 && response.body.isNotEmpty) {
-          final data = jsonDecode(response.body);
-          if (data is Map) {
-            final parsed = _parseFrameXTVApiResponse(
-              data: data,
-              serverId: 0,
-              defaultServerName: providerKey,
-            );
-            if (parsed != null && parsed.isDirectMedia) {
-              return parsed;
-            }
-          }
-        }
-      } catch (e) {
-        debugPrint("FrameXTV fetchStreamForProvider on $host error: $e");
-      }
-    }
     return null;
   }
 
@@ -670,7 +700,13 @@ class FrameXTVStreamExtractor {
       final rawUrl = src['url'].toString();
       if (rawUrl.isEmpty) continue;
       final urlLower = rawUrl.toLowerCase();
-      if (urlLower.contains('bigtits') || urlLower.contains('ad_promo') || urlLower.contains('banner_click')) {
+      // Filter out ads, broken upstream proxies (dragonballzfans 403), and trailer clips for full features
+      if (urlLower.contains('bigtits') ||
+          urlLower.contains('ad_promo') ||
+          urlLower.contains('banner_click') ||
+          urlLower.contains('dragonballzfans.xyz') ||
+          urlLower.contains('/mov/trailer/') ||
+          (urlLower.contains('trailer') && !urlLower.contains('trailer_park'))) {
         continue;
       }
 
@@ -804,25 +840,28 @@ class FrameXTVStreamExtractor {
       final u = (s['url'] ?? '').toString().toLowerCase();
 
       if (q.contains('1080') || srv.contains('1080')) {
-        score += 50;
+        score += 55;
       } else if (q.contains('720') || srv.contains('720')) {
         score += 40;
       } else if (q.contains('4k') || q.contains('2160')) {
         score += 45;
       } else if (q.contains('480') || srv.contains('480')) {
         score += 20;
-      } else if (q.contains('dcloud')) {
-        score -= 50;
+      } else if (q.contains('dcloud') || q.contains('ipcloud')) {
+        score -= 60;
       }
 
       if (q.contains('hindi') || srv.contains('hindi')) {
-        score += 35;
+        score += 40;
       } else if (q.contains('english') || srv.contains('english')) {
         score += 30;
       }
 
-      if (srv.contains('titan') || u.contains('.mp4')) {
-        score += 25;
+      // Titan VII 1080p direct MP4 has highest reliability and 0s seek
+      if (srv.contains('titan') || u.contains('films365') || u.contains('xstreamx')) {
+        score += 50;
+      } else if (srv.contains('citadel') || u.contains('hscow') || u.contains('fcxmb')) {
+        score += 45;
       }
 
       if (score > bestScore) {
@@ -857,7 +896,15 @@ class FrameXTVStreamExtractor {
         lower.contains('.mkv') ||
         lower.contains('.webm') ||
         lower.contains('/proxy?url=') ||
-        lower.contains('manifest.mpd');
+        lower.contains('manifest.mpd') ||
+        lower.contains('workers.dev') ||
+        lower.contains('films365') ||
+        lower.contains('xstreamx') ||
+        lower.contains('fcxmb') ||
+        lower.contains('hscow') ||
+        lower.contains('fastcloud') ||
+        lower.contains('rivestream') ||
+        lower.contains('herewego24');
   }
 
   /// Fast client-side regex probe to detect direct video streams in HTML

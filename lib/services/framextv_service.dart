@@ -153,6 +153,11 @@ class FrameXTVService {
     _memoryCache[key] = _FrameXTVCacheEntry(data, DateTime.now().add(ttl));
   }
 
+  static String get _todayDateString {
+    final now = DateTime.now();
+    return "${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}";
+  }
+
   /// 1. Fetch Trending Movies & TV Shows (Weekly or Daily)
   Future<List<FrameXTVItem>> fetchTrending({String timeWindow = 'week', int page = 1}) async {
     try {
@@ -161,14 +166,24 @@ class FrameXTVService {
         'language': 'en-US',
       });
       final results = data['results'] as List? ?? [];
-      return results.map((r) => FrameXTVItem.fromJson(r)).toList();
+      final today = _todayDateString;
+      return results
+          .map((r) => FrameXTVItem.fromJson(r))
+          .where((m) {
+            if (m.title.isEmpty || m.posterUrl.isEmpty) return false;
+            if (m.releaseDate != null && m.releaseDate!.isNotEmpty) {
+              if (m.releaseDate!.compareTo(today) > 0) return false;
+            }
+            return true;
+          })
+          .toList();
     } catch (e) {
       debugPrint("FrameXTV fetchTrending error: $e");
       return [];
     }
   }
 
-  /// 1a. Fetch ONLY Trending Movies
+  /// 1a. Fetch ONLY Trending Movies (Released only to guarantee playable streams)
   Future<List<FrameXTVItem>> fetchTrendingMovies({String timeWindow = 'week', int page = 1}) async {
     try {
       final data = await _tmdbGet('/trending/movie/$timeWindow', {
@@ -176,14 +191,24 @@ class FrameXTVService {
         'language': 'en-US',
       });
       final results = data['results'] as List? ?? [];
-      return results.map((r) => FrameXTVItem.fromJson(r, defaultMediaType: 'movie')).toList();
+      final today = _todayDateString;
+      return results
+          .map((r) => FrameXTVItem.fromJson(r, defaultMediaType: 'movie'))
+          .where((m) {
+            if (m.title.isEmpty || m.posterUrl.isEmpty) return false;
+            if (m.releaseDate != null && m.releaseDate!.isNotEmpty) {
+              if (m.releaseDate!.compareTo(today) > 0) return false;
+            }
+            return true;
+          })
+          .toList();
     } catch (e) {
       debugPrint("FrameXTV fetchTrendingMovies error: $e");
       return [];
     }
   }
 
-  /// 1b. Fetch ONLY Trending TV Series
+  /// 1b. Fetch ONLY Trending TV Series (Active & Aired only)
   Future<List<FrameXTVItem>> fetchTrendingSeries({String timeWindow = 'week', int page = 1}) async {
     try {
       final data = await _tmdbGet('/trending/tv/$timeWindow', {
@@ -191,7 +216,17 @@ class FrameXTVService {
         'language': 'en-US',
       });
       final results = data['results'] as List? ?? [];
-      return results.map((r) => FrameXTVItem.fromJson(r, defaultMediaType: 'tv')).toList();
+      final today = _todayDateString;
+      return results
+          .map((r) => FrameXTVItem.fromJson(r, defaultMediaType: 'tv'))
+          .where((m) {
+            if (m.title.isEmpty || m.posterUrl.isEmpty) return false;
+            if (m.releaseDate != null && m.releaseDate!.isNotEmpty) {
+              if (m.releaseDate!.compareTo(today) > 0) return false;
+            }
+            return true;
+          })
+          .toList();
     } catch (e) {
       debugPrint("FrameXTV fetchTrendingSeries error: $e");
       return [];
@@ -201,12 +236,18 @@ class FrameXTVService {
   /// 2. Fetch Popular Movies
   Future<List<FrameXTVItem>> fetchPopularMovies({int page = 1}) async {
     try {
-      final data = await _tmdbGet('/movie/popular', {
+      final today = _todayDateString;
+      final data = await _tmdbGet('/discover/movie', {
         'page': page.toString(),
+        'sort_by': 'popularity.desc',
+        'primary_release_date.lte': today,
         'language': 'en-US',
       });
       final results = data['results'] as List? ?? [];
-      return results.map((r) => FrameXTVItem.fromJson(r, defaultMediaType: 'movie')).toList();
+      return results
+          .map((r) => FrameXTVItem.fromJson(r, defaultMediaType: 'movie'))
+          .where((m) => m.title.isNotEmpty && m.posterUrl.isNotEmpty)
+          .toList();
     } catch (e) {
       debugPrint("FrameXTV fetchPopularMovies error: $e");
       return [];
@@ -216,12 +257,19 @@ class FrameXTVService {
   /// 2b. Fetch Top Rated Movies
   Future<List<FrameXTVItem>> fetchTopRatedMovies({int page = 1}) async {
     try {
-      final data = await _tmdbGet('/movie/top_rated', {
+      final today = _todayDateString;
+      final data = await _tmdbGet('/discover/movie', {
         'page': page.toString(),
+        'sort_by': 'vote_average.desc',
+        'vote_count.gte': '200',
+        'primary_release_date.lte': today,
         'language': 'en-US',
       });
       final results = data['results'] as List? ?? [];
-      return results.map((r) => FrameXTVItem.fromJson(r, defaultMediaType: 'movie')).toList();
+      return results
+          .map((r) => FrameXTVItem.fromJson(r, defaultMediaType: 'movie'))
+          .where((m) => m.title.isNotEmpty && m.posterUrl.isNotEmpty)
+          .toList();
     } catch (e) {
       debugPrint("FrameXTV fetchTopRatedMovies error: $e");
       return [];
@@ -331,17 +379,22 @@ class FrameXTVService {
     }
   }
 
-  /// 5. Fetch Bollywood & Indian Hindi Movies
+  /// 5. Fetch Bollywood & Indian Hindi Movies (Released only)
   Future<List<FrameXTVItem>> fetchHindiMovies({int page = 1}) async {
     try {
+      final today = _todayDateString;
       final data = await _tmdbGet('/discover/movie', {
         'page': page.toString(),
         'with_original_language': 'hi',
         'sort_by': 'popularity.desc',
+        'primary_release_date.lte': today,
         'language': 'en-US',
       });
       final results = data['results'] as List? ?? [];
-      return results.map((r) => FrameXTVItem.fromJson(r, defaultMediaType: 'movie')).toList();
+      return results
+          .map((r) => FrameXTVItem.fromJson(r, defaultMediaType: 'movie'))
+          .where((m) => m.title.isNotEmpty && m.posterUrl.isNotEmpty)
+          .toList();
     } catch (e) {
       debugPrint("FrameXTV fetchHindiMovies error: $e");
       return [];

@@ -5,7 +5,6 @@ import '../../../models/vegamovies_model.dart';
 import '../../../providers/theme_provider.dart';
 import '../../../services/vegamovies_service.dart';
 import '../../../utils/constants.dart';
-import '../../../utils/responsive_util.dart';
 import 'vegamovies_detail_screen.dart';
 
 class VegaMoviesExplorerScreen extends StatefulWidget {
@@ -159,7 +158,6 @@ class _VegaMoviesExplorerScreenState extends State<VegaMoviesExplorerScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = context.watch<ThemeProvider>();
-    final isDesktop = ResponsiveUtil.isDesktop(context);
 
     return Scaffold(
       backgroundColor: theme.backgroundColor,
@@ -356,8 +354,14 @@ class _VegaMoviesExplorerScreenState extends State<VegaMoviesExplorerScreen> {
                           controller: _scrollController,
                           padding: const EdgeInsets.all(14),
                           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: isDesktop ? 4 : 2,
-                            childAspectRatio: 0.62,
+                            crossAxisCount: MediaQuery.sizeOf(context).width >= 1650
+                                ? 6
+                                : (MediaQuery.sizeOf(context).width >= 1250
+                                    ? 5
+                                    : (MediaQuery.sizeOf(context).width >= 850
+                                        ? 4
+                                        : (MediaQuery.sizeOf(context).width >= 600 ? 3 : 2))),
+                            childAspectRatio: 0.65,
                             crossAxisSpacing: 12,
                             mainAxisSpacing: 14,
                           ),

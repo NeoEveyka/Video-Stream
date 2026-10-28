@@ -8,8 +8,18 @@ class PluginProvider extends ChangeNotifier {
   bool _isLoading = false;
   String? _errorMessage;
 
+  final Set<String> _installingPluginIds = {};
+  final Set<String> _uninstallingPluginIds = {};
+  final Set<String> _removingRepoUrls = {};
+
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
+
+  bool isPluginInstalling(String id) => _installingPluginIds.contains(id);
+  bool isPluginUninstalling(String id) => _uninstallingPluginIds.contains(id);
+  bool isPluginBusy(String id) =>
+      _installingPluginIds.contains(id) || _uninstallingPluginIds.contains(id);
+  bool isRepoRemoving(String url) => _removingRepoUrls.contains(url);
 
   List<PluginModel> get installedPlugins => _service.installedPlugins;
   List<PluginModel> get activePlugins => _service.activePlugins;
@@ -53,17 +63,28 @@ class PluginProvider extends ChangeNotifier {
   }
 
   Future<bool> installPlugin(PluginModel plugin) async {
-    _isLoading = true;
+    if (_installingPluginIds.contains(plugin.id)) return false;
+    _installingPluginIds.add(plugin.id);
     notifyListeners();
-    final res = await _service.installPlugin(plugin);
-    _isLoading = false;
-    notifyListeners();
-    return res;
+    try {
+      final res = await _service.installPlugin(plugin);
+      return res;
+    } finally {
+      _installingPluginIds.remove(plugin.id);
+      notifyListeners();
+    }
   }
 
   Future<void> uninstallPlugin(String pluginId) async {
-    await _service.uninstallPlugin(pluginId);
+    if (_uninstallingPluginIds.contains(pluginId)) return;
+    _uninstallingPluginIds.add(pluginId);
     notifyListeners();
+    try {
+      await _service.uninstallPlugin(pluginId);
+    } finally {
+      _uninstallingPluginIds.remove(pluginId);
+      notifyListeners();
+    }
   }
 
   Future<void> togglePlugin(String pluginId, bool enabled) async {
@@ -81,24 +102,25 @@ class PluginProvider extends ChangeNotifier {
   }
 
   Future<void> removeRepository(String url) async {
-    await _service.removeRepository(url);
+    if (_removingRepoUrls.contains(url)) return;
+    _removingRepoUrls.add(url);
     notifyListeners();
+    try {
+      await _service.removeRepository(url);
+    } finally {
+      _removingRepoUrls.remove(url);
+      notifyListeners();
+    }
   }
 
   Future<bool> importFromJson(String json) async {
-    _isLoading = true;
-    notifyListeners();
     final success = await _service.importPluginFromJson(json);
-    _isLoading = false;
     notifyListeners();
     return success;
   }
 
   Future<bool> importFromUrl(String url) async {
-    _isLoading = true;
-    notifyListeners();
     final success = await _service.importPluginFromUrl(url);
-    _isLoading = false;
     notifyListeners();
     return success;
   }

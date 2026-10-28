@@ -368,6 +368,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   bool _isFetchingHotPicRecs = false;
   bool _isPlaylistQueueExpanded = true;
 
+  bool _isFullScreenActive = false;
+  final ValueNotifier<int> _fullScreenNotifier = ValueNotifier<int>(0);
   bool _shouldRestoreFullScreen = false;
   final FocusNode _desktopKeyboardFocusNode = FocusNode();
 
@@ -457,7 +459,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   int? _extractFrameXTVServerId() {
-    final srvMatch = RegExp(r'framextv_\d+_\d+_\d+_(\d+)').firstMatch(_currentLink.id);
+    final srvMatch = RegExp(r'framextv_\d+_(?:\d+_\d+|movie)_(\d+)').firstMatch(_currentLink.id) ??
+        RegExp(r'framextv_\d+.*_(\d+)$').firstMatch(_currentLink.id);
     if (srvMatch != null) return int.tryParse(srvMatch.group(1)!);
     final urlMatch = RegExp(r'[?&](?:server|server_id)=(\d+)').firstMatch(_currentLink.originalUrl);
     if (urlMatch != null) return int.tryParse(urlMatch.group(1)!);
@@ -466,12 +469,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   bool get _isFrameXTVSeries {
     if (!_isFrameXTVMedia) return false;
+    if (_currentLink.id.contains('_movie_') || _currentLink.originalUrl.contains('/movie/')) return false;
     final tmdbId = _extractFrameXTVTmdbId();
     if (_frameXtvItem != null && _frameXtvItem!.id == tmdbId) return _frameXtvItem!.isTv;
     final cat = _currentLink.category.toLowerCase();
     if (cat.contains('movie')) return false;
     if (cat.contains('series') || cat.contains('tv') || cat.contains('show')) return true;
-    if (_currentLink.originalUrl.contains('/movie/')) return false;
     if (_currentLink.originalUrl.contains('/tv/')) return true;
     final idMatch = RegExp(r'framextv_(\d+)_(\d+)_(\d+)').firstMatch(_currentLink.id);
     if (idMatch != null) return true;
@@ -797,6 +800,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   void _prepareForControllerSwitch() {
+    if (_isFullScreenActive) {
+      _fullScreenNotifier.value++;
+      return;
+    }
     if (_chewieController != null && _chewieController!.isFullScreen) {
       _shouldRestoreFullScreen = true;
       try {
@@ -806,6 +813,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   void _restoreFullScreenIfNeeded() {
+    if (_isFullScreenActive) {
+      _fullScreenNotifier.value++;
+      return;
+    }
     if (_shouldRestoreFullScreen && mounted && _chewieController != null) {
       _shouldRestoreFullScreen = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1055,65 +1066,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   Widget _buildFullScreenRoute(BuildContext context, VideoPlayerController controller) {
-    final isPortrait = _currentLink.isPortrait ||
-        (controller.value.isInitialized &&
-            (controller.value.size.height > controller.value.size.width ||
-                (controller.value.aspectRatio > 0 && controller.value.aspectRatio < 0.98)));
-
-    final nextIndex = _playlistIndex + 1;
-    final hasNext = nextIndex < _playlist.length;
-    final hasPrevious = _playlistIndex > 0;
-
-    return PopScope(
-      onPopInvokedWithResult: (didPop, result) {
-        if (didPop) {
-          _currentPlaybackSpeed = PlaybackSettingsService.preferredPlaybackSpeed;
-        }
-      },
-      child: Material(
-        color: Colors.black,
-        child: FullScreenVideoPlayer(
-          controller: controller,
-          isPortrait: isPortrait,
-          title: _formatDisplayTitle(_currentLink.title),
-          fallbackDuration: _effectiveTotalDuration,
-          qualities: _parsedQualities,
-          selectedQuality: _selectedQuality,
-          onQualityChanged: (label, url) {
-            _changeQuality(label, url);
-          },
-          subtitles: _parsedSubtitles,
-          selectedSubtitle: _selectedSubtitle,
-          onSubtitleChanged: (lang, url) {
-            _loadSubtitleTrack(lang, url);
-          },
-          activeSubtitleText: _activeSubtitleText,
-          audioTracks: _parsedAudioTracks.map((t) => t.displayName).toList(),
-          selectedAudioTrack: _selectedAudioTrack,
-          onAudioTrackChanged: (trackName) {
-            final track = _parsedAudioTracks.firstWhere(
-              (t) => t.displayName == trackName || t.rawName == trackName,
-              orElse: () => _parsedAudioTracks.first,
-            );
-            _changeAudioTrack(track);
-          },
-          hasNext: hasNext,
-          hasPrevious: hasPrevious,
-          onNext: hasNext
-              ? () {
-                  Navigator.of(context).pop();
-                  _playNext();
-                }
-              : null,
-          onPrevious: hasPrevious
-              ? () {
-                  Navigator.of(context).pop();
-                  _playAtIndex(_playlistIndex - 1);
-                }
-              : null,
-        ),
-      ),
-    );
+    return _FullScreenPlayerRouteHost(host: this);
   }
 
   void _onDoubleTapDown(TapDownDetails details, double screenWidth) {
@@ -1546,6 +1499,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   @override
   void dispose() {
+    _fullScreenNotifier.dispose();
     _desktopKeyboardFocusNode.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _pipModeUnsubscribe?.call();
@@ -1594,7 +1548,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     _pausePlayerImmediately();
     _mpvTracksSubscription?.cancel();
     _mpvTracksSubscription = null;
-    if (_chewieController != null && _chewieController!.isFullScreen) {
+    if (!_isFullScreenActive && _chewieController != null && _chewieController!.isFullScreen) {
       try {
         _chewieController!.exitFullScreen();
       } catch (_) {}
@@ -1951,11 +1905,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     // Video finished playing -> Trigger AutoPlay Next if enabled
-    if (value.isInitialized &&
-        !value.isPlaying &&
-        !_userPaused &&
+    final bool isNearEnd = value.isInitialized &&
         value.duration > Duration.zero &&
-        value.position >= value.duration &&
+        (value.position >= value.duration ||
+         (value.duration.inMilliseconds - value.position.inMilliseconds).abs() <= 650);
+
+    if (isNearEnd &&
+        !value.isPlaying &&
+        !value.isBuffering &&
+        !_userPaused &&
         !_isAutoNextPending) {
       if (PlaybackSettingsService.autoPlayNext) {
         if (_playlistIndex + 1 < _playlist.length) {
@@ -2011,10 +1969,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     _pausePlayerImmediately();
     setState(() => _isAutoNextPending = true);
     _prepareForControllerSwitch();
+    _fullScreenNotifier.value++;
 
     final nextLink = _playlist[nextIndex];
-    // Small delay so the user sees the "ended" state briefly
-    Future.delayed(const Duration(milliseconds: 600), () {
+    // Ultra smooth transition delay
+    Future.delayed(const Duration(milliseconds: 150), () {
       if (!mounted) return;
       _pausePlayerImmediately();
       _playbackSessionId = 'vps_${nextLink.id}_${identityHashCode(this)}';
@@ -2037,6 +1996,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         _errorMessage = null;
         _statusMessage = "Loading next video...";
       });
+      _fullScreenNotifier.value++;
       _initializePlayer();
       context.read<LinkProvider>().recordVideoPlay(nextLink.id, link: nextLink);
     });
@@ -2076,6 +2036,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         _frameXtvFetchedRecs.clear();
       }
     });
+    _fullScreenNotifier.value++;
     _initializePlayer();
     context.read<LinkProvider>().recordVideoPlay(_playlist[index].id, link: _playlist[index]);
   }
@@ -2115,6 +2076,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       _frameXtvEpisodes.clear();
       _frameXtvFetchedRecs.clear();
     });
+    _fullScreenNotifier.value++;
     _initializePlayer();
     context.read<LinkProvider>().recordVideoPlay(link.id, link: link);
   }
@@ -2549,11 +2511,19 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         cleanUrl.contains('filename=') && lowerUrl.contains('.mkv');
 
     VideoFormat? formatHint;
-    if (forceHls || lowerUrl.contains('.m3u8') || lowerUrl.contains('hls') || lowerUrl.contains('mpegurl') || lowerUrl.contains('rousav.tech') || lowerUrl.contains('/gaiaflix-hls')) {
+    if (forceHls ||
+        lowerUrl.contains('.m3u8') ||
+        lowerUrl.contains('hls') ||
+        lowerUrl.contains('mpegurl') ||
+        lowerUrl.contains('rousav.tech') ||
+        lowerUrl.contains('/gaiaflix-hls') ||
+        lowerUrl.contains('fcxmb') ||
+        lowerUrl.contains('hscow') ||
+        lowerUrl.contains('fastcloud')) {
       formatHint = VideoFormat.hls;
     } else if (lowerUrl.contains('media.bin') || lowerUrl.contains('/umbrella/media/') || lowerUrl.endsWith('.bin')) {
       formatHint = VideoFormat.other;
-    } else if (isMkv) {
+    } else if (isMkv || lowerUrl.contains('.mp4') || lowerUrl.contains('films365') || lowerUrl.contains('xstreamx')) {
       formatHint = VideoFormat.other;
     }
 
@@ -2583,7 +2553,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         final origUri = Uri.parse(origUrl);
         origin = '${origUri.scheme}://${origUri.host}';
         // For Pornhub CDN: Referer must be canonical https://www.pornhub.com/
-        if (_isPhnCdn(cleanUrl)) {
+        if (cleanUrl.contains('pvtcdn') || cleanUrl.contains('desi49') || origUrl.contains('desi49')) {
+          referer = 'https://www.desi49.nl/';
+          origin = 'https://www.desi49.nl';
+        } else if (cleanUrl.contains('tnmr.org') || cleanUrl.contains('luluvdo') || cleanUrl.contains('luluvido') || cleanUrl.contains('lulustream') || origUrl.contains('auntymaza')) {
+          referer = 'https://luluvido.com/';
+          origin = 'https://luluvido.com';
+        } else if (_isPhnCdn(cleanUrl)) {
           referer = 'https://www.pornhub.com/';
           origin = 'https://www.pornhub.com';
         } else if (cleanUrl.contains('kiwi') || cleanUrl.contains('hotpic') || origUrl.contains('hotpic')) {
@@ -2729,10 +2705,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         cleanUrl.contains('streamin.one');
 
     if (isFrameXStream) {
-      finalHeaders['Referer'] = 'https://framextv.cc/';
-      finalHeaders['Origin'] = 'https://framextv.cc';
+      if (!cleanUrl.contains('workers.dev') && !cleanUrl.contains('origin=') && !cleanUrl.contains('ref=')) {
+        finalHeaders['Referer'] = 'https://framextv.cc/';
+        finalHeaders['Origin'] = 'https://framextv.cc';
+      }
       finalHeaders['User-Agent'] =
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
     }
 
     // ⚡ Critical: Strip Referer/Origin/Cookie on Cloudflare R2 / S3 Presigned URLs & Google CDN
@@ -3148,24 +3126,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       debugPrint('🔒 Eporner CF-Gate: Wrapped stream through Cloudflare Worker');
     }
 
-    // 🔒 Desi49 / PvtCdn CF Worker Hard Gate — ALWAYS route pvtcdn/desi49 CDN streams
-    // through Cloudflare Worker proxy with Referer to avoid 403 Forbidden.
-    if ((lowerEffectiveUrl.contains('pvtcdn') || lowerEffectiveUrl.contains('desi49')) &&
-        !lowerEffectiveUrl.contains('workers.dev') &&
-        !lowerEffectiveUrl.contains('surify.online')) {
-      effectiveUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://www.desi49.nl/')}';
-      debugPrint('🔒 Desi49 CF-Gate: Wrapped stream through Cloudflare Worker');
-    }
-
-    // 🔒 AuntyMaza / Tnmr / Luluvdo CF Worker Hard Gate — ALWAYS route tnmr/luluvdo CDN streams
-    // through Cloudflare Worker proxy with Referer to avoid 403 Forbidden.
-    if ((lowerEffectiveUrl.contains('tnmr.org') || lowerEffectiveUrl.contains('luluvdo') || lowerEffectiveUrl.contains('lulustream')) &&
-        !lowerEffectiveUrl.contains('workers.dev') &&
-        !lowerEffectiveUrl.contains('surify.online')) {
-      effectiveUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://luluvdo.com/')}';
-      debugPrint('🔒 AuntyMaza CF-Gate: Wrapped stream through Cloudflare Worker');
-    }
-
     if (!_parsedQualities.containsKey("Auto (Adaptive)")) {
       _parsedQualities["Auto (Adaptive)"] = effectiveUrl;
     }
@@ -3395,76 +3355,78 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (isAuntyMazaLink) {
       var candidateStream = _currentLink.extractedMp4Url;
       if (candidateStream != null && candidateStream.isNotEmpty) {
-        if ((candidateStream.contains('tnmr.org') ||
-                candidateStream.contains('luluvdo') ||
-                candidateStream.contains('lulustream')) &&
-            !candidateStream.contains('workers.dev') &&
-            !candidateStream.contains('surify.online')) {
-          candidateStream = BackendExtractorService.getProxiedStreamUrl(
-            candidateStream,
-            referer: 'https://luluvdo.com/',
-          );
-        }
         if (!mounted) return;
         setState(() => _statusMessage = "Buffering AuntyMaza HD stream...");
         final ok = await _tryPlay(candidateStream, startAtPosition: startPosition);
         if (ok) return;
       }
 
-      // Fast extraction via Go backend engine + lightning edge fallback
+      // Fast extraction via Parallel Race: Go backend engine vs Direct client edge unpacker
       if (!mounted) return;
       setState(() {
         _isExtractingInBackground = true;
-        _statusMessage = "⚡ Extracting HD stream via Go Server...";
+        _statusMessage = "⚡ Extracting HD stream at light speed...";
       });
 
-      String? resolvedUrl;
+      final dummyItem = AuntyMazaVideoItem(
+        id: _currentLink.id,
+        title: _currentLink.title,
+        url: originalUrl,
+        posterUrl: _currentLink.thumbnailUrl,
+      );
 
-      // 1. Try Go Microservice first (pre-compiled high-speed extractor)
-      try {
-        final extRes = await BackendExtractorService.extract(originalUrl)
-            .timeout(const Duration(milliseconds: 3800));
-        if (extRes.success && extRes.extractedMp4Url != null && extRes.extractedMp4Url!.isNotEmpty) {
-          resolvedUrl = extRes.extractedMp4Url!;
-        }
-      } catch (e) {
-        debugPrint("AuntyMaza Go server extract note: $e");
-      }
+      final Completer<String?> raceCompleter = Completer<String?>();
+      int pending = 2;
 
-      // 2. Fallback to AuntyMaza Edge resolver if Go server is cold booting
-      if (resolvedUrl == null || resolvedUrl.isEmpty) {
-        try {
-          final dummyItem = AuntyMazaVideoItem(
-            id: _currentLink.id,
-            title: _currentLink.title,
-            url: originalUrl,
-            posterUrl: _currentLink.thumbnailUrl,
-          );
-          resolvedUrl = await AuntyMazaService.instance.resolveStreamFast(dummyItem);
-        } catch (e) {
-          debugPrint("AuntyMaza edge resolver note: $e");
+      void onCandidate(String? cand) {
+        if (!raceCompleter.isCompleted) {
+          if (cand != null && cand.isNotEmpty) {
+            raceCompleter.complete(cand);
+          } else {
+            pending--;
+            if (pending <= 0) raceCompleter.complete(null);
+          }
         }
       }
+
+      // Candidate 1: Client Edge Unpacker (Direct device token match)
+      AuntyMazaService.instance.resolveStreamFast(dummyItem).then(onCandidate).catchError((_) => onCandidate(null));
+
+      // Candidate 2: Go Backend Extractor
+      BackendExtractorService.extract(originalUrl)
+          .then((res) => onCandidate(res.success && res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty ? res.extractedMp4Url : null))
+          .catchError((_) => onCandidate(null));
+
+      final resolvedUrl = await raceCompleter.future.timeout(
+        const Duration(seconds: 6),
+        onTimeout: () => null,
+      );
 
       if (mounted) setState(() => _isExtractingInBackground = false);
 
       if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
-        if ((resolvedUrl.contains('tnmr.org') ||
-                resolvedUrl.contains('luluvdo') ||
-                resolvedUrl.contains('lulustream')) &&
-            !resolvedUrl.contains('workers.dev') &&
-            !resolvedUrl.contains('surify.online')) {
-          resolvedUrl = BackendExtractorService.getProxiedStreamUrl(
-            resolvedUrl,
-            referer: 'https://luluvdo.com/',
-          );
-        }
+        _activeStreamHeaders = {
+          'Referer': 'https://luluvido.com/',
+          'Origin': 'https://luluvido.com',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        };
         _healLinkWithWorkingUrl(resolvedUrl);
         if (!mounted) return;
         setState(() => _statusMessage = "Buffering AuntyMaza HD stream...");
-        final ok = await _tryPlay(resolvedUrl, startAtPosition: startPosition);
+        bool ok = await _tryPlay(resolvedUrl, startAtPosition: startPosition);
+        if (!ok && !resolvedUrl.contains('workers.dev') && !resolvedUrl.contains('surify.online')) {
+          final proxied = BackendExtractorService.getProxiedStreamUrl(resolvedUrl, referer: 'https://luluvido.com/');
+          ok = await _tryPlay(proxied, startAtPosition: startPosition);
+        }
         if (ok) return;
       }
+
+      if (!mounted) return;
+      setState(() {
+        _isInitializing = false;
+        _errorMessage = "AuntyMaza video stream could not be loaded. Please tap retry.";
+      });
+      return;
     }
 
     // 0b. Desi49 Dedicated Fast-Path (Instant 0ms launch & Direct 10Gbps Stream)
@@ -3475,72 +3437,78 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (isDesi49Link) {
       var candidateStream = _currentLink.extractedMp4Url;
       if (candidateStream != null && candidateStream.isNotEmpty) {
-        if ((candidateStream.contains('pvtcdn') || candidateStream.contains('desi49')) &&
-            !candidateStream.contains('workers.dev') &&
-            !candidateStream.contains('surify.online')) {
-          candidateStream = BackendExtractorService.getProxiedStreamUrl(
-            candidateStream,
-            referer: 'https://www.desi49.nl/',
-          );
-        }
         if (!mounted) return;
         setState(() => _statusMessage = "Buffering Desi49 HD stream...");
         final ok = await _tryPlay(candidateStream, startAtPosition: startPosition);
         if (ok) return;
       }
 
-      // Fast extraction via Go backend engine + lightning edge fallback
+      // Fast extraction via Parallel Race: Go backend engine vs Direct client edge resolver
       if (!mounted) return;
       setState(() {
         _isExtractingInBackground = true;
-        _statusMessage = "⚡ Extracting HD stream via Go Server...";
+        _statusMessage = "⚡ Extracting Desi49 HD stream at light speed...";
       });
 
-      String? resolvedUrl;
+      final dummyItem = Desi49VideoItem(
+        id: _currentLink.id,
+        title: _currentLink.title,
+        url: originalUrl,
+        posterUrl: _currentLink.thumbnailUrl,
+      );
 
-      // 1. Try Go Microservice first
-      try {
-        final extRes = await BackendExtractorService.extract(originalUrl)
-            .timeout(const Duration(milliseconds: 3500));
-        if (extRes.success && extRes.extractedMp4Url != null && extRes.extractedMp4Url!.isNotEmpty) {
-          resolvedUrl = extRes.extractedMp4Url!;
-        }
-      } catch (e) {
-        debugPrint("Desi49 Go server extract note: $e");
-      }
+      final Completer<String?> raceCompleter = Completer<String?>();
+      int pending = 2;
 
-      // 2. Fallback to Desi49 Edge resolver if Go server is cold booting
-      if (resolvedUrl == null || resolvedUrl.isEmpty) {
-        try {
-          final dummyItem = Desi49VideoItem(
-            id: _currentLink.id,
-            title: _currentLink.title,
-            url: originalUrl,
-            posterUrl: _currentLink.thumbnailUrl,
-          );
-          resolvedUrl = await Desi49Service.instance.resolveStreamFast(dummyItem);
-        } catch (e) {
-          debugPrint("Desi49 edge resolver note: $e");
+      void onCandidate(String? cand) {
+        if (!raceCompleter.isCompleted) {
+          if (cand != null && cand.isNotEmpty) {
+            raceCompleter.complete(cand);
+          } else {
+            pending--;
+            if (pending <= 0) raceCompleter.complete(null);
+          }
         }
       }
+
+      // Candidate 1: Client Edge Resolver (Direct meta/source/pvtcdn)
+      Desi49Service.instance.resolveStreamFast(dummyItem).then(onCandidate).catchError((_) => onCandidate(null));
+
+      // Candidate 2: Go Backend Extractor
+      BackendExtractorService.extract(originalUrl)
+          .then((res) => onCandidate(res.success && res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty ? res.extractedMp4Url : null))
+          .catchError((_) => onCandidate(null));
+
+      final resolvedUrl = await raceCompleter.future.timeout(
+        const Duration(seconds: 6),
+        onTimeout: () => null,
+      );
 
       if (mounted) setState(() => _isExtractingInBackground = false);
 
       if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
-        if ((resolvedUrl.contains('pvtcdn') || resolvedUrl.contains('desi49')) &&
-            !resolvedUrl.contains('workers.dev') &&
-            !resolvedUrl.contains('surify.online')) {
-          resolvedUrl = BackendExtractorService.getProxiedStreamUrl(
-            resolvedUrl,
-            referer: 'https://www.desi49.nl/',
-          );
-        }
+        _activeStreamHeaders = {
+          'Referer': 'https://www.desi49.nl/',
+          'Origin': 'https://www.desi49.nl',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        };
         _healLinkWithWorkingUrl(resolvedUrl);
         if (!mounted) return;
         setState(() => _statusMessage = "Buffering Desi49 HD stream...");
-        final ok = await _tryPlay(resolvedUrl, startAtPosition: startPosition);
+        bool ok = await _tryPlay(resolvedUrl, startAtPosition: startPosition);
+        if (!ok && !resolvedUrl.contains('workers.dev') && !resolvedUrl.contains('surify.online')) {
+          final proxied = BackendExtractorService.getProxiedStreamUrl(resolvedUrl, referer: 'https://www.desi49.nl/');
+          ok = await _tryPlay(proxied, startAtPosition: startPosition);
+        }
         if (ok) return;
       }
+
+      if (!mounted) return;
+      setState(() {
+        _isInitializing = false;
+        _errorMessage = "Desi49 video stream could not be loaded. Please tap retry.";
+      });
+      return;
     }
 
     // 1. HD Movies & HubStream Dedicated In-Player Fast-Path
@@ -3978,7 +3946,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         if (tmdbId != null) {
           final targetServer = FrameXTVStreamExtractor.servers.firstWhere(
             (srv) => srv.name == _frameXtvActiveServer,
-            orElse: () => FrameXTVStreamExtractor.defaultServer,
+            orElse: () => FrameXTVStreamExtractor.getDefaultServer(mediaType: isTv ? 'tv' : 'movie'),
           );
           final res = await FrameXTVStreamExtractor.instance.resolveStream(
             serverId: targetServer.id,
@@ -4040,6 +4008,19 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             }
             final ok2 = await _tryPlay(res.url, startAtPosition: startPosition);
             if (ok2) return;
+
+            // Secondary fallback: Test alternate parsed resolutions/sources from FrameXTV result
+            if (res.qualities != null && res.qualities!.isNotEmpty) {
+              for (final alt in res.qualities!.values) {
+                if (alt != res.url && alt.isNotEmpty) {
+                  final okAlt = await _tryPlay(alt, startAtPosition: startPosition);
+                  if (okAlt) {
+                    _healLinkWithWorkingUrl(alt);
+                    return;
+                  }
+                }
+              }
+            }
           } else if (!res.isDirectMedia && res.url.isNotEmpty) {
             setState(() {
               _isExtractingInBackground = false;
@@ -5925,6 +5906,23 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 onTap: () {
                   Navigator.of(sheetCtx).pop();
                   _showSpeedSelector(context);
+                },
+              ),
+
+              // 2b. Autoplay Next Video Tile
+              _buildPlayerSettingTile(
+                icon: Icons.playlist_play_rounded,
+                title: "Autoplay Next",
+                value: PlaybackSettingsService.autoPlayNext ? "On" : "Off",
+                badgeColor: PlaybackSettingsService.autoPlayNext ? const Color(0xFF10B981) : Colors.white38,
+                onTap: () {
+                  setState(() {
+                    PlaybackSettingsService.setAutoPlayNext(!PlaybackSettingsService.autoPlayNext);
+                  });
+                  Navigator.of(sheetCtx).pop();
+                  _showInPlayerToast(
+                    PlaybackSettingsService.autoPlayNext ? "AutoPlay Next: ON ⚡" : "AutoPlay Next: OFF",
+                  );
                 },
               ),
 
@@ -8236,7 +8234,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       );
     }
 
-    final isChewieFullscreen = _chewieController?.isFullScreen == true;
+    final isChewieFullscreen = _isFullScreenActive || _chewieController?.isFullScreen == true;
     if (isChewieFullscreen) {
       return Container(
         color: Colors.black,
@@ -12554,1463 +12552,5 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 fontWeight: FontWeight.bold,
               ),
             ),
-            const Spacer(),
-            _buildAutoPlayNextCompactToggle(),
-          ],
-        ),
-        const SizedBox(height: 10),
-
-        // 2. Filter chips
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          physics: const BouncingScrollPhysics(),
-          child: Row(
-            children: [
-              _buildHdFilterChip("All", _hdRelatedCategoryFilter == 'All', () {
-                setState(() => _hdRelatedCategoryFilter = 'All');
-              }),
-              const SizedBox(width: 8),
-              if (category.isNotEmpty && category != 'General') ...[
-                _buildHdFilterChip("Same Category", _hdRelatedCategoryFilter == 'Same Category', () {
-                  setState(() => _hdRelatedCategoryFilter = 'Same Category');
-                }),
-                const SizedBox(width: 8),
-              ],
-              _buildHdFilterChip("4K UHD", _hdRelatedCategoryFilter == '4K UHD', () {
-                setState(() => _hdRelatedCategoryFilter = '4K UHD');
-              }),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-
-        // 3. Movies List
-        if (filteredMedia.isEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppColors.cardBg,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.glassBorder),
-            ),
-            child: Text(
-              "No related movies found.",
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
-              textAlign: TextAlign.center,
-            ),
-          )
-        else
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: filteredMedia.length,
-            separatorBuilder: (ctx, ix) => const SizedBox(height: 10),
-            itemBuilder: (context, index) {
-              final movie = filteredMedia[index];
-              return _buildHdMediaCard(context, movie);
-            },
-          ),
-      ],
-    );
-  }
-
-  Widget _buildHdFilterChip(String label, bool isSelected, VoidCallback onTap) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: isSelected ? AppColors.primary : AppColors.cardBg,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: isSelected ? AppColors.primary : AppColors.glassBorder),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: isSelected ? Colors.white : AppColors.textSecondary,
-            fontSize: 12,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHdMediaCard(BuildContext context, HdMediaItem item) {
-    return InkWell(
-      onTap: () {
-        _pausePlayerImmediately();
-        HdEpisodeQualitySheet.show(context, item);
-      },
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: AppColors.cardBg,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: AppColors.glassBorder),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.shadowColor,
-              blurRadius: 6,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Poster thumbnail
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: SizedBox(
-                width: 80,
-                height: 105,
-                child: item.posterUrl.isNotEmpty
-                    ? Image.network(
-                        item.posterUrl,
-                        fit: BoxFit.cover,
-                        cacheWidth: 160,
-                        cacheHeight: 210,
-                        filterQuality: FilterQuality.low,
-                        errorBuilder: (ctx, err, stack) => Container(
-                          color: AppColors.surface,
-                          child: Icon(Icons.movie_creation_outlined, color: AppColors.textMuted, size: 28),
-                        ),
-                      )
-                    : Container(
-                        color: AppColors.surface,
-                        child: Icon(Icons.movie_creation_outlined, color: AppColors.textMuted, size: 28),
-                      ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: AppColors.textPrimary,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      height: 1.25,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      // Rating badge
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Colors.amber.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.star_rounded, color: Colors.amber, size: 12),
-                            const SizedBox(width: 2),
-                            Text(
-                              item.rating.isNotEmpty ? item.rating : "8.5",
-                              style: const TextStyle(
-                                color: Colors.amber,
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      // Year
-                      Text(
-                        item.year.isNotEmpty ? item.year : "2026",
-                        style: TextStyle(
-                          color: AppColors.textMuted,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      // Category tag
-                      Flexible(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppColors.surfaceLight,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            item.category,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: AppColors.textSecondary,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  // Audio / Watch button
-                  Row(
-                    children: [
-                      if (item.audioLanguage.isNotEmpty)
-                        Text(
-                          item.audioLanguage,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: AppColors.primaryLight,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      const Spacer(),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: AppColors.primary.withValues(alpha: 0.4)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.play_arrow_rounded, size: 13, color: AppColors.primaryLight),
-                            const SizedBox(width: 2),
-                            Text(
-                              item.isSeries ? "Episodes" : "Watch",
-                              style: TextStyle(
-                                color: AppColors.primaryLight,
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _openWatchParty(BuildContext context) async {
-    final auth = context.read<AuthProvider>();
-    final partyProvider = context.read<WatchPartyProvider>();
-
-    // Use original source link so party mode extracts a fresh, shareable universal stream URL
-    String partySourceUrl = _currentLink.originalUrl.isNotEmpty
-        ? _currentLink.originalUrl
-        : (_activePlayingDirectUrl ?? _currentLink.extractedMp4Url ?? '');
-
-    // Show lightweight party start toast
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: const Color(0xFF8B5CF6),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(milliseconds: 1500),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        content: const Row(
-          children: [
-            SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-            ),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                "Creating Watch Party with Fresh Stream (0:00) 🎬...",
-                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    // 2. Automatically create room in background starting fresh from 0.0s with new extracted stream
-    final success = await partyProvider.createRoom(
-      hostUser: auth.userModel,
-      rawUrl: partySourceUrl,
-      customTitle: _currentLink.title,
-      initialPositionSeconds: 0.0, // Starts from beginning (1st se)
-      initialIsPlaying: true,
-    );
-
-    if (success && context.mounted) {
-      // 3. Smoothly crossfade replace with WatchPartyRoomScreen
-      Navigator.of(context).pushReplacement(
-        PageRouteBuilder(
-          pageBuilder: (context, animation, secondaryAnimation) => const WatchPartyRoomScreen(),
-          transitionsBuilder: (context, animation, secondaryAnimation, child) =>
-              FadeTransition(opacity: animation, child: child),
-          transitionDuration: const Duration(milliseconds: 250),
-        ),
-      );
-    } else if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppColors.danger,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          content: const Text('Failed to start Watch Party room. Please check connection.'),
-        ),
-      );
-    }
-  }
-}
-
-class HlsAudioTrack {
-  final String rawName;
-  final String displayName;
-  final String language;
-  final String uri;
-  final bool isDefault;
-  final int? trackIndex;
-  final String? codec;
-
-  HlsAudioTrack({
-    required this.rawName,
-    required this.displayName,
-    required this.language,
-    required this.uri,
-    this.isDefault = false,
-    this.trackIndex,
-    this.codec,
-  });
-}
-
-class _SubtitleCue {
-  final Duration start;
-  final Duration end;
-  final String text;
-
-  _SubtitleCue({
-    required this.start,
-    required this.end,
-    required this.text,
-  });
-}
-
-/// YouTube-style custom Chewie controls with systematic spacing and Auto Next Play integration
-class AppChewieControls extends StatefulWidget {
-  final bool hasPrevious;
-  final bool hasNext;
-  final VoidCallback? onPrevious;
-  final VoidCallback? onNext;
-  final bool isAutoPlayNext;
-  final VoidCallback? onToggleAutoPlayNext;
-  final VoidCallback? onOptionsPressed;
-  final String? serverName;
-  final ValueNotifier<String?>? serverNotifier;
-  final VoidCallback? onServerPressed;
-  final Duration? fallbackDuration;
-  final String? currentQuality;
-  final double? currentSpeed;
-  final VoidCallback? onSpeedPressed;
-  final VoidCallback? onQualityPressed;
-  final VoidCallback? onPipPressed;
-
-  const AppChewieControls({
-    super.key,
-    this.hasPrevious = false,
-    this.hasNext = false,
-    this.onPrevious,
-    this.onNext,
-    this.isAutoPlayNext = true,
-    this.onToggleAutoPlayNext,
-    this.onOptionsPressed,
-    this.serverName,
-    this.serverNotifier,
-    this.onServerPressed,
-    this.fallbackDuration,
-    this.currentQuality,
-    this.currentSpeed,
-    this.onSpeedPressed,
-    this.onQualityPressed,
-    this.onPipPressed,
-  });
-
-  @override
-  State<AppChewieControls> createState() => _AppChewieControlsState();
-}
-
-class _AppChewieControlsState extends State<AppChewieControls> with SingleTickerProviderStateMixin {
-  bool _hideControls = false;
-  Timer? _hideTimer;
-  bool _isDragging = false;
-  double _dragPositionMs = 0.0;
-  bool _showRemainingTime = false;
-  VideoPlayerController? _lastController;
-  bool _isLocked = false;
-
-  // Double tap seek ripple indicators
-  int _seekFeedbackSeconds = 0;
-  bool _isSeekingForward = true;
-  Timer? _seekFeedbackTimer;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final chewie = ChewieController.of(context);
-    final controller = chewie.videoPlayerController;
-    if (_lastController != controller) {
-      _lastController?.removeListener(_onControllerUpdate);
-      _lastController = controller;
-      _lastController?.addListener(_onControllerUpdate);
-    }
-    _startHideTimer();
-  }
-
-  @override
-  void dispose() {
-    _hideTimer?.cancel();
-    _seekFeedbackTimer?.cancel();
-    _lastController?.removeListener(_onControllerUpdate);
-    super.dispose();
-  }
-
-  void _onControllerUpdate() {
-    if (mounted && !_isDragging) {
-      if (_hideControls) return;
-      setState(() {});
-    }
-  }
-
-  void _startHideTimer() {
-    _hideTimer?.cancel();
-    _hideTimer = Timer(const Duration(milliseconds: 3500), () {
-      if (mounted && !_isDragging) {
-        final chewie = ChewieController.of(context);
-        if (chewie.videoPlayerController.value.isPlaying) {
-          setState(() {
-            _hideControls = true;
-          });
-        }
-      }
-    });
-  }
-
-  void _hideControlsNow() {
-    _hideTimer?.cancel();
-    if (!_hideControls) {
-      setState(() {
-        _hideControls = true;
-      });
-    }
-  }
-
-  void _showControlsNow() {
-    _hideTimer?.cancel();
-    if (_hideControls) {
-      setState(() {
-        _hideControls = false;
-      });
-    }
-    _startHideTimer();
-  }
-
-  void _triggerDoubleTapSeek(bool forward) {
-    if (_isLocked) return;
-    final chewie = ChewieController.of(context);
-    final controller = chewie.videoPlayerController;
-    if (!controller.value.isInitialized) return;
-
-    final curPos = controller.value.position;
-    final totalDur = controller.value.duration > Duration.zero
-        ? controller.value.duration
-        : (widget.fallbackDuration ?? Duration.zero);
-    final delta = const Duration(seconds: 10);
-    final target = forward
-        ? (curPos + delta > totalDur ? totalDur : curPos + delta)
-        : (curPos - delta < Duration.zero ? Duration.zero : curPos - delta);
-
-    controller.seekTo(target);
-
-    setState(() {
-      _isSeekingForward = forward;
-      _seekFeedbackSeconds = forward ? (_seekFeedbackSeconds + 10) : (_seekFeedbackSeconds - 10);
-    });
-
-    _seekFeedbackTimer?.cancel();
-    _seekFeedbackTimer = Timer(const Duration(milliseconds: 700), () {
-      if (mounted) {
-        setState(() {
-          _seekFeedbackSeconds = 0;
-        });
-      }
-    });
-
-    _startHideTimer();
-  }
-
-  String _formatTime(Duration d) {
-    final hours = d.inHours;
-    final minutes = d.inMinutes % 60;
-    final seconds = d.inSeconds % 60;
-    if (hours > 0) {
-      return "$hours:${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}";
-    }
-    return "${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}";
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final chewie = ChewieController.of(context);
-    final controller = chewie.videoPlayerController;
-    final value = controller.value;
-    final isInitialized = value.isInitialized;
-    final isPlaying = value.isPlaying;
-    final isBuffering = value.isBuffering;
-
-    // Systematic effective duration calculation
-    final rawDuration = isInitialized ? value.duration : Duration.zero;
-    final effectiveDuration = rawDuration > Duration.zero
-        ? rawDuration
-        : (widget.fallbackDuration ?? Duration.zero);
-    final duration = effectiveDuration;
-
-    final position = isInitialized
-        ? (_isDragging ? Duration(milliseconds: _dragPositionMs.toInt()) : value.position)
-        : Duration.zero;
-    final isEnded = isInitialized && duration > Duration.zero && position >= duration;
-
-    // ── Screen Lock View ──
-    if (_isLocked) {
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              _startHideTimer();
-              setState(() {
-                _hideControls = !_hideControls;
-              });
-            },
-            child: AnimatedOpacity(
-              opacity: _hideControls ? 0.0 : 1.0,
-              duration: const Duration(milliseconds: 200),
-              child: Container(
-                color: Colors.black26,
-                child: Center(
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      onTap: () {
-                        HapticFeedback.heavyImpact();
-                        setState(() {
-                          _isLocked = false;
-                          _hideControls = false;
-                        });
-                        _startHideTimer();
-                      },
-                      borderRadius: BorderRadius.circular(28),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xE61E1E2C),
-                          borderRadius: BorderRadius.circular(28),
-                          border: Border.all(color: AppColors.primaryLight, width: 1.5),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.primary.withValues(alpha: 0.35),
-                              blurRadius: 16,
-                              spreadRadius: 2,
-                            ),
-                          ],
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.lock_open_rounded, color: AppColors.primaryLight, size: 22),
-                            const SizedBox(width: 10),
-                            const Text(
-                              "Screen Locked • Tap to Unlock",
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13.5,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        // 1. Double tap seek gesture zones (left & right halves when controls are hidden)
-        Row(
-          children: [
-            Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onTap: _showControlsNow,
-                onDoubleTap: () => _triggerDoubleTapSeek(false),
-              ),
-            ),
-            Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onTap: _showControlsNow,
-                onDoubleTap: () => _triggerDoubleTapSeek(true),
-              ),
-            ),
-          ],
-        ),
-
-        // 2. Animated Double-tap Seek Feedback Bubbles
-        if (_seekFeedbackSeconds != 0)
-          Align(
-            alignment: _isSeekingForward ? const Alignment(0.65, 0.0) : const Alignment(-0.65, 0.0),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(
-                color: Colors.black87,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.white24),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.5),
-                    blurRadius: 12,
-                  ),
-                ],
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    _isSeekingForward ? Icons.fast_forward_rounded : Icons.fast_rewind_rounded,
-                    color: Colors.white,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    "${_seekFeedbackSeconds > 0 ? '+' : ''}$_seekFeedbackSeconds sec",
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.3,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-        // 3. Main Controls Overlay (Single click dismiss anywhere on scrim, frosted glass controls)
-        AnimatedOpacity(
-          opacity: _hideControls ? 0.0 : 1.0,
-          duration: const Duration(milliseconds: 240),
-          curve: Curves.easeInOutCubic,
-          child: IgnorePointer(
-            ignoring: _hideControls,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _hideControlsNow, // SINGLE CLICK ON OVERLAY HIDES IT IMMEDIATELY
-              onDoubleTapDown: (details) {
-                final width = MediaQuery.of(context).size.width;
-                if (details.localPosition.dx < width / 2) {
-                  _triggerDoubleTapSeek(false);
-                } else {
-                  _triggerDoubleTapSeek(true);
-                }
-              },
-              child: Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.black.withValues(alpha: 0.72),
-                      Colors.transparent,
-                      Colors.transparent,
-                      Colors.black.withValues(alpha: 0.90),
-                    ],
-                    stops: const [0.0, 0.22, 0.68, 1.0],
-                  ),
-                ),
-                child: Column(
-                  children: [
-                    // --- TOP BAR: Server + Autoplay + Speed + Quality + PiP + Options ---
-                    SafeArea(
-                      bottom: false,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        child: Row(
-                          children: [
-                            const Spacer(),
-
-                            // 🟢 SERVER SELECTOR PILL (Beside Autoplay Toggle)
-                            _buildServerPill(),
-
-                            // DYNAMIC ISLAND AUTOPLAY PILL (See-through frosted glass)
-                            _buildAutoPlayIslandPill(),
-
-                            const SizedBox(width: 6),
-
-                            // SPEED PILL
-                            if (widget.onSpeedPressed != null) ...[
-                              _buildSpeedPill(),
-                              const SizedBox(width: 6),
-                            ],
-
-                            // QUALITY PILL
-                            if (widget.onQualityPressed != null) ...[
-                              _buildQualityPill(),
-                              const SizedBox(width: 6),
-                            ],
-
-                            // PIP BUTTON
-                            if (widget.onPipPressed != null) ...[
-                              _buildPipButton(),
-                              const SizedBox(width: 6),
-                            ],
-
-                            // OPTIONS / SETTINGS BUTTON (Frosted glass)
-                            if (widget.onOptionsPressed != null)
-                              Material(
-                                color: Colors.transparent,
-                                child: InkWell(
-                                  onTap: () {
-                                    _startHideTimer();
-                                    widget.onOptionsPressed?.call();
-                                  },
-                                  borderRadius: BorderRadius.circular(20),
-                                  child: Container(
-                                    width: 32,
-                                    height: 32,
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xB31E1E28),
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: Colors.white.withValues(alpha: 0.20),
-                                        width: 0.8,
-                                      ),
-                                    ),
-                                    child: const Icon(
-                                      Icons.more_vert_rounded,
-                                      color: Colors.white,
-                                      size: 18,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                    // --- CENTER CONTROLS: Previous, Replay -10s, Play/Pause, Forward +10s, Next ---
-                    Expanded(
-                      child: Center(
-                        child: isBuffering
-                            ? SizedBox(
-                                width: 48,
-                                height: 48,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 3.2,
-                                  valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryLight),
-                                ),
-                              )
-                            : Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-
-                                  // REPLAY -10s BUTTON (Frosted glass circle)
-                                  Material(
-                                    color: Colors.transparent,
-                                    child: InkWell(
-                                      onTap: () {
-                                        _startHideTimer();
-                                        final cur = controller.value.position;
-                                        final target = cur - const Duration(seconds: 10);
-                                        controller.seekTo(target < Duration.zero ? Duration.zero : target);
-                                      },
-                                      borderRadius: BorderRadius.circular(28),
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(28),
-                                        child: BackdropFilter(
-                                          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                                          child: Container(
-                                            width: 50,
-                                            height: 50,
-                                            decoration: BoxDecoration(
-                                              color: Colors.black.withValues(alpha: 0.45),
-                                              shape: BoxShape.circle,
-                                              border: Border.all(color: Colors.white.withValues(alpha: 0.25), width: 1.2),
-                                              boxShadow: [
-                                                BoxShadow(
-                                                  color: Colors.black.withValues(alpha: 0.4),
-                                                  blurRadius: 10,
-                                                ),
-                                              ],
-                                            ),
-                                            child: const Icon(
-                                              Icons.replay_10_rounded,
-                                              color: Colors.white,
-                                              size: 28,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-
-                                  const SizedBox(width: 22),
-
-                                  // PLAY / PAUSE / REPLAY CENTER BUTTON (Radiant Neon Gradient)
-                                  Material(
-                                    color: Colors.transparent,
-                                    child: InkWell(
-                                      onTap: () {
-                                        _startHideTimer();
-                                        if (isEnded) {
-                                          controller.seekTo(Duration.zero);
-                                          controller.play();
-                                        } else if (isPlaying) {
-                                          controller.pause();
-                                        } else {
-                                          controller.play();
-                                        }
-                                      },
-                                      borderRadius: BorderRadius.circular(36),
-                                      child: Container(
-                                        width: 64,
-                                        height: 64,
-                                        decoration: BoxDecoration(
-                                          gradient: LinearGradient(
-                                            begin: Alignment.topLeft,
-                                            end: Alignment.bottomRight,
-                                            colors: [
-                                              AppColors.primary,
-                                              AppColors.primaryLight,
-                                            ],
-                                          ),
-                                          shape: BoxShape.circle,
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: AppColors.primary.withValues(alpha: 0.50),
-                                              blurRadius: 20,
-                                              spreadRadius: 2,
-                                            ),
-                                            BoxShadow(
-                                              color: Colors.black.withValues(alpha: 0.6),
-                                              blurRadius: 12,
-                                            ),
-                                          ],
-                                        ),
-                                        child: Icon(
-                                          isEnded
-                                              ? Icons.replay_rounded
-                                              : (isPlaying
-                                                  ? Icons.pause_rounded
-                                                  : Icons.play_arrow_rounded),
-                                          color: Colors.white,
-                                          size: 38,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-
-                                  const SizedBox(width: 22),
-
-                                  // FORWARD +10s BUTTON (Frosted glass circle)
-                                  Material(
-                                    color: Colors.transparent,
-                                    child: InkWell(
-                                      onTap: () {
-                                        _startHideTimer();
-                                        final cur = controller.value.position;
-                                        final dur = controller.value.duration > Duration.zero
-                                            ? controller.value.duration
-                                            : (widget.fallbackDuration ?? Duration.zero);
-                                        final target = cur + const Duration(seconds: 10);
-                                        controller.seekTo(dur > Duration.zero && target > dur ? dur : target);
-                                      },
-                                      borderRadius: BorderRadius.circular(28),
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(28),
-                                        child: BackdropFilter(
-                                          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                                          child: Container(
-                                            width: 50,
-                                            height: 50,
-                                            decoration: BoxDecoration(
-                                              color: Colors.black.withValues(alpha: 0.45),
-                                              shape: BoxShape.circle,
-                                              border: Border.all(color: Colors.white.withValues(alpha: 0.25), width: 1.2),
-                                              boxShadow: [
-                                                BoxShadow(
-                                                  color: Colors.black.withValues(alpha: 0.4),
-                                                  blurRadius: 10,
-                                                ),
-                                              ],
-                                            ),
-                                            child: const Icon(
-                                              Icons.forward_10_rounded,
-                                              color: Colors.white,
-                                              size: 28,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-
-                                ],
-                              ),
-                      ),
-                    ),
-
-                    // --- BOTTOM BAR: Time Display, Volume, Lock, Fullscreen & Pink Scrubber Slider ---
-                    Padding(
-                      padding: const EdgeInsets.only(left: 12, right: 12, bottom: 6),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          // Row: Timestamps + Speaker + Screen Lock + Fullscreen
-                          Row(
-                            children: [
-                              // Current Position / Total Duration (Tap to toggle remaining time)
-                              Material(
-                                color: Colors.transparent,
-                                child: InkWell(
-                                  onTap: () {
-                                    _startHideTimer();
-                                    setState(() {
-                                      _showRemainingTime = !_showRemainingTime;
-                                    });
-                                  },
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                                    child: Text(
-                                      _showRemainingTime && duration > Duration.zero
-                                          ? "${_formatTime(position)} / -${_formatTime(duration - position > Duration.zero ? duration - position : Duration.zero)}"
-                                          : "${_formatTime(position)} / ${_formatTime(duration)}",
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        letterSpacing: 0.2,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-
-                              // Volume / Mute toggle
-                              Material(
-                                color: Colors.transparent,
-                                child: InkWell(
-                                  onTap: () {
-                                    _startHideTimer();
-                                    if (value.volume > 0) {
-                                      controller.setVolume(0.0);
-                                    } else {
-                                      controller.setVolume(1.0);
-                                    }
-                                  },
-                                  borderRadius: BorderRadius.circular(16),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(4),
-                                    child: Icon(
-                                      value.volume > 0
-                                          ? Icons.volume_up_rounded
-                                          : Icons.volume_off_rounded,
-                                      color: Colors.white,
-                                      size: 18,
-                                    ),
-                                  ),
-                                ),
-                              ),
-
-                              const Spacer(),
-
-                              // Screen Lock Button
-                              Material(
-                                color: Colors.transparent,
-                                child: InkWell(
-                                  onTap: () {
-                                    HapticFeedback.mediumImpact();
-                                    setState(() {
-                                      _isLocked = true;
-                                      _hideControls = false;
-                                    });
-                                    _startHideTimer();
-                                  },
-                                  borderRadius: BorderRadius.circular(16),
-                                  child: const Padding(
-                                    padding: EdgeInsets.all(4),
-                                    child: Icon(
-                                      Icons.lock_outline_rounded,
-                                      color: Colors.white70,
-                                      size: 20,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-
-                              // Fullscreen Button
-                              Material(
-                                color: Colors.transparent,
-                                child: InkWell(
-                                  onTap: () {
-                                    _startHideTimer();
-                                    chewie.toggleFullScreen();
-                                  },
-                                  borderRadius: BorderRadius.circular(16),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(4),
-                                    child: Icon(
-                                      chewie.isFullScreen
-                                          ? Icons.fullscreen_exit_rounded
-                                          : Icons.fullscreen_rounded,
-                                      color: Colors.white,
-                                      size: 22,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-
-                          // YouTube Style Pink Scrubber Slider with Buffer Track Underlay
-                          LayoutBuilder(
-                            builder: (context, constraints) {
-                              double bufferedFraction = 0.0;
-                              if (duration > Duration.zero && value.buffered.isNotEmpty) {
-                                final lastBuffered = value.buffered.last.end;
-                                bufferedFraction = (lastBuffered.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0);
-                              }
-
-                              return Stack(
-                                alignment: Alignment.centerLeft,
-                                children: [
-                                  // Buffer track line underlay (visualizes downloaded / cached segments)
-                                  if (bufferedFraction > 0.0)
-                                    Positioned(
-                                      left: 12,
-                                      right: 12,
-                                      child: Align(
-                                        alignment: Alignment.centerLeft,
-                                        child: FractionallySizedBox(
-                                          widthFactor: bufferedFraction,
-                                          child: Container(
-                                            height: 3.2,
-                                            decoration: BoxDecoration(
-                                              color: Colors.white.withValues(alpha: 0.35),
-                                              borderRadius: BorderRadius.circular(2),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-
-                                  SliderTheme(
-                                    data: SliderTheme.of(context).copyWith(
-                                      trackHeight: 3.2,
-                                      activeTrackColor: AppColors.primary,
-                                      inactiveTrackColor: Colors.white.withValues(alpha: 0.20),
-                                      thumbColor: AppColors.primaryLight,
-                                      thumbShape: const RoundSliderThumbShape(
-                                        enabledThumbRadius: 6.0,
-                                        pressedElevation: 4.0,
-                                      ),
-                                      overlayColor: AppColors.primary.withValues(alpha: 0.25),
-                                      overlayShape: const RoundSliderOverlayShape(overlayRadius: 14.0),
-                                    ),
-                                    child: Slider(
-                                      min: 0.0,
-                                      max: duration.inMilliseconds.toDouble() > 0
-                                          ? duration.inMilliseconds.toDouble()
-                                          : 1.0,
-                                      value: isInitialized
-                                          ? position.inMilliseconds.toDouble().clamp(
-                                                0.0,
-                                                duration.inMilliseconds.toDouble() > 0
-                                                    ? duration.inMilliseconds.toDouble()
-                                                    : 1.0,
-                                              )
-                                          : 0.0,
-                                      onChangeStart: (val) {
-                                        _hideTimer?.cancel();
-                                        setState(() {
-                                          _isDragging = true;
-                                          _dragPositionMs = val;
-                                        });
-                                      },
-                                      onChanged: (val) {
-                                        setState(() {
-                                          _dragPositionMs = val;
-                                        });
-                                      },
-                                      onChangeEnd: (val) {
-                                        setState(() {
-                                          _isDragging = false;
-                                        });
-                                        controller.seekTo(Duration(milliseconds: val.toInt()));
-                                        _startHideTimer();
-                                      },
-                                    ),
-                                  ),
-                                ],
-                              );
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// ⚡ Speed Selector Pill for Video Player Overlay Top Bar
-  Widget _buildSpeedPill() {
-    final speed = widget.currentSpeed ?? 1.0;
-    final text = speed == 1.0 ? "1x" : "${speed}x";
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () {
-          _startHideTimer();
-          HapticFeedback.selectionClick();
-          widget.onSpeedPressed?.call();
-        },
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.45),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: 0.25),
-              width: 0.9,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.speed_rounded, color: Colors.white70, size: 13),
-              const SizedBox(width: 4),
-              Text(
-                text,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// ⚡ Quality Selector Pill for Video Player Overlay Top Bar
-  Widget _buildQualityPill() {
-    final q = widget.currentQuality ?? "Auto";
-    String displayQ = q;
-    if (displayQ.toLowerCase().contains("auto")) {
-      displayQ = "Auto";
-    } else if (displayQ.contains("4K") || displayQ.contains("2160")) {
-      displayQ = "4K";
-    } else if (displayQ.contains("1080")) {
-      displayQ = "1080p";
-    } else if (displayQ.contains("720")) {
-      displayQ = "720p";
-    } else if (displayQ.contains("480")) {
-      displayQ = "480p";
-    } else if (displayQ.contains("360")) {
-      displayQ = "360p";
-    }
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () {
-          _startHideTimer();
-          HapticFeedback.selectionClick();
-          widget.onQualityPressed?.call();
-        },
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.45),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: AppColors.primaryLight.withValues(alpha: 0.50),
-              width: 0.9,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.high_quality_rounded, color: AppColors.primaryLight, size: 13),
-              const SizedBox(width: 4),
-              Text(
-                displayQ,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// ⚡ PiP Button for Video Player Overlay Top Bar
-  Widget _buildPipButton() {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () {
-          _startHideTimer();
-          HapticFeedback.selectionClick();
-          widget.onPipPressed?.call();
-        },
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          width: 32,
-          height: 32,
-          decoration: BoxDecoration(
-            color: const Color(0xB31E1E28),
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: Colors.white.withValues(alpha: 0.20),
-              width: 0.8,
-            ),
-          ),
-          child: const Icon(
-            Icons.picture_in_picture_alt_rounded,
-            color: Colors.white,
-            size: 16,
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// 🟢 Server Selector Pill for Video Player Overlay (Shown beside Autoplay Toggle)
-  Widget _buildServerPill() {
-    Widget buildContent(String name) {
-      return Padding(
-        padding: const EdgeInsets.only(right: 8.0),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () {
-              _startHideTimer();
-              HapticFeedback.selectionClick();
-              widget.onServerPressed?.call();
-            },
-            borderRadius: BorderRadius.circular(16),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.45),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: const Color(0xFF10B981).withValues(alpha: 0.70),
-                  width: 0.9,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFF10B981).withValues(alpha: 0.22),
-                    blurRadius: 6,
-                    offset: const Offset(0, 1),
-                  ),
-                ],
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFF10B981),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    name,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  const Icon(Icons.arrow_drop_down_rounded, color: Colors.white70, size: 15),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    if (widget.serverNotifier != null) {
-      return ValueListenableBuilder<String?>(
-        valueListenable: widget.serverNotifier!,
-        builder: (context, activeName, _) {
-          final effective = activeName ?? widget.serverName;
-          if (effective == null || effective.isEmpty) return const SizedBox.shrink();
-          return buildContent(effective);
-        },
-      );
-    }
-
-    if (widget.serverName != null && widget.serverName!.isNotEmpty) {
-      return buildContent(widget.serverName!);
-    }
-
-    return const SizedBox.shrink();
-  }
-
-  /// 🏝️ Dynamic Island Frosted Glass Autoplay Pill for Video Player Overlay
-  Widget _buildAutoPlayIslandPill() {
-    return ValueListenableBuilder<bool>(
-      valueListenable: PlaybackSettingsService.autoPlayNextNotifier,
-      builder: (context, isAutoPlay, _) {
-        return Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () {
-              _startHideTimer();
-              HapticFeedback.selectionClick();
-              final newVal = !isAutoPlay;
-              PlaybackSettingsService.setAutoPlayNext(newVal);
-              widget.onToggleAutoPlayNext?.call();
-            },
-            borderRadius: BorderRadius.circular(20),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeOutCubic,
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3.5),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.28),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: isAutoPlay
-                      ? AppColors.primary.withValues(alpha: 0.65)
-                      : Colors.white.withValues(alpha: 0.20),
-                  width: 0.8,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: isAutoPlay
-                        ? AppColors.primary.withValues(alpha: 0.35)
-                        : Colors.black.withValues(alpha: 0.25),
-                    blurRadius: 8,
-                    offset: const Offset(0, 1.5),
-                  ),
-                ],
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Dynamic Island YouTube-style animated switch capsule
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
-                    width: 36,
-                    height: 20,
-                    padding: const EdgeInsets.all(2.0),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      color: isAutoPlay
-                          ? AppColors.primary.withValues(alpha: 0.88)
-                          : Colors.white.withValues(alpha: 0.16),
-                      border: Border.all(
-                        color: isAutoPlay
-                            ? AppColors.primaryLight.withValues(alpha: 0.5)
-                            : Colors.white.withValues(alpha: 0.14),
-                        width: 0.5,
-                      ),
-                    ),
-                    child: AnimatedAlign(
-                      duration: const Duration(milliseconds: 220),
-                      curve: Curves.easeOutCubic,
-                      alignment: isAutoPlay ? Alignment.centerRight : Alignment.centerLeft,
-                      child: Container(
-                        width: 16,
-                        height: 16,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Colors.white,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.45),
-                              blurRadius: 3,
-                              offset: const Offset(0, 1),
-                            ),
-                          ],
-                        ),
-                        child: Center(
-                          child: Icon(
-                            isAutoPlay ? Icons.play_arrow_rounded : Icons.pause_rounded,
-                            size: 11.5,
-                            color: isAutoPlay ? AppColors.primary : const Color(0xFF424242),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
+   
+... [truncated for diff preview]

@@ -6,7 +6,6 @@ import '../../providers/plugin_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/plugin_service.dart';
 import '../../utils/constants.dart';
-import '../../utils/responsive_util.dart';
 import 'hotpic/hotpic_explorer_screen.dart';
 import 'hotpic/hotpic_album_detail_screen.dart';
 import 'vegamovies/vegamovies_detail_screen.dart';
@@ -263,7 +262,6 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
   Widget build(BuildContext context) {
     final theme = context.watch<ThemeProvider>();
     final prov = context.watch<PluginProvider>();
-    final isDesktop = ResponsiveUtil.isDesktop(context);
 
     // Watch live enabled status
     final currentPlugin = prov.installedPlugins.firstWhere(
@@ -527,8 +525,14 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
                           controller: _scrollController,
                           padding: const EdgeInsets.all(14),
                           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: isDesktop ? 5 : 2,
-                            childAspectRatio: 0.64,
+                            crossAxisCount: MediaQuery.sizeOf(context).width >= 1650
+                                ? 6
+                                : (MediaQuery.sizeOf(context).width >= 1250
+                                    ? 5
+                                    : (MediaQuery.sizeOf(context).width >= 850
+                                        ? 4
+                                        : (MediaQuery.sizeOf(context).width >= 600 ? 3 : 2))),
+                            childAspectRatio: 0.67,
                             crossAxisSpacing: 12,
                             mainAxisSpacing: 12,
                           ),
