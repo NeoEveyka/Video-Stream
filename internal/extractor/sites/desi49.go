@@ -14,6 +14,7 @@ import (
 
 var (
 	// Precompiled Desi49 regex patterns
+	d49MetaContentURLRe = regexp.MustCompile(`(?i)<meta\s+itemprop=["']contentURL["']\s+content=["']([^"']+)["']`)
 	d49OgTitleRe      = regexp.MustCompile(`property="og:title"\s+content="([^"]+)"`)
 	d49HtmlTitleRe    = regexp.MustCompile(`(?i)<title[^>]*>(.*?)</title>`)
 	d49TitleSuffixRe  = regexp.MustCompile(`\s*[-|–]\s*(?:Desi49|Watch Free.*)$`)
@@ -60,13 +61,34 @@ func (e *Desi49Extractor) Extract(ctx context.Context, rawURL string) (*models.E
 		"Accept-Language": "en-US,en;q=0.9",
 	}
 
-	bodyBytes, code, err := httpx.DefaultClient.FastGet(ctx, rawURL, headers, 512*1024)
-	if (err != nil || code >= 400) && !strings.Contains(rawURL, "workers.dev") && !strings.Contains(rawURL, "surify.online") {
-		cfURL := fmt.Sprintf("%s%s&referer=%s", config.CFWorkerProxyBase, url.QueryEscape(rawURL), url.QueryEscape("https://www.desi49.nl/"))
-		bodyBytes, code, err = httpx.DefaultClient.FastGet(ctx, cfURL, headers, 512*1024)
+	candReqs := []httpx.CandidateRequest{
+		{
+			URL:     fmt.Sprintf("%s%s&referer=%s", config.CFWorkerProxyBase, url.QueryEscape(rawURL), url.QueryEscape("https://www.desi49.nl/")),
+			Headers: headers,
+		},
+		{
+			URL:     rawURL,
+			Headers: headers,
+		},
 	}
-	if err != nil || code >= 400 {
-		return nil, fmt.Errorf("failed to fetch desi49 page: %v (code: %d)", err, code)
+	raceRes, raceErr := httpx.DefaultClient.RaceFetch(ctx, candReqs, func(status int, b []byte) bool {
+		return status == 200 && len(b) > 1024
+	})
+
+	var bodyBytes []byte
+	if raceErr == nil && raceRes != nil && len(raceRes.Body) > 0 {
+		bodyBytes = raceRes.Body
+	} else {
+		// Fallback to sequential
+		var code int
+		bodyBytes, code, err = httpx.DefaultClient.FastGet(ctx, rawURL, headers, 512*1024)
+		if (err != nil || code >= 400) && !strings.Contains(rawURL, "workers.dev") && !strings.Contains(rawURL, "surify.online") {
+			cfURL := fmt.Sprintf("%s%s&referer=%s", config.CFWorkerProxyBase, url.QueryEscape(rawURL), url.QueryEscape("https://www.desi49.nl/"))
+			bodyBytes, code, err = httpx.DefaultClient.FastGet(ctx, cfURL, headers, 512*1024)
+		}
+		if err != nil || code >= 400 {
+			return nil, fmt.Errorf("failed to fetch desi49 page: %v (code: %d)", err, code)
+		}
 	}
 	body := string(bodyBytes)
 	cleanBody := strings.ReplaceAll(body, `\/`, `/`)
@@ -94,11 +116,21 @@ func (e *Desi49Extractor) Extract(ctx context.Context, rawURL string) (*models.E
 	// 3. Media Stream URL Detection
 	streamURL := ""
 
-	// Check A: <source src="...video.mp4">
-	if m := d49SourceTagRe.FindStringSubmatch(cleanBody); len(m) > 1 {
+	// Check 0: <meta itemprop="contentURL" content="..."> (Direct High-Definition MP4)
+	if m := d49MetaContentURLRe.FindStringSubmatch(cleanBody); len(m) > 1 {
 		cand := m[1]
 		if !strings.Contains(cand, "/ads/") && !strings.Contains(cand, "trailer") {
 			streamURL = cand
+		}
+	}
+
+	// Check A: <source src="...video.mp4">
+	if streamURL == "" {
+		if m := d49SourceTagRe.FindStringSubmatch(cleanBody); len(m) > 1 {
+			cand := m[1]
+			if !strings.Contains(cand, "/ads/") && !strings.Contains(cand, "trailer") {
+				streamURL = cand
+			}
 		}
 	}
 
