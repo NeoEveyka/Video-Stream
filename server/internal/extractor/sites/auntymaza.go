@@ -28,8 +28,8 @@ var (
 	amSourceTagRe    = regexp.MustCompile(`(?i)<source[^>]+(?:src|data-src)=["']([^"']+\.(?:mp4|m3u8)[^"']*)["']`)
 	amVideoTagRe     = regexp.MustCompile(`(?i)<video[^>]+(?:src|data-src)=["']([^"']+\.(?:mp4|m3u8)[^"']*)["']`)
 
-	// Dean Edwards packer regex
-	amDeanPackerRe   = regexp.MustCompile(`(?s)return\s+p\}\('(.*?)',(\d+),(\d+),'(.*?)'\.split\('\|'\)`)
+	// Dean Edwards packer tail regex (RE2 compatible, zero backreferences)
+	amDeanTailRe     = regexp.MustCompile(`,\s*(\d+)\s*,\s*(\d+)\s*,\s*['"](.*?)['"]\.split\(['"]\|['"]\)`)
 	amWordCharRe     = regexp.MustCompile(`\b([0-9a-zA-Z]+)\b`)
 	amStreamFileRe   = regexp.MustCompile(`(?i)file\s*:\s*["'](https?://[^\s"'<>]+\.(?:m3u8|mp4)[^\s"'<>]*)["']`)
 	amDirectM3u8Re   = regexp.MustCompile(`(?i)https?://[^\s"'<>]+\.m3u8[^\s"'<>]*`)
@@ -246,17 +246,40 @@ func toBaseN(num int, base int) string {
 
 // unpackDeanEdwards unpacks standard Dean Edwards packed javascript
 func (e *AuntyMazaExtractor) unpackDeanEdwards(script string) string {
-	m := amDeanPackerRe.FindStringSubmatch(script)
-	if len(m) < 5 {
+	callIdx := strings.Index(script, "eval(function(p,a,c,k,e,d)")
+	if callIdx < 0 {
+		callIdx = strings.Index(script, "function(p,a,c,k,e,d)")
+	}
+	if callIdx < 0 {
 		return script
 	}
-	p := m[1]
-	a, _ := strconv.Atoi(m[2])
-	c, _ := strconv.Atoi(m[3])
+
+	sub := script[callIdx:]
+	openIdx := strings.Index(sub, "}(")
+	if openIdx < 0 {
+		return script
+	}
+	argStart := callIdx + openIdx + 2
+
+	loc := amDeanTailRe.FindStringSubmatchIndex(script[argStart:])
+	if len(loc) < 8 {
+		return script
+	}
+
+	tailStart := argStart + loc[0]
+	p := strings.Trim(script[argStart:tailStart], "'\"\r\n\t ")
+
+	matches := amDeanTailRe.FindStringSubmatch(script[argStart:])
+	if len(matches) < 4 {
+		return script
+	}
+
+	a, _ := strconv.Atoi(matches[1])
+	c, _ := strconv.Atoi(matches[2])
 	if a <= 0 || c <= 0 {
 		return script
 	}
-	k := strings.Split(m[4], "|")
+	k := strings.Split(matches[3], "|")
 
 	lookup := make(map[string]string, c)
 	for idx := c - 1; idx >= 0; idx-- {
