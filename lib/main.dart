@@ -72,12 +72,14 @@ void _handleNotificationPayload(String payload) async {
         final navContext = appNavigatorKey.currentContext;
         if (navContext != null) {
           final chatProvider = navContext.read<DirectChatProvider>();
-          DirectConnectionModel? targetConn;
-          try {
-            targetConn = chatProvider.connections.firstWhere(
-              (c) => c.connectionId == connectionId,
-            );
-          } catch (_) {}
+          DirectConnectionModel? targetConn = chatProvider.getConnection(connectionId);
+          if (targetConn == null) {
+            try {
+              targetConn = chatProvider.connections.firstWhere(
+                (c) => c.connectionId == connectionId,
+              );
+            } catch (_) {}
+          }
 
           if (targetConn != null) {
             appNavigatorKey.currentState?.push(

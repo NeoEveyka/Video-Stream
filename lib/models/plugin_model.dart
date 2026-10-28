@@ -110,6 +110,8 @@ class PluginModel {
   bool get isGaiaFlix => id == 'in.stream.gaiaflix' || id.contains('gaiaflix');
   bool get isFrameXTV => id == 'in.stream.framextv' || id.contains('framextv');
   bool get isKamaBaba => id == 'com.community.kamababa' || id.contains('kamababa');
+  bool get isDesi49 => id == 'com.community.desi49' || id.contains('desi49');
+  bool get isAuntyMaza => id == 'com.community.auntymaza' || id.contains('auntymaza');
   bool get isPWStudy => id == 'in.stream.pwstudy' || id.contains('pwstudy') || id.contains('pw_study');
   bool get isHdhub => id == 'in.stream.hdhub4u' || id.contains('hdhub');
   bool get isArchiveOrg => id == 'org.community.archiveorg' || id.contains('archive');
@@ -119,6 +121,8 @@ class PluginModel {
   bool get is18Plus =>
       isHotPic ||
       isKamaBaba ||
+      isDesi49 ||
+      isAuntyMaza ||
       config['isAdult'] == true ||
       config['is18Plus'] == true ||
       name.toLowerCase().contains('18+') ||
@@ -152,6 +156,8 @@ class PluginModel {
     if (isFrameXTV) return 'FrameXTV';
     if (isHotPic) return 'HotPic';
     if (isKamaBaba) return 'KamaBaba';
+    if (isDesi49) return 'Desi49';
+    if (isAuntyMaza) return 'AuntyMaza';
     if (isPWStudy) return 'PW Study';
     if (isArchiveOrg) return 'Archive.org';
     if (isDailyMotion) return 'Dailymotion';

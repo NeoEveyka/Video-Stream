@@ -247,11 +247,15 @@ class BackendExtractorService {
         lower.contains('fcxmb') ||
         lower.contains('films365') ||
         lower.contains('vdrk.site') ||
+        lower.contains('pvtcdn') ||
+        lower.contains('desi49') ||
         lower.contains('hybrows.workers.dev')) {
       String defaultRef = referer ?? '';
       if (defaultRef.isEmpty) {
         if (lower.contains('phncdn.com') || lower.contains('pornhub.com')) {
           defaultRef = 'https://www.pornhub.com/';
+        } else if (lower.contains('pvtcdn') || lower.contains('desi49')) {
+          defaultRef = 'https://www.desi49.nl/';
         } else if (lower.contains('eporner')) {
           defaultRef = 'https://www.eporner.com/';
         } else if (lower.contains('gaiaflix') || lower.contains('media.bin') || lower.contains('rousav')) {
@@ -261,6 +265,8 @@ class BackendExtractorService {
             lower.contains('fcxmb') ||
             lower.contains('films365') ||
             lower.contains('vdrk.site') ||
+        lower.contains('pvtcdn') ||
+        lower.contains('desi49') ||
             lower.contains('hybrows.workers.dev')) {
           defaultRef = 'https://framextv.cc/';
         }

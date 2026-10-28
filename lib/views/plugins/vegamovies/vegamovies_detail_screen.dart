@@ -88,40 +88,146 @@ class _VegaMovieDetailScreenState extends State<VegaMovieDetailScreen> {
     );
   }
 
-  void _playStream(String streamUrl, String qualityTitle) {
+  String? _resolvingQuality;
+
+  Future<void> _resolveAndPlayQuality(VegaMovieQualityLink q) async {
+    if (_resolvingQuality != null) return;
+    setState(() => _resolvingQuality = q.quality);
     HapticFeedback.mediumImpact();
-    final auth = context.read<AuthProvider>().userModel;
 
-    final link = LinkModel(
-      id: 'vm_${widget.movie.id}_${qualityTitle.hashCode.abs()}',
-      userId: auth.uid,
-      userName: auth.displayName,
-      userAvatar: auth.photoUrl,
-      title: "${widget.movie.title} ($qualityTitle)",
-      description: _detail?.synopsis ?? widget.movie.category,
-      originalUrl: widget.movie.url,
-      extractedMp4Url: streamUrl,
-      thumbnailUrl: widget.movie.posterUrl,
-      category: 'VegaMovies',
-      createdAt: DateTime.now(),
-    );
+    try {
+      final directStreamUrl = await VegaMoviesService.instance.resolvePlayableStreamUrl(
+        q.downloadUrl,
+        title: "${widget.movie.title} (${q.quality})",
+      );
 
-    WatchHistoryService.record(link.id, link: link);
+      if (!mounted) return;
+      setState(() => _resolvingQuality = null);
 
-    Navigator.push(
-      context,
-      VideoPlayerScreen.route(link: link, isTempPlayback: true),
-    );
+      if (directStreamUrl != null && directStreamUrl.isNotEmpty) {
+        final Map<String, String> qualitiesMap = {};
+        if (_detail != null) {
+          for (final item in _detail!.qualityLinks) {
+            qualitiesMap[item.quality] = item.downloadUrl;
+          }
+        }
+
+        final auth = context.read<AuthProvider>().userModel;
+        final link = LinkModel(
+          id: 'vm_${widget.movie.id}_${q.quality.hashCode.abs()}',
+          userId: auth.uid,
+          userName: auth.displayName,
+          userAvatar: auth.photoUrl,
+          title: "${widget.movie.title} (${q.quality})",
+          description: _detail?.synopsis ?? widget.movie.category,
+          originalUrl: q.downloadUrl,
+          extractedMp4Url: directStreamUrl,
+          thumbnailUrl: widget.movie.posterUrl,
+          category: 'VegaMovies',
+          createdAt: DateTime.now(),
+        );
+
+        WatchHistoryService.record(link.id, link: link);
+
+        Navigator.push(
+          context,
+          VideoPlayerScreen.route(
+            link: link,
+            isTempPlayback: true,
+            initialQualities: qualitiesMap.isNotEmpty ? qualitiesMap : null,
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Could not extract stream for ${q.quality}. Opening download page..."),
+            backgroundColor: Colors.amber.shade800,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        VegaMoviesService.instance.openExternalUrl(q.downloadUrl);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _resolvingQuality = null);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Error resolving stream: $e"),
+            backgroundColor: Colors.redAccent,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
   }
 
-  Future<void> _createWatchParty(String streamUrl, String qualityTitle) async {
+  Future<void> _resolveAndPlayEpisode(VegaEpisode ep) async {
+    if (_resolvingQuality != null) return;
+    setState(() => _resolvingQuality = ep.title);
     HapticFeedback.mediumImpact();
+
+    try {
+      final directStreamUrl = await VegaMoviesService.instance.resolvePlayableStreamUrl(
+        ep.playableUrl,
+        title: "${widget.movie.title} - ${ep.title}",
+      );
+
+      if (!mounted) return;
+      setState(() => _resolvingQuality = null);
+
+      if (directStreamUrl != null && directStreamUrl.isNotEmpty) {
+        final auth = context.read<AuthProvider>().userModel;
+        final link = LinkModel(
+          id: 'vm_${widget.movie.id}_ep_${ep.episodeNumber}',
+          userId: auth.uid,
+          userName: auth.displayName,
+          userAvatar: auth.photoUrl,
+          title: "${widget.movie.title} - ${ep.title}",
+          description: _detail?.synopsis ?? widget.movie.category,
+          originalUrl: ep.playableUrl,
+          extractedMp4Url: directStreamUrl,
+          thumbnailUrl: widget.movie.posterUrl,
+          category: 'VegaMovies',
+          createdAt: DateTime.now(),
+        );
+
+        WatchHistoryService.record(link.id, link: link);
+
+        Navigator.push(
+          context,
+          VideoPlayerScreen.route(
+            link: link,
+            isTempPlayback: true,
+          ),
+        );
+      } else {
+        VegaMoviesService.instance.openExternalUrl(ep.playableUrl);
+      }
+    } catch (e) {
+      if (mounted) setState(() => _resolvingQuality = null);
+    }
+  }
+
+  Future<void> _createWatchParty(String downloadUrl, String qualityTitle) async {
+    HapticFeedback.mediumImpact();
+    setState(() => _resolvingQuality = "party_$qualityTitle");
+    final directStreamUrl = await VegaMoviesService.instance.resolvePlayableStreamUrl(
+      downloadUrl,
+      title: "${widget.movie.title} ($qualityTitle)",
+    );
+    if (!mounted) return;
+    setState(() => _resolvingQuality = null);
+
+    final streamToUse = (directStreamUrl != null && directStreamUrl.isNotEmpty)
+        ? directStreamUrl
+        : downloadUrl;
+
     final auth = context.read<AuthProvider>().userModel;
     final partyProv = context.read<WatchPartyProvider>();
 
     final success = await partyProv.createRoom(
       hostUser: auth,
-      rawUrl: streamUrl,
+      rawUrl: streamToUse,
       customTitle: "${widget.movie.title} ($qualityTitle)",
     );
 
@@ -384,6 +490,196 @@ class _VegaMovieDetailScreenState extends State<VegaMovieDetailScreen> {
                           const SizedBox(height: 16),
                         ],
 
+                        // ── Select Quality & Play (PRIMARY POSITION) ─────────
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [Color(0xFFE50914), Color(0xFFB81D24)],
+                                ),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Icon(Icons.bolt_rounded, color: Colors.white, size: 20),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    "Select Quality to Play",
+                                    style: TextStyle(
+                                      color: AppColors.textPrimary,
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  Text(
+                                    "Direct 10Gbps Fast Server • HDHub4u System",
+                                    style: TextStyle(color: AppColors.textMuted, fontSize: 11),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+
+                        if (detail != null && detail.qualityLinks.isNotEmpty) ...[
+                          // Hero Instant Play Action
+                          Container(
+                            width: double.infinity,
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFF0846E8), Color(0xFF0EBAC3)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              borderRadius: BorderRadius.circular(16),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF0846E8).withValues(alpha: 0.4),
+                                  blurRadius: 14,
+                                  offset: const Offset(0, 5),
+                                ),
+                              ],
+                            ),
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(16),
+                                onTap: _resolvingQuality != null
+                                    ? null
+                                    : () => _resolveAndPlayQuality(detail.qualityLinks.first),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      if (_resolvingQuality == detail.qualityLinks.first.quality)
+                                        const SizedBox(
+                                          width: 20,
+                                          height: 20,
+                                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.2),
+                                        )
+                                      else
+                                        const Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 26),
+                                      const SizedBox(width: 12),
+                                      Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            _resolvingQuality == detail.qualityLinks.first.quality
+                                                ? "Connecting 10Gbps Server..."
+                                                : "⚡ Instant Play (${detail.qualityLinks.first.quality})",
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.bold,
+                                              letterSpacing: 0.3,
+                                            ),
+                                          ),
+                                          Text(
+                                            detail.qualityLinks.first.size.isNotEmpty
+                                                ? "Fast 10Gbps Server • ${detail.qualityLinks.first.size}"
+                                                : "Fast 10Gbps Server • Auto-Extract",
+                                            style: TextStyle(
+                                              color: Colors.white.withValues(alpha: 0.85),
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+
+                          // List of All Individual Qualities (480p, 720p, 1080p)
+                          ListView.separated(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            itemCount: detail.qualityLinks.length,
+                            separatorBuilder: (_, _) => const SizedBox(height: 10),
+                            itemBuilder: (ctx, i) {
+                              final q = detail.qualityLinks[i];
+                              return _buildQualityCard(q, theme);
+                            },
+                          ),
+                          const SizedBox(height: 24),
+                        ] else ...[
+                          Container(
+                            padding: const EdgeInsets.all(20),
+                            decoration: BoxDecoration(
+                              color: theme.cardBgColor,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: AppColors.glassBorder),
+                            ),
+                            child: Column(
+                              children: [
+                                Icon(Icons.link_off_rounded, size: 36, color: AppColors.textMuted),
+                                const SizedBox(height: 10),
+                                Text(
+                                  "No Direct Quality Stream Links Found",
+                                  style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  "Tap below to open the official release download page directly in browser.",
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                                ),
+                                const SizedBox(height: 14),
+                                ElevatedButton.icon(
+                                  onPressed: () => VegaMoviesService.instance.openExternalUrl(movie.url),
+                                  icon: const Icon(Icons.open_in_browser_rounded, size: 16),
+                                  label: const Text("Open VegaMovies Page"),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.primary,
+                                    foregroundColor: Colors.white,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 24),
+                        ],
+
+                        // ── Seasons & Episodes (for Web Series / TV Shows) ──
+                        if (detail != null && detail.seasons.isNotEmpty) ...[
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  gradient: AppColors.primaryGradient,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: const Icon(Icons.video_library_rounded, color: Colors.white, size: 18),
+                              ),
+                              const SizedBox(width: 10),
+                              Text(
+                                "Seasons & Episodes",
+                                style: TextStyle(
+                                  color: AppColors.textPrimary,
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          ...detail.seasons.map((s) => _buildSeasonCard(s, theme)),
+                          const SizedBox(height: 24),
+                        ],
+
                         // ── Synopsis / Plot Section ─────────────────────────
                         if (detail != null && detail.synopsis.isNotEmpty) ...[
                           Text(
@@ -480,106 +776,6 @@ class _VegaMovieDetailScreenState extends State<VegaMovieDetailScreen> {
                             ),
                           ),
                           const SizedBox(height: 24),
-                        ],
-
-                        // ── Seasons & Episodes (for Web Series / TV Shows) ──
-                        if (detail != null && detail.seasons.isNotEmpty) ...[
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(6),
-                                decoration: BoxDecoration(
-                                  gradient: AppColors.primaryGradient,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: const Icon(Icons.video_library_rounded, color: Colors.white, size: 18),
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                "Seasons & Episodes",
-                                style: TextStyle(
-                                  color: AppColors.textPrimary,
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          ...detail.seasons.map((s) => _buildSeasonCard(s, theme)),
-                          const SizedBox(height: 24),
-                        ],
-
-                        // ── Download & Streaming Servers / Qualities ─────────
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                gradient: AppColors.primaryGradient,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: const Icon(Icons.cloud_download_rounded, color: Colors.white, size: 18),
-                            ),
-                            const SizedBox(width: 10),
-                            Text(
-                              "Download & Stream Links",
-                              style: TextStyle(
-                                color: AppColors.textPrimary,
-                                fontSize: 17,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-
-                        if (detail != null && detail.qualityLinks.isNotEmpty) ...[
-                          ListView.separated(
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            itemCount: detail.qualityLinks.length,
-                            separatorBuilder: (_, _) => const SizedBox(height: 12),
-                            itemBuilder: (ctx, i) {
-                              final q = detail.qualityLinks[i];
-                              return _buildQualityCard(q, theme);
-                            },
-                          ),
-                        ] else ...[
-                          Container(
-                            padding: const EdgeInsets.all(20),
-                            decoration: BoxDecoration(
-                              color: theme.cardBgColor,
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: AppColors.glassBorder),
-                            ),
-                            child: Column(
-                              children: [
-                                Icon(Icons.link_off_rounded, size: 36, color: AppColors.textMuted),
-                                const SizedBox(height: 10),
-                                Text(
-                                  "Cloud links redirect protection active",
-                                  style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  "Tap below to open the official release download page directly in browser.",
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(color: AppColors.textMuted, fontSize: 12),
-                                ),
-                                const SizedBox(height: 14),
-                                ElevatedButton.icon(
-                                  onPressed: () => VegaMoviesService.instance.openExternalUrl(movie.url),
-                                  icon: const Icon(Icons.open_in_browser_rounded, size: 16),
-                                  label: const Text("Open VegaMovies Page"),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: AppColors.primary,
-                                    foregroundColor: Colors.white,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
                         ],
 
                         const SizedBox(height: 24),
@@ -723,9 +919,20 @@ class _VegaMovieDetailScreenState extends State<VegaMovieDetailScreen> {
               // In-App Player Stream Button
               Expanded(
                 child: ElevatedButton.icon(
-                  onPressed: () => _playStream(q.downloadUrl, q.quality),
-                  icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                  label: const Text("Stream / Play"),
+                  onPressed: _resolvingQuality == q.quality
+                      ? null
+                      : () => _resolveAndPlayQuality(q),
+                  icon: _resolvingQuality == q.quality
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                        )
+                      : const Icon(Icons.play_arrow_rounded, size: 18),
+                  label: Text(
+                    _resolvingQuality == q.quality ? "Extracting 10Gbps..." : "⚡ Play in ${q.quality}",
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primary,
                     foregroundColor: Colors.white,
@@ -900,9 +1107,20 @@ class _VegaMovieDetailScreenState extends State<VegaMovieDetailScreen> {
                           onPressed: () => VegaMoviesService.instance.openExternalUrl(ep.playableUrl),
                         ),
                         ElevatedButton.icon(
-                          onPressed: () => _playStream(ep.playableUrl, ep.title),
-                          icon: const Icon(Icons.play_arrow_rounded, size: 14),
-                          label: const Text("Play", style: TextStyle(fontSize: 12)),
+                          onPressed: _resolvingQuality == ep.title
+                              ? null
+                              : () => _resolveAndPlayEpisode(ep),
+                          icon: _resolvingQuality == ep.title
+                              ? const SizedBox(
+                                  width: 12,
+                                  height: 12,
+                                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 1.5),
+                                )
+                              : const Icon(Icons.play_arrow_rounded, size: 14),
+                          label: Text(
+                            _resolvingQuality == ep.title ? "Extracting..." : "Play",
+                            style: const TextStyle(fontSize: 12),
+                          ),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.primary,
                             foregroundColor: Colors.white,

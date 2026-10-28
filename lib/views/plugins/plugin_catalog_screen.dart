@@ -18,6 +18,10 @@ import '../../models/framextv_model.dart';
 import 'kamababa/kamababa_explorer_screen.dart';
 import '../../models/kamababa_model.dart';
 import '../../services/kamababa_service.dart';
+import '../../models/desi49_model.dart';
+import '../../services/desi49_service.dart';
+import '../../models/auntymaza_model.dart';
+import '../../services/auntymaza_service.dart';
 import '../study/study_home_screen.dart';
 import '../study/batch_detail_screen.dart';
 import '../../models/study_models.dart';
@@ -619,6 +623,32 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
           KamaBabaService.instance.playVideo(
             context,
             video: kbVideo,
+          );
+        } else if (widget.plugin.isDesi49) {
+          final d49Video = Desi49VideoItem(
+            id: item.id.replaceFirst('desi49_', ''),
+            title: item.title,
+            url: item.originalUrl,
+            posterUrl: item.thumbnailUrl,
+            directStreamUrl: (item.streamUrl != null && item.streamUrl!.isNotEmpty) ? item.streamUrl! : '',
+            categories: item.category.isNotEmpty ? [item.category] : const [],
+          );
+          Desi49Service.instance.playVideo(
+            context,
+            video: d49Video,
+          );
+        } else if (widget.plugin.isAuntyMaza) {
+          final amVideo = AuntyMazaVideoItem(
+            id: item.id.replaceFirst('auntymaza_', ''),
+            title: item.title,
+            url: item.originalUrl,
+            posterUrl: item.thumbnailUrl,
+            directStreamUrl: (item.streamUrl != null && item.streamUrl!.isNotEmpty) ? item.streamUrl! : '',
+            categories: item.category.isNotEmpty ? [item.category] : const [],
+          );
+          AuntyMazaService.instance.playVideo(
+            context,
+            video: amVideo,
           );
         } else if (widget.plugin.isPWStudy) {
           if (item.extra.containsKey('batch')) {

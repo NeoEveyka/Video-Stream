@@ -408,7 +408,7 @@ class WatchPartyProvider extends ChangeNotifier {
         cleanUrl.contains('hubdrive') ||
         cleanUrl.contains('hubcloud');
 
-    final isProxiedWorker = cleanUrl.contains('workers.dev') || cleanUrl.contains('/proxy?url=');
+    final isProxiedWorker = cleanUrl.contains('workers.dev') || cleanUrl.contains('surify.online') || cleanUrl.contains('/proxy?url=');
 
     final Map<String, String> headers = {};
     if (isProxiedWorker) {

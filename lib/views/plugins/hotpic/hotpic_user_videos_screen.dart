@@ -298,6 +298,7 @@ class _HotPicUserVideosScreenState extends State<HotPicUserVideosScreen> {
           onRefresh: () => _fetchUserVideos(refresh: true),
           child: CustomScrollView(
             controller: _scrollController,
+
             physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
             slivers: [
               // ── 1. Creator Hero Banner ──────────────────────────────────
@@ -543,9 +544,13 @@ class _HotPicUserVideosScreenState extends State<HotPicUserVideosScreen> {
                     delegate: SliverChildBuilderDelegate(
                       (context, index) {
                         final video = list[index];
-                        return _buildVideoCard(video);
+                        return RepaintBoundary(
+                          child: _buildVideoCard(video),
+                        );
                       },
                       childCount: list.length,
+                      addAutomaticKeepAlives: false,
+                      addRepaintBoundaries: true,
                     ),
                   ),
                 ),
@@ -621,9 +626,8 @@ class _HotPicUserVideosScreenState extends State<HotPicUserVideosScreen> {
             // Cover Image
             FastNetworkImage(
               imageUrl: video.coverUrl,
-              videoUrl: video.videoUrl.isNotEmpty ? video.videoUrl : null,
               fit: BoxFit.cover,
-              memCacheWidth: 480,
+              memCacheWidth: 360,
             ),
 
             // Gradient scrim

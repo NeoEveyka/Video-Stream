@@ -41,6 +41,11 @@ import '../../services/hotpic_service.dart';
 import '../../services/framextv_stream_extractor.dart';
 import '../../services/framextv_service.dart';
 import '../../models/framextv_model.dart';
+import '../../services/vegamovies_service.dart';
+import '../../models/desi49_model.dart';
+import '../../services/desi49_service.dart';
+import '../../models/auntymaza_model.dart';
+import '../../services/auntymaza_service.dart';
 import '../../providers/in_app_mini_player_provider.dart';
 import '../../providers/watch_party_provider.dart';
 import '../../providers/hd_movies_provider.dart';
@@ -212,6 +217,7 @@ class VideoPlayerScreen extends StatefulWidget {
         lower.contains('/proxy?url=') ||
         lower.contains('dragonballzfans.xyz') ||
         lower.contains('workers.dev') ||
+        lower.contains('surify.online') ||
         lower.contains('fcxmb.com') ||
         lower.contains('films365.org') ||
         lower.contains('vdrk.site') ||
@@ -1779,6 +1785,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       referer = 'https://hdmovieschannel.com/';
     } else if (lower.contains('kiwi') || lower.contains('hotpic')) {
       referer = 'https://hotpic2.cc/';
+    } else if (lower.contains('pvtcdn') || lower.contains('desi49')) {
+      referer = 'https://www.desi49.nl/';
+    } else if (lower.contains('luluvido') || lower.contains('tnmr.org') || lower.contains('auntymaza')) {
+      referer = 'https://luluvido.com/';
     }
 
     final Map<String, String> requestHeaders = {
@@ -2142,6 +2152,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         // Don't save short-lived CDN URLs — Pornhub/phncdn tokens expire in minutes
         final isExpiringUrl = result.extractedMp4Url!.contains('phncdn.com') ||
             result.extractedMp4Url!.contains('workers.dev') ||
+            result.extractedMp4Url!.contains('surify.online') ||
             result.extractedMp4Url!.contains('pornhub.com');
 
         final saveableUrl = isExpiringUrl ? _currentLink.extractedMp4Url : result.extractedMp4Url;
@@ -2546,7 +2557,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       formatHint = VideoFormat.other;
     }
 
-    final isProxiedWorker = cleanUrl.contains('workers.dev') || cleanUrl.contains('/proxy?url=');
+    final isProxiedWorker = cleanUrl.contains('workers.dev') || cleanUrl.contains('surify.online') || cleanUrl.contains('/proxy?url=');
 
     final Map<String, String> headers = {};
     if (isProxiedWorker) {
@@ -2652,6 +2663,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       final isCloudStorage = cleanUrl.contains('cloudflarestorage.com') ||
           cleanUrl.contains('amazonaws.com') ||
           cleanUrl.contains('storage.googleapis.com') ||
+          cleanUrl.contains('googleusercontent.com') ||
+          cleanUrl.contains('video-downloads') ||
           cleanUrl.contains('hubdrive') ||
           cleanUrl.contains('hubcloud');
 
@@ -2722,12 +2735,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
     }
 
-    // ⚡ Critical: Strip Referer/Origin/Cookie on Cloudflare R2 / S3 Presigned URLs
-    // AWS SigV4 signed URLs reject or break HTTP Range seek requests if extra Referer headers are sent.
+    // ⚡ Critical: Strip Referer/Origin/Cookie on Cloudflare R2 / S3 Presigned URLs & Google CDN
+    // AWS SigV4 signed URLs & Google User Content reject or break HTTP Range seek requests if extra Referer headers are sent.
     final isR2orS3 = cleanUrl.contains('.r2.cloudflarestorage.com') ||
         cleanUrl.contains('X-Amz-Signature') ||
         cleanUrl.contains('amazonaws.com') ||
-        cleanUrl.contains('storage.googleapis.com');
+        cleanUrl.contains('storage.googleapis.com') ||
+        cleanUrl.contains('googleusercontent.com') ||
+        cleanUrl.contains('video-downloads');
 
     if (isR2orS3) {
       finalHeaders.remove('Referer');
@@ -2907,18 +2922,98 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
   }
 
+  Future<void> _changeVegaQuality(String label, String url) async {
+    if (_selectedQuality == label) return;
+    final currentPos = _isYouTube
+        ? (_youtubeController?.value.position ?? Duration.zero)
+        : (_videoPlayerController?.value.position ?? Duration.zero);
+
+    setState(() {
+      _selectedQuality = label;
+      _isInitializing = true;
+      _errorMessage = null;
+      _statusMessage = "Switching to $label...\nResolving Fast 10Gbps Server";
+    });
+
+    _prepareForControllerSwitch();
+    _disposeControllers();
+
+    try {
+      final targetUrl = _parsedQualities[label] ?? url;
+      final resolvedUrl = await VegaMoviesService.instance.resolvePlayableStreamUrl(
+        targetUrl,
+        title: "${_currentLink.title} ($label)",
+      );
+
+      if (resolvedUrl == null || resolvedUrl.isEmpty) {
+        throw Exception("Could not resolve streaming link for $label");
+      }
+
+      final isHlsStream = resolvedUrl.toLowerCase().contains('.m3u8') ||
+          resolvedUrl.toLowerCase().contains('hls') ||
+          resolvedUrl.toLowerCase().contains('mpegurl');
+
+      final controller = _createVideoController(resolvedUrl, forceHls: isHlsStream);
+      controller.addListener(_onVideoUpdate);
+      await controller.initialize();
+
+      _currentPlaybackSpeed = PlaybackSettingsService.preferredPlaybackSpeed;
+      if ((_currentPlaybackSpeed - 1.0).abs() > 0.01) {
+        controller.setPlaybackSpeed(_currentPlaybackSpeed);
+      }
+
+      final chewie = _createChewieController(controller, startAt: currentPos);
+
+      if (mounted) {
+        setState(() {
+          _isYouTube = false;
+          _activePlayingDirectUrl = resolvedUrl;
+          _videoPlayerController = controller;
+          _chewieController = chewie;
+          _isInitializing = false;
+        });
+        if (controller.value.isInitialized && controller.value.duration > Duration.zero) {
+          _checkAndSyncRealDuration(controller.value.duration);
+        }
+        _showInPlayerToast("🎬 Quality set to: $label");
+        _restoreFullScreenIfNeeded();
+      }
+    } catch (e) {
+      debugPrint("_changeVegaQuality error: $e");
+      if (mounted) {
+        setState(() {
+          _isInitializing = false;
+          _errorMessage = "Failed to switch quality to $label.";
+        });
+        _showInPlayerToast("⚠️ Failed to switch quality. Restoring playback.");
+      }
+      _initializePlayer();
+    }
+  }
+
   Future<void> _changeQuality(String label, String url) async {
- // Intercept HDHub quality switch
- if (_currentHdMediaItem != null || _currentLink.id.startsWith("hd_")) {
- final availableHd = _currentHdEpisode != null && _currentHdEpisode!.qualities.isNotEmpty
- ? _currentHdEpisode!.qualities
- : (_currentHdMediaItem != null ? _currentHdMediaItem!.qualities : <HdQualityOption>[]);
- final match = availableHd.where((q) => q.quality.toLowerCase() == label.toLowerCase() || q.url == url).firstOrNull;
- if (match != null) {
- await _changeHdQuality(match);
- return;
- }
- }
+    // Intercept HDHub quality switch
+    if (_currentHdMediaItem != null || _currentLink.id.startsWith("hd_")) {
+      final availableHd = _currentHdEpisode != null && _currentHdEpisode!.qualities.isNotEmpty
+          ? _currentHdEpisode!.qualities
+          : (_currentHdMediaItem != null ? _currentHdMediaItem!.qualities : <HdQualityOption>[]);
+      final match = availableHd.where((q) => q.quality.toLowerCase() == label.toLowerCase() || q.url == url).firstOrNull;
+      if (match != null) {
+        await _changeHdQuality(match);
+        return;
+      }
+    }
+
+    // Intercept VegaMovies quality switch
+    final isVegaLink = _currentLink.id.startsWith("vm_") ||
+        _currentLink.category.toLowerCase().contains("vegamovie") ||
+        _currentLink.originalUrl.contains("nexdrive") ||
+        _currentLink.originalUrl.contains("fast-dl") ||
+        _currentLink.originalUrl.contains("vegamoviess");
+    if (isVegaLink) {
+      await _changeVegaQuality(label, url);
+      return;
+    }
     if (_selectedQuality == label) return;
 
     final currentPosition = _isYouTube
@@ -3000,8 +3095,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     _disposeControllers();
     String effectiveUrl = url.trim();
 
-    // Unwrap any existing Go server or recursive proxy wrapper to find true target stream
-    while (effectiveUrl.contains('/api/proxy?url=')) {
+    // Unwrap recursive proxy wrappers only (do NOT strip deliberate proxies for IP/referer-bound CDNs)
+    while (effectiveUrl.contains('/api/proxy?url=') &&
+        (effectiveUrl.indexOf('/api/proxy?url=') != effectiveUrl.lastIndexOf('/api/proxy?url='))) {
       try {
         final uri = Uri.parse(effectiveUrl);
         final inner = uri.queryParameters['url'];
@@ -3014,7 +3110,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         break;
       }
     }
-
     if (effectiveUrl.contains('.av1.')) {
       effectiveUrl = effectiveUrl.replaceAll('.av1.', '.h264.');
     }
@@ -3027,14 +3122,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     // This is the final safety net that guarantees 0 direct CDN exposure and avoids 470 IP blocks.
     final lowerEffectiveUrl = effectiveUrl.toLowerCase();
     if ((lowerEffectiveUrl.contains('phncdn.com') || lowerEffectiveUrl.contains('pornhub.com')) &&
-        !lowerEffectiveUrl.contains('workers.dev')) {
+        !lowerEffectiveUrl.contains('workers.dev') &&
+        !lowerEffectiveUrl.contains('surify.online')) {
       effectiveUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://www.pornhub.com/')}';
       debugPrint('🔒 PH CF-Gate: Wrapped stream through Cloudflare Worker');
     }
 
     // 🔒 IndianSexStories CF Worker Hard Gate
     if (lowerEffectiveUrl.contains('indiansexstories') &&
-        !lowerEffectiveUrl.contains('workers.dev')) {
+        !lowerEffectiveUrl.contains('workers.dev') &&
+        !lowerEffectiveUrl.contains('surify.online')) {
       try {
         final host = Uri.parse(effectiveUrl).host;
         effectiveUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://$host/')}';
@@ -3045,9 +3142,28 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     // 🔒 Eporner CF Worker Hard Gate — ALWAYS route eporner CDN streams
     // through Cloudflare Worker proxy to bypass ISP DNS sinkholing in India.
     if ((lowerEffectiveUrl.contains('eporner') || lowerEffectiveUrl.contains('gvideo')) &&
-        !lowerEffectiveUrl.contains('workers.dev')) {
+        !lowerEffectiveUrl.contains('workers.dev') &&
+        !lowerEffectiveUrl.contains('surify.online')) {
       effectiveUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://www.eporner.com/')}';
       debugPrint('🔒 Eporner CF-Gate: Wrapped stream through Cloudflare Worker');
+    }
+
+    // 🔒 Desi49 / PvtCdn CF Worker Hard Gate — ALWAYS route pvtcdn/desi49 CDN streams
+    // through Cloudflare Worker proxy with Referer to avoid 403 Forbidden.
+    if ((lowerEffectiveUrl.contains('pvtcdn') || lowerEffectiveUrl.contains('desi49')) &&
+        !lowerEffectiveUrl.contains('workers.dev') &&
+        !lowerEffectiveUrl.contains('surify.online')) {
+      effectiveUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://www.desi49.nl/')}';
+      debugPrint('🔒 Desi49 CF-Gate: Wrapped stream through Cloudflare Worker');
+    }
+
+    // 🔒 AuntyMaza / Tnmr / Luluvdo CF Worker Hard Gate — ALWAYS route tnmr/luluvdo CDN streams
+    // through Cloudflare Worker proxy with Referer to avoid 403 Forbidden.
+    if ((lowerEffectiveUrl.contains('tnmr.org') || lowerEffectiveUrl.contains('luluvdo') || lowerEffectiveUrl.contains('lulustream')) &&
+        !lowerEffectiveUrl.contains('workers.dev') &&
+        !lowerEffectiveUrl.contains('surify.online')) {
+      effectiveUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://luluvdo.com/')}';
+      debugPrint('🔒 AuntyMaza CF-Gate: Wrapped stream through Cloudflare Worker');
     }
 
     if (!_parsedQualities.containsKey("Auto (Adaptive)")) {
@@ -3103,6 +3219,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       // 3. Auto-retry with Cloudflare Worker Streaming Proxy first (Universal CORS bypass, HLS token & referer propagation)
       if ((initFailed || isControllerBroken(controller)) &&
           !cleanUrl.contains('workers.dev') &&
+          !cleanUrl.contains('surify.online') &&
           !cleanUrl.contains('/proxy?url=')) {
         try { controller.dispose(); } catch (_) {}
 
@@ -3270,6 +3387,162 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final originalUrl = _currentLink.originalUrl;
     final startPosition = _lastKnownPosition;
 
+    // 0a. AuntyMaza Dedicated Fast-Path (Instant 0ms launch & High-Speed Playback)
+    final isAuntyMazaLink = _currentLink.id.startsWith('auntymaza_') ||
+        _currentLink.category.toLowerCase().contains('auntymaza') ||
+        originalUrl.contains('auntymaza.co.im');
+
+    if (isAuntyMazaLink) {
+      var candidateStream = _currentLink.extractedMp4Url;
+      if (candidateStream != null && candidateStream.isNotEmpty) {
+        if ((candidateStream.contains('tnmr.org') ||
+                candidateStream.contains('luluvdo') ||
+                candidateStream.contains('lulustream')) &&
+            !candidateStream.contains('workers.dev') &&
+            !candidateStream.contains('surify.online')) {
+          candidateStream = BackendExtractorService.getProxiedStreamUrl(
+            candidateStream,
+            referer: 'https://luluvdo.com/',
+          );
+        }
+        if (!mounted) return;
+        setState(() => _statusMessage = "Buffering AuntyMaza HD stream...");
+        final ok = await _tryPlay(candidateStream, startAtPosition: startPosition);
+        if (ok) return;
+      }
+
+      // Fast extraction via Go backend engine + lightning edge fallback
+      if (!mounted) return;
+      setState(() {
+        _isExtractingInBackground = true;
+        _statusMessage = "⚡ Extracting HD stream via Go Server...";
+      });
+
+      String? resolvedUrl;
+
+      // 1. Try Go Microservice first (pre-compiled high-speed extractor)
+      try {
+        final extRes = await BackendExtractorService.extract(originalUrl)
+            .timeout(const Duration(milliseconds: 3800));
+        if (extRes.success && extRes.extractedMp4Url != null && extRes.extractedMp4Url!.isNotEmpty) {
+          resolvedUrl = extRes.extractedMp4Url!;
+        }
+      } catch (e) {
+        debugPrint("AuntyMaza Go server extract note: $e");
+      }
+
+      // 2. Fallback to AuntyMaza Edge resolver if Go server is cold booting
+      if (resolvedUrl == null || resolvedUrl.isEmpty) {
+        try {
+          final dummyItem = AuntyMazaVideoItem(
+            id: _currentLink.id,
+            title: _currentLink.title,
+            url: originalUrl,
+            posterUrl: _currentLink.thumbnailUrl,
+          );
+          resolvedUrl = await AuntyMazaService.instance.resolveStreamFast(dummyItem);
+        } catch (e) {
+          debugPrint("AuntyMaza edge resolver note: $e");
+        }
+      }
+
+      if (mounted) setState(() => _isExtractingInBackground = false);
+
+      if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
+        if ((resolvedUrl.contains('tnmr.org') ||
+                resolvedUrl.contains('luluvdo') ||
+                resolvedUrl.contains('lulustream')) &&
+            !resolvedUrl.contains('workers.dev') &&
+            !resolvedUrl.contains('surify.online')) {
+          resolvedUrl = BackendExtractorService.getProxiedStreamUrl(
+            resolvedUrl,
+            referer: 'https://luluvdo.com/',
+          );
+        }
+        _healLinkWithWorkingUrl(resolvedUrl);
+        if (!mounted) return;
+        setState(() => _statusMessage = "Buffering AuntyMaza HD stream...");
+        final ok = await _tryPlay(resolvedUrl, startAtPosition: startPosition);
+        if (ok) return;
+      }
+    }
+
+    // 0b. Desi49 Dedicated Fast-Path (Instant 0ms launch & Direct 10Gbps Stream)
+    final isDesi49Link = _currentLink.id.startsWith('desi49_') ||
+        _currentLink.category.toLowerCase().contains('desi49') ||
+        originalUrl.contains('desi49.nl');
+
+    if (isDesi49Link) {
+      var candidateStream = _currentLink.extractedMp4Url;
+      if (candidateStream != null && candidateStream.isNotEmpty) {
+        if ((candidateStream.contains('pvtcdn') || candidateStream.contains('desi49')) &&
+            !candidateStream.contains('workers.dev') &&
+            !candidateStream.contains('surify.online')) {
+          candidateStream = BackendExtractorService.getProxiedStreamUrl(
+            candidateStream,
+            referer: 'https://www.desi49.nl/',
+          );
+        }
+        if (!mounted) return;
+        setState(() => _statusMessage = "Buffering Desi49 HD stream...");
+        final ok = await _tryPlay(candidateStream, startAtPosition: startPosition);
+        if (ok) return;
+      }
+
+      // Fast extraction via Go backend engine + lightning edge fallback
+      if (!mounted) return;
+      setState(() {
+        _isExtractingInBackground = true;
+        _statusMessage = "⚡ Extracting HD stream via Go Server...";
+      });
+
+      String? resolvedUrl;
+
+      // 1. Try Go Microservice first
+      try {
+        final extRes = await BackendExtractorService.extract(originalUrl)
+            .timeout(const Duration(milliseconds: 3500));
+        if (extRes.success && extRes.extractedMp4Url != null && extRes.extractedMp4Url!.isNotEmpty) {
+          resolvedUrl = extRes.extractedMp4Url!;
+        }
+      } catch (e) {
+        debugPrint("Desi49 Go server extract note: $e");
+      }
+
+      // 2. Fallback to Desi49 Edge resolver if Go server is cold booting
+      if (resolvedUrl == null || resolvedUrl.isEmpty) {
+        try {
+          final dummyItem = Desi49VideoItem(
+            id: _currentLink.id,
+            title: _currentLink.title,
+            url: originalUrl,
+            posterUrl: _currentLink.thumbnailUrl,
+          );
+          resolvedUrl = await Desi49Service.instance.resolveStreamFast(dummyItem);
+        } catch (e) {
+          debugPrint("Desi49 edge resolver note: $e");
+        }
+      }
+
+      if (mounted) setState(() => _isExtractingInBackground = false);
+
+      if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
+        if ((resolvedUrl.contains('pvtcdn') || resolvedUrl.contains('desi49')) &&
+            !resolvedUrl.contains('workers.dev') &&
+            !resolvedUrl.contains('surify.online')) {
+          resolvedUrl = BackendExtractorService.getProxiedStreamUrl(
+            resolvedUrl,
+            referer: 'https://www.desi49.nl/',
+          );
+        }
+        _healLinkWithWorkingUrl(resolvedUrl);
+        if (!mounted) return;
+        setState(() => _statusMessage = "Buffering Desi49 HD stream...");
+        final ok = await _tryPlay(resolvedUrl, startAtPosition: startPosition);
+        if (ok) return;
+      }
+    }
+
     // 1. HD Movies & HubStream Dedicated In-Player Fast-Path
     final isHdLink = _currentHdMediaItem != null ||
         _currentLink.id.startsWith("hd_") ||
@@ -3324,6 +3597,50 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         }
       } catch (e) {
         debugPrint("Player HD resolve error: $e");
+        if (mounted) setState(() => _isExtractingInBackground = false);
+      }
+    }
+
+    // 1b. VegaMovies Dedicated In-Player Fast-Path
+    final isVegaLink = _currentLink.id.startsWith("vm_") ||
+        _currentLink.category.toLowerCase().contains("vegamovie") ||
+        originalUrl.contains("nexdrive") ||
+        originalUrl.contains("fast-dl") ||
+        originalUrl.contains("vegamoviess");
+
+    if (isVegaLink) {
+      final candidate = _currentLink.extractedMp4Url;
+      if (candidate != null && candidate.isNotEmpty && isDirectMediaUrl(candidate)) {
+        if (!mounted) return;
+        setState(() => _statusMessage = "Connecting to $_selectedQuality High-Speed Stream...");
+        final ok = await _tryPlay(candidate, startAtPosition: startPosition);
+        if (ok) return;
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _isExtractingInBackground = true;
+        _statusMessage = "Connecting to $_selectedQuality Stream...\nResolving Fast 10Gbps Server";
+      });
+
+      try {
+        final targetUrl = _parsedQualities[_selectedQuality] ?? originalUrl;
+        final resolvedUrl = await VegaMoviesService.instance.resolvePlayableStreamUrl(
+          targetUrl,
+          title: "${_currentLink.title} ($_selectedQuality)",
+        );
+
+        if (!mounted) return;
+        setState(() => _isExtractingInBackground = false);
+
+        if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
+          _healLinkWithWorkingUrl(resolvedUrl);
+          setState(() => _statusMessage = "Buffering $_selectedQuality 10Gbps stream...");
+          final ok = await _tryPlay(resolvedUrl, startAtPosition: startPosition);
+          if (ok) return;
+        }
+      } catch (e) {
+        debugPrint("Player VegaMovies resolve error: $e");
         if (mounted) setState(() => _isExtractingInBackground = false);
       }
     }
@@ -3833,6 +4150,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       final isExpiringUrl = result.extractedMp4Url != null &&
           (result.extractedMp4Url!.contains('phncdn.com') ||
            result.extractedMp4Url!.contains('workers.dev') ||
+           result.extractedMp4Url!.contains('surify.online') ||
            result.extractedMp4Url!.contains('pornhub.com') ||
            result.extractedMp4Url!.contains('eporner') ||
            result.extractedMp4Url!.contains('indiansexstories'));
@@ -3885,7 +4203,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (ok) return;
 
       // Retry with proxy if direct stream playback failed
-      if (!targetPlayUrl.contains('/api/proxy?url=') && !targetPlayUrl.contains('workers.dev')) {
+      if (!targetPlayUrl.contains('/api/proxy?url=') && !targetPlayUrl.contains('workers.dev') && !targetPlayUrl.contains('surify.online')) {
         final String proxiedUrl;
         if (_isPhnCdn(targetPlayUrl)) {
           proxiedUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(targetPlayUrl)}&referer=${Uri.encodeComponent('https://www.pornhub.com/')}';
@@ -10635,13 +10953,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     return Container(
       decoration: BoxDecoration(
         color: AppColors.cardBg,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: AppColors.glassBorder),
         boxShadow: [
           BoxShadow(
             color: AppColors.shadowColor,
-            blurRadius: 4,
-            offset: const Offset(0, 1),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -10654,18 +10972,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 _isPlaylistQueueExpanded = !_isPlaylistQueueExpanded;
               });
             },
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
               child: Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(6),
+                    padding: const EdgeInsets.all(7),
                     decoration: BoxDecoration(
                       color: themeColor.withValues(alpha: 0.18),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: Icon(Icons.playlist_play_rounded, color: themeColor, size: 18),
+                    child: Icon(Icons.playlist_play_rounded, color: themeColor, size: 20),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -10680,36 +10998,37 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                   : (isHotPic ? "HotPic Album" : "Playlist Queue"),
                               style: TextStyle(
                                 color: AppColors.textPrimary,
-                                fontSize: 13,
+                                fontSize: 13.5,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
-                            const SizedBox(width: 6),
+                            const SizedBox(width: 8),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                color: AppColors.surfaceLight,
+                                color: themeColor.withValues(alpha: 0.16),
                                 borderRadius: BorderRadius.circular(4),
+                                border: Border.all(color: themeColor.withValues(alpha: 0.35), width: 0.8),
                               ),
                               child: Text(
                                 "${_playlistIndex + 1}/${_playlist.length}",
                                 style: TextStyle(
-                                  color: AppColors.textSecondary,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
+                                  color: themeColor,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
                                 ),
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 2),
+                        const SizedBox(height: 3),
                         Text(
-                          "Now Playing: ${_currentLink.title.isNotEmpty ? _currentLink.title : 'Video #${_playlistIndex + 1}'}",
+                          "Now Playing: ${_formatDisplayTitle(_currentLink.title.isNotEmpty ? _currentLink.title : 'Video #${_playlistIndex + 1}', link: _currentLink, fallbackIndex: _playlistIndex)}",
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: AppColors.textMuted,
-                            fontSize: 11,
+                            fontSize: 11.5,
                           ),
                         ),
                       ],
@@ -10731,107 +11050,262 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           if (_isPlaylistQueueExpanded) ...[
             Divider(height: 1, color: AppColors.glassBorder),
             ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 280),
+              constraints: const BoxConstraints(maxHeight: 360),
               child: ListView.separated(
                 shrinkWrap: true,
+                physics: const BouncingScrollPhysics(),
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 itemCount: _playlist.length,
-                separatorBuilder: (ctx, ix) => const SizedBox(height: 6),
+                separatorBuilder: (ctx, ix) => const SizedBox(height: 8),
                 itemBuilder: (context, index) {
                   final item = _playlist[index];
                   final isCurrentPlaying = (index == _playlistIndex) || (item.id == _currentLink.id);
+                  final itemTitle = _formatPlaylistItemTitle(
+                    item,
+                    index,
+                    isHotPic: isHotPic,
+                    isKamaBaba: isKamaBaba,
+                  );
 
                   return InkWell(
                     onTap: () => _playAtIndex(index),
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    borderRadius: BorderRadius.circular(10),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
                       decoration: BoxDecoration(
                         color: isCurrentPlaying
-                            ? themeColor.withValues(alpha: 0.16)
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(8),
-                        border: isCurrentPlaying
-                            ? Border.all(color: themeColor.withValues(alpha: 0.4))
-                            : null,
+                            ? themeColor.withValues(alpha: 0.14)
+                            : AppColors.surfaceLight.withValues(alpha: 0.22),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: isCurrentPlaying
+                              ? themeColor.withValues(alpha: 0.5)
+                              : AppColors.glassBorder.withValues(alpha: 0.4),
+                          width: isCurrentPlaying ? 1.2 : 0.8,
+                        ),
                       ),
                       child: Row(
                         children: [
                           // Index Number or Equalizer
                           SizedBox(
-                            width: 24,
+                            width: 22,
                             child: isCurrentPlaying
-                                ? Icon(Icons.equalizer_rounded, color: themeColor, size: 16)
+                                ? Icon(Icons.equalizer_rounded, color: themeColor, size: 18)
                                 : Text(
                                     "${index + 1}",
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
                                       color: AppColors.textMuted,
-                                      fontSize: 11,
+                                      fontSize: 12,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
                           ),
                           const SizedBox(width: 8),
 
-                          // Thumbnail (with anti-hotlink bypass & aspect ratio preservation)
+                          // Thumbnail (structured, enlarged, 16:9 widescreen with badges)
                           Builder(
                             builder: (context) {
-                              final sanitizedThumb = _sanitizeThumbnailUrl(item.thumbnailUrl);
+                              String rawThumb = item.thumbnailUrl.trim();
+                              if (rawThumb.isEmpty && _currentLink.thumbnailUrl.isNotEmpty) {
+                                rawThumb = _currentLink.thumbnailUrl;
+                              }
+                              final sanitizedThumb = _sanitizeThumbnailUrl(rawThumb);
                               final headers = _getNetworkImageHeaders(sanitizedThumb);
                               final isItemPoster = _isPosterMedia(item);
-                              final itemThumbWidth = isItemPoster ? 36.0 : 78.0;
-                              final itemThumbHeight = isItemPoster ? 52.0 : 46.0;
+                              final itemThumbWidth = isItemPoster ? 58.0 : 120.0;
+                              final itemThumbHeight = isItemPoster ? 84.0 : 68.0;
+
                               return ClipRRect(
-                                borderRadius: BorderRadius.circular(isItemPoster ? 5 : 8),
-                                child: SizedBox(
+                                borderRadius: BorderRadius.circular(8),
+                                child: Container(
                                   width: itemThumbWidth,
                                   height: itemThumbHeight,
-                                  child: sanitizedThumb.isNotEmpty
-                                      ? Image.network(
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF181B20),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: isCurrentPlaying
+                                          ? themeColor.withValues(alpha: 0.7)
+                                          : Colors.white.withValues(alpha: 0.08),
+                                      width: 1,
+                                    ),
+                                  ),
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      if (sanitizedThumb.isNotEmpty)
+                                        Image.network(
                                           sanitizedThumb,
                                           headers: headers,
                                           fit: BoxFit.cover,
-                                          cacheWidth: isItemPoster ? 120 : 160,
+                                          cacheWidth: isItemPoster ? 160 : 280,
                                           filterQuality: FilterQuality.low,
                                           errorBuilder: (c, e, s) => Container(
-                                            color: const Color(0xFF242424),
-                                            child: const Icon(Icons.movie_rounded, color: Colors.white24, size: 20),
+                                            color: const Color(0xFF20232A),
+                                            child: const Icon(Icons.movie_rounded, color: Colors.white24, size: 22),
                                           ),
                                         )
-                                      : Container(
-                                          color: const Color(0xFF242424),
-                                          child: const Icon(Icons.movie_rounded, color: Colors.white24, size: 20),
+                                      else
+                                        Container(
+                                          color: const Color(0xFF20232A),
+                                          child: const Icon(Icons.movie_rounded, color: Colors.white24, size: 22),
                                         ),
+
+                                      // Playing dark tint
+                                      if (isCurrentPlaying)
+                                        Container(
+                                          color: Colors.black.withValues(alpha: 0.25),
+                                        ),
+
+                                      // Playing pill at top-left
+                                      if (isCurrentPlaying)
+                                        Positioned(
+                                          top: 3.5,
+                                          left: 3.5,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1.5),
+                                            decoration: BoxDecoration(
+                                              color: themeColor,
+                                              borderRadius: BorderRadius.circular(4),
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: themeColor.withValues(alpha: 0.5),
+                                                  blurRadius: 4,
+                                                  offset: const Offset(0, 1),
+                                                ),
+                                              ],
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: const [
+                                                Icon(Icons.play_arrow_rounded, color: Colors.white, size: 9),
+                                                SizedBox(width: 1),
+                                                Text(
+                                                  "PLAYING",
+                                                  style: TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 8,
+                                                    fontWeight: FontWeight.w900,
+                                                    letterSpacing: 0.4,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+
+                                      // Bottom-right Part badge
+                                      Positioned(
+                                        bottom: 3.5,
+                                        right: 3.5,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                          decoration: BoxDecoration(
+                                            color: Colors.black.withValues(alpha: 0.8),
+                                            borderRadius: BorderRadius.circular(4),
+                                            border: Border.all(color: Colors.white.withValues(alpha: 0.12), width: 0.5),
+                                          ),
+                                          child: Text(
+                                            "Part ${index + 1}",
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 9,
+                                              fontWeight: FontWeight.w700,
+                                              letterSpacing: 0.2,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               );
                             },
                           ),
                           const SizedBox(width: 10),
 
-                          // Title & status
+                          // Systematic Title & Structured Subtitle
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 Text(
-                                  _formatDisplayTitle(item.title.isNotEmpty ? item.title : "Video #${index + 1}"),
-                                  maxLines: 1,
+                                  itemTitle,
+                                  maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     color: isCurrentPlaying ? themeColor : AppColors.textPrimary,
-                                    fontSize: 12.5,
-                                    fontWeight: isCurrentPlaying ? FontWeight.w700 : FontWeight.w500,
+                                    fontSize: 13,
+                                    fontWeight: isCurrentPlaying ? FontWeight.w700 : FontWeight.w600,
+                                    height: 1.25,
                                   ),
                                 ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  isCurrentPlaying ? "Currently playing" : _extractChannelName(item),
-                                  style: TextStyle(
-                                    color: isCurrentPlaying ? themeColor.withValues(alpha: 0.85) : AppColors.textSecondary,
-                                    fontSize: 10,
-                                    fontWeight: isCurrentPlaying ? FontWeight.w600 : FontWeight.normal,
-                                  ),
+                                const SizedBox(height: 5),
+                                Row(
+                                  children: [
+                                    if (isCurrentPlaying) ...[
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                        decoration: BoxDecoration(
+                                          color: themeColor.withValues(alpha: 0.18),
+                                          borderRadius: BorderRadius.circular(4),
+                                          border: Border.all(color: themeColor.withValues(alpha: 0.35), width: 0.7),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Container(
+                                              width: 5,
+                                              height: 5,
+                                              decoration: BoxDecoration(
+                                                color: themeColor,
+                                                shape: BoxShape.circle,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              "Now Playing",
+                                              style: TextStyle(
+                                                color: themeColor,
+                                                fontSize: 9.5,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                    ],
+                                    Flexible(
+                                      child: Text(
+                                        _extractChannelName(item),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: isCurrentPlaying ? AppColors.textPrimary : AppColors.textSecondary,
+                                          fontSize: 11,
+                                          fontWeight: isCurrentPlaying ? FontWeight.w600 : FontWeight.normal,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      "•",
+                                      style: TextStyle(color: AppColors.textMuted, fontSize: 10),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      "Video ${index + 1}/${_playlist.length}",
+                                      style: TextStyle(
+                                        color: AppColors.textMuted,
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
@@ -10896,7 +11370,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final isPoster = _isPosterMedia(video);
     final sanitizedThumb = _sanitizeThumbnailUrl(video.thumbnailUrl);
     final thumbHeaders = _getNetworkImageHeaders(sanitizedThumb);
-    final displayTitle = _formatDisplayTitle(video.title.isNotEmpty ? video.title : "Untitled Stream");
+    final displayTitle = _formatDisplayTitle(video.title.isNotEmpty ? video.title : "Untitled Stream", link: video);
 
     // Dynamic sizing: Movie posters are ~2:3 portrait (76x112), standard videos are 16:9 landscape (144x82)
     final double thumbWidth = isPoster ? 76.0 : 144.0;
@@ -11520,16 +11994,119 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   /// Format video title cleanly to hide raw file names (e.g. torrent tags, codecs, rips, specs)
-  String _formatDisplayTitle(String rawTitle) {
+  /// Systematic Title Formatter for Album / Playlist queue items
+  String _formatPlaylistItemTitle(
+    LinkModel item,
+    int index, {
+    required bool isHotPic,
+    required bool isKamaBaba,
+  }) {
+    if (isHotPic) {
+      String albumName = '';
+      if (item.category.isNotEmpty && item.category.toLowerCase().contains('hotpic')) {
+        albumName = item.category.replaceAll(RegExp(r'^HotPic\s*/\s*', caseSensitive: false), '').trim();
+      }
+      if (albumName.isEmpty && _currentLink.category.isNotEmpty && _currentLink.category.toLowerCase().contains('hotpic')) {
+        albumName = _currentLink.category.replaceAll(RegExp(r'^HotPic\s*/\s*', caseSensitive: false), '').trim();
+      }
+      if (albumName.isEmpty && item.albumName != null && item.albumName!.isNotEmpty) {
+        albumName = item.albumName!.trim();
+      }
+      if (albumName.isEmpty && _currentLink.albumName != null && _currentLink.albumName!.isNotEmpty) {
+        albumName = _currentLink.albumName!.trim();
+      }
+
+      int? partNum;
+      final explicitMatch = RegExp(r'(?:part|video|episode|ep|photo)\s*[-_#]?\s*(\d+)', caseSensitive: false).firstMatch(item.title);
+      if (explicitMatch != null) {
+        partNum = int.tryParse(explicitMatch.group(1)!);
+      } else {
+        final zeroMatch = RegExp(r'(?:^|/)(\d+)[-_]video', caseSensitive: false).firstMatch(item.title);
+        if (zeroMatch != null) {
+          partNum = (int.tryParse(zeroMatch.group(1)!) ?? 0) + 1;
+        } else if (item.originalUrl.isNotEmpty) {
+          final urlZeroMatch = RegExp(r'/(\d+)[-_]video', caseSensitive: false).firstMatch(item.originalUrl);
+          if (urlZeroMatch != null) {
+            partNum = (int.tryParse(urlZeroMatch.group(1)!) ?? 0) + 1;
+          }
+        }
+      }
+      partNum ??= (index + 1);
+
+      if (albumName.isNotEmpty && albumName.toLowerCase() != 'hotpic') {
+        return "$albumName • Part $partNum";
+      }
+      return "Part $partNum";
+    }
+
+    if (isKamaBaba) {
+      final clean = StringUtils.cleanMediaTitle(item.title);
+      if (clean.isNotEmpty) {
+        return clean;
+      }
+      return "Video #${index + 1}";
+    }
+
+    if (item.title.isNotEmpty) {
+      return _formatDisplayTitle(item.title, link: item, fallbackIndex: index);
+    }
+    return "Video #${index + 1}";
+  }
+
+  /// Format video title cleanly to hide raw file names (e.g. torrent tags, codecs, rips, specs)
+  String _formatDisplayTitle(String rawTitle, {LinkModel? link, int? fallbackIndex}) {
     if (rawTitle.isEmpty) return "Streaming Video";
     String title = rawTitle.trim();
 
-    if (_currentLink.category.isNotEmpty && _currentLink.category.toLowerCase().contains('hotpic')) {
-      final albumName = _currentLink.category.replaceAll(RegExp(r'^HotPic\s*\/\s*', caseSensitive: false), '').trim();
-      final partMatch = RegExp(r'^(\d+)[-_]video', caseSensitive: false).firstMatch(title);
-      final partNum = partMatch != null ? (int.tryParse(partMatch.group(1)!) ?? 0) + 1 : 1;
+    final target = link ?? _currentLink;
+    final cat = target.category.trim();
+    final isHp = cat.toLowerCase().contains('hotpic') ||
+        target.id.toLowerCase().contains('hotpic') ||
+        target.originalUrl.toLowerCase().contains('hotpic') ||
+        target.originalUrl.toLowerCase().contains('kiwi');
+
+    if (isHp) {
+      String albumName = '';
+      if (cat.isNotEmpty && cat.toLowerCase().contains('hotpic')) {
+        albumName = cat.replaceAll(RegExp(r'^HotPic\s*/\s*', caseSensitive: false), '').trim();
+      }
+      if (albumName.isEmpty && target.albumName != null && target.albumName!.isNotEmpty) {
+        albumName = target.albumName!.trim();
+      }
+      if (albumName.isEmpty && _currentLink.category.isNotEmpty && _currentLink.category.toLowerCase().contains('hotpic')) {
+        albumName = _currentLink.category.replaceAll(RegExp(r'^HotPic\s*/\s*', caseSensitive: false), '').trim();
+      }
+
+      int? partNum;
+      final explicitMatch = RegExp(r'(?:part|video|episode|ep|photo)\s*[-_#]?\s*(\d+)', caseSensitive: false).firstMatch(title);
+      if (explicitMatch != null) {
+        partNum = int.tryParse(explicitMatch.group(1)!);
+      } else {
+        final zeroMatch = RegExp(r'(?:^|/)(\d+)[-_]video', caseSensitive: false).firstMatch(title);
+        if (zeroMatch != null) {
+          partNum = (int.tryParse(zeroMatch.group(1)!) ?? 0) + 1;
+        } else if (target.originalUrl.isNotEmpty) {
+          final urlZeroMatch = RegExp(r'/(\d+)[-_]video', caseSensitive: false).firstMatch(target.originalUrl);
+          if (urlZeroMatch != null) {
+            partNum = (int.tryParse(urlZeroMatch.group(1)!) ?? 0) + 1;
+          }
+        }
+      }
+
+      if (partNum == null && fallbackIndex != null) {
+        partNum = fallbackIndex + 1;
+      }
+      if (partNum == null && target.id == _currentLink.id && _playlistIndex >= 0 && _playlist.isNotEmpty) {
+        partNum = _playlistIndex + 1;
+      }
+
       if (albumName.isNotEmpty && albumName.toLowerCase() != 'hotpic') {
-        return "$albumName • Part $partNum";
+        if (partNum != null) {
+          return "$albumName • Part $partNum";
+        }
+        return albumName;
+      } else if (partNum != null) {
+        return "Part $partNum";
       }
     }
 

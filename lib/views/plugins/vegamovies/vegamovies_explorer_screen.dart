@@ -23,20 +23,21 @@ class _VegaMoviesExplorerScreenState extends State<VegaMoviesExplorerScreen> {
   final List<String> _categories = [
     'All',
     'Bollywood',
-    'Hollywood',
     'Dual Audio',
+    'Hollywood',
     'Web Series',
     'South Hindi',
     '1080p FHD',
-    '300MB Movies',
+    '720p HD',
+    'Telugu',
+    'Tamil',
     'Action',
-    'Adventure',
     'Comedy',
     'Horror',
     'Thriller',
     'Drama',
-    'Sci-Fi',
     'Animation',
+    '300MB Movies',
   ];
 
   List<VegaMovieItem> _movies = [];
@@ -113,8 +114,10 @@ class _VegaMoviesExplorerScreenState extends State<VegaMoviesExplorerScreen> {
       );
 
       if (mounted) {
+        final existingUrls = _movies.map((m) => m.url).toSet();
+        final uniqueNew = results.where((m) => !existingUrls.contains(m.url)).toList();
         setState(() {
-          _movies.addAll(results);
+          _movies.addAll(uniqueNew);
           _isLoadingMore = false;
         });
       }
@@ -210,8 +213,8 @@ class _VegaMoviesExplorerScreenState extends State<VegaMoviesExplorerScreen> {
           IconButton(
             icon: const Icon(Icons.open_in_browser_rounded),
             color: AppColors.textSecondary,
-            tooltip: "Open vegamoviess.build in Browser",
-            onPressed: () => VegaMoviesService.instance.openExternalUrl('https://vegamoviess.build'),
+            tooltip: "Open vegamoviess.actor in Browser",
+            onPressed: () => VegaMoviesService.instance.openExternalUrl('https://vegamoviess.actor'),
           ),
           const SizedBox(width: 4),
         ],

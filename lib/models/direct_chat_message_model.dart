@@ -289,6 +289,23 @@ class DirectChatMessageModel {
       }
     }
 
+    final bool parsedIsDeleted = (map['isDeleted'] == true) ||
+        (map['is_deleted'] == 1) ||
+        (map['is_deleted'] == true) ||
+        (map['is_deleted'] == '1') ||
+        (map['status'] == 'deleted') ||
+        (cleanText == '🚫 This message was deleted') ||
+        (map['extraData'] is Map &&
+            (map['extraData']['isDeleted'] == true ||
+                map['extraData']['isDeleted'] == 1)) ||
+        (map['extra_data'] is Map &&
+            (map['extra_data']['isDeleted'] == true ||
+                map['extra_data']['isDeleted'] == 1));
+
+    if (parsedIsDeleted) {
+      cleanText = '🚫 This message was deleted';
+    }
+
     return DirectChatMessageModel(
       id: id,
       chatId: resolvedChatId,
@@ -296,11 +313,13 @@ class DirectChatMessageModel {
       senderName: map['senderName']?.toString() ?? map['sender_name']?.toString() ?? '',
       senderPhoto: map['senderPhoto']?.toString() ?? map['sender_photo']?.toString() ?? '',
       receiverId: rawReceiver,
-      text: cleanText,
+      text: parsedIsDeleted ? '🚫 This message was deleted' : cleanText,
       type: msgType,
-      mediaUrl: map['mediaUrl']?.toString() ??
-          map['media_url']?.toString() ??
-          map['url']?.toString(),
+      mediaUrl: parsedIsDeleted
+          ? null
+          : (map['mediaUrl']?.toString() ??
+              map['media_url']?.toString() ??
+              map['url']?.toString()),
       localFilePath: map['localFilePath']?.toString() ?? map['local_file_path']?.toString(),
       expiresAt: map['expiresAt'] != null
           ? parseTime(map['expiresAt'])
@@ -346,7 +365,7 @@ class DirectChatMessageModel {
       replyToSenderName:
           map['replyToSenderName']?.toString() ?? map['reply_to_sender_name']?.toString(),
       reactions: parseReactions(map['reactions']),
-      isDeleted: (map['isDeleted'] as bool?) ?? (map['is_deleted'] == 1),
+      isDeleted: parsedIsDeleted,
       extraData: () {
         Map<String, dynamic>? ed;
         if (map['extraData'] is Map) {

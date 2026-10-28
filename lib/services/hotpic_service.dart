@@ -67,13 +67,21 @@ class HotPicService {
       switch (category.toLowerCase()) {
         case 'trending':
         case 'popular':
+        case 'trending pornpics':
           endpointUrl = '$activeBaseUrl/filter/dpd/$page';
           break;
         case 'week trending':
           endpointUrl = '$activeBaseUrl/filter/wpd/$page';
           break;
         case 'most viewed':
+        case 'most views':
+        case 'most viewed pornpics':
           endpointUrl = '$activeBaseUrl/filter/dvd/$page';
+          break;
+        case 'new':
+        case 'new pornpics':
+        case 'latest':
+          endpointUrl = '$activeBaseUrl/nsfw/$page';
           break;
         case 'desi':
           endpointUrl = '$activeBaseUrl/t/Desi/$page';
@@ -367,19 +375,38 @@ class HotPicService {
       }
     }
 
+    // Exclude the "EXCLUSIVE LEAKED PORNPICS" section so locked/exclusive drops are completely excluded.
+    // This ensures All Albums shows only unlocked albums from TRENDING PORNPICS, MOST VIEWED PORNPICS, and NEW PORNPICS.
+    String cleanHtml = html;
+    final exclusiveSectionRegex = RegExp(
+      r"""(?:<!--\s*Exclusive Drops Section\s*-->|<div[^>]*class=["'][^"']*align-items-center[^"']*["'][^>]*>\s*(?:<img[^>]*>)?\s*<h2[^>]*>[^<]*EXCLUSIVE LEAKED PORNPICS[^<]*<\/h2>)[\s\S]*?(?=(?:<!--\s*Trending Albums\s*!-->|<h2[^>]*>[^<]*TRENDING PORNPICS[^<]*<\/h2>|<h2[^>]*>[^<]*MOST VIEWED PORNPICS[^<]*<\/h2>|<h2[^>]*>[^<]*NEW PORNPICS[^<]*<\/h2>|$))""",
+      caseSensitive: false,
+    );
+    cleanHtml = cleanHtml.replaceAll(exclusiveSectionRegex, '');
+
     // 2. Standard Album/Media Anchor Cards
     final albumRegex = RegExp(
       r"""<a\s+[^>]*href=["'](?:https?:\/\/[^/"'\s]+)?\/((?:album|video)\/([^"'\s\/]+))["'][^>]*>([\s\S]*?)<\/a>""",
       caseSensitive: false,
     );
 
-    for (final match in albumRegex.allMatches(html)) {
+    for (final match in albumRegex.allMatches(cleanHtml)) {
       final albumPath = match.group(1) ?? '';
       final albumId = match.group(2) ?? '';
       final innerHtml = match.group(3) ?? '';
 
       // Skip share buttons or navigation links
       if (innerHtml.contains('share.svg') || innerHtml.contains('share-button')) continue;
+
+      // Skip locked/exclusive drops or countdown timers
+      if (innerHtml.contains('hp-exc-count') ||
+          innerHtml.contains('LOG IN TO UNLOCK') ||
+          innerHtml.contains('UNLOCKS IN') ||
+          innerHtml.contains('&#128274;') ||
+          innerHtml.contains('EXCLUSIVE DROP')) {
+        continue;
+      }
+
       if (albumId.isEmpty || seenIds.contains(albumId)) continue;
       seenIds.add(albumId);
 
@@ -455,9 +482,18 @@ class HotPicService {
           albumPath.startsWith('video');
 
       // 4. Extract Card Stats (Search local chunk around the card)
-      final startPos = (match.start - 100).clamp(0, html.length);
-      final endPos = (match.end + 1200).clamp(match.end, html.length);
-      final cardChunk = html.substring(startPos, endPos);
+      final startPos = (match.start - 100).clamp(0, cleanHtml.length);
+      final endPos = (match.end + 1200).clamp(match.end, cleanHtml.length);
+      final cardChunk = cleanHtml.substring(startPos, endPos);
+
+      // Skip locked/exclusive drops or countdown timers in cardChunk
+      if (cardChunk.contains('hp-exc-count') ||
+          cardChunk.contains('LOG IN TO UNLOCK') ||
+          cardChunk.contains('UNLOCKS IN') ||
+          cardChunk.contains('EXCLUSIVE DROP') ||
+          cardChunk.contains('exCount')) {
+        continue;
+      }
 
       // Video Stream URL if present
       String cardVideoUrl = '';
@@ -796,27 +832,12 @@ class HotPicService {
       }
     }
 
-    // ── Exclusive Release / Teaser fallback if grid is locked ───────────────
-    if (items.isEmpty && html.contains('exCount')) {
-      final teaserM = RegExp(
-        r"""background:\s*url\(['"]?([^'"\)\s]+)['"]?\)""",
-        caseSensitive: false,
-      ).firstMatch(html);
-      if (teaserM != null) {
-        final rawTeaser = _normalizeUrl(teaserM.group(1) ?? '');
-        if (rawTeaser.isNotEmpty) {
-          final fullTeaser = rawTeaser.replaceAll('/thumb/', '/').replaceAll('.webp', '.jpg');
-          items.add(HotPicMediaItem(
-            id: 'teaser_$albumId',
-            title: 'Teaser Preview (Exclusive Release)',
-            isVideo: false,
-            contentUrl: fullTeaser,
-            thumbnailUrl: rawTeaser,
-            albumId: albumId,
-            pageUrl: albumUrl,
-          ));
-        }
-      }
+    // ── Exclusive Drops Check: Do not extract exclusive / locked albums ───────
+    if (html.contains('exCount') ||
+        html.contains('EXCLUSIVE DROP') ||
+        html.contains('hp-exc-count')) {
+      debugPrint("HotPic album is a locked exclusive drop - skipping extraction");
+      return null;
     }
 
     // ── Schema.org Collection JSON-LD Fallback ──────────────────────────────

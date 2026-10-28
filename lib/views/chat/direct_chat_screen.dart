@@ -259,7 +259,11 @@ class _DirectChatScreenState extends State<DirectChatScreen>
       if (isViewingLatest) {
         chatProvider.markConversationAsRead(widget.connection.connectionId);
       }
-      chatProvider.refreshActiveMessages(widget.connection.connectionId);
+      final myUid = auth.userModel.uid;
+      final canonicalConnId = (myUid.isNotEmpty && peerId.isNotEmpty && myUid != peerId)
+          ? DirectConnectionModel.getCanonicalId(myUid, peerId)
+          : DirectConnectionModel.canonicalize(widget.connection.connectionId);
+      chatProvider.refreshActiveMessages(canonicalConnId);
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached ||
@@ -1690,6 +1694,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                                           context: context,
                                           isMe: isMe,
                                           messageTimestamp: msg.timestamp,
+                                          isAlreadyDeleted: msg.isDeleted,
                                           onDeleteForEveryone: () {
                                             if (group.albumMessages != null) {
                                               for (final m

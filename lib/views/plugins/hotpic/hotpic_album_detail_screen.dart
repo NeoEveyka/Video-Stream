@@ -105,7 +105,7 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
           itemTitle.toLowerCase().endsWith('.mp4') ||
           RegExp(r'^\d+[-_]video[-_]', caseSensitive: false).hasMatch(itemTitle)) {
         itemTitle = allVideos.length > 1
-            ? '$albumTitle • Video ${index + 1}'
+            ? '$albumTitle • Part ${index + 1}'
             : albumTitle;
       }
 
@@ -197,6 +197,7 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       body: CustomScrollView(
+
         physics: const BouncingScrollPhysics(),
         slivers: [
           // ── 1. Hero Header Banner ─────────────────────────────────────────
@@ -730,12 +731,11 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
               imageUrl: item.thumbnailUrl.isNotEmpty
                   ? item.thumbnailUrl
                   : (item.isVideo ? '' : item.contentUrl),
-              videoUrl: item.isVideo ? item.contentUrl : null,
               fallbackUrl: item.thumbnailUrl.endsWith('.webp')
                   ? item.thumbnailUrl.replaceAll('.webp', '.jpg')
                   : (!item.isVideo ? item.contentUrl : null),
               fit: BoxFit.cover,
-              memCacheWidth: 480,
+              memCacheWidth: 360,
             ),
 
             // Bottom Gradient Overlay

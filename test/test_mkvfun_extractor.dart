@@ -5,7 +5,7 @@ import 'dart:convert';
 void main() {
   test('Query Cloudflare Worker API for mkvfun.win link', () async {
     const rawUrl = 'https://mkvfun.win/movie/spider-man-brand-new-day-2026-hindi-dubbed-hdtc/';
-    const workerApi = 'https://2ndbackendterastrem.baniarohan009.workers.dev/extract?url=$rawUrl';
+    const workerApi = 'https://cnevoz.surify.online/extract?url=$rawUrl';
 
     print('=== Querying Cloudflare Worker API for mkvfun.win ===');
     try {

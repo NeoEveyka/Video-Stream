@@ -131,19 +131,20 @@ class ChatReactionBarWidget {
   /// WhatsApp-style time duration limit for "Delete for everyone" (48 hours)
   static const Duration deleteForEveryoneLimit = Duration(hours: 48);
 
-  /// WhatsApp-style Delete Dialog: Delete for Everyone (within 48h) / Delete for Me / Cancel
+  /// WhatsApp-style Delete Dialog: Delete for Everyone (strictly within 48h) / Delete for Me / Cancel
   static void showDeleteDialog({
     required BuildContext context,
     required bool isMe,
     DateTime? messageTimestamp,
+    bool isAlreadyDeleted = false,
     required VoidCallback onDeleteForEveryone,
     required VoidCallback onDeleteForMe,
   }) {
     HapticFeedback.selectionClick();
 
-    final canDeleteForEveryone = isMe &&
-        (messageTimestamp == null ||
-            DateTime.now().difference(messageTimestamp) <= deleteForEveryoneLimit);
+    final bool isExpired = messageTimestamp != null &&
+        DateTime.now().difference(messageTimestamp) > deleteForEveryoneLimit;
+    final canDeleteForEveryone = isMe && !isAlreadyDeleted && !isExpired;
 
     showDialog(
       context: context,

@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:html/parser.dart' as html_parser;
@@ -8,22 +10,22 @@ import '../models/link_model.dart';
 import '../providers/auth_provider.dart';
 import '../providers/link_provider.dart';
 import '../utils/constants.dart';
-import 'backend_extractor_service.dart';
+import 'hd_movies_service.dart';
 import 'plugin_service.dart';
 
-/// Central Core Service for VegaMovies Scraping, Search, Detail & Resilient Proxy Resolution
+/// Central Core Service for VegaMovies Scraping, Search, Detail & Fast-DL 10Gbps Stream Resolution
 class VegaMoviesService {
   static final VegaMoviesService instance = VegaMoviesService._internal();
   VegaMoviesService._internal();
 
   static const String pluginId = 'in.stream.vegamovies';
-  static const String defaultBaseUrl = 'https://vegamoviess.build';
+  static const String defaultBaseUrl = 'https://vegamoviess.actor';
 
   /// Primary known active mirrors
   static const List<String> fallbackBaseUrls = [
-    'https://vegamoviess.build',
-    'https://vegamoviess.io',
+    'https://vegamoviess.actor',
     'https://vegamoviess.nl',
+    'https://vegamoviess.io',
     'https://vegamovies.is',
     'https://vegamovies.ph',
   ];
@@ -34,12 +36,10 @@ class VegaMoviesService {
     'Accept':
         'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
     'Accept-Language': 'en-US,en;q=0.9',
-    'Referer': 'https://vegamoviess.build/',
+    'Referer': 'https://vegamoviess.actor/',
   };
 
-  /// Whether connection to VegaMovies requires routing through the Cloudflare proxy
-  /// (e.g. when local ISP DNS/SNI blocks VegaMovies domains)
-  bool _preferProxy = false;
+  /// Active Base URL
   String _activeBaseUrl = defaultBaseUrl;
 
   /// Check whether VegaMovies plugin is installed in PluginService
@@ -48,41 +48,24 @@ class VegaMoviesService {
         .any((p) => p.id == pluginId && p.isInstalled);
   }
 
-  /// Helper to get a guaranteed working image URL (proxied if direct is blocked by ISP)
+  /// Helper to get a working image URL
   static String getDisplayPosterUrl(String? posterUrl) {
     if (posterUrl == null || posterUrl.trim().isEmpty) return '';
     var clean = posterUrl.trim();
     if (!clean.startsWith('http')) {
-      clean = '$defaultBaseUrl$clean';
-    }
-    // Always proxy images from vegamovies domains to bypass ISP blocking & TLS handshakes
-    if (clean.contains('vegamovies') || clean.contains('vegamoviess')) {
-      return '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(clean)}';
+      if (clean.startsWith('//')) {
+        clean = 'https:$clean';
+      } else if (clean.startsWith('/')) {
+        clean = '$defaultBaseUrl$clean';
+      } else {
+        clean = '$defaultBaseUrl/$clean';
+      }
     }
     return clean;
   }
 
-  /// Resilient HTML fetcher that tries direct connection first and automatically
-  /// falls back to the Cloudflare Worker proxy if ISP blocks the domain.
-  Future<String> _fetchHtml(String targetUrl, {int timeoutSec = 5}) async {
-    // 1. If proxy is already preferred, route through CF Worker directly for maximum speed
-    if (_preferProxy) {
-      try {
-        final proxiedUri = Uri.parse(
-          '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(targetUrl)}',
-        );
-        final res = await http
-            .get(proxiedUri, headers: requestHeaders)
-            .timeout(Duration(seconds: timeoutSec + 5));
-        if (res.statusCode == 200 && res.body.isNotEmpty) {
-          return res.body;
-        }
-      } catch (e) {
-        debugPrint("VegaMovies proxy fetch note: $e");
-      }
-    }
-
-    // 2. Try direct request
+  /// Direct HTML fetcher with fallback across mirrors
+  Future<String> _fetchHtml(String targetUrl, {int timeoutSec = 8}) async {
     try {
       final directUri = Uri.parse(targetUrl);
       final res = await http
@@ -95,25 +78,8 @@ class VegaMoviesService {
       if (res.statusCode == 200 && res.body.isNotEmpty) {
         return res.body;
       }
-    } catch (_) {
-      // Direct connection failed (ISP DNS/SNI block or timeout) -> switch to proxy
-      _preferProxy = true;
-    }
-
-    // 3. Fallback to Cloudflare Worker proxy
-    try {
-      final proxiedUri = Uri.parse(
-        '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(targetUrl)}',
-      );
-      final res = await http
-          .get(proxiedUri, headers: requestHeaders)
-          .timeout(Duration(seconds: timeoutSec + 5));
-      if (res.statusCode == 200 && res.body.isNotEmpty) {
-        _preferProxy = true;
-        return res.body;
-      }
     } catch (e) {
-      debugPrint("VegaMovies proxy fallback error: $e");
+      debugPrint("VegaMovies _fetchHtml direct error ($targetUrl): $e");
     }
 
     return '';
@@ -121,7 +87,7 @@ class VegaMoviesService {
 
   // ── 1. MOVIE CATALOG & LISTING ─────────────────────────────────────────────
 
-  /// Fetches movies list with pagination and category filtering
+  /// Fetches movies list with pagination and category filtering matching vegamoviess.actor
   Future<List<VegaMovieItem>> fetchMovies({
     int page = 1,
     String category = 'All',
@@ -164,6 +130,12 @@ class VegaMoviesService {
             ? '/bollywood-movies/1080p-bollywood-movies-dvdrip-brrip/'
             : '/bollywood-movies/1080p-bollywood-movies-dvdrip-brrip/page/$page/';
         break;
+      case '720p hd':
+      case '720p':
+        endpointPath = page == 1
+            ? '/bollywood-movies/720p-bollywood-movies-dvdrip-brrip/'
+            : '/bollywood-movies/720p-bollywood-movies-dvdrip-brrip/page/$page/';
+        break;
       case '300mb movies':
       case '300mb':
         endpointPath = page == 1
@@ -173,11 +145,11 @@ class VegaMoviesService {
       case 'action':
         endpointPath = page == 1 ? '/action/' : '/action/page/$page/';
         break;
-      case 'adventure':
-        endpointPath = page == 1 ? '/adventure/' : '/adventure/page/$page/';
-        break;
       case 'comedy':
         endpointPath = page == 1 ? '/comedy/' : '/comedy/page/$page/';
+        break;
+      case 'drama':
+        endpointPath = page == 1 ? '/drama/' : '/drama/page/$page/';
         break;
       case 'horror':
         endpointPath = page == 1 ? '/horror/' : '/horror/page/$page/';
@@ -185,22 +157,20 @@ class VegaMoviesService {
       case 'thriller':
         endpointPath = page == 1 ? '/thriller/' : '/thriller/page/$page/';
         break;
-      case 'drama':
-        endpointPath = page == 1 ? '/drama/' : '/drama/page/$page/';
-        break;
-      case 'sci-fi':
-      case 'science fiction':
-        endpointPath = page == 1 ? '/science-fiction/' : '/science-fiction/page/$page/';
-        break;
       case 'animation':
         endpointPath = page == 1 ? '/animation/' : '/animation/page/$page/';
+        break;
+      case 'telugu':
+        endpointPath = page == 1 ? '/telugu-movies-free-download/' : '/telugu-movies-free-download/page/$page/';
+        break;
+      case 'tamil':
+        endpointPath = page == 1 ? '/tamil-movies/' : '/tamil-movies/page/$page/';
         break;
       default:
         endpointPath = page == 1 ? '/' : '/page/$page/';
         break;
     }
 
-    // Try active base first, then fallbacks
     final candidateBases = [
       _activeBaseUrl,
       ...fallbackBaseUrls.where((b) => b != _activeBaseUrl),
@@ -209,7 +179,7 @@ class VegaMoviesService {
     for (final base in candidateBases) {
       try {
         final targetUrl = '$base$endpointPath';
-        final html = await _fetchHtml(targetUrl, timeoutSec: 4);
+        final html = await _fetchHtml(targetUrl, timeoutSec: 6);
 
         if (html.isNotEmpty) {
           final items = _parseMovieCards(html, defaultCategory: category, currentBaseUrl: base);
@@ -228,7 +198,7 @@ class VegaMoviesService {
 
   // ── 2. SEARCH MOVIES ───────────────────────────────────────────────────────
 
-  /// Searches VegaMovies by title keyword with WordPress and DLE fallback
+  /// Searches VegaMovies by keyword with WordPress search & DLE fallback
   Future<List<VegaMovieItem>> searchMovies(
     String query, {
     int page = 1,
@@ -243,12 +213,12 @@ class VegaMoviesService {
 
     for (final base in candidateBases) {
       try {
-        // 1. Try WordPress standard search: /?s=query or /page/2/?s=query
+        // 1. WordPress search
         final wpSearchUrl = page == 1
             ? '$base/?s=${Uri.encodeComponent(cleanQuery)}'
             : '$base/page/$page/?s=${Uri.encodeComponent(cleanQuery)}';
 
-        final html = await _fetchHtml(wpSearchUrl, timeoutSec: 5);
+        final html = await _fetchHtml(wpSearchUrl, timeoutSec: 6);
         if (html.isNotEmpty) {
           final items = _parseMovieCards(html, defaultCategory: 'Search', currentBaseUrl: base);
           if (items.isNotEmpty) {
@@ -257,10 +227,10 @@ class VegaMoviesService {
           }
         }
 
-        // 2. Fallback to DLE search
+        // 2. DLE fallback
         final dleSearchUrl =
             '$base/index.php?do=search&subaction=search&story=${Uri.encodeComponent(cleanQuery)}';
-        final dleHtml = await _fetchHtml(dleSearchUrl, timeoutSec: 5);
+        final dleHtml = await _fetchHtml(dleSearchUrl, timeoutSec: 6);
         if (dleHtml.isNotEmpty) {
           final items = _parseMovieCards(dleHtml, defaultCategory: 'Search', currentBaseUrl: base);
           if (items.isNotEmpty) {
@@ -284,26 +254,39 @@ class VegaMoviesService {
     String currentBaseUrl = defaultBaseUrl,
   }) {
     final List<VegaMovieItem> items = [];
+    final Set<String> seenUrls = {};
     final document = html_parser.parse(htmlBody);
 
-    final articles = document.querySelectorAll('article.post-item, .post-item-wrap, article');
+    var articles = document.querySelectorAll('article.post-item');
+    if (articles.isEmpty) {
+      articles = document.querySelectorAll('article');
+    }
+    if (articles.isEmpty) {
+      articles = document.querySelectorAll('.post-item-wrap');
+    }
 
     for (final article in articles) {
       final linkElem = article.querySelector('a.blog-img') ??
           article.querySelector('.post-title a') ??
           article.querySelector('h2.entry-title a') ??
-          article.querySelector('a[href*=".html"]');
+          article.querySelector('a[href*=".html"]') ??
+          article.querySelector('a');
       if (linkElem == null) continue;
 
       var movieUrl = linkElem.attributes['href']?.trim() ?? '';
-      if (movieUrl.isEmpty) continue;
+      if (movieUrl.isEmpty || movieUrl == '#' || movieUrl.contains('javascript:')) continue;
       if (!movieUrl.startsWith('http')) {
         movieUrl = '$currentBaseUrl$movieUrl';
       }
 
+      if (seenUrls.contains(movieUrl)) continue;
+      seenUrls.add(movieUrl);
+
       // Title
       var rawTitle = article.querySelector('.post-title a')?.text.trim() ??
           article.querySelector('h2.entry-title a')?.text.trim() ??
+          article.querySelector('h2 a')?.text.trim() ??
+          article.querySelector('h3 a')?.text.trim() ??
           linkElem.attributes['title']?.trim() ??
           '';
       if (rawTitle.isEmpty) {
@@ -319,11 +302,14 @@ class VegaMoviesService {
           imgElem?.attributes['src'] ??
           '';
       if (poster.isNotEmpty && !poster.startsWith('http')) {
-        poster = '$currentBaseUrl$poster';
+        if (poster.startsWith('//')) {
+          poster = 'https:$poster';
+        } else if (poster.startsWith('/')) {
+          poster = '$currentBaseUrl$poster';
+        } else {
+          poster = '$currentBaseUrl/$poster';
+        }
       }
-
-      // Always guarantee poster is playable/renderable through proxy
-      final proxiedPoster = getDisplayPosterUrl(poster);
 
       // Date
       final dateText = article.querySelector('.date-time span')?.text.trim() ??
@@ -337,7 +323,7 @@ class VegaMoviesService {
         id: 'vm_$postId',
         title: title,
         url: movieUrl,
-        posterUrl: proxiedPoster,
+        posterUrl: poster,
         date: dateText,
         category: defaultCategory,
       ));
@@ -348,12 +334,10 @@ class VegaMoviesService {
 
   // ── 4. MOVIE & SERIES DETAIL & RESOLUTION ─────────────────────────────────
 
-  /// Fetches rich movie detail page: synopsis, IMDb score, screenshots, download/streaming links,
-  /// and automatically resolves episodes if it's a TV series.
+  /// Fetches rich movie detail page: synopsis, IMDb score, screenshots, and download/streaming links per quality
   Future<VegaMovieDetail?> fetchMovieDetail(VegaMovieItem movie) async {
     try {
-      // 1. Fetch Page HTML
-      String htmlBody = await _fetchHtml(movie.url, timeoutSec: 6);
+      String htmlBody = await _fetchHtml(movie.url, timeoutSec: 8);
 
       if (htmlBody.isEmpty) {
         final uri = Uri.parse(movie.url);
@@ -435,13 +419,14 @@ class VegaMoviesService {
 
       // 6. Synopsis / Plot
       String synopsis = '';
-      final synopsisHeader = document.querySelector(
-        'h3:has(span:contains("SYNOPSIS")), h3:has(span:contains("Plot")), p:has(strong:contains("Plot"))',
-      );
-      if (synopsisHeader != null) {
-        final nextP = synopsisHeader.nextElementSibling;
-        if (nextP != null && (nextP.localName == 'p' || nextP.localName == 'div')) {
-          synopsis = nextP.text.trim();
+      for (final el in document.querySelectorAll('h3, h4, p, strong, span')) {
+        final t = el.text.toLowerCase();
+        if (t.contains('synopsis') || t.contains('plot') || t.contains('storyline')) {
+          final nextElem = el.parent?.nextElementSibling ?? el.nextElementSibling;
+          if (nextElem != null && nextElem.text.trim().length > 20) {
+            synopsis = nextElem.text.trim();
+            break;
+          }
         }
       }
       if (synopsis.isEmpty) {
@@ -454,7 +439,6 @@ class VegaMoviesService {
         }
       }
       if (synopsis.isEmpty) {
-        // Fallback: look for first descriptive paragraph in entryContent
         final paragraphs = entryContent?.querySelectorAll('p') ?? [];
         for (final p in paragraphs) {
           final pText = p.text.trim();
@@ -470,9 +454,7 @@ class VegaMoviesService {
 
       // 7. Screenshots
       final List<String> screenshots = [];
-      final ssImgs = document.querySelectorAll(
-        '.container img, .entry-content img, img[src*="screenshot"], img[data-src*="screenshot"]',
-      );
+      final ssImgs = entryContent?.querySelectorAll('img') ?? document.querySelectorAll('img');
       for (final img in ssImgs) {
         var src = img.attributes['data-src'] ?? img.attributes['src'] ?? '';
         if (src.isNotEmpty &&
@@ -481,14 +463,14 @@ class VegaMoviesService {
             !src.contains('covers') &&
             !src.contains('banner')) {
           if (!src.startsWith('http')) src = '$_activeBaseUrl$src';
-          final proxiedSrc = getDisplayPosterUrl(src);
-          if (!screenshots.contains(proxiedSrc)) {
-            screenshots.add(proxiedSrc);
+          final displaySrc = getDisplayPosterUrl(src);
+          if (!screenshots.contains(displaySrc)) {
+            screenshots.add(displaySrc);
           }
         }
       }
 
-      // 8. Download / External Mirror Buttons per Quality
+      // 8. Quality Download Links parsing from vegamoviess.actor
       final List<VegaMovieQualityLink> qualityLinks = [];
       final Set<String> seenUrls = {};
 
@@ -503,49 +485,41 @@ class VegaMoviesService {
           continue;
         }
 
-        // Match cloud download domains & download text
         final hrefLower = href.toLowerCase();
         final rawBtnText = a.text.trim();
         final btnLower = rawBtnText.toLowerCase();
 
         final isDownloadTarget = hrefLower.contains('nexdrive') ||
-            hrefLower.contains('hubcloud') ||
             hrefLower.contains('fast-dl') ||
             hrefLower.contains('vgmlinks') ||
+            hrefLower.contains('hubcloud') ||
             hrefLower.contains('drive') ||
-            hrefLower.contains('v-cloud') ||
-            hrefLower.contains('gofile') ||
-            hrefLower.contains('download') ||
-            btnLower.contains('download') ||
-            btnLower.contains('episode') ||
-            btnLower.contains('720p') ||
-            btnLower.contains('1080p') ||
-            btnLower.contains('480p') ||
-            btnLower.contains('4k');
+            btnLower.contains('click here to download') ||
+            btnLower.contains('download [') ||
+            btnLower.contains('download');
 
         if (!isDownloadTarget || seenUrls.contains(href)) continue;
         seenUrls.add(href);
 
-        // Gather context from preceding headings / paragraphs
         final contextText = _getPrecedingContextText(a);
         final combined = '$contextText $rawBtnText'.toLowerCase();
 
-        var quality = 'HD';
+        var quality = '720p HD';
         if (combined.contains('4k') || combined.contains('2160p')) {
           quality = '4K UHD';
         } else if (combined.contains('1080p')) {
           quality = combined.contains('x265') || combined.contains('hevc')
-              ? '1080p HEVC'
-              : '1080p FHD';
+              ? '1080p x265 (HEVC)'
+              : '1080p x264 (FHD)';
         } else if (combined.contains('720p')) {
           quality = combined.contains('x265') || combined.contains('hevc')
-              ? '720p HEVC'
-              : '720p HD';
+              ? '720p x265 (HEVC)'
+              : '720p x264 (HD)';
         } else if (combined.contains('480p')) {
           quality = '480p SD';
         }
 
-        // Extract Size
+        // Extract Size e.g. [321MB], [2.97GB]
         var size = '';
         final sizeMatch = RegExp(
           r'[\[\(]([0-9.]+\s*[MG]B)[\]\)]',
@@ -567,34 +541,23 @@ class VegaMoviesService {
         ));
       }
 
-      // 9. TV SERIES EPISODES RESOLUTION
+      // 9. TV Series Episodes Extraction
       List<VegaSeason> seasons = [];
       final bool isSeriesCandidate = movie.category.toLowerCase().contains('series') ||
           movie.category.toLowerCase().contains('tv') ||
           movie.title.toLowerCase().contains('season') ||
-          qualityLinks.any((q) => q.downloadUrl.contains('nexdrive'));
+          movie.title.toLowerCase().contains('episode') ||
+          movie.title.toLowerCase().contains('ep-') ||
+          movie.title.toLowerCase().contains('ep ');
 
       if (isSeriesCandidate && qualityLinks.isNotEmpty) {
         seasons = await _extractSeriesEpisodes(qualityLinks);
       }
 
-      // 10. GO SERVER STREAM RESOLUTION (Fast Direct Playable Extraction)
-      String? directStreamUrl;
-      Map<String, String>? streamQualities;
-      Map<String, String>? streamHeaders;
-
-      try {
-        final goResult = await BackendExtractorService.extract(movie.url);
-        if (goResult.success && goResult.hasDirectStream) {
-          directStreamUrl = goResult.extractedMp4Url;
-          streamQualities = goResult.qualities;
-          streamHeaders = goResult.headers;
-          if (seasons.isEmpty && goResult.hasSeasons) {
-            seasons = goResult.seasons!;
-          }
-        }
-      } catch (e) {
-        debugPrint("Go server extraction note: $e");
+      // Map qualities map for instant player quality selector
+      final Map<String, String> qualitiesMap = {};
+      for (final q in qualityLinks) {
+        qualitiesMap[q.quality] = q.downloadUrl;
       }
 
       return VegaMovieDetail(
@@ -607,9 +570,8 @@ class VegaMoviesService {
         genres: genres,
         screenshots: screenshots,
         qualityLinks: qualityLinks,
-        directStreamUrl: directStreamUrl,
-        streamQualities: streamQualities,
-        streamHeaders: streamHeaders ?? {'Referer': '$_activeBaseUrl/'},
+        streamQualities: qualitiesMap.isNotEmpty ? qualitiesMap : null,
+        streamHeaders: {'Referer': 'https://vegamoviess.actor/'},
         seasons: seasons,
       );
     } catch (e) {
@@ -624,14 +586,13 @@ class VegaMoviesService {
   ) async {
     final List<VegaSeason> seasons = [];
 
-    // Find best Nexdrive or Cloud link to inspect
     final candidate = qualityLinks.firstWhere(
       (q) => q.downloadUrl.contains('nexdrive'),
       orElse: () => qualityLinks.first,
     );
 
     try {
-      final nexHtml = await _fetchHtml(candidate.downloadUrl, timeoutSec: 6);
+      final nexHtml = await _fetchHtml(candidate.downloadUrl, timeoutSec: 8);
       if (nexHtml.isEmpty) return seasons;
 
       final document = html_parser.parse(nexHtml);
@@ -649,10 +610,9 @@ class VegaMoviesService {
             href.contains('vgmlinks') ||
             href.contains('hubcloud') ||
             text.toLowerCase().contains('instant') ||
-            text.toLowerCase().contains('resumable')) {
-          // Extract episode title & number
+            text.toLowerCase().contains('g-direct')) {
           String epNum = '$epCounter';
-          final numMatch = RegExp(r'(?:EP|Episode)\s*[-_]?\s*(\d+)', caseSensitive: false).firstMatch(text);
+          final numMatch = RegExp(r'(?:EP|Episode)s?[\s:-]*(\d+)', caseSensitive: false).firstMatch(text);
           if (numMatch != null) {
             epNum = numMatch.group(1)!;
           }
@@ -684,13 +644,12 @@ class VegaMoviesService {
         ));
       }
     } catch (e) {
-      debugPrint("Series episodes extraction note: $e");
+      debugPrint("VegaMovies series episodes extraction note: $e");
     }
 
     return seasons;
   }
 
-  /// Climbs back up preceding elements to find headings (h3, h4, h5, p, strong)
   String _getPrecedingContextText(dynamic element) {
     try {
       dynamic current = element;
@@ -708,28 +667,195 @@ class VegaMoviesService {
     return '';
   }
 
-  /// Resolves an individual episode playable URL or token to direct playable stream
-  Future<String?> resolveEpisodeStream(VegaEpisode episode) async {
-    try {
-      if (episode.playableUrl.isNotEmpty && episode.playableUrl.startsWith('http')) {
-        // 1. Try Go backend extraction
-        try {
-          final res = await BackendExtractorService.extract(episode.playableUrl);
-          if (res.success && res.hasDirectStream) {
-            return res.extractedMp4Url;
-          }
-        } catch (_) {}
+  // ── 5. FAST-DL 10GBPS STREAM RESOLVER (SAME LIKE HDHUB4U) ───────────────────
 
-        // 2. Return URL directly
-        return episode.playableUrl;
+  /// Resolves any VegaMovies / Nexdrive / Fast-DL link directly into a high-speed Google User Content video stream
+  Future<String?> resolvePlayableStreamUrl(
+    String rawUrl, {
+    String? title,
+    List<String> serverUrls = const [],
+  }) async {
+    final allUrls = <String>{};
+    if (rawUrl.trim().isNotEmpty) allUrls.add(rawUrl.trim());
+    for (final u in serverUrls) {
+      if (u.trim().isNotEmpty) allUrls.add(u.trim());
+    }
+
+    if (allUrls.isEmpty) return null;
+
+    // 1. Direct media check
+    for (final u in allUrls) {
+      if (u.endsWith('.mp4') ||
+          u.endsWith('.mkv') ||
+          u.endsWith('.m3u8') ||
+          u.contains('video-downloads.googleusercontent.com') ||
+          u.contains('.r2.cloudflarestorage.com')) {
+        return u;
+      }
+    }
+
+    // 2. Try each candidate URL
+    for (final candidate in allUrls) {
+      debugPrint("VegaMovies: Resolving candidate URL: $candidate");
+      final resolved = await _resolveSingleUrl(candidate);
+      if (resolved != null && resolved.isNotEmpty) {
+        debugPrint("VegaMovies: Successfully resolved playable stream: $resolved");
+        return resolved;
+      }
+    }
+
+    // 3. Fallback to Go backend extractor
+    for (final fallbackCandidate in allUrls) {
+      try {
+        final goEngineUrl =
+            "${AppConstants.goBackendUrl}/api/extract?url=${Uri.encodeComponent(fallbackCandidate)}";
+        final res = await http.get(Uri.parse(goEngineUrl)).timeout(const Duration(seconds: 8));
+        if (res.statusCode == 200) {
+          final data = jsonDecode(res.body);
+          if (data is Map && data['success'] == true) {
+            final directUrl = data['playable_url'] ??
+                (data['data'] != null ? (data['data']['extracted_mp4_url'] ?? data['data']['original_url']) : null);
+            if (directUrl != null &&
+                directUrl.toString().startsWith('http') &&
+                !directUrl.toString().contains('.html')) {
+              return directUrl.toString();
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    return null;
+  }
+
+  /// Resolve a single URL (fast-dl -> nexdrive -> hubcloud -> post)
+  Future<String?> _resolveSingleUrl(String url) async {
+    String currentUrl = url.trim();
+
+    // Direct check
+    if (currentUrl.contains('video-downloads.googleusercontent.com') ||
+        currentUrl.endsWith('.mp4') ||
+        currentUrl.endsWith('.mkv') ||
+        currentUrl.endsWith('.m3u8')) {
+      return currentUrl;
+    }
+
+    // A. If fast-dl.one URL (e.g. https://fast-dl.one/dl/29af8f)
+    if (currentUrl.contains('fast-dl.')) {
+      final direct = await _resolveFastDlStream(currentUrl);
+      if (direct != null && direct.isNotEmpty) return direct;
+    }
+
+    // B. If nexdrive URL (e.g. https://nexdrive.you/genxfm... or nexdrive.bet)
+    if (currentUrl.contains('nexdrive.')) {
+      final fastDlUrl = await _extractFastDlFromNexdrive(currentUrl);
+      if (fastDlUrl != null && fastDlUrl.isNotEmpty) {
+        final direct = await _resolveFastDlStream(fastDlUrl);
+        if (direct != null && direct.isNotEmpty) return direct;
+      }
+    }
+
+    // C. If HubCloud / HubDrive, delegate to HdMoviesService resolver
+    if (currentUrl.contains('hubcloud') || currentUrl.contains('hubdrive') || currentUrl.contains('gamerxyt')) {
+      final resolved = await HdMoviesService.instance.resolvePlayableStreamUrl(currentUrl, title: 'VegaMovies Stream');
+      if (resolved != null && resolved.isNotEmpty) return resolved;
+    }
+
+    // D. If movie post URL (e.g. https://vegamoviess.actor/60216-...)
+    if (currentUrl.contains('vegamoviess.') || currentUrl.contains('vegamovies.')) {
+      final nexUrl = await _extractFirstNexdriveFromPost(currentUrl);
+      if (nexUrl != null && nexUrl.isNotEmpty) {
+        return await _resolveSingleUrl(nexUrl);
+      }
+    }
+
+    return null;
+  }
+
+  /// Extracts the direct video stream from fast-dl.one via prepare API
+  Future<String?> _resolveFastDlStream(String fastDlUrl) async {
+    try {
+      final res = await http.get(Uri.parse(fastDlUrl), headers: {
+        ...requestHeaders,
+        'Referer': 'https://nexdrive.you/',
+      }).timeout(const Duration(seconds: 10));
+
+      if (res.statusCode != 200 || res.body.isEmpty) return null;
+
+      final dlMatch = RegExp(r"""href=["'](dl\.php\?[^"']+)["']""").firstMatch(res.body);
+      if (dlMatch == null) return null;
+
+      final rawDl = dlMatch.group(1)!.replaceAll('&amp;', '&');
+      final hash = _randomHex(12);
+      final cfs = _randomHex(8);
+
+      final prepareUrl = 'https://fast-dl.one/dl/$rawDl&prepare=1&hash=$hash&cfs=$cfs';
+
+      final jsonRes = await http.get(Uri.parse(prepareUrl), headers: {
+        'User-Agent': requestHeaders['User-Agent']!,
+        'Accept': 'application/json',
+        'Referer': fastDlUrl,
+        'X-Requested-With': 'XMLHttpRequest',
+      }).timeout(const Duration(seconds: 12));
+
+      if (jsonRes.statusCode == 200 && jsonRes.body.isNotEmpty) {
+        final data = jsonDecode(jsonRes.body);
+        if (data is Map && data['ok'] == true && data['url'] != null) {
+          final directUrl = data['url'].toString();
+          if (directUrl.startsWith('http')) {
+            debugPrint("VegaMovies: Resolved fast-dl stream: $directUrl");
+            return directUrl;
+          }
+        }
       }
     } catch (e) {
-      debugPrint("resolveEpisodeStream error: $e");
+      debugPrint("VegaMovies _resolveFastDlStream error: $e");
     }
     return null;
   }
 
-  // ── 5. SAVE MOVIE TO CLOUDFLARE DATABASE ──────────────────────────────────
+  /// Extracts fast-dl URL from nexdrive page
+  Future<String?> _extractFastDlFromNexdrive(String nexdriveUrl) async {
+    try {
+      final res = await http.get(Uri.parse(nexdriveUrl), headers: {
+        ...requestHeaders,
+        'Referer': 'https://vegamoviess.actor/',
+      }).timeout(const Duration(seconds: 10));
+
+      if (res.statusCode != 200 || res.body.isEmpty) return null;
+
+      final fastDlMatch = RegExp(r"""https?://(?:www\.)?fast-dl\.[a-zA-Z0-9.-]+/dl/[a-zA-Z0-9_-]+""").firstMatch(res.body);
+      if (fastDlMatch != null) {
+        return fastDlMatch.group(0)!;
+      }
+    } catch (e) {
+      debugPrint("VegaMovies _extractFastDlFromNexdrive error: $e");
+    }
+    return null;
+  }
+
+  /// Extracts the first nexdrive quality link from a post page
+  Future<String?> _extractFirstNexdriveFromPost(String postUrl) async {
+    try {
+      final res = await http.get(Uri.parse(postUrl), headers: requestHeaders).timeout(const Duration(seconds: 8));
+      if (res.statusCode != 200 || res.body.isEmpty) return null;
+
+      final nexMatch = RegExp(r"""https?://nexdrive\.[a-zA-Z0-9.-]+/[a-zA-Z0-9_-]+/?(?:[^"'\s]*)""").firstMatch(res.body);
+      if (nexMatch != null) {
+        return nexMatch.group(0)!;
+      }
+    } catch (e) {
+      debugPrint("VegaMovies _extractFirstNexdriveFromPost error: $e");
+    }
+    return null;
+  }
+
+  String _randomHex(int bytes) {
+    final rand = Random.secure();
+    return List.generate(bytes, (_) => rand.nextInt(256).toRadixString(16).padLeft(2, '0')).join('');
+  }
+
+  // ── 6. SAVE MOVIE TO CLOUDFLARE DATABASE ──────────────────────────────────
 
   Future<bool> saveMovieToDatabase(
     BuildContext context,

@@ -31,29 +31,19 @@ class ChatHeaderStatusTicker extends StatefulWidget {
 class _ChatHeaderStatusTickerState extends State<ChatHeaderStatusTicker>
     with TickerProviderStateMixin {
   late final AnimationController _moveController;
-  late final Animation<double> _slideAnimation;
-
   late final AnimationController _pulseController;
   late final Animation<double> _pulseScaleAnim;
   late final Animation<double> _pulseOpacityAnim;
-
   late final AnimationController _typingWaveController;
 
   @override
   void initState() {
     super.initState();
 
-    // 🌊 1. Smooth, gentle back-and-forth horizontal oscillation (Right <-> Left)
+    // 🌊 1. Horizontal scroll controller (only active when content overflows header width)
     _moveController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 3400),
-    )..repeat(reverse: true);
-
-    _slideAnimation = Tween<double>(begin: -8.0, end: 10.0).animate(
-      CurvedAnimation(
-        parent: _moveController,
-        curve: Curves.easeInOutSine,
-      ),
+      duration: const Duration(milliseconds: 6000),
     );
 
     // 💚 2. Live Online Pulsing Dot Animation (Heartbeat / Radar glow)
@@ -85,11 +75,116 @@ class _ChatHeaderStatusTickerState extends State<ChatHeaderStatusTicker>
     super.dispose();
   }
 
+  /// Measures exact intrinsic width of status content to know if it overflows available space
+  double _calculateContentWidth(BuildContext context) {
+    final textScaler = MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling;
+    final textDirection = Directionality.maybeOf(context) ?? TextDirection.ltr;
+
+    if (widget.isTyping) {
+      final tp = TextPainter(
+        text: const TextSpan(
+          text: "typing...",
+          style: TextStyle(
+            fontSize: 12.2,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.1,
+          ),
+        ),
+        textDirection: textDirection,
+        textScaler: textScaler,
+        maxLines: 1,
+      )..layout();
+      // 3 dots (~18px with margins) + 5px gap + text width
+      return 18.0 + 5.0 + tp.width;
+    }
+
+    if (widget.isOnline) {
+      final tp = TextPainter(
+        text: const TextSpan(
+          text: "Online",
+          style: TextStyle(
+            fontSize: 12.2,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.1,
+          ),
+        ),
+        textDirection: textDirection,
+        textScaler: textScaler,
+        maxLines: 1,
+      )..layout();
+      // 14px dot container + 4px gap + text width
+      return 14.0 + 4.0 + tp.width;
+    }
+
+    final lastSeen = widget.formattedLastSeen.trim();
+    if (lastSeen.isEmpty) return 0.0;
+
+    final tp = TextPainter(
+      text: TextSpan(
+        text: lastSeen,
+        style: const TextStyle(
+          fontSize: 12.0,
+          fontWeight: FontWeight.w400,
+          letterSpacing: -0.1,
+        ),
+      ),
+      textDirection: textDirection,
+      textScaler: textScaler,
+      maxLines: 1,
+    )..layout();
+    // 11.5px clock icon + 4px gap + text width
+    return 11.5 + 4.0 + tp.width;
+  }
+
+  /// Calculates smooth marquee offset: pause at start -> slide to end -> pause at end -> slide back
+  double _calculateScrollOffset(double t, double maxScroll) {
+    // 1. Pause at the beginning (0% - 22%) so start is clearly readable
+    if (t < 0.22) {
+      return 0.0;
+    }
+    // 2. Smoothly scroll to the end (22% - 50%)
+    if (t < 0.50) {
+      final p = (t - 0.22) / 0.28;
+      final curved = Curves.easeInOutCubic.transform(p);
+      return -maxScroll * curved;
+    }
+    // 3. Pause at the end (50% - 72%) so timestamp/date is clearly readable
+    if (t < 0.72) {
+      return -maxScroll;
+    }
+    // 4. Smoothly scroll back to the beginning (72% - 100%)
+    final p = (t - 0.72) / 0.28;
+    final curved = Curves.easeInOutCubic.transform(p);
+    return -maxScroll * (1.0 - curved);
+  }
+
+  /// Synchronizes animation controller based on whether the text overflows available space
+  void _syncMoveAnimation(bool shouldMove, double overflow) {
+    if (!mounted) return;
+
+    if (shouldMove) {
+      final neededDuration = Duration(
+        milliseconds: (4800 + (overflow * 20)).clamp(5000, 9000).toInt(),
+      );
+      if (_moveController.duration != neededDuration) {
+        _moveController.duration = neededDuration;
+      }
+      if (!_moveController.isAnimating) {
+        _moveController.repeat();
+      }
+    } else {
+      if (_moveController.isAnimating) {
+        _moveController.stop();
+        _moveController.reset();
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final availableWidth = constraints.maxWidth > 0
+        final availableWidth = constraints.maxWidth.isFinite && constraints.maxWidth > 0
             ? constraints.maxWidth
             : 220.0;
 
@@ -102,44 +197,97 @@ class _ChatHeaderStatusTickerState extends State<ChatHeaderStatusTicker>
           content = _buildLastSeenContent();
         }
 
+        final contentWidth = _calculateContentWidth(context);
+        final overflow = contentWidth - availableWidth;
+        final shouldMove = overflow > 1.0;
+
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          _syncMoveAnimation(shouldMove, overflow);
+        });
+
+        // 🌟 If content fits within available width, keep it strictly in its place (no movement)
+        if (!shouldMove) {
+          return SizedBox(
+            width: availableWidth,
+            height: 18,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 260),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, anim) => FadeTransition(
+                  opacity: anim,
+                  child: child,
+                ),
+                child: content,
+              ),
+            ),
+          );
+        }
+
+        // 🌊 If content overflows (not fully visible), smoothly oscillate left & right so user can read everything
+        final maxScroll = overflow + 6.0;
+
         return SizedBox(
           width: availableWidth,
           height: 18,
           child: ClipRect(
-            child: ShaderMask(
-              shaderCallback: (Rect bounds) {
-                return const LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                  colors: [
-                    Colors.transparent,
-                    Colors.black,
-                    Colors.black,
-                    Colors.transparent,
-                  ],
-                  stops: [0.0, 0.03, 0.95, 1.0],
-                ).createShader(bounds);
-              },
-              blendMode: BlendMode.dstIn,
-              child: AnimatedBuilder(
-                animation: _slideAnimation,
-                builder: (context, child) {
-                  return Transform.translate(
-                    offset: Offset(_slideAnimation.value, 0),
-                    child: child,
-                  );
-                },
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 260),
-                  switchInCurve: Curves.easeOutCubic,
-                  switchOutCurve: Curves.easeInCubic,
-                  transitionBuilder: (child, anim) => FadeTransition(
-                    opacity: anim,
-                    child: child,
+            child: AnimatedBuilder(
+              animation: _moveController,
+              builder: (context, _) {
+                final currentOffset = _calculateScrollOffset(
+                  _moveController.value,
+                  maxScroll,
+                );
+
+                final fadeLeft = currentOffset < -2.0;
+                final fadeRight = currentOffset > (-maxScroll + 2.0);
+
+                Widget translatedChild = Transform.translate(
+                  offset: Offset(currentOffset, 0),
+                  child: OverflowBox(
+                    minWidth: 0.0,
+                    maxWidth: double.infinity,
+                    minHeight: 0.0,
+                    maxHeight: 18.0,
+                    alignment: Alignment.centerLeft,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 260),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      transitionBuilder: (child, anim) => FadeTransition(
+                        opacity: anim,
+                        child: child,
+                      ),
+                      child: content,
+                    ),
                   ),
-                  child: content,
-                ),
-              ),
+                );
+
+                if (!fadeLeft && !fadeRight) {
+                  return translatedChild;
+                }
+
+                return ShaderMask(
+                  shaderCallback: (Rect bounds) {
+                    return LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [
+                        fadeLeft ? Colors.transparent : Colors.black,
+                        Colors.black,
+                        Colors.black,
+                        fadeRight ? Colors.transparent : Colors.black,
+                      ],
+                      stops: const [0.0, 0.05, 0.95, 1.0],
+                    ).createShader(bounds);
+                  },
+                  blendMode: BlendMode.dstIn,
+                  child: translatedChild,
+                );
+              },
             ),
           ),
         );
@@ -274,18 +422,17 @@ class _ChatHeaderStatusTickerState extends State<ChatHeaderStatusTicker>
           color: widget.textSecondaryColor.withValues(alpha: 0.75),
         ),
         const SizedBox(width: 4),
-        Flexible(
-          child: Text(
-            widget.formattedLastSeen,
-            style: TextStyle(
-              color: widget.textSecondaryColor,
-              fontSize: 12.0,
-              fontWeight: FontWeight.w400,
-              letterSpacing: -0.1,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.visible,
+        Text(
+          widget.formattedLastSeen,
+          style: TextStyle(
+            color: widget.textSecondaryColor,
+            fontSize: 12.0,
+            fontWeight: FontWeight.w400,
+            letterSpacing: -0.1,
           ),
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.visible,
         ),
       ],
     );

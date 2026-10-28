@@ -24,6 +24,10 @@ import '../views/plugins/gaiaflix/gaiaflix_detail_screen.dart';
 import '../views/plugins/vegamovies/vegamovies_detail_screen.dart';
 import '../views/plugins/hotpic/hotpic_album_detail_screen.dart';
 import '../views/plugins/kamababa/kamababa_detail_screen.dart';
+import '../models/desi49_model.dart';
+import '../views/plugins/desi49/desi49_detail_screen.dart';
+import '../models/auntymaza_model.dart';
+import '../views/plugins/auntymaza/auntymaza_detail_screen.dart';
 import '../views/study/batch_detail_screen.dart';
 import '../views/study/study_home_screen.dart';
 import '../models/framextv_model.dart';
@@ -67,6 +71,8 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
     if (pId.contains('gaiaflix')) return Icons.video_library_rounded;
     if (pId.contains('hotpic')) return Icons.photo_library_rounded;
     if (pId.contains('kamababa')) return Icons.play_circle_fill_rounded;
+    if (pId.contains('desi49')) return Icons.bolt_rounded;
+    if (pId.contains('auntymaza')) return Icons.whatshot_rounded;
     if (pId.contains('pwstudy') || pId.contains('study')) {
       return Icons.school_rounded;
     }
@@ -84,6 +90,8 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
     if (pId.contains('gaiaflix')) return 'GaiaFlix';
     if (pId.contains('hotpic')) return 'HotPic';
     if (pId.contains('kamababa')) return 'KamaBaba';
+    if (pId.contains('desi49')) return 'Desi49';
+    if (pId.contains('auntymaza')) return 'AuntyMaza';
     if (pId.contains('pwstudy')) return 'PW Study';
     if (pId.contains('archive')) return 'Archive.org';
     if (pId.contains('dailymotion')) return 'Dailymotion';
@@ -216,6 +224,42 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
       AppRouter.push(
         context,
         KamaBabaDetailScreen(video: kbVideo),
+      );
+      return;
+    }
+
+    // Desi49 -> Detail Screen or Play
+    if (pId.contains('desi49')) {
+      final d49Video = Desi49VideoItem(
+        id: item.id.replaceFirst('desi49_', ''),
+        title: item.title,
+        url: item.originalUrl,
+        posterUrl: item.thumbnailUrl,
+        duration: item.duration,
+        directStreamUrl: item.streamUrl ?? '',
+        categories: item.category.isNotEmpty ? [item.category] : const [],
+      );
+      AppRouter.push(
+        context,
+        Desi49DetailScreen(video: d49Video),
+      );
+      return;
+    }
+
+    // 5b. AuntyMaza -> Open AuntyMazaDetailScreen
+    if (pId.contains('auntymaza')) {
+      final amVideo = AuntyMazaVideoItem(
+        id: item.id.replaceFirst('auntymaza_', ''),
+        title: item.title,
+        url: item.originalUrl,
+        posterUrl: item.thumbnailUrl,
+        duration: item.duration,
+        directStreamUrl: item.streamUrl ?? '',
+        categories: item.category.isNotEmpty ? [item.category] : const [],
+      );
+      AppRouter.push(
+        context,
+        AuntyMazaDetailScreen(video: amVideo),
       );
       return;
     }
@@ -572,6 +616,7 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
   Widget _buildTopBadges(Color accent) {
     final bool is18Plus = item.pluginId.toLowerCase().contains('hotpic') ||
         item.pluginId.toLowerCase().contains('kamababa') ||
+        item.pluginId.toLowerCase().contains('desi49') ||
         item.category.toLowerCase().contains('18+') ||
         item.category.toLowerCase().contains('adult');
 

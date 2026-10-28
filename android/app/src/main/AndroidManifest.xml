@@ -78,6 +78,16 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
+                <!-- Custom Domain: cnevoz.surify.online -->
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/s" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/v" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/w" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/r" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/watch" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/play" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/share" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/room" />
+                <!-- Legacy Cloudflare Workers Domain (for existing shared links) -->
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/s" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/v" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/w" />

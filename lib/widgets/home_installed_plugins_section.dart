@@ -15,6 +15,8 @@ import '../views/plugins/framextv/framextv_explorer_screen.dart';
 import '../views/plugins/gaiaflix/gaiaflix_explorer_screen.dart';
 import '../views/plugins/hotpic/hotpic_explorer_screen.dart';
 import '../views/plugins/kamababa/kamababa_explorer_screen.dart';
+import '../views/plugins/desi49/desi49_explorer_screen.dart';
+import '../views/plugins/auntymaza/auntymaza_explorer_screen.dart';
 import '../views/plugins/plugin_catalog_screen.dart';
 import '../views/plugins/plugins_screen.dart';
 import '../views/plugins/vegamovies/vegamovies_explorer_screen.dart';
@@ -396,6 +398,10 @@ class HomeInstalledPluginsSection extends StatelessWidget {
       destination = const HotPicExplorerScreen();
     } else if (plugin.isKamaBaba) {
       destination = const KamaBabaExplorerScreen();
+    } else if (plugin.isDesi49) {
+      destination = const Desi49ExplorerScreen();
+    } else if (plugin.isAuntyMaza) {
+      destination = const AuntyMazaExplorerScreen();
     } else if (plugin.isPWStudy) {
       destination = const StudyHomeScreen();
     } else if (plugin.isIptv) {
@@ -754,6 +760,28 @@ class _InstalledPluginCard extends StatelessWidget {
         iconData: Icons.play_circle_fill_rounded,
         isDefault: false,
         badgeGradient: const [Color(0xFFFF6D00), Color(0xFFFF3D00)],
+        badgeLabel: "18+",
+      );
+    } else if (plugin.isDesi49) {
+      return _PluginStyleInfo(
+        title: "Desi49",
+        category: "18+ Adult Streams",
+        subtitle: "Go Engine Player",
+        accentColor: const Color(0xFFE91E63),
+        iconData: Icons.bolt_rounded,
+        isDefault: false,
+        badgeGradient: const [Color(0xFFFF4081), Color(0xFFE91E63)],
+        badgeLabel: "18+",
+      );
+    } else if (plugin.isAuntyMaza) {
+      return _PluginStyleInfo(
+        title: "AuntyMaza",
+        category: "18+ Adult Content",
+        subtitle: "Go Engine Player",
+        accentColor: const Color(0xFFFF3565),
+        iconData: Icons.whatshot_rounded,
+        isDefault: false,
+        badgeGradient: const [Color(0xFFFF3565), Color(0xFFFF1744)],
         badgeLabel: "18+",
       );
     } else if (plugin.isPWStudy) {

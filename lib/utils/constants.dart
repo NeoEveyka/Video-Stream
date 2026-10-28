@@ -3,7 +3,7 @@ import '../providers/theme_provider.dart';
 
 class AppConstants {
   static const String appName = "CNEVOZ";
-  static const String appVersion = "1.4.0";
+  static const String appVersion = "1.4.1";
 
   // ── GitHub Public Releases & In-App Auto-Update ────────────────────────
   static const String githubOwner = "NeoEveyka";
@@ -19,7 +19,7 @@ class AppConstants {
 
   // ── Cloudflare Worker — Single Source of Truth ────────────────────────────
   static const String cfWorkerHost =
-      'https://2ndbackendterastrem.baniarohan009.workers.dev';
+      'https://cnevoz.surify.online';
 
   /// Proxy base — append encoded target URL directly after this string.
   static const String cfWorkerProxyBase = '$cfWorkerHost/proxy?url=';

@@ -588,7 +588,13 @@ class AppNotificationService {
           final senderName = data['senderName']?.toString() ??
               data['title']?.toString() ??
               'Friend';
-          final notificationId = response.id ?? getChatNotificationId(normChatId);
+          int notificationId = getChatNotificationId(normChatId);
+          if (data['notificationId'] != null) {
+            final pid = int.tryParse(data['notificationId'].toString());
+            if (pid != null && pid > 0) notificationId = pid;
+          } else if (response.id != null && response.id! > 0) {
+            notificationId = response.id!;
+          }
 
           if (normChatId.isNotEmpty) {
             final replyMsgId = "reply_${DateTime.now().millisecondsSinceEpoch}";
@@ -602,7 +608,7 @@ class AppNotificationService {
                 messageId: replyMsgId,
                 status: 'sent',
               ));
-              unawaited(_saveNotificationHistory(normChatId, history));
+              await _saveNotificationHistory(normChatId, history);
 
               // 2. Immediately re-render notification to display user's outgoing reply (100% silent, 0ms latency)
               await _showConversationNotification(
@@ -613,39 +619,37 @@ class AppNotificationService {
                 history: history,
               );
 
-              // 3. Fast Dual Dispatch (WebSocket Relay + Cloudflare D1 Serverless) & Mark as Read
-              unawaited(() async {
-                try {
-                  final success = await DirectChatService.sendQuickReplyFromNotification(
-                    connectionId: normChatId,
-                    replyText: replyText,
-                    targetUserId: senderId,
-                  );
-                  if (!success) {
-                    final updatedHistory = await _loadNotificationHistory(normChatId);
-                    final itemIdx = updatedHistory.indexWhere((i) => i.messageId == replyMsgId);
-                    if (itemIdx >= 0) {
-                      updatedHistory[itemIdx] = _NotificationHistoryItem(
-                        text: replyText,
-                        timestamp: updatedHistory[itemIdx].timestamp,
-                        isMe: true,
-                        messageId: replyMsgId,
-                        status: 'failed',
-                      );
-                      await _saveNotificationHistory(normChatId, updatedHistory);
-                      await _showConversationNotification(
-                        notificationId: notificationId,
-                        connectionId: normChatId,
-                        senderName: senderName,
-                        senderId: senderId,
-                        history: updatedHistory,
-                      );
-                    }
+              // 3. Fast Dual Dispatch (WebSocket Relay + Cloudflare D1 Serverless) - AWAITED so background isolate stays alive!
+              try {
+                final success = await DirectChatService.sendQuickReplyFromNotification(
+                  connectionId: normChatId,
+                  replyText: replyText,
+                  targetUserId: senderId,
+                );
+                if (!success) {
+                  final updatedHistory = await _loadNotificationHistory(normChatId);
+                  final itemIdx = updatedHistory.indexWhere((i) => i.messageId == replyMsgId);
+                  if (itemIdx >= 0) {
+                    updatedHistory[itemIdx] = _NotificationHistoryItem(
+                      text: replyText,
+                      timestamp: updatedHistory[itemIdx].timestamp,
+                      isMe: true,
+                      messageId: replyMsgId,
+                      status: 'failed',
+                    );
+                    await _saveNotificationHistory(normChatId, updatedHistory);
+                    await _showConversationNotification(
+                      notificationId: notificationId,
+                      connectionId: normChatId,
+                      senderName: senderName,
+                      senderId: senderId,
+                      history: updatedHistory,
+                    );
                   }
-                } catch (e) {
-                  debugPrint("Background quick reply dispatch error: $e");
                 }
-              }());
+              } catch (e) {
+                debugPrint("Background quick reply dispatch error: $e");
+              }
             } catch (e) {
               debugPrint("Quick reply dispatch error: $e");
             }
@@ -862,7 +866,9 @@ class AppNotificationService {
         onlyAlertOnce: true,
         silent: true,
         ongoing: false,
-        autoCancel: true,
+        autoCancel: false, // Prevents Android OS / OEM managers from dismissing notification on inline reply
+        showWhen: true,
+        when: history.isNotEmpty ? history.last.timestamp : DateTime.now().millisecondsSinceEpoch,
         groupKey: 'com.linkstream.chat_messages',
         icon: '@mipmap/launcher_icon',
         actions: <AndroidNotificationAction>[
@@ -896,6 +902,7 @@ class AppNotificationService {
         'senderId': senderId,
         'targetUserId': senderId,
         'senderName': displayTitle,
+        'notificationId': notificationId,
       });
 
       await _notificationsPlugin.show(
@@ -1064,6 +1071,7 @@ class AppNotificationService {
         'senderId': resolvedSenderId,
         'targetUserId': resolvedSenderId,
         'senderName': displayTitle,
+        'notificationId': notificationId,
       });
 
       await _notificationsPlugin.show(
@@ -1238,8 +1246,12 @@ class AppNotificationService {
   /// Dismiss specific chat notification when user opens the chat
   static Future<void> dismissChatNotification(String connectionId) async {
     try {
-      final int notificationId = connectionId.hashCode.abs() % 100000;
-      await _notificationsPlugin.cancel(notificationId);
+      final norm = normalizeChatId(connectionId);
+      final int notifId = getChatNotificationId(norm);
+      await _notificationsPlugin.cancel(notifId);
+      if (connectionId != norm) {
+        await _notificationsPlugin.cancel(connectionId.hashCode.abs() % 100000);
+      }
     } catch (_) {}
   }
 

@@ -13,6 +13,8 @@ import 'vegamovies/vegamovies_explorer_screen.dart';
 import 'gaiaflix/gaiaflix_explorer_screen.dart';
 import 'framextv/framextv_explorer_screen.dart';
 import 'kamababa/kamababa_explorer_screen.dart';
+import 'desi49/desi49_explorer_screen.dart';
+import 'auntymaza/auntymaza_explorer_screen.dart';
 import '../study/study_home_screen.dart';
 import '../profile/sub_screens/adult_content_settings_screen.dart';
 import '../hd_movies/hd_movies_screen.dart';
@@ -1307,6 +1309,22 @@ class _PluginsScreenState extends State<PluginsScreen>
       onTap = () {
         if (!isEnabled) prov.togglePlugin(plugin.id, true);
         Navigator.push(context, MaterialPageRoute(builder: (_) => const KamaBabaExplorerScreen()));
+      };
+    } else if (plugin.isDesi49) {
+      label = isEnabled ? "Explore Desi49" : "Turn ON & Explore";
+      icon = Icons.bolt_rounded;
+      color = const Color(0xFFE91E63);
+      onTap = () {
+        if (!isEnabled) prov.togglePlugin(plugin.id, true);
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const Desi49ExplorerScreen()));
+      };
+    } else if (plugin.isAuntyMaza) {
+      label = isEnabled ? "Explore AuntyMaza" : "Turn ON & Explore";
+      icon = Icons.whatshot_rounded;
+      color = const Color(0xFFFF3565);
+      onTap = () {
+        if (!isEnabled) prov.togglePlugin(plugin.id, true);
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const AuntyMazaExplorerScreen()));
       };
     } else if (plugin.isPWStudy) {
       label = isEnabled ? "Open Study" : "Turn ON & Open";

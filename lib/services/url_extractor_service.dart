@@ -1137,7 +1137,9 @@ class UrlExtractorService {
       String? thumb = fv['poster_url']?.toString().trim() ?? fv['image_url']?.toString().trim();
       if (thumb != null && thumb.isNotEmpty) {
         thumb = cleanUrl(thumb).replaceAll('&amp;', '&');
-        if ((thumb.contains('phncdn.com') || thumb.contains('pornhub.com')) && !thumb.contains('workers.dev')) {
+        if ((thumb.contains('phncdn.com') || thumb.contains('pornhub.com')) &&
+            !thumb.contains('workers.dev') &&
+            !thumb.contains('surify.online')) {
           thumb = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(thumb)}&referer=${Uri.encodeComponent('https://www.pornhub.com/')}';
         }
       }
@@ -1174,7 +1176,7 @@ class UrlExtractorService {
           vUrl = vUrl.replaceAll('hv-h.phncdn.com', 'ev-h.phncdn.com').replaceAll('://hv-', '://ev-');
         }
 
-        final proxiedUrl = (vUrl.contains('workers.dev'))
+        final proxiedUrl = (vUrl.contains('workers.dev') || vUrl.contains('surify.online'))
             ? vUrl
             : '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(vUrl)}&referer=${Uri.encodeComponent('https://www.pornhub.com/')}';
 
@@ -1247,7 +1249,9 @@ class UrlExtractorService {
       if (mp4.contains('hv-h.phncdn.com') || mp4.contains('://hv-')) {
         mp4 = mp4.replaceAll('hv-h.phncdn.com', 'ev-h.phncdn.com').replaceAll('://hv-', '://ev-');
       }
-      if ((mp4.contains('phncdn.com') || mp4.contains('pornhub.com')) && !mp4.contains('workers.dev')) {
+      if ((mp4.contains('phncdn.com') || mp4.contains('pornhub.com')) &&
+          !mp4.contains('workers.dev') &&
+          !mp4.contains('surify.online')) {
         mp4 = '$workerBase${Uri.encodeComponent(mp4)}&referer=${Uri.encodeComponent('https://www.pornhub.com/')}';
       }
     }
@@ -1264,7 +1268,9 @@ class UrlExtractorService {
         if (fixed.contains('hv-h.phncdn.com') || fixed.contains('://hv-')) {
           fixed = fixed.replaceAll('hv-h.phncdn.com', 'ev-h.phncdn.com').replaceAll('://hv-', '://ev-');
         }
-        if ((fixed.contains('phncdn.com') || fixed.contains('pornhub.com')) && !fixed.contains('workers.dev')) {
+        if ((fixed.contains('phncdn.com') || fixed.contains('pornhub.com')) &&
+            !fixed.contains('workers.dev') &&
+            !fixed.contains('surify.online')) {
           fixed = '$workerBase${Uri.encodeComponent(fixed)}&referer=${Uri.encodeComponent('https://www.pornhub.com/')}';
         }
         return MapEntry(k, fixed);

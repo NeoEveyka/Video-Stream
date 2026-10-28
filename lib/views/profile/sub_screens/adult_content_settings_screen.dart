@@ -208,7 +208,7 @@ class _AdultContentSettingsScreenState extends State<AdultContentSettingsScreen>
                         style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500),
                       ),
                       subtitle: Text(
-                        "Conceal adult plugins (KamaBaba, HotPic) and 18+ category in Plugins & Extensions",
+                        "Conceal adult plugins (KamaBaba, Desi49, AuntyMaza, HotPic) and 18+ category in Plugins & Extensions",
                         style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                       ),
                       onChanged: (val) async {
@@ -224,7 +224,7 @@ class _AdultContentSettingsScreenState extends State<AdultContentSettingsScreen>
             Padding(
               padding: const EdgeInsets.only(left: 16, right: 16, top: 6),
               child: Text(
-                "When adult filters are active, 18+ plugins (KamaBaba, HotPic) and mature links are concealed across Plugins, Saved Links, History, Feed, and Search.",
+                "When adult filters are active, 18+ plugins (KamaBaba, Desi49, HotPic) and mature links are concealed across Plugins, Saved Links, History, Feed, and Search.",
                 style: TextStyle(color: AppColors.textSecondary.withValues(alpha: 0.7), fontSize: 11.5),
               ),
             ),

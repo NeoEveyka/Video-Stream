@@ -654,8 +654,12 @@ class CloudflareDbService {
         final rawMap = data['statuses'] as Map<String, dynamic>? ?? {};
         final result = <String, String>{};
         rawMap.forEach((key, val) {
-          if (val is Map && val['status'] != null) {
-            result[key] = val['status'].toString();
+          if (val is Map) {
+            if (val['isDeleted'] == true || val['status'] == 'deleted') {
+              result[key] = 'deleted';
+            } else if (val['status'] != null) {
+              result[key] = val['status'].toString();
+            }
           } else if (val is String) {
             result[key] = val;
           }
@@ -666,6 +670,34 @@ class CloudflareDbService {
       debugPrint("CloudflareDbService fetchMessageStatuses error: $e");
     }
     return {};
+  }
+
+  /// Delete direct chat message for everyone in Cloudflare D1 (WhatsApp style within 48h)
+  Future<bool> deleteMessageCloud({
+    required String messageId,
+    required String chatId,
+    required String senderId,
+    String deleteType = 'everyone',
+  }) async {
+    if (messageId.isEmpty) return false;
+    final uri = Uri.parse("$_baseUrl/api/chat/delete-message");
+    try {
+      final res = await http.post(
+        uri,
+        headers: _headers,
+        body: jsonEncode({
+          'messageId': messageId,
+          'id': messageId,
+          'chatId': chatId,
+          'senderId': senderId,
+          'deleteType': deleteType,
+        }),
+      ).timeout(const Duration(seconds: 8));
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (e) {
+      debugPrint("CloudflareDbService deleteMessageCloud error: $e");
+      return false;
+    }
   }
 
   Future<void> sendCallPushNotification({

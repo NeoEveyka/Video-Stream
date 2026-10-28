@@ -128,9 +128,10 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
     final player = Player(
       configuration: const PlayerConfiguration(
         pitch: true,
-        bufferSize: 32 * 1024 * 1024,
+        bufferSize: 128 * 1024 * 1024,
       ),
     );
+
     final completer = Completer<void>();
     final videoController = VideoController(
       player,
@@ -152,7 +153,6 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
     _initialize(textureId);
 
     final String resource;
-    final Map<String, String> httpHeaders = dataSource.httpHeaders;
 
     switch (dataSource.sourceType) {
       case DataSourceType.asset:
@@ -175,6 +175,34 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
         break;
     }
 
+    final Map<String, String> httpHeaders = Map.from(dataSource.httpHeaders);
+    final lowerResource = resource.toLowerCase();
+    if (lowerResource.contains('googleusercontent.com') ||
+        lowerResource.contains('video-downloads') ||
+        lowerResource.contains('.r2.cloudflarestorage.com') ||
+        lowerResource.contains('x-amz-signature')) {
+      httpHeaders.remove('Referer');
+      httpHeaders.remove('Origin');
+      httpHeaders.remove('Cookie');
+    }
+
+    // ⚡ High-performance seeking & demuxer caching options for network video streams
+    try {
+      final dynamic plat = player.platform;
+      if (plat != null) {
+        await plat.setProperty('force-seekable', 'yes');
+        await plat.setProperty('demuxer-seekable-cache', 'yes');
+        await plat.setProperty('hr-seek', 'default');
+        await plat.setProperty('hr-seek-framedrop', 'yes');
+        await plat.setProperty('cache', 'yes');
+        await plat.setProperty('cache-secs', '300');
+        await plat.setProperty('demuxer-max-bytes', '268435456');
+        await plat.setProperty('demuxer-max-back-bytes', '134217728');
+        await plat.setProperty('demuxer-readahead-secs', '120');
+        await plat.setProperty('network-timeout', '15');
+      }
+    } catch (_) {}
+
     await player.open(
       Media(
         resource,
@@ -182,6 +210,16 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
       ),
       play: false,
     );
+
+    // Reaffirm force-seekable on loaded network media
+    try {
+      final dynamic plat = player.platform;
+      if (plat != null) {
+        await plat.setProperty('force-seekable', 'yes');
+        await plat.setProperty('hr-seek', 'default');
+        await plat.setProperty('hr-seek-framedrop', 'yes');
+      }
+    } catch (_) {}
 
     return textureId;
   }
@@ -260,7 +298,29 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
   /// Sets the video position to a [Duration] from the start.
   @override
   Future<void> seekTo(int textureId, Duration position) async {
-    return _players[textureId]?.seek(position);
+    final player = _players[textureId];
+    if (player == null) return;
+
+    try {
+      final dynamic plat = player.platform;
+      if (plat != null) {
+        // Ensure stream is force-seekable and framedrop is permitted for instantaneous jumping
+        await plat.setProperty('force-seekable', 'yes');
+        await plat.setProperty('hr-seek', 'default');
+        await plat.setProperty('hr-seek-framedrop', 'yes');
+
+        // ⚡ Fast keyframe seek allows jumping directly to the middle or skipping large amounts instantaneously
+        final seconds = (position.inMilliseconds / 1000).toStringAsFixed(4);
+        await plat.command([
+          'seek',
+          seconds,
+          'absolute+keyframes',
+        ]);
+        return;
+      }
+    } catch (_) {}
+
+    return player.seek(position);
   }
 
   /// Sets the playback speed to a [speed] value indicating the playback rate.

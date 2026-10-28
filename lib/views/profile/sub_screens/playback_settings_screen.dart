@@ -719,7 +719,7 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                       },
                       title: Text("Hide 18+ Plugins & Extensions", style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500)),
                       subtitle: Text(
-                        "Conceal adult plugins (KamaBaba, HotPic) and 18+ category in Plugins & Extensions",
+                        "Conceal adult plugins (KamaBaba, Desi49, HotPic) and 18+ category in Plugins & Extensions",
                         style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                       ),
                     ),

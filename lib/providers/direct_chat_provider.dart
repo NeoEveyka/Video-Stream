@@ -394,19 +394,23 @@ class DirectChatProvider extends ChangeNotifier {
       }
     }
 
-    // 1. Always seed Local Cached Messages from disk and merge with active memory
+    // 1. Always seed Local Cached Messages from disk and merge with active memory and journal
     final cached =
         await ChatLocalStorageService.loadLocalCachedMessages(canonicalConnId);
     final alternateCached = (connectionId != canonicalConnId)
         ? await ChatLocalStorageService.loadLocalCachedMessages(connectionId)
         : <DirectChatMessageModel>[];
+    final journal = await DirectChatService.loadJournaledQuickReplies(canonicalConnId);
 
-    if (cached.isNotEmpty || alternateCached.isNotEmpty) {
+    if (cached.isNotEmpty || alternateCached.isNotEmpty || journal.isNotEmpty) {
       final msgMap = <String, DirectChatMessageModel>{};
       for (final m in cached) {
         msgMap[m.id] = m;
       }
       for (final m in alternateCached) {
+        msgMap[m.id] = m;
+      }
+      for (final m in journal) {
         msgMap[m.id] = m;
       }
       for (final m in _activeMessages) {
@@ -422,12 +426,20 @@ class DirectChatProvider extends ChangeNotifier {
     _messagesSubscription?.cancel();
     _messagesSubscription =
         _chatService.streamMessages(canonicalConnId).listen((messages) async {
-      _activeMessages = messages;
+      final msgMap = <String, DirectChatMessageModel>{};
+      for (final m in _activeMessages) {
+        msgMap[m.id] = m;
+      }
+      for (final m in messages) {
+        msgMap[m.id] = m;
+      }
+      final merged = msgMap.values.toList()..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      _activeMessages = merged;
       notifyListeners();
 
       ChatLocalStorageService.cacheMessagesLocally(
         chatId: canonicalConnId,
-        messages: messages,
+        messages: merged,
       );
 
       _autoCacheMedia(messages, canonicalConnId);
@@ -441,9 +453,18 @@ class DirectChatProvider extends ChangeNotifier {
 
   /// Reloads active chat messages from disk and memory to keep chat view updated
   Future<void> refreshActiveMessages(String connectionId) async {
-    final msgs = await _chatService.refreshChatMessages(connectionId);
+    final canon = DirectConnectionModel.canonicalize(connectionId);
+    final msgs = await _chatService.refreshChatMessages(canon);
     if (msgs.isNotEmpty) {
-      _activeMessages = msgs;
+      final msgMap = <String, DirectChatMessageModel>{};
+      for (final m in _activeMessages) {
+        msgMap[m.id] = m;
+      }
+      for (final m in msgs) {
+        msgMap[m.id] = m;
+      }
+      final merged = msgMap.values.toList()..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      _activeMessages = merged;
       notifyListeners();
     }
   }
@@ -752,6 +773,7 @@ class DirectChatProvider extends ChangeNotifier {
       _activeMessages[idx] = _activeMessages[idx].copyWith(
         isDeleted: true,
         text: "🚫 This message was deleted",
+        mediaUrl: null,
       );
       notifyListeners();
     }

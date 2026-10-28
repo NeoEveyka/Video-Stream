@@ -381,7 +381,10 @@ class DeepLinkService {
         );
 
         try {
-          final res = await http.get(Uri.parse('$baseShareHost/api/share/$shortId')).timeout(const Duration(seconds: 4));
+          final shareHost = (uri.host.isNotEmpty && (uri.host.contains('surify.online') || uri.host.contains('workers.dev')))
+              ? 'https://${uri.host}'
+              : baseShareHost;
+          final res = await http.get(Uri.parse('$shareHost/api/share/$shortId')).timeout(const Duration(seconds: 4));
           if (res.statusCode == 200) {
             final body = jsonDecode(res.body);
             if (body is Map && body['success'] == true && body['share'] != null) {
