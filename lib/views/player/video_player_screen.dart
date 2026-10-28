@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
@@ -368,7 +368,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   bool _isFetchingHotPicRecs = false;
   bool _isPlaylistQueueExpanded = true;
 
-  bool _isFullScreenActive = false;
+  final bool _isFullScreenActive = false;
   final ValueNotifier<int> _fullScreenNotifier = ValueNotifier<int>(0);
   bool _shouldRestoreFullScreen = false;
   final FocusNode _desktopKeyboardFocusNode = FocusNode();
@@ -3438,7 +3438,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       _activeStreamHeaders = {
         'Referer': 'https://luluvido.com/',
         'Origin': 'https://luluvido.com',
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
       };
 
       var candidateStream = _currentLink.extractedMp4Url;
@@ -9446,92 +9446,114 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       ),
                       const SizedBox(height: 14),
 
-                      // 3. Channel Info Pill
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceLight,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AppColors.glassBorder),
-                        ),
-                        child: Row(
-                          children: [
-                            CircleAvatar(
-                              radius: 15,
-                              backgroundColor: AppColors.primary.withValues(alpha: 0.25),
-                              backgroundImage: _currentLink.userAvatar.isNotEmpty
-                                  ? CachedNetworkImageProvider(_currentLink.userAvatar)
-                                  : null,
-                              onBackgroundImageError: _currentLink.userAvatar.isNotEmpty ? (_, _) {} : null,
-                              child: _currentLink.userAvatar.isEmpty
-                                  ? Text(
-                                      _currentLink.userName.isNotEmpty
-                                          ? _currentLink.userName[0].toUpperCase()
-                                          : "V",
-                                      style: TextStyle(
-                                        color: AppColors.primaryLight,
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 12,
-                                      ),
-                                    )
-                                  : null,
+                      // 3. Channel / Creator Info Card (Structured Fixed-Size UI)
+                      Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () {
+                            Navigator.of(ctx).pop();
+                            _openCreatorProfile();
+                          },
+                          child: Container(
+                            constraints: const BoxConstraints(minHeight: 56),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: AppColors.surfaceLight,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: AppColors.glassBorder),
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          _currentLink.userName.isNotEmpty
-                                              ? _currentLink.userName
-                                              : "Verified Channel",
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
+                            child: Row(
+                              children: [
+                                CircleAvatar(
+                                  radius: 19,
+                                  backgroundColor: AppColors.primary.withValues(alpha: 0.2),
+                                  backgroundImage: _currentLink.userAvatar.isNotEmpty
+                                      ? CachedNetworkImageProvider(_currentLink.userAvatar)
+                                      : null,
+                                  onBackgroundImageError: _currentLink.userAvatar.isNotEmpty ? (_, _) {} : null,
+                                  child: _currentLink.userAvatar.isEmpty
+                                      ? Text(
+                                          _getEffectiveCreatorName().isNotEmpty
+                                              ? _getEffectiveCreatorName()[0].toUpperCase()
+                                              : "V",
                                           style: TextStyle(
-                                            color: AppColors.textPrimary,
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 13,
+                                            color: AppColors.primaryLight,
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 14,
                                           ),
+                                        )
+                                      : null,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              _getEffectiveCreatorName(),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: AppColors.textPrimary,
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 14,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Icon(Icons.check_circle_rounded, size: 14, color: AppColors.primaryLight),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        "${_getChannelSubtitle()} • $formattedUploadDate",
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: AppColors.textSecondary,
+                                          fontSize: 11.5,
                                         ),
                                       ),
-                                      const SizedBox(width: 4),
-                                      Icon(Icons.check_circle_rounded, size: 13, color: AppColors.primaryLight),
                                     ],
                                   ),
-                                  Text(
-                                    formattedUploadDate,
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.primary.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
+                                  ),
+                                  child: Text(
+                                    _currentLink.category.isNotEmpty ? _currentLink.category : "Public",
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      color: AppColors.textSecondary,
+                                      color: AppColors.primaryLight,
                                       fontSize: 11,
+                                      fontWeight: FontWeight.bold,
                                     ),
                                   ),
-                                ],
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: AppColors.primary.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                _currentLink.category.isNotEmpty ? _currentLink.category : "Public",
-                                style: TextStyle(
-                                  color: AppColors.primaryLight,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
                                 ),
-                              ),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 18,
+                                  color: AppColors.textMuted.withValues(alpha: 0.6),
+                                ),
+                              ],
                             ),
-                          ],
+                          ),
                         ),
                       ),
                       const SizedBox(height: 16),
-
-                      // 4. Video Description
+// 4. Video Description
                       if (_currentLink.description.trim().isNotEmpty) ...[
                         Text(
                           "About Video",
@@ -9995,7 +10017,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 const SizedBox(width: 8),
                 _buildActionButton(
                   icon: Icons.groups_rounded,
-                  label: "Party u{1F3AC}",
+                  label: "Watch Party",
                   gradient: AppColors.primaryGradient,
                   onTap: () => _openWatchParty(context),
                 ),

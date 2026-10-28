@@ -472,9 +472,7 @@ class AuntyMazaService {
           RegExp(r'''https?://[^\s"'\\]+?\.(?:m3u8|mp4)[^\s"'\\]*''', caseSensitive: false).firstMatch(embedBody);
       if (m3u8Match != null) {
         final rawStream = m3u8Match.group(0)!;
-        if (rawStream.contains('tnmr.org') || rawStream.contains('luluvido') || rawStream.contains('luluvdo')) {
-          return '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(rawStream)}&referer=${Uri.encodeComponent('https://luluvido.com/')}';
-        }
+        // Direct stream with Referer works smoothly in ExoPlayer/MediaKit without proxy overhead
         return rawStream;
       }
     } catch (e) {

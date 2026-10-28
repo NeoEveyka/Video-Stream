@@ -236,6 +236,59 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Seamlessly apply real-time profile update received from another device over WebSocket
+  Future<void> applyRemoteProfileUpdate({String? displayName, String? photoUrl}) async {
+    if (_userModel == null) return;
+    final cleanName = displayName?.trim();
+    final cleanPhoto = photoUrl?.trim();
+
+    final newName = (cleanName != null && cleanName.isNotEmpty) ? cleanName : _userModel!.displayName;
+    final newPhoto = cleanPhoto ?? _userModel!.photoUrl;
+
+    if (_userModel!.displayName == newName && _userModel!.photoUrl == newPhoto) {
+      return; // Already identical, no need to redraw or save
+    }
+
+    _userModel = _userModel!.copyWith(
+      displayName: newName,
+      photoUrl: newPhoto,
+    );
+
+    // Save updated profile to local session cache
+    await _cfAuth.updateLocalSessionUser(_userModel!);
+
+    GoRelayService.instance.updateCurrentUser(userModel);
+    notifyListeners();
+  }
+
+  /// Pull freshest profile from Cloudflare edge and propagate updates across the app
+  Future<void> refreshUserData() async {
+    if (_isGuest || _userModel == null) return;
+    try {
+      final updated = await _cfAuth.fetchUserProfile(
+        userId: _userModel!.uid,
+        email: _userModel!.email,
+      );
+      if (updated != null) {
+        final hasChanged = _userModel!.displayName != updated.displayName ||
+            _userModel!.photoUrl != updated.photoUrl;
+        if (hasChanged) {
+          _userModel = updated;
+          GoRelayService.instance.updateCurrentUser(userModel);
+          notifyListeners();
+
+          DirectChatService.onGlobalUserProfileUpdated?.call(
+            updated.uid,
+            updated.displayName,
+            updated.photoUrl,
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint("AuthProvider refreshUserData error: $e");
+    }
+  }
+
   /// Update display name and avatar
   Future<void> updateProfile({String? displayName, String? photoUrl}) async {
     final prefs = await SharedPreferences.getInstance();

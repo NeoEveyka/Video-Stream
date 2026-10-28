@@ -235,7 +235,7 @@ void main() async {
             newAvatar: newPhoto,
           );
           if (authProvider.userModel.uid == userId) {
-            authProvider.updateProfile(displayName: newName, photoUrl: newPhoto);
+            authProvider.applyRemoteProfileUpdate(displayName: newName, photoUrl: newPhoto);
             directChatProvider.updateCurrentUser(authProvider.userModel);
           }
         }
@@ -445,6 +445,11 @@ class _AppLockLifecycleWrapperState extends State<AppLockLifecycleWrapper> with 
 
       // Check background elapsed time against configured lock delay
       lockProvider.onAppResumed();
+
+      // Live-sync user profile changes from other devices upon resuming app
+      try {
+        context.read<AuthProvider>().refreshUserData();
+      } catch (_) {}
     }
   }
 

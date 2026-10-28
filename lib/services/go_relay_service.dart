@@ -371,17 +371,29 @@ class GoRelayService {
 
   /// Broadcast profile updates (Display Name / Photo URL) over WebSocket to all peers
   void broadcastProfileUpdate({required String userId, String? displayName, String? photoUrl}) {
-    final envelope = {
+    final payload = {
+      'userId': userId,
+      'displayName': displayName,
+      'photoUrl': photoUrl,
+    };
+    // 1. Universal broadcast to all chat peers / contacts
+    final broadcastEnvelope = {
       'event': 'user_profile_updated',
       'senderId': userId,
       'timestamp': DateTime.now().millisecondsSinceEpoch,
-      'payload': {
-        'userId': userId,
-        'displayName': displayName,
-        'photoUrl': photoUrl,
-      },
+      'payload': payload,
     };
-    _sendEnvelope(envelope);
+    _sendEnvelope(broadcastEnvelope);
+
+    // 2. Targeted sync to all other active devices of the SAME user (Phone <-> PC live sync)
+    final selfSyncEnvelope = {
+      'event': 'user_profile_updated',
+      'senderId': userId,
+      'targetId': userId,
+      'timestamp': DateTime.now().millisecondsSinceEpoch,
+      'payload': payload,
+    };
+    _sendEnvelope(selfSyncEnvelope);
   }
 
   /// Query presence status for a target user from Go Server

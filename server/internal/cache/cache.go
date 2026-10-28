@@ -44,7 +44,7 @@ func TTLForURL(targetURL string) time.Duration {
 	lower := strings.ToLower(targetURL)
 
 	// Rapidly expiring token sites (tokens die in 8-15m)
-	if strings.Contains(lower, "phncdn") || strings.Contains(lower, "pornhub") || strings.Contains(lower, "terabox") {
+	if strings.Contains(lower, "phncdn") || strings.Contains(lower, "pornhub") || strings.Contains(lower, "terabox") || strings.Contains(lower, "auntymaza") || strings.Contains(lower, "luluvido") || strings.Contains(lower, "tnmr.org") {
 		return 8 * time.Minute
 	}
 

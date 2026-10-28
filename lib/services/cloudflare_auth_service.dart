@@ -238,6 +238,90 @@ class CloudflareAuthService {
     }
   }
 
+  /// Update locally cached session user model without re-posting to server
+  Future<void> updateLocalSessionUser(UserModel updatedUser) async {
+    _currentUser = updatedUser;
+    await _saveSession();
+  }
+
+  /// Fetch fresh user profile from Cloudflare Edge D1 database
+  Future<UserModel?> fetchUserProfile({String? userId, String? email}) async {
+    final targetId = userId ?? _currentUser?.uid;
+    final targetEmail = email?.trim().toLowerCase() ?? _currentUser?.email.trim().toLowerCase();
+    if ((targetId == null || targetId.isEmpty) && (targetEmail == null || targetEmail.isEmpty)) {
+      return null;
+    }
+
+    // 1. Direct Edge endpoint: /api/auth/profile
+    try {
+      final queryParams = <String, String>{};
+      if (targetId != null && targetId.isNotEmpty) queryParams['userId'] = targetId;
+      if (targetEmail != null && targetEmail.isNotEmpty) queryParams['email'] = targetEmail;
+      final uri = Uri.parse("$_baseUrl/api/auth/profile").replace(queryParameters: queryParams);
+
+      final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 8));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final json = jsonDecode(res.body) as Map<String, dynamic>;
+        if (json['success'] == true && json['user'] != null) {
+          final uMap = json['user'] as Map<String, dynamic>;
+          final fetched = UserModel(
+            uid: uMap['uid'] ?? targetId ?? '',
+            email: uMap['email'] ?? targetEmail ?? '',
+            displayName: uMap['displayName'] ?? 'User',
+            photoUrl: uMap['photoUrl'] ?? '',
+            createdAt: uMap['createdAt'] != null
+                ? DateTime.tryParse(uMap['createdAt']) ?? DateTime.now()
+                : DateTime.now(),
+          );
+          if (_currentUser != null && (_currentUser!.uid == fetched.uid || _currentUser!.email.toLowerCase() == fetched.email.toLowerCase())) {
+            _currentUser = fetched;
+            await _saveSession();
+          }
+          return fetched;
+        }
+      }
+    } catch (_) {}
+
+    // 2. High-reliability fallback: /api/admin/users
+    try {
+      final fallbackUri = Uri.parse("$_baseUrl/api/admin/users");
+      final res = await http.get(fallbackUri, headers: _headers).timeout(const Duration(seconds: 8));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final json = jsonDecode(res.body) as Map<String, dynamic>;
+        final list = json['users'] as List?;
+        if (list != null) {
+          for (final item in list) {
+            final u = item as Map<String, dynamic>;
+            final id = u['id']?.toString() ?? '';
+            final em = u['email']?.toString().toLowerCase().trim() ?? '';
+            if ((targetId != null && targetId == id) ||
+                (targetEmail != null && targetEmail == em)) {
+              final fetched = UserModel(
+                uid: id,
+                email: u['email'] ?? '',
+                displayName: u['display_name'] ?? 'User',
+                photoUrl: u['photo_url'] ?? '',
+                createdAt: u['created_at'] != null
+                    ? (u['created_at'] is int
+                        ? DateTime.fromMillisecondsSinceEpoch(u['created_at'])
+                        : DateTime.tryParse(u['created_at'].toString()) ?? DateTime.now())
+                    : DateTime.now(),
+              );
+              if (_currentUser != null && (_currentUser!.uid == fetched.uid || _currentUser!.email.toLowerCase() == fetched.email.toLowerCase())) {
+                _currentUser = fetched;
+                await _saveSession();
+              }
+              return fetched;
+            }
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint("Cloudflare fetchUserProfile fallback error: $e");
+    }
+    return null;
+  }
+
   /// Sign Out
   Future<void> signOut() async {
     _currentUser = null;
