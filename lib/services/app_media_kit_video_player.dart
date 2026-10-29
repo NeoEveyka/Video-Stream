@@ -206,7 +206,7 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
         await plat.setProperty('demuxer-max-bytes', '33554432');
         await plat.setProperty('demuxer-max-back-bytes', '16777216');
         await plat.setProperty('demuxer-readahead-secs', '5');
-        await plat.setProperty('network-timeout', '10');
+        await plat.setProperty('network-timeout', '30');
       }
     } catch (_) {}
 

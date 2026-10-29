@@ -338,15 +338,22 @@ class XHamsterService {
         // Fallback to backend extractor
         final backendRes = await BackendExtractorService.extract(video.url);
         if (backendRes.success) {
+          String fbStream = backendRes.extractedMp4Url ?? '';
+          if (fbStream.contains('_TPL_.')) {
+            fbStream = backendRes.qualities?['720p'] ??
+                backendRes.qualities?['480p'] ??
+                backendRes.qualities?['1080p'] ??
+                fbStream.replaceFirst('_TPL_.', '720p.');
+          }
       final detail = XHamsterVideoDetail(
             video: video.copyWith(
-              directStreamUrl: backendRes.extractedMp4Url,
+              directStreamUrl: fbStream,
               posterUrl: backendRes.thumbnailUrl ?? video.posterUrl,
               title: backendRes.title ?? video.title,
               duration: backendRes.duration ?? video.duration,
               qualities: backendRes.qualities,
             ),
-            streamUrl: backendRes.extractedMp4Url ?? '',
+            streamUrl: fbStream,
             qualities: backendRes.qualities ?? {},
             uploader: video.uploader,
             views: video.views,
@@ -445,9 +452,23 @@ class XHamsterService {
             if (qUrl.contains('.av1.')) {
               qUrl = qUrl.replaceAll('.av1.', '.h264.');
             }
+            if (!qUrl.contains('surify.online') && !qUrl.contains('workers.dev')) {
+              qUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(qUrl)}&referer=${Uri.encodeComponent("https://xhwide.com/")}';
+            }
             qualities[q == '2160p' ? '4K UHD' : q] = qUrl;
           }
         }
+      }
+
+      if (streamUrl.contains('_TPL_.')) {
+        streamUrl = qualities['720p'] ??
+            qualities['480p'] ??
+            qualities['1080p'] ??
+            qualities['4K UHD'] ??
+            (qualities.isNotEmpty ? qualities.values.first : streamUrl.replaceFirst('_TPL_.', '720p.'));
+      }
+      if (streamUrl.isNotEmpty && !streamUrl.contains('surify.online') && !streamUrl.contains('workers.dev')) {
+        streamUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(streamUrl)}&referer=${Uri.encodeComponent("https://xhwide.com/")}';
       }
 
       // Related Videos

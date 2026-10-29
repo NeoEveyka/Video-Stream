@@ -106,6 +106,8 @@ func (e *KVSExtractor) Domains() []string {
 		"xvideos.party",
 		"indiansexstories.net",
 		"bhabhixxx.net",
+		"pimpbunny.com",
+		"pimpbunny",
 	}
 }
 

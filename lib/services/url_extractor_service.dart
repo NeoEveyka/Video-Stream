@@ -1197,6 +1197,8 @@ class UrlExtractorService {
   static bool isXHamsterUrl(String url) {
     final lower = url.toLowerCase();
     return lower.contains('xhamster') ||
+        lower.contains('xhcdn.com') ||
+        lower.contains('xhpingcdn.com') ||
         lower.contains('xhwide.com') ||
         lower.contains('xhopen.com') ||
         lower.contains('xhamster2.desi') ||
@@ -1302,9 +1304,9 @@ class UrlExtractorService {
       }
 
       // Select best playable stream (HLS or MP4)
-      String? bestStreamUrl = hlsQualities['HLS 1080p'] ??
-          hlsQualities['HLS 720p'] ??
+      String? bestStreamUrl = hlsQualities['HLS 720p'] ??
           hlsQualities['HLS 480p'] ??
+          hlsQualities['HLS 1080p'] ??
           anyHlsUrl ??
           mp4Qualities['720p'] ??
           mp4Qualities['480p'] ??
@@ -1347,10 +1349,26 @@ class UrlExtractorService {
     final workerBase = AppConstants.cfWorkerProxyBase;
     String? mp4 = res.extractedMp4Url;
     if (mp4 != null) {
-      mp4 = cleanUrl(mp4)
+      while (mp4!.contains('/api/proxy?url=') || mp4.contains('/proxy?url=')) {
+        try {
+          final uri = Uri.parse(mp4);
+          final inner = uri.queryParameters['url'];
+          if (inner != null && inner.isNotEmpty && inner != mp4) {
+            mp4 = inner.trim();
+          } else {
+            break;
+          }
+        } catch (_) {
+          break;
+        }
+      }
+      mp4 = cleanUrl(mp4!)
           .replaceAll('&amp;', '&')
           .replaceAll('&amp%3B', '&')
           .replaceAll('&amp%3b', '&');
+      if (mp4.contains('_TPL_.')) {
+        mp4 = mp4.replaceAll('_TPL_.', '720p.');
+      }
       if (mp4.contains('.av1.')) {
         mp4 = mp4.replaceAll('.av1.', '.h264.');
       }
@@ -1360,16 +1378,40 @@ class UrlExtractorService {
       if ((mp4.contains('phncdn.com') || mp4.contains('pornhub.com')) &&
           !mp4.contains('workers.dev') &&
           !mp4.contains('surify.online')) {
-        mp4 = '$workerBase${Uri.encodeComponent(mp4)}&referer=${Uri.encodeComponent('https://www.pornhub.com/')}';
+        mp4 = '$workerBase${Uri.encodeComponent(mp4)}&referer=${Uri.encodeComponent("https://www.pornhub.com/")}';
+      } else if ((mp4.contains('xhcdn.com') ||
+              mp4.contains('xhpingcdn.com') ||
+              mp4.contains('xhamster') ||
+              mp4.contains('xhwide')) &&
+          !mp4.contains('workers.dev') &&
+          !mp4.contains('surify.online')) {
+        mp4 = '$workerBase${Uri.encodeComponent(mp4)}&referer=${Uri.encodeComponent("https://xhwide.com/")}';
       }
     }
     Map<String, String>? q = res.qualities;
     if (q != null) {
       q = q.map((k, v) {
-        String fixed = cleanUrl(v)
+        String fixed = v;
+        while (fixed.contains('/api/proxy?url=') || fixed.contains('/proxy?url=')) {
+          try {
+            final uri = Uri.parse(fixed);
+            final inner = uri.queryParameters['url'];
+            if (inner != null && inner.isNotEmpty && inner != fixed) {
+              fixed = inner.trim();
+            } else {
+              break;
+            }
+          } catch (_) {
+            break;
+          }
+        }
+        fixed = cleanUrl(fixed)
             .replaceAll('&amp;', '&')
             .replaceAll('&amp%3B', '&')
             .replaceAll('&amp%3b', '&');
+        if (fixed.contains('_TPL_.')) {
+          fixed = fixed.replaceAll('_TPL_.', '$k.');
+        }
         if (fixed.contains('.av1.')) {
           fixed = fixed.replaceAll('.av1.', '.h264.');
         }
@@ -1379,7 +1421,14 @@ class UrlExtractorService {
         if ((fixed.contains('phncdn.com') || fixed.contains('pornhub.com')) &&
             !fixed.contains('workers.dev') &&
             !fixed.contains('surify.online')) {
-          fixed = '$workerBase${Uri.encodeComponent(fixed)}&referer=${Uri.encodeComponent('https://www.pornhub.com/')}';
+          fixed = '$workerBase${Uri.encodeComponent(fixed)}&referer=${Uri.encodeComponent("https://www.pornhub.com/")}';
+        } else if ((fixed.contains('xhcdn.com') ||
+                fixed.contains('xhpingcdn.com') ||
+                fixed.contains('xhamster') ||
+                fixed.contains('xhwide')) &&
+            !fixed.contains('workers.dev') &&
+            !fixed.contains('surify.online')) {
+          fixed = '$workerBase${Uri.encodeComponent(fixed)}&referer=${Uri.encodeComponent("https://xhwide.com/")}';
         }
         return MapEntry(k, fixed);
       });

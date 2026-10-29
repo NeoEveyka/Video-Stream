@@ -231,6 +231,9 @@ class BackendExtractorService {
         break;
       }
     }
+    if (cleanUrl.contains('_TPL_.')) {
+      cleanUrl = cleanUrl.replaceAll('_TPL_.', '720p.');
+    }
     final lower = cleanUrl.toLowerCase();
     if (lower.contains('phncdn.com') ||
         lower.contains('pornhub.com') ||
@@ -238,6 +241,9 @@ class BackendExtractorService {
         lower.contains('indiansexstories') ||
         lower.contains('xvideos') ||
         lower.contains('xhamster') ||
+        lower.contains('xhcdn') ||
+        lower.contains('xhpingcdn') ||
+        lower.contains('xhwide') ||
         lower.contains('spankbang') ||
         lower.contains('gaiaflix') ||
         lower.contains('media.bin') ||
@@ -258,6 +264,8 @@ class BackendExtractorService {
       if (defaultRef.isEmpty) {
         if (lower.contains('phncdn.com') || lower.contains('pornhub.com')) {
           defaultRef = 'https://www.pornhub.com/';
+        } else if (lower.contains('xhcdn') || lower.contains('xhpingcdn') || lower.contains('xhwide') || lower.contains('xhamster')) {
+          defaultRef = 'https://xhwide.com/';
         } else if (lower.contains('pvtcdn') || lower.contains('desi49')) {
           defaultRef = 'https://www.desi49.nl/';
         } else if (lower.contains('tnmr.org') || lower.contains('luluvido') || lower.contains('luluvdo') || lower.contains('lulustream')) {

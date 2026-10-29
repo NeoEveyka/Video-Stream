@@ -3227,7 +3227,24 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             lowerEffectiveUrl.contains('xhwide')) &&
         !lowerEffectiveUrl.contains('workers.dev') &&
         !lowerEffectiveUrl.contains('surify.online')) {
-      effectiveUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://xhwide.com/')}';
+      String rawTarget = effectiveUrl;
+      while (rawTarget.contains('/api/proxy?url=') || rawTarget.contains('/proxy?url=')) {
+        try {
+          final uri = Uri.parse(rawTarget);
+          final inner = uri.queryParameters['url'];
+          if (inner != null && inner.isNotEmpty && inner != rawTarget) {
+            rawTarget = inner.trim();
+          } else {
+            break;
+          }
+        } catch (_) {
+          break;
+        }
+      }
+      if (rawTarget.contains('_TPL_.')) {
+        rawTarget = rawTarget.replaceAll('_TPL_.', '720p.');
+      }
+      effectiveUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(rawTarget)}&referer=${Uri.encodeComponent("https://xhwide.com/")}';
       debugPrint('🔒 xHamster CF-Gate: Wrapped stream through Cloudflare Worker');
     }
 
@@ -3246,18 +3263,26 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       final bool isLargeMedia = lowerEffectiveUrl.contains('.r2.cloudflarestorage.com') ||
           lowerEffectiveUrl.contains('.mkv') ||
           lowerEffectiveUrl.contains('x-amz-signature');
-      final bool isFastCdnStream = lowerEffectiveUrl.contains('pvtcdn') ||
+      final bool isTubeProxiedStream = lowerEffectiveUrl.contains('phncdn') ||
+          lowerEffectiveUrl.contains('pornhub') ||
+          lowerEffectiveUrl.contains('xhcdn') ||
+          lowerEffectiveUrl.contains('xhamster') ||
+          lowerEffectiveUrl.contains('xhwide');
+      final bool isFastCdnStream = !isTubeProxiedStream &&
+          (lowerEffectiveUrl.contains('pvtcdn') ||
           lowerEffectiveUrl.contains('desi49') ||
           lowerEffectiveUrl.contains('luluvido') ||
           lowerEffectiveUrl.contains('tnmr.org') ||
-          (lowerEffectiveUrl.contains('.mp4') && !lowerEffectiveUrl.contains('phncdn'));
+          lowerEffectiveUrl.contains('.mp4'));
       final directTimeout = isCachedAttempt
           ? const Duration(seconds: 4)
           : isLargeMedia
               ? const Duration(seconds: 18)
-              : isFastCdnStream
-                  ? const Duration(seconds: 8)
-                  : const Duration(seconds: 12);
+              : isTubeProxiedStream
+                  ? const Duration(seconds: 22)
+                  : isFastCdnStream
+                      ? const Duration(seconds: 8)
+                      : const Duration(seconds: 14);
       VideoPlayerController controller = _createVideoController(effectiveUrl);
 
       bool initFailed = false;
@@ -3612,12 +3637,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
 
       // Candidate 1: Direct UrlExtractor (with edge worker proxy fallback)
-      UrlExtractorService.extractMediaUrl(originalUrl)
+      UrlExtractorService.extractMediaUrl(originalUrl, forceRefresh: true)
           .then((res) => onCandidate(res.success && res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty ? res.extractedMp4Url : null))
           .catchError((_) => onCandidate(null));
 
       // Candidate 2: Go Backend Extractor
-      BackendExtractorService.extract(originalUrl)
+      BackendExtractorService.extract(originalUrl, forceRefresh: true)
           .then((res) => onCandidate(res.success && res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty ? res.extractedMp4Url : null))
           .catchError((_) => onCandidate(null));
 
@@ -3636,6 +3661,23 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         if (!ok && !resolvedUrl.contains('workers.dev') && !resolvedUrl.contains('surify.online')) {
           final proxied = BackendExtractorService.getProxiedStreamUrl(resolvedUrl, referer: 'https://www.pornhub.com/');
           ok = await _tryPlay(proxied, startAtPosition: startPosition);
+        }
+        if (!ok) {
+          final candidates = [
+            _parsedQualities['HLS 720p'],
+            _parsedQualities['720p'],
+            _parsedQualities['HLS 480p'],
+            _parsedQualities['480p'],
+            _parsedQualities['HLS 1080p'],
+            _parsedQualities['1080p'],
+          ].whereType<String>().where((u) => u.isNotEmpty && u != resolvedUrl);
+          for (final fb in candidates) {
+            ok = await _tryPlay(fb, startAtPosition: startPosition);
+            if (ok) {
+              _healLinkWithWorkingUrl(fb);
+              return;
+            }
+          }
         }
         if (ok) return;
       }
@@ -3663,6 +3705,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       };
 
       var candidateStream = _currentLink.extractedMp4Url;
+      if (candidateStream != null && candidateStream.contains('_TPL_.')) {
+        candidateStream = candidateStream.replaceAll('_TPL_.', '720p.');
+      }
       if (_isValidDirectMediaUrl(candidateStream, originalUrl)) {
         if (!mounted) return;
         setState(() => _statusMessage = "Buffering xHamster 4K stream...");
@@ -3692,12 +3737,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
 
       // Candidate 1: Direct UrlExtractor (with mirror racing)
-      UrlExtractorService.extractMediaUrl(originalUrl)
+      UrlExtractorService.extractMediaUrl(originalUrl, forceRefresh: true)
           .then((res) => onCandidate(res.success && res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty ? res.extractedMp4Url : null))
           .catchError((_) => onCandidate(null));
 
       // Candidate 2: Go Backend Extractor
-      BackendExtractorService.extract(originalUrl)
+      BackendExtractorService.extract(originalUrl, forceRefresh: true)
           .then((res) => onCandidate(res.success && res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty ? res.extractedMp4Url : null))
           .catchError((_) => onCandidate(null));
 
@@ -3712,10 +3757,33 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         _healLinkWithWorkingUrl(resolvedUrl);
         if (!mounted) return;
         setState(() => _statusMessage = "Buffering xHamster 4K stream...");
-        bool ok = await _tryPlay(resolvedUrl, startAtPosition: startPosition);
+        String playUrl = resolvedUrl;
+        if (playUrl.contains('_TPL_.')) {
+          playUrl = playUrl.replaceAll('_TPL_.', '720p.');
+        }
+        bool ok = await _tryPlay(playUrl, startAtPosition: startPosition);
         if (!ok && !resolvedUrl.contains('workers.dev') && !resolvedUrl.contains('surify.online')) {
           final proxied = BackendExtractorService.getProxiedStreamUrl(resolvedUrl, referer: 'https://xhwide.com/');
           ok = await _tryPlay(proxied, startAtPosition: startPosition);
+        }
+        if (!ok) {
+          final candidates = [
+            _parsedQualities['480p'],
+            _parsedQualities['720p'],
+            _parsedQualities['1080p'],
+            _parsedQualities['240p'],
+          ].whereType<String>().where((u) => u.isNotEmpty && u != playUrl);
+          for (final fb in candidates) {
+            String fbPlay = fb;
+            if (fbPlay.contains('_TPL_.')) {
+              fbPlay = fbPlay.replaceAll('_TPL_.', '480p.');
+            }
+            ok = await _tryPlay(fbPlay, startAtPosition: startPosition);
+            if (ok) {
+              _healLinkWithWorkingUrl(fbPlay);
+              return;
+            }
+          }
         }
         if (ok) return;
       }
