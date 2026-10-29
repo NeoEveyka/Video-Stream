@@ -1669,7 +1669,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                                       ChatDatePillWidget(
                                           date: msg.timestamp),
                                     ChatMessageBubbleWidget(
-                                      key: ValueKey("bubble_${msg.id}"),
+                                      key: ValueKey("bubble_${msg.id}_${msg.status.name}"),
                                       message: msg,
                                       albumMessages: group.albumMessages,
                                       isMe: isMe,
@@ -1839,7 +1839,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                                 context, otherUid, otherName),
                             onSendText: (text) =>
                                 _handleSendText(otherUid, text),
-                            onSendAudio: (audioBytes, durationSecs) {
+                            onSendAudio: (audioBytes, durationSecs, {caption}) {
                               final myUid = auth.userModel.uid;
                               final canonicalConnId = (myUid.isNotEmpty && otherUid.isNotEmpty && myUid != otherUid)
                                   ? DirectConnectionModel.getCanonicalId(myUid, otherUid)
@@ -1849,6 +1849,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                                 receiverId: otherUid,
                                 audioBytes: audioBytes,
                                 durationSeconds: durationSecs,
+                                caption: caption,
                               );
                               Future.delayed(
                                   const Duration(milliseconds: 100),

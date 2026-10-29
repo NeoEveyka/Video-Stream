@@ -36,8 +36,9 @@ class _KamaBabaVideoCardState extends State<KamaBabaVideoCard> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
+    return RepaintBoundary(
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
@@ -156,6 +157,7 @@ class _KamaBabaVideoCardState extends State<KamaBabaVideoCard> {
           ),
         ),
       ),
+    ),
     );
   }
 
@@ -170,6 +172,10 @@ class _KamaBabaVideoCardState extends State<KamaBabaVideoCard> {
             CachedNetworkImage(
               imageUrl: widget.video.posterUrl,
               fit: BoxFit.cover,
+              memCacheWidth: 400,
+              maxWidthDiskCache: 720,
+              maxHeightDiskCache: 720,
+              filterQuality: FilterQuality.low,
               placeholder: (context, url) => Container(
                 color: const Color(0xFF1E1E2C),
                 child: const Center(

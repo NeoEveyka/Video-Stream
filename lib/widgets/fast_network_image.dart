@@ -74,7 +74,10 @@ class FastNetworkImage extends StatelessWidget {
         'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
       };
     } else if (effectiveUrl.contains('phncdn.com') ||
-        effectiveUrl.contains('pornhub.com')) {
+        effectiveUrl.contains('pornhub.com') ||
+        effectiveUrl.contains('xhcdn.com') ||
+        effectiveUrl.contains('xhpingcdn.com') ||
+        effectiveUrl.contains('xhamster')) {
       resolvedHeaders = AppConstants.imageHeaders;
     } else {
       resolvedHeaders = const {
@@ -86,7 +89,8 @@ class FastNetworkImage extends StatelessWidget {
 
     // Full Image Mode with Ambient Blurred Border/Sides
     if (showFullWithBlur) {
-      Widget fullWithBlur = Stack(
+      Widget fullWithBlur = RepaintBoundary(
+        child: Stack(
         fit: StackFit.expand,
         children: [
           // 1. Ambient Blurred Background Image filling the card area
@@ -143,6 +147,7 @@ class FastNetworkImage extends StatelessWidget {
             ),
           ),
         ],
+        ),
       );
 
       if (borderRadius != null) {
@@ -178,7 +183,7 @@ class FastNetworkImage extends StatelessWidget {
       image = ClipRRect(borderRadius: borderRadius!, child: image);
     }
 
-    return image;
+    return RepaintBoundary(child: image);
   }
 
   Widget _buildErrorWidget(

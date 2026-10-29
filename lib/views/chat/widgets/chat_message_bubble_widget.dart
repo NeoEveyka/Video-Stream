@@ -1650,9 +1650,38 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
   }
 
   Widget _buildAudioContent() {
-    return ChatVoicePlayerWidget(
-      message: widget.message,
-      isMe: widget.isMe,
+    final message = widget.message;
+    final isMe = widget.isMe;
+    final extra = message.extraData;
+    final explicitCaption = extra?['caption']?.toString();
+    final hasCaption = (explicitCaption != null && explicitCaption.trim().isNotEmpty) ||
+        (message.text.isNotEmpty && !message.text.startsWith('🎙️ Voice Message'));
+    final captionText = (explicitCaption != null && explicitCaption.trim().isNotEmpty)
+        ? explicitCaption.trim()
+        : message.text.trim();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ChatVoicePlayerWidget(
+          message: widget.message,
+          isMe: widget.isMe,
+        ),
+        if (hasCaption)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+            child: Text(
+              captionText,
+              style: TextStyle(
+                color: isMe ? Colors.white : Colors.white.withValues(alpha: 0.95),
+                fontSize: 14.5,
+                fontWeight: FontWeight.w400,
+                height: 1.3,
+              ),
+            ),
+          ),
+      ],
     );
   }
 

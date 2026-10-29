@@ -17,6 +17,8 @@ import '../views/plugins/hotpic/hotpic_explorer_screen.dart';
 import '../views/plugins/kamababa/kamababa_explorer_screen.dart';
 import '../views/plugins/desi49/desi49_explorer_screen.dart';
 import '../views/plugins/auntymaza/auntymaza_explorer_screen.dart';
+import '../views/plugins/pornhub/pornhub_explorer_screen.dart';
+import '../views/plugins/xhamster/xhamster_explorer_screen.dart';
 import '../views/plugins/plugin_catalog_screen.dart';
 import '../views/plugins/plugins_screen.dart';
 import '../views/plugins/vegamovies/vegamovies_explorer_screen.dart';
@@ -402,6 +404,10 @@ class HomeInstalledPluginsSection extends StatelessWidget {
       destination = const Desi49ExplorerScreen();
     } else if (plugin.isAuntyMaza) {
       destination = const AuntyMazaExplorerScreen();
+    } else if (plugin.isPornhub) {
+      destination = const PornhubExplorerScreen();
+    } else if (plugin.isXHamster) {
+      destination = const XHamsterExplorerScreen();
     } else if (plugin.isPWStudy) {
       destination = const StudyHomeScreen();
     } else if (plugin.isIptv) {
@@ -783,6 +789,28 @@ class _InstalledPluginCard extends StatelessWidget {
         isDefault: false,
         badgeGradient: const [Color(0xFFFF3565), Color(0xFFFF1744)],
         badgeLabel: "18+",
+      );
+    } else if (plugin.isPornhub) {
+      return _PluginStyleInfo(
+        title: "Pornhub",
+        category: "18+ Adult Videos",
+        subtitle: "HD Video Player",
+        accentColor: const Color(0xFFFFA31A),
+        iconData: Icons.play_circle_fill_rounded,
+        isDefault: false,
+        badgeGradient: const [Color(0xFFFFA31A), Color(0xFFFF8C00)],
+        badgeLabel: "18+",
+      );
+    } else if (plugin.isXHamster) {
+      return _PluginStyleInfo(
+        title: "xHamster",
+        category: "18+ Adult Videos",
+        subtitle: "4K UHD Player",
+        accentColor: const Color(0xFFFF2D55),
+        iconData: Icons.play_circle_fill_rounded,
+        isDefault: false,
+        badgeGradient: const [Color(0xFFFF2D55), Color(0xFFC2185B)],
+        badgeLabel: "4K 18+",
       );
     } else if (plugin.isPWStudy) {
       return _PluginStyleInfo(

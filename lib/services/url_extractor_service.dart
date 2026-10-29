@@ -13,6 +13,8 @@ import 'plugin_service.dart';
 import 'domain_resolver_service.dart';
 import 'hotpic_service.dart';
 import 'kamababa_service.dart';
+import 'xhamster_service.dart';
+import '../models/xhamster_model.dart';
 import 'framextv_stream_extractor.dart';
 import '../utils/constants.dart';
 
@@ -23,7 +25,16 @@ export 'extractors/models/extraction_result.dart';
 export 'domain_resolver_service.dart';
 
 /// Lightweight Client-side URL Service connected directly to Go Video Engine
+class _ExtractionCacheEntry {
+  final ExtractionResult result;
+  final DateTime expiresAt;
+  _ExtractionCacheEntry(this.result, {Duration ttl = const Duration(minutes: 20)})
+      : expiresAt = DateTime.now().add(ttl);
+  bool get isExpired => DateTime.now().isAfter(expiresAt);
+}
+
 class UrlExtractorService {
+  static final Map<String, _ExtractionCacheEntry> _extractionMemoryCache = {};
   /// Comprehensive, deep heuristic and semantic category detection
   static String detectCategory(
     String url,
@@ -604,6 +615,39 @@ class UrlExtractorService {
       return ExtractionResult(success: false, message: "URL is empty");
     }
 
+    if (!forceRefresh) {
+      final cached = _extractionMemoryCache[clean];
+      if (cached != null && !cached.isExpired && cached.result.success) {
+        return cached.result;
+      }
+    }
+
+    final res = await _extractMediaUrlUncached(
+      clean,
+      forceDirectOnly: forceDirectOnly,
+      forceRefresh: forceRefresh,
+    );
+
+    if (res.success) {
+      if (_extractionMemoryCache.length >= 300) {
+        _extractionMemoryCache.removeWhere((_, e) => e.isExpired);
+        if (_extractionMemoryCache.length >= 300) {
+          final keysToRemove = _extractionMemoryCache.keys.take(60).toList();
+          for (final k in keysToRemove) {
+            _extractionMemoryCache.remove(k);
+          }
+        }
+      }
+      _extractionMemoryCache[clean] = _ExtractionCacheEntry(res);
+    }
+    return res;
+  }
+
+  static Future<ExtractionResult> _extractMediaUrlUncached(
+    String clean, {
+    bool forceDirectOnly = false,
+    bool forceRefresh = false,
+  }) async {
     Uri? uri;
     try {
       uri = Uri.parse(clean);
@@ -940,6 +984,41 @@ class UrlExtractorService {
       }
     }
 
+    // 3b-2. xHamster: Fast-Path Go backend extraction first with mirror-racing client-side fallback
+    if (isXHamsterUrl(clean)) {
+      try {
+        final backendResult = await BackendExtractorService.extract(clean, forceRefresh: forceRefresh).timeout(const Duration(seconds: 7));
+        if (backendResult.success) {
+          return _sanitizeExtractionResult(backendResult);
+        }
+      } catch (e) {
+        debugPrint("Go backend xHamster extraction failed, falling back to client: $e");
+      }
+      try {
+        final xhDetail = await XHamsterService.instance.fetchVideoDetail(
+          XHamsterVideoItem(id: '', title: '', url: clean, posterUrl: ''),
+        );
+        if (xhDetail != null && xhDetail.hasDirectStream) {
+          return ExtractionResult(
+            success: true,
+            extractedMp4Url: xhDetail.streamUrl,
+            title: xhDetail.video.title,
+            thumbnailUrl: xhDetail.video.posterUrl,
+            duration: xhDetail.duration,
+            qualities: xhDetail.qualities.isNotEmpty ? xhDetail.qualities : null,
+            headers: {
+              'Referer': 'https://xhwide.com/',
+              'Cookie': 'platform=pc; ageVerified=1;',
+            },
+            needsProxy: false,
+            message: 'xHamster video extracted successfully 🚀',
+          );
+        }
+      } catch (e) {
+        debugPrint("Client-side xHamster extraction failed: $e");
+      }
+    }
+
     // 3c. IndianSexStories / KVS Fast-Path (Client-side HTML scraping via Edge Proxy)
     if (isIndianSexStoriesUrl(clean)) {
       try {
@@ -1100,6 +1179,17 @@ class UrlExtractorService {
     return lower.contains('pornhub.com') ||
         lower.contains('pornhub.org') ||
         lower.contains('pornhubpremium.com');
+  }
+
+  /// Check if the URL belongs to xHamster network
+  static bool isXHamsterUrl(String url) {
+    final lower = url.toLowerCase();
+    return lower.contains('xhamster') ||
+        lower.contains('xhwide.com') ||
+        lower.contains('xhopen.com') ||
+        lower.contains('xhamster2.desi') ||
+        lower.contains('xhamster.gold') ||
+        lower.contains('xhamster.pet');
   }
 
   /// Client-side direct extractor for Pornhub videos via edge worker proxy

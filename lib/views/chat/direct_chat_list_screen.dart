@@ -456,7 +456,6 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
     required int incomingCount,
     required bool isDesktop,
   }) {
-    final canPop = Navigator.of(context).canPop();
     final theme = Theme.of(context);
     final isLight = theme.brightness == Brightness.light;
 
@@ -467,25 +466,14 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
       scrolledUnderElevation: 0,
       surfaceTintColor: Colors.transparent,
       centerTitle: false,
-      titleSpacing: canPop ? 0 : 16,
+      titleSpacing: 16,
       systemOverlayStyle: SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
         statusBarIconBrightness: isLight ? Brightness.dark : Brightness.light,
         statusBarBrightness: isLight ? Brightness.light : Brightness.dark,
       ),
-      leading: canPop
-          ? Padding(
-              padding: const EdgeInsets.only(left: 12),
-              child: Center(
-                child: _buildActionButton(
-                  icon: Icons.arrow_back_ios_new_rounded,
-                  tooltip: "Back",
-                  isLight: isLight,
-                  onTap: () => Navigator.of(context).pop(),
-                ),
-              ),
-            )
-          : null,
+      automaticallyImplyLeading: false,
+      leading: null,
       title: const CnevozBrandHeader(
         iconSize: 36,
         fontSize: 19,
@@ -768,125 +756,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                 if (incomingRequests.isNotEmpty)
                   _buildIncomingRequestsNoticeBanner(incomingRequests.length),
 
-                // Top Header Row: "Chats" Title & My PIN quick-copy pill
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            "Chats",
-                            style: TextStyle(
-                              fontSize: 30,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.textPrimary,
-                              letterSpacing: -0.5,
-                            ),
-                          ),
-                          if (connectedFriends.isNotEmpty) ...[
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.primary.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: AppColors.primaryLight.withValues(alpha: 0.4),
-                                  width: 1,
-                                ),
-                              ),
-                              child: Text(
-                                "${connectedFriends.length}",
-                                style: TextStyle(
-                                  color: AppColors.primaryLight,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-
-                      // Quick Connect PIN Pill with Copy Action
-                      GestureDetector(
-                        onTap: () {
-                          HapticFeedback.lightImpact();
-                          Clipboard.setData(ClipboardData(text: myCode));
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Row(
-                                children: [
-                                  const Icon(
-                                    Icons.check_circle_rounded,
-                                    color: Colors.white,
-                                    size: 18,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text("Your Connect PIN ($myCode) copied!"),
-                                ],
-                              ),
-                              behavior: SnackBarBehavior.floating,
-                              duration: const Duration(seconds: 2),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                          );
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isLight
-                                ? const Color(0xFFF3F4F6)
-                                : AppColors.cardBg,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: isLight
-                                  ? const Color(0xFFE5E7EB)
-                                  : AppColors.glassBorder,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.tag_rounded,
-                                size: 13,
-                                color: AppColors.textMuted,
-                              ),
-                              const SizedBox(width: 3),
-                              Text(
-                                "PIN: $myCode",
-                                style: TextStyle(
-                                  color: AppColors.textPrimary,
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.5,
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              Icon(
-                                Icons.copy_rounded,
-                                size: 12,
-                                color: AppColors.textMuted,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                const SizedBox(height: 12),
 
                 // Filter Chips Row
                 Padding(

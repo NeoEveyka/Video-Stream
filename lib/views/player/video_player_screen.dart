@@ -63,7 +63,7 @@ import '../../main.dart' show appRouteObserver;
 
 class VideoPlayerScreen extends StatefulWidget {
   final LinkModel link;
-  // Optional playlist â€” pass all album links and the current index for auto-next
+  // Optional playlist \u2014 pass all album links and the current index for auto-next
   final List<LinkModel>? playlist;
   final int playlistIndex;
 
@@ -356,7 +356,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   bool _isLoadingHdDetails = false;
   String _hdRelatedCategoryFilter = 'All';
 
-  // Recommendation Cache â€” built once per player session, never reshuffled mid-session.
+  // Recommendation Cache \u2014 built once per player session, never reshuffled mid-session.
   // Only refreshed when a brand-new video is opened from outside the player.
   List<LinkModel> _cachedRecommendations = [];
   String _recommendationSessionKey = ''; // tracks which opening-video seeded the cache
@@ -1059,10 +1059,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
       return "${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}";
     }
-    if (_currentLink.duration != null && _currentLink.duration!.isNotEmpty) {
-      return _currentLink.displayDuration;
+    if (_currentLink.duration != null && _currentLink.duration!.trim().isNotEmpty) {
+      final d = _currentLink.displayDuration;
+      if (d.isNotEmpty && d != "--:--" && d != "00:00" && d != "0:00") return d;
     }
-    return "â€”";
+    return "--:--";
+  }
+
+  String _getDisplayViewsString() {
+    if (_currentLink.views > 0) {
+      return NumberFormat.compact().format(_currentLink.views);
+    }
+    return "0";
   }
 
   Widget _buildFullScreenRoute(BuildContext context, VideoPlayerController controller) {
@@ -1740,7 +1748,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
     }
 
-    // Sniffer checks completed â€” keep interactive Web Player active so user can enjoy the video stream!
+    // Sniffer checks completed \u2014 keep interactive Web Player active so user can enjoy the video stream!
     if (mounted && _isWebPlayer) {
       debugPrint("Web direct stream sniffer cycle completed. Continuing in interactive Web Player.");
     }
@@ -1801,6 +1809,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       referer = 'https://www.desi49.nl/';
     } else if (lower.contains('luluvido') || lower.contains('tnmr.org') || lower.contains('auntymaza')) {
       referer = 'https://luluvido.com/';
+    } else if (lower.contains('phncdn.com') || lower.contains('pornhub')) {
+      referer = 'https://www.pornhub.com/';
+    } else if (lower.contains('xhcdn.com') || lower.contains('xhpingcdn') || lower.contains('xhamster') || lower.contains('xhwide')) {
+      referer = 'https://xhwide.com/';
     }
 
     final Map<String, String> requestHeaders = {
@@ -2156,7 +2168,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         _errorMessage = null;
         _statusMessage = "Stream link expired. Re-extracting fresh video stream...";
       });
-      _showInPlayerToast("ðŸ”„ Stream expired â€” Auto re-extracting...");
+      _showInPlayerToast("ðŸ”„ Stream expired \u2014 Auto re-extracting...");
     }
 
     ExtractionResult? result;
@@ -2169,11 +2181,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
 
       if (result.extractedMp4Url != null && result.extractedMp4Url!.isNotEmpty) {
-        // Don't save short-lived CDN URLs â€” Pornhub/phncdn tokens expire in minutes
+        // Don't save short-lived CDN URLs \u2014 Pornhub/phncdn tokens expire in minutes
         final isExpiringUrl = result.extractedMp4Url!.contains('phncdn.com') ||
             result.extractedMp4Url!.contains('workers.dev') ||
             result.extractedMp4Url!.contains('surify.online') ||
-            result.extractedMp4Url!.contains('pornhub.com');
+            result.extractedMp4Url!.contains('pornhub.com') ||
+            result.extractedMp4Url!.contains('xhcdn.com') ||
+            result.extractedMp4Url!.contains('xhpingcdn.com') ||
+            result.extractedMp4Url!.contains('xhamster');
 
         final saveableUrl = isExpiringUrl ? _currentLink.extractedMp4Url : result.extractedMp4Url;
 
@@ -2233,7 +2248,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             _healLinkWithWorkingUrl(working);
             final mins = lastPos.inMinutes;
             final secs = (lastPos.inSeconds % 60).toString().padLeft(2, '0');
-            _showInPlayerToast("âš¡ Mirror resolved â€” Auto-resumed from $mins:$secs");
+            _showInPlayerToast("âš¡ Mirror resolved \u2014 Auto-resumed from $mins:$secs");
             return;
           }
         }
@@ -2552,6 +2567,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         lower.contains('pornhub.org');
   }
 
+  /// Whether a URL is an xHamster CDN stream (xhcdn.com / xhpingcdn.com)
+  bool _isXhCdn(String url) {
+    final lower = url.toLowerCase();
+    return lower.contains('xhcdn.com') ||
+        lower.contains('xhpingcdn.com') ||
+        lower.contains('xhamster') ||
+        lower.contains('xhwide.com');
+  }
+
   VideoPlayerController _createVideoController(String url, {bool forceHls = false}) {
     String cleanUrl = UrlExtractorService.cleanUrl(url);
     if (cleanUrl.startsWith('/') || cleanUrl.contains('127.0.0.1') || cleanUrl.contains('localhost')) {
@@ -2620,6 +2644,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         } else if (_isPhnCdn(cleanUrl)) {
           referer = 'https://www.pornhub.com/';
           origin = 'https://www.pornhub.com';
+        } else if (_isXhCdn(cleanUrl)) {
+          referer = 'https://xhwide.com/';
+          origin = 'https://xhwide.com';
         } else if (cleanUrl.contains('kiwi') || cleanUrl.contains('hotpic') || origUrl.contains('hotpic')) {
           referer = 'https://hotpic2.cc/';
           origin = 'https://hotpic2.cc';
@@ -3153,7 +3180,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       effectiveUrl = effectiveUrl.replaceAll('hv-h.phncdn.com', 'ev-h.phncdn.com').replaceAll('://hv-', '://ev-');
     }
 
-    // ðŸ”’ Pornhub CF Worker Hard Gate â€” ALWAYS route phncdn/pornhub CDN streams
+    // ðŸ”’ Pornhub CF Worker Hard Gate \u2014 ALWAYS route phncdn/pornhub CDN streams
     // through the Cloudflare Worker proxy, regardless of how we got here.
     // This is the final safety net that guarantees 0 direct CDN exposure and avoids 470 IP blocks.
     final lowerEffectiveUrl = effectiveUrl.toLowerCase();
@@ -3175,7 +3202,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       } catch (_) {}
     }
 
-    // ðŸ”’ Eporner CF Worker Hard Gate â€” ALWAYS route eporner CDN streams
+    // ðŸ”’ Eporner CF Worker Hard Gate \u2014 ALWAYS route eporner CDN streams
     // through Cloudflare Worker proxy to bypass ISP DNS sinkholing in India.
     if ((lowerEffectiveUrl.contains('eporner') || lowerEffectiveUrl.contains('gvideo')) &&
         !lowerEffectiveUrl.contains('workers.dev') &&
@@ -3401,7 +3428,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final clean = u.trim().toLowerCase();
     final orig = originalUrl.trim().toLowerCase();
     if (clean == orig) return false;
-    if (clean.contains('auntymaza.co.im') || clean.contains('desi49.nl') || clean.contains('vegamovies') || clean.contains('hotpic')) {
+    if (clean.contains('auntymaza.co.im') || clean.contains('desi49.nl') || clean.contains('vegamovies') || clean.contains('hotpic') || clean.contains('pornhub')) {
       if (!clean.contains('.mp4') && !clean.contains('.m3u8') && !clean.contains('video.') && !clean.contains('/video/')) {
         return false;
       }
@@ -3592,6 +3619,167 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       setState(() {
         _isInitializing = false;
         _errorMessage = "Desi49 video stream could not be loaded. Please tap retry.";
+      });
+      return;
+    }
+
+    // 0c. Pornhub Dedicated Fast-Path (Instant 0ms launch & Zero-Block High Speed Playback)
+    final isPornhubLink = _currentLink.id.startsWith('pornhub_') ||
+        _currentLink.category.toLowerCase().contains('pornhub') ||
+        UrlExtractorService.isPornhubUrl(originalUrl);
+
+    if (isPornhubLink) {
+      _activeStreamHeaders = {
+        'Referer': 'https://www.pornhub.com/',
+        'Origin': 'https://www.pornhub.com',
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Cookie':
+            'platform=pc; ageVerified=1; age_verified=1; disclaimer=1; IS_MOBILE=0;',
+      };
+
+      var candidateStream = _currentLink.extractedMp4Url;
+      if (_isValidDirectMediaUrl(candidateStream, originalUrl)) {
+        if (!mounted) return;
+        setState(() => _statusMessage = "Buffering Pornhub HD stream...");
+        final ok = await _tryPlay(candidateStream!, startAtPosition: startPosition);
+        if (ok) return;
+      }
+
+      // Fast extraction via Parallel Race: Go backend engine vs Direct client extractor
+      if (!mounted) return;
+      setState(() {
+        _isExtractingInBackground = true;
+        _statusMessage = "⚡ Extracting Pornhub HD stream at light speed...";
+      });
+
+      final Completer<String?> raceCompleter = Completer<String?>();
+      int pending = 2;
+
+      void onCandidate(String? cand) {
+        if (!raceCompleter.isCompleted) {
+          if (cand != null && cand.isNotEmpty) {
+            raceCompleter.complete(cand);
+          } else {
+            pending--;
+            if (pending <= 0) raceCompleter.complete(null);
+          }
+        }
+      }
+
+      // Candidate 1: Direct UrlExtractor (with edge worker proxy fallback)
+      UrlExtractorService.extractMediaUrl(originalUrl)
+          .then((res) => onCandidate(res.success && res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty ? res.extractedMp4Url : null))
+          .catchError((_) => onCandidate(null));
+
+      // Candidate 2: Go Backend Extractor
+      BackendExtractorService.extract(originalUrl)
+          .then((res) => onCandidate(res.success && res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty ? res.extractedMp4Url : null))
+          .catchError((_) => onCandidate(null));
+
+      final resolvedUrl = await raceCompleter.future.timeout(
+        const Duration(seconds: 8),
+        onTimeout: () => null,
+      );
+
+      if (mounted) setState(() => _isExtractingInBackground = false);
+
+      if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
+        _healLinkWithWorkingUrl(resolvedUrl);
+        if (!mounted) return;
+        setState(() => _statusMessage = "Buffering Pornhub HD stream...");
+        bool ok = await _tryPlay(resolvedUrl, startAtPosition: startPosition);
+        if (!ok && !resolvedUrl.contains('workers.dev') && !resolvedUrl.contains('surify.online')) {
+          final proxied = BackendExtractorService.getProxiedStreamUrl(resolvedUrl, referer: 'https://www.pornhub.com/');
+          ok = await _tryPlay(proxied, startAtPosition: startPosition);
+        }
+        if (ok) return;
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _isInitializing = false;
+        _errorMessage = "Pornhub video stream could not be loaded. Please tap retry.";
+      });
+      return;
+    }
+
+    // 0d. xHamster Dedicated Fast-Path (Instant 0ms launch & Zero-Block High Speed Playback)
+    final isXHamsterLink = _currentLink.id.startsWith('xhamster_') ||
+        _currentLink.category.toLowerCase().contains('xhamster') ||
+        UrlExtractorService.isXHamsterUrl(originalUrl);
+
+    if (isXHamsterLink) {
+      _activeStreamHeaders = {
+        'Referer': 'https://xhwide.com/',
+        'Origin': 'https://xhwide.com',
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Cookie': 'platform=pc; ageVerified=1;',
+      };
+
+      var candidateStream = _currentLink.extractedMp4Url;
+      if (_isValidDirectMediaUrl(candidateStream, originalUrl)) {
+        if (!mounted) return;
+        setState(() => _statusMessage = "Buffering xHamster 4K stream...");
+        final ok = await _tryPlay(candidateStream!, startAtPosition: startPosition);
+        if (ok) return;
+      }
+
+      // Fast extraction via Parallel Race: Go backend engine vs Direct client extractor
+      if (!mounted) return;
+      setState(() {
+        _isExtractingInBackground = true;
+        _statusMessage = "⚡ Extracting xHamster 4K stream at light speed...";
+      });
+
+      final Completer<String?> raceCompleter = Completer<String?>();
+      int pending = 2;
+
+      void onCandidate(String? cand) {
+        if (!raceCompleter.isCompleted) {
+          if (cand != null && cand.isNotEmpty) {
+            raceCompleter.complete(cand);
+          } else {
+            pending--;
+            if (pending <= 0) raceCompleter.complete(null);
+          }
+        }
+      }
+
+      // Candidate 1: Direct UrlExtractor (with mirror racing)
+      UrlExtractorService.extractMediaUrl(originalUrl)
+          .then((res) => onCandidate(res.success && res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty ? res.extractedMp4Url : null))
+          .catchError((_) => onCandidate(null));
+
+      // Candidate 2: Go Backend Extractor
+      BackendExtractorService.extract(originalUrl)
+          .then((res) => onCandidate(res.success && res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty ? res.extractedMp4Url : null))
+          .catchError((_) => onCandidate(null));
+
+      final resolvedUrl = await raceCompleter.future.timeout(
+        const Duration(seconds: 8),
+        onTimeout: () => null,
+      );
+
+      if (mounted) setState(() => _isExtractingInBackground = false);
+
+      if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
+        _healLinkWithWorkingUrl(resolvedUrl);
+        if (!mounted) return;
+        setState(() => _statusMessage = "Buffering xHamster 4K stream...");
+        bool ok = await _tryPlay(resolvedUrl, startAtPosition: startPosition);
+        if (!ok && !resolvedUrl.contains('workers.dev') && !resolvedUrl.contains('surify.online')) {
+          final proxied = BackendExtractorService.getProxiedStreamUrl(resolvedUrl, referer: 'https://xhwide.com/');
+          ok = await _tryPlay(proxied, startAtPosition: startPosition);
+        }
+        if (ok) return;
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _isInitializing = false;
+        _errorMessage = "xHamster video stream could not be loaded. Please tap retry.";
       });
       return;
     }
@@ -4218,6 +4406,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
            result.extractedMp4Url!.contains('workers.dev') ||
            result.extractedMp4Url!.contains('surify.online') ||
            result.extractedMp4Url!.contains('pornhub.com') ||
+           result.extractedMp4Url!.contains('xhcdn.com') ||
+           result.extractedMp4Url!.contains('xhpingcdn.com') ||
+           result.extractedMp4Url!.contains('xhamster') ||
            result.extractedMp4Url!.contains('eporner') ||
            result.extractedMp4Url!.contains('indiansexstories'));
 
@@ -4273,6 +4464,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         final String proxiedUrl;
         if (_isPhnCdn(targetPlayUrl)) {
           proxiedUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(targetPlayUrl)}&referer=${Uri.encodeComponent('https://www.pornhub.com/')}';
+        } else if (_isXhCdn(targetPlayUrl)) {
+          proxiedUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(targetPlayUrl)}&referer=${Uri.encodeComponent('https://xhwide.com/')}';
         } else {
           proxiedUrl = BackendExtractorService.getProxiedStreamUrl(targetPlayUrl, referer: result.headers?['Referer']);
         }
@@ -4294,7 +4487,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       return;
     }
 
-    // Do NOT open raw website in WebView â€” report clear error and allow Retry!
+    // Do NOT open raw website in WebView \u2014 report clear error and allow Retry!
     if (mounted) {
       final isMkv = originalUrl.toLowerCase().contains('.mkv') ||
           (_currentLink.extractedMp4Url?.toLowerCase().contains('.mkv') ?? false);
@@ -4540,7 +4733,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       ),
     );
 
-    // â”€â”€ Step 1: Always fetch a fresh stream URL â€” m3u8 URLs expire quickly â”€â”€
+    // â”€â”€ Step 1: Always fetch a fresh stream URL \u2014 m3u8 URLs expire quickly â”€â”€
     String freshUrl = m3u8Url;
     try {
       final result = await UrlExtractorService.extractMediaUrl(_currentLink.originalUrl);
@@ -4556,7 +4749,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     if (!mounted) return;
 
-    // â”€â”€ If fresh URL is a plain MP4, skip HLS segment logic â€” do direct download â”€â”€
+    // â”€â”€ If fresh URL is a plain MP4, skip HLS segment logic \u2014 do direct download â”€â”€
     final freshLower = freshUrl.toLowerCase();
     if (!freshLower.contains('.m3u8') && freshLower.contains('.mp4')) {
       setState(() => _isFetchingQualities = false);
@@ -4747,7 +4940,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (savedPath == null && mounted && _cancelToken?.isCancelled != true) {
       setState(() {
         _downloadProgress = 0.0;
-        _downloadStatusText = "Stream URL expired â€” fetching fresh URL...";
+        _downloadStatusText = "Stream URL expired \u2014 fetching fresh URL...";
       });
       if (mounted) {
         ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -4761,7 +4954,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                 ),
                 SizedBox(width: 10),
-                Expanded(child: Text("URL expired â€” fetching fresh stream & retrying...")),
+                Expanded(child: Text("URL expired \u2014 fetching fresh stream & retrying...")),
               ],
             ),
             duration: Duration(days: 1),
@@ -6266,7 +6459,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                             Text(
                               hasHdQualities
                                   ? (_currentHdEpisode != null
-                                      ? "Episode ${_currentHdEpisode!.episodeNumber} â€¢ ${_currentHdEpisode!.title}"
+                                      ? "Episode ${_currentHdEpisode!.episodeNumber} \u2022 ${_currentHdEpisode!.title}"
                                       : (_currentHdMediaItem?.cleanTitle ?? _currentLink.title))
                                   : "Instant high-speed stream switcher",
                               style: TextStyle(
@@ -6360,22 +6553,22 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           detail = "Adaptive bandwidth master playlist";
                           badgeColor = Colors.tealAccent;
                         } else if (label.contains("4K") || label.contains("2160p")) {
-                          detail = "4K Ultra HD â€¢ Crystal Clear";
+                          detail = "4K Ultra HD \u2022 Crystal Clear";
                           badgeColor = const Color(0xFFF59E0B);
                         } else if (label.contains("1080p")) {
-                          detail = "Full HD stream â€¢ 1080p";
+                          detail = "Full HD stream \u2022 1080p";
                           badgeColor = AppColors.secondary;
                         } else if (label.contains("720p")) {
-                          detail = "HD stream â€¢ High definition";
+                          detail = "HD stream \u2022 High definition";
                           badgeColor = AppColors.primary;
                         } else if (label.contains("480p")) {
-                          detail = "SD stream â€¢ Standard definition";
+                          detail = "SD stream \u2022 Standard definition";
                           badgeColor = const Color(0xFF10B981);
                         } else if (label.contains("360p")) {
-                          detail = "Medium quality â€¢ Data saver";
+                          detail = "Medium quality \u2022 Data saver";
                           badgeColor = Colors.cyan;
                         } else if (label.contains("240p")) {
-                          detail = "Low quality â€¢ Minimal data usage";
+                          detail = "Low quality \u2022 Minimal data usage";
                           badgeColor = Colors.grey;
                         }
 
@@ -9324,125 +9517,149 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       ),
                       const SizedBox(height: 14),
 
-                      // 2. YouTube Stats Row Card (Likes, Views, Upload Date)
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceLight,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: AppColors.glassBorder),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceAround,
-                          children: [
-                            // Likes Stat
-                            Column(
-                              mainAxisSize: MainAxisSize.min,
+                      // 2. YouTube Stats Row Card (Likes, Views, Upload Date, Duration)
+                      AnimatedBuilder(
+                        animation: Listenable.merge([
+                          ?_videoPlayerController,
+                          ?_youtubeController,
+                        ]),
+                        builder: (context, _) {
+                          return Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                            decoration: BoxDecoration(
+                              color: AppColors.surfaceLight,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: AppColors.glassBorder),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceAround,
                               children: [
-                                Row(
+                                // Likes Stat
+                                Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(Icons.thumb_up_alt_rounded, size: 14, color: AppColors.textSecondary),
-                                    const SizedBox(width: 5),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.thumb_up_alt_rounded, size: 14, color: AppColors.textSecondary),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          _currentLink.likes > 0
+                                              ? NumberFormat.compact().format(_currentLink.likes)
+                                              : "Like",
+                                          style: TextStyle(
+                                            color: AppColors.textPrimary,
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 13.5,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 2),
                                     Text(
-                                      _currentLink.likes > 0 ? "${_currentLink.likes}" : "Like",
+                                      "Likes",
                                       style: TextStyle(
-                                        color: AppColors.textPrimary,
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 13.5,
+                                        color: AppColors.textMuted,
+                                        fontSize: 11,
                                       ),
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  "Likes",
-                                  style: TextStyle(
-                                    color: AppColors.textMuted,
-                                    fontSize: 11,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Container(width: 1, height: 26, color: AppColors.glassBorder),
-                            // Views Stat
-                            Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  _currentLink.views > 0 ? "${_currentLink.views}" : "â€”",
-                                  style: TextStyle(
-                                    color: AppColors.textPrimary,
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 13.5,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  "Views",
-                                  style: TextStyle(
-                                    color: AppColors.textMuted,
-                                    fontSize: 11,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Container(width: 1, height: 26, color: AppColors.glassBorder),
-                            // Upload Date
-                            Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  DateFormat('MMM d').format(_currentLink.createdAt),
-                                  style: TextStyle(
-                                    color: AppColors.textPrimary,
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 13.5,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  DateFormat('yyyy').format(_currentLink.createdAt),
-                                  style: TextStyle(
-                                    color: AppColors.textMuted,
-                                    fontSize: 11,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Container(width: 1, height: 26, color: AppColors.glassBorder),
-                            // Duration Stat
-                            Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Row(
+                                Container(width: 1, height: 26, color: AppColors.glassBorder),
+                                // Views Stat
+                                Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(Icons.timer_outlined, size: 14, color: AppColors.primaryLight),
-                                    const SizedBox(width: 4),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.remove_red_eye_outlined, size: 14, color: AppColors.textSecondary),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          _getDisplayViewsString(),
+                                          style: TextStyle(
+                                            color: AppColors.textPrimary,
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 13.5,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 2),
                                     Text(
-                                      _getDisplayDurationString(),
+                                      "Views",
                                       style: TextStyle(
-                                        color: AppColors.textPrimary,
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 13.5,
+                                        color: AppColors.textMuted,
+                                        fontSize: 11,
                                       ),
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  "Duration",
-                                  style: TextStyle(
-                                    color: AppColors.textMuted,
-                                    fontSize: 11,
-                                  ),
+                                Container(width: 1, height: 26, color: AppColors.glassBorder),
+                                // Upload Date
+                                Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.calendar_today_rounded, size: 12, color: AppColors.textSecondary),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          DateFormat('MMM d').format(_currentLink.createdAt),
+                                          style: TextStyle(
+                                            color: AppColors.textPrimary,
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 13.5,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      DateFormat('yyyy').format(_currentLink.createdAt),
+                                      style: TextStyle(
+                                        color: AppColors.textMuted,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                Container(width: 1, height: 26, color: AppColors.glassBorder),
+                                // Duration Stat
+                                Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.timer_outlined, size: 14, color: AppColors.primaryLight),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          _getDisplayDurationString(),
+                                          style: TextStyle(
+                                            color: AppColors.textPrimary,
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 13.5,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      "Duration",
+                                      style: TextStyle(
+                                        color: AppColors.textMuted,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
-                          ],
-                        ),
+                          );
+                        },
                       ),
                       const SizedBox(height: 14),
 
@@ -9511,7 +9728,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                       ),
                                       const SizedBox(height: 3),
                                       Text(
-                                        "${_getChannelSubtitle()} • $formattedUploadDate",
+                                        "${_currentLink.category.isNotEmpty ? _currentLink.category : 'Public'} \u2022 $formattedUploadDate",
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
@@ -9782,10 +9999,47 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   fontWeight: FontWeight.w500,
                 ),
               ),
-              Text(
-                " â€¢ ",
-                style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Container(
+                  width: 3.5,
+                  height: 3.5,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppColors.textMuted.withValues(alpha: 0.7),
+                  ),
+                ),
               ),
+              Text(
+                _currentLink.views > 0
+                    ? "${NumberFormat.compact().format(_currentLink.views)} views"
+                    : "0 views",
+                style: TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Container(
+                  width: 3.5,
+                  height: 3.5,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppColors.textMuted.withValues(alpha: 0.7),
+                  ),
+                ),
+              ),
+              Text(
+                _getDisplayDurationString(),
+                style: TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
                 decoration: BoxDecoration(
@@ -10113,7 +10367,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   Row(
                     children: [
                       Text(
-                        "${_currentLink.views > 0 ? '${_currentLink.views} views' : 'Streams'}  â€¢  $formattedDate",
+                        "${_currentLink.views > 0 ? '${NumberFormat.compact().format(_currentLink.views)} views' : '0 views'}  \u2022  $formattedDate",
                         style: TextStyle(
                           color: AppColors.textPrimary,
                           fontSize: 12,
@@ -10502,7 +10756,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     border: Border.all(color: AppColors.glassBorder),
                   ),
                   child: Text(
-                    "Season $_frameXtvSelectedSeason â€¢ ${_frameXtvEpisodes.length} eps",
+                    "Season $_frameXtvSelectedSeason \u2022 ${_frameXtvEpisodes.length} eps",
                     style: TextStyle(
                       color: AppColors.textSecondary,
                       fontSize: 11,
@@ -10556,7 +10810,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                             ),
                           ),
                           Text(
-                            "E${nextEp.episodeNumber} â€¢ ${nextEp.name}",
+                            "E${nextEp.episodeNumber} \u2022 ${nextEp.name}",
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -11758,7 +12012,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
                   // Views & Relative Time
                   Text(
-                    "$viewCount â€¢ $relativeTime",
+                    "$viewCount \u2022 $relativeTime",
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -12078,17 +12332,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (rawCat.contains('/')) {
         final prefix = rawCat.split('/').first.trim();
         if (prefix.isNotEmpty && prefix.length <= 25) {
-          return "$prefix â€¢ Verified Stream";
+          return "$prefix \u2022 Verified Stream";
         }
       } else if (rawCat.length <= 25 && !rawCat.contains('http')) {
-        return "$rawCat â€¢ Public Video";
+        return "$rawCat \u2022 Public Video";
       }
     }
     final extracted = _extractChannelName(_currentLink);
     if (extracted.isNotEmpty && extracted != "Stream Hub") {
-      return "$extracted â€¢ Video Stream";
+      return "$extracted \u2022 Video Stream";
     }
-    return "Public Creator â€¢ Video Stream";
+    return "Public Creator \u2022 Video Stream";
   }
 
   /// Opens the structured Creator / User Profile screen
@@ -12148,7 +12402,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       partNum ??= (index + 1);
 
       if (albumName.isNotEmpty && albumName.toLowerCase() != 'hotpic') {
-        return "$albumName â€¢ Part $partNum";
+        return "$albumName \u2022 Part $partNum";
       }
       return "Part $partNum";
     }
@@ -12216,7 +12470,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
       if (albumName.isNotEmpty && albumName.toLowerCase() != 'hotpic') {
         if (partNum != null) {
-          return "$albumName â€¢ Part $partNum";
+          return "$albumName \u2022 Part $partNum";
         }
         return albumName;
       } else if (partNum != null) {
@@ -12401,7 +12655,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                             ),
                             const SizedBox(width: 6),
                             Text(
-                              "â€¢ Episode ${nextEp.episodeNumber}",
+                              "\u2022 Episode ${nextEp.episodeNumber}",
                               style: TextStyle(
                                 color: AppColors.textMuted,
                                 fontSize: 10.5,

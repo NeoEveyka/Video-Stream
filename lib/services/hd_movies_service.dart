@@ -5,9 +5,21 @@ import 'package:http/http.dart' as http;
 import '../models/hd_media_model.dart';
 import '../utils/constants.dart';
 
+class _HdCacheEntry<T> {
+  final T data;
+  final DateTime expiresAt;
+  _HdCacheEntry(this.data, {Duration ttl = const Duration(minutes: 6)})
+      : expiresAt = DateTime.now().add(ttl);
+  bool get isExpired => DateTime.now().isAfter(expiresAt);
+}
+
 class HdMoviesService {
   static final HdMoviesService instance = HdMoviesService._internal();
   HdMoviesService._internal();
+
+  static final http.Client _client = http.Client();
+  static final Map<String, _HdCacheEntry<List<HdMediaItem>>> _catalogCache = {};
+  static final Map<String, _HdCacheEntry<HdMediaItem>> _detailCache = {};
 
   /// Primary known fallback mirrors
   static const List<String> _fallbackMirrors = [
@@ -52,7 +64,7 @@ class HdMoviesService {
     // 1. Try dynamic host resolver endpoints
     for (final endpoint in _hostEndpoints) {
       try {
-        final res = await http
+        final res = await _client
             .get(Uri.parse(endpoint), headers: {'User-Agent': _headers['User-Agent']!})
             .timeout(const Duration(seconds: 4));
         if (res.statusCode == 200 && res.body.isNotEmpty) {
@@ -88,7 +100,7 @@ class HdMoviesService {
     // 2. Test fallback mirrors with fast HEAD/GET
     for (final mirror in _fallbackMirrors) {
       try {
-        final res = await http
+        final res = await _client
             .get(Uri.parse(mirror), headers: _headers)
             .timeout(const Duration(seconds: 4));
         if (res.statusCode == 200 && res.body.length > 500) {
@@ -109,9 +121,15 @@ class HdMoviesService {
     String searchQuery = '',
     int page = 1,
   }) async {
-    final mirror = await getActiveMirror();
     final cleanCategory = category.trim().toLowerCase();
     final cleanSearch = searchQuery.trim();
+    final cacheKey = '||';
+    final cached = _catalogCache[cacheKey];
+    if (cached != null && !cached.isExpired && cached.data.isNotEmpty) {
+      return cached.data;
+    }
+
+    final mirror = await getActiveMirror();
 
     try {
       String targetUrl = '$mirror/';
@@ -162,6 +180,7 @@ class HdMoviesService {
       if (res.statusCode == 200 && res.body.isNotEmpty) {
         final parsed = _parseHtmlCatalog(res.body, baseUrl: mirror);
         if (parsed.isNotEmpty) {
+          _catalogCache[cacheKey] = _HdCacheEntry(parsed);
           return parsed;
         }
       } else if (res.statusCode == 404 && cleanSearch.isNotEmpty && page > 1) {
@@ -314,6 +333,11 @@ class HdMoviesService {
 
   /// Fetch full details & episode list for a post
   Future<HdMediaItem> fetchMediaDetails(HdMediaItem item) async {
+    final cacheKey = item.postUrl;
+    final cached = _detailCache[cacheKey];
+    if (cached != null && !cached.isExpired) {
+      return cached.data;
+    }
     try {
       final res = await http
           .get(Uri.parse(item.postUrl), headers: _headers)
@@ -388,12 +412,14 @@ class HdMoviesService {
           synopsis = _cleanHtmlTags(descMatch.group(1) ?? '');
         }
 
-        return item.copyWith(
+        final result = item.copyWith(
           isSeries: isSeries,
           episodes: episodes,
           qualities: qualities,
           description: synopsis.isNotEmpty ? synopsis : item.description,
         );
+        _detailCache[cacheKey] = _HdCacheEntry(result, ttl: const Duration(minutes: 10));
+        return result;
       }
     } catch (e) {
       debugPrint("HdMoviesService fetchMediaDetails error: $e");
@@ -402,6 +428,9 @@ class HdMoviesService {
     // Default generate working structured qualities/episodes
     return _generateFallbackDetails(item);
   }
+
+  /// Public accessor for testing episode parsing
+  List<HdEpisodeItem> parseEpisodes(String html) => _parseEpisodesFromHtml(html);
 
   /// Extract real episodes from post (IGNORING WATCH BUTTONS, CAPTURING MEDIATOR URLS)
   List<HdEpisodeItem> _parseEpisodesFromHtml(String html) {
@@ -462,6 +491,128 @@ class HdMoviesService {
       }
     }
 
+    // Pattern 3: Section/Heading based episodes (e.g. <h4>...EPiSODE 1...</h4> followed by quality/server links)
+    if (episodes.isEmpty) {
+      // Strip comments, related posts, and footer to prevent false positives from sidebar or recommendations
+      String contentHtml = html;
+      final boundaryMatch = RegExp(
+        r"""<(?:div[^>]+(?:id|class)=["'][^"']*(?:comments|related|sidebar)[^"']*["']|footer)""",
+        caseSensitive: false,
+      ).firstMatch(contentHtml);
+      if (boundaryMatch != null) {
+        contentHtml = contentHtml.substring(0, boundaryMatch.start);
+      }
+
+      final headerRegex = RegExp(
+        r"""\b(?:EPiSODE|Episode|EP)\b[\s\.\-_:]*0?(\d+)""",
+        caseSensitive: false,
+      );
+
+      final matches = headerRegex.allMatches(contentHtml).toList();
+      final List<Map<String, dynamic>> validSections = [];
+
+      for (int i = 0; i < matches.length; i++) {
+        final m = matches[i];
+        final numStr = m.group(1);
+        final epNum = int.tryParse(numStr ?? '') ?? (i + 1);
+        final startPos = m.start;
+        final endPos = (i + 1 < matches.length)
+            ? matches[i + 1].start
+            : (startPos + 4000 < contentHtml.length ? startPos + 4000 : contentHtml.length);
+
+        final block = contentHtml.substring(startPos, endPos);
+
+        final hasMediaLink = RegExp(
+          r'https?://(?:hubdrive|hubcloud|hubcdn|hdstream4u|greenmotors|gamerxyt|drivehub|gdflix|katmovie|linkstaker)',
+          caseSensitive: false,
+        ).hasMatch(block);
+
+        if (hasMediaLink && !seenEpNums.contains(epNum)) {
+          seenEpNums.add(epNum);
+          validSections.add({
+            'epNum': epNum,
+            'block': block,
+          });
+        }
+      }
+
+      for (final sec in validSections) {
+        final int epNum = sec['epNum'] as int;
+        final String block = sec['block'] as String;
+
+        final List<HdQualityOption> qualities = [];
+        String? directWatchUrl;
+        String? mediatorUrl;
+
+        final subElements = block.split(RegExp(r'</h[1-6]>|</p>|<br\s*/?>|<hr\s*/?>|</div>', caseSensitive: false));
+        for (final elem in subElements) {
+          final elemClean = elem.trim();
+          if (elemClean.isEmpty) continue;
+
+          final qMatch = RegExp(r'\b(480p|720p|1080p|2160p|4k)\b', caseSensitive: false).firstMatch(elemClean);
+          String resTag = qMatch != null ? qMatch.group(1)!.toUpperCase() : '720p';
+          if (resTag.contains('2160') || resTag.contains('4K')) {
+            resTag = '4K UHD';
+          }
+
+          final sizeMatch = RegExp(r'\[([^\]]+(?:MB|GB)[^\]]*)\]', caseSensitive: false).firstMatch(elemClean);
+          final sizeStr = sizeMatch != null ? sizeMatch.group(1)!.trim() : '';
+
+          final aMatches = RegExp(r"""<a[^>]+href=["'](https?://[^"'\s>]+)["'][^>]*>(.*?)</a>""", caseSensitive: false, dotAll: true).allMatches(elemClean);
+          for (final am in aMatches) {
+            final u = am.group(1)?.trim() ?? '';
+            final txt = _cleanHtmlTags(am.group(2) ?? '');
+
+            if (u.isEmpty ||
+                u.contains('.jpg') ||
+                u.contains('.png') ||
+                u.contains('t.me') ||
+                u.contains('telegram') ||
+                u.contains('whatsapp') ||
+                u.contains('snvhost') ||
+                u.contains('facebook') ||
+                u.contains('twitter') ||
+                u.contains('imdb.com') ||
+                u.contains('catimages.org') ||
+                u.contains('4khdhub.one')) {
+              continue;
+            }
+
+            if (u.contains('hdstream4u') || u.contains('hubstream') || txt.toUpperCase().contains('WATCH')) {
+              directWatchUrl ??= u;
+              qualities.add(HdQualityOption(
+                quality: '$resTag (Fast Stream)',
+                size: sizeStr.isNotEmpty ? sizeStr : 'Direct Stream',
+                url: u,
+                sourceName: 'HDStream Fast',
+              ));
+              continue;
+            }
+
+            mediatorUrl ??= u;
+            String sourceName = txt.isNotEmpty ? txt : (u.contains('hubdrive') ? 'Drive' : (u.contains('hubcdn') ? 'Instant' : 'HubCloud'));
+            qualities.add(HdQualityOption(
+              quality: '$resTag ($sourceName)',
+              size: sizeStr.isNotEmpty ? sizeStr : 'Fast $sourceName',
+              url: u,
+              sourceName: sourceName,
+            ));
+          }
+        }
+
+        directWatchUrl ??= (qualities.isNotEmpty ? qualities.first.url : null);
+        mediatorUrl ??= (qualities.isNotEmpty ? qualities.first.url : null);
+
+        episodes.add(HdEpisodeItem(
+          episodeNumber: epNum,
+          title: "Episode $epNum",
+          directWatchUrl: directWatchUrl,
+          mediatorUrl: mediatorUrl,
+          qualities: qualities,
+        ));
+      }
+    }
+
     // Sort episodes ascending by number
     episodes.sort((a, b) => a.episodeNumber.compareTo(b.episodeNumber));
     return episodes;
@@ -509,7 +660,7 @@ class HdMoviesService {
         return mediatorUrl;
       }
 
-      final res = await http.get(Uri.parse(mediatorUrl), headers: _headers).timeout(const Duration(seconds: 8));
+      final res = await _client.get(Uri.parse(mediatorUrl), headers: _headers).timeout(const Duration(seconds: 8));
       if (res.statusCode != 200) return null;
 
       // 1. Direct HubLinks URL inside HTML
@@ -546,7 +697,7 @@ class HdMoviesService {
   Future<List<HdQualityOption>> _parseHubLinksPage(String hublinksUrl) async {
     final List<HdQualityOption> qualities = [];
     try {
-      final res = await http.get(Uri.parse(hublinksUrl), headers: _headers).timeout(const Duration(seconds: 8));
+      final res = await _client.get(Uri.parse(hublinksUrl), headers: _headers).timeout(const Duration(seconds: 8));
       if (res.statusCode != 200) return qualities;
 
       final entryMatch = RegExp(
@@ -739,7 +890,7 @@ class HdMoviesService {
       try {
         final goEngineUrl =
             "${AppConstants.goBackendUrl}/api/extract?url=${Uri.encodeComponent(fallbackCandidate)}";
-        final res = await http.get(Uri.parse(goEngineUrl)).timeout(const Duration(seconds: 8));
+        final res = await _client.get(Uri.parse(goEngineUrl)).timeout(const Duration(seconds: 8));
         if (res.statusCode == 200) {
           final data = jsonDecode(res.body);
           if (data is Map && data['success'] == true) {
@@ -773,7 +924,7 @@ class HdMoviesService {
     // 1. If HubDrive -> Get HubCloud
     if (currentUrl.contains('hubdrive')) {
       try {
-        final res1 = await http.get(Uri.parse(currentUrl), headers: _headers).timeout(const Duration(seconds: 5));
+        final res1 = await _client.get(Uri.parse(currentUrl), headers: _headers).timeout(const Duration(seconds: 5));
         if (res1.statusCode == 200) {
           final hubCloudMatch = RegExp(r"""https?://hubcloud\.[a-zA-Z0-9.-]+/drive/[a-zA-Z0-9_-]+""").firstMatch(res1.body);
           if (hubCloudMatch != null) {
@@ -786,7 +937,7 @@ class HdMoviesService {
     // 2. If HubCDN -> Get HubCloud
     if (currentUrl.contains('hubcdn')) {
       try {
-        final resCdn = await http.get(Uri.parse(currentUrl), headers: _headers).timeout(const Duration(seconds: 5));
+        final resCdn = await _client.get(Uri.parse(currentUrl), headers: _headers).timeout(const Duration(seconds: 5));
         if (resCdn.statusCode == 200) {
           final hubCloudMatch = RegExp(r"""https?://hubcloud\.[a-zA-Z0-9.-]+/drive/[a-zA-Z0-9_-]+""").firstMatch(resCdn.body);
           if (hubCloudMatch != null) {
@@ -799,7 +950,7 @@ class HdMoviesService {
     // 3. If HubCloud -> Get Gamerxyt
     if (currentUrl.contains('hubcloud') && currentUrl.contains('/drive/')) {
       try {
-        final res2 = await http.get(Uri.parse(currentUrl), headers: {
+        final res2 = await _client.get(Uri.parse(currentUrl), headers: {
           ..._headers,
           'Referer': inputUrl,
         }).timeout(const Duration(seconds: 6));
@@ -819,7 +970,7 @@ class HdMoviesService {
     // 4. If Gamerxyt -> Extract Direct Stream (R2 / GPDL / hbplay / PixelDrain / FuckingFast)
     if (currentUrl.contains('gamerxyt.com') || currentUrl.contains('hubcloud.php')) {
       try {
-        final res3 = await http.get(Uri.parse(currentUrl), headers: {
+        final res3 = await _client.get(Uri.parse(currentUrl), headers: {
           ..._headers,
           'Referer': 'https://hubcloud.ist/',
         }).timeout(const Duration(seconds: 8));

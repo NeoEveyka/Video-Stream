@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:video_player/video_player.dart';
 import '../../../services/voice_recorder_service.dart';
 import '../../../services/chat_theme_service.dart';
 import '../../../models/direct_chat_message_model.dart';
@@ -10,7 +12,7 @@ import 'chat_reply_preview_bar.dart';
 class ChatInputBarWidget extends StatefulWidget {
   final TextEditingController controller;
   final Function(String text) onSendText;
-  final Function(List<int> audioBytes, int durationSeconds) onSendAudio;
+  final Function(List<int> audioBytes, int durationSeconds, {String? caption}) onSendAudio;
   final VoidCallback onPickGalleryImage;
   final VoidCallback onPickCameraImage;
   final VoidCallback onPickVideo;
@@ -66,6 +68,14 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
   Offset _pointerDownPos = Offset.zero;
   DateTime? _pointerDownTime;
 
+  // 🎵 Attached Voice Note State (WhatsApp/Telegram style)
+  List<int>? _attachedAudioBytes;
+  int _attachedAudioDurationSecs = 0;
+  String? _attachedAudioPath;
+  VideoPlayerController? _previewPlayerController;
+  bool _isPreviewPlaying = false;
+  Duration _previewCurrentPosition = Duration.zero;
+
   // Animations
   late AnimationController _pulseController;
   late Animation<double> _pulseAnimation;
@@ -98,7 +108,7 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
         final isCtrlPressed = HardwareKeyboard.instance.isControlPressed;
 
         if (!isShiftPressed && !isCtrlPressed) {
-          if (widget.controller.text.trim().isNotEmpty) {
+          if (widget.controller.text.trim().isNotEmpty || _attachedAudioBytes != null) {
             _handleSend();
             return KeyEventResult.handled;
           }
@@ -194,10 +204,44 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
     _rippleController.dispose();
     _lockChevronController.dispose();
     _sendAnimController.dispose();
+    _disposePreviewPlayer();
     if (_isRecordingVoice) {
       VoiceRecorderService.cancelRecording();
     }
     super.dispose();
+  }
+
+  void _disposePreviewPlayer() {
+    _previewPlayerController?.removeListener(_previewPlayerListener);
+    _previewPlayerController?.pause();
+    _previewPlayerController?.dispose();
+    _previewPlayerController = null;
+    _isPreviewPlaying = false;
+    _previewCurrentPosition = Duration.zero;
+  }
+
+  void _previewPlayerListener() {
+    if (!mounted || _previewPlayerController == null) return;
+    final pos = _previewPlayerController!.value.position;
+    final dur = _previewPlayerController!.value.duration;
+    final isPlaying = _previewPlayerController!.value.isPlaying;
+
+    if (pos >= dur && dur > Duration.zero) {
+      _previewPlayerController?.seekTo(Duration.zero);
+      _previewPlayerController?.pause();
+      setState(() {
+        _isPreviewPlaying = false;
+        _previewCurrentPosition = Duration.zero;
+      });
+      return;
+    }
+
+    if (isPlaying != _isPreviewPlaying || pos != _previewCurrentPosition) {
+      setState(() {
+        _isPreviewPlaying = isPlaying;
+        _previewCurrentPosition = pos;
+      });
+    }
   }
 
   void _handleTextChange() {
@@ -242,6 +286,35 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
 
   void _handleSend() {
     final text = widget.controller.text.trim();
+    final attachedBytes = _attachedAudioBytes;
+    final attachedDuration = _attachedAudioDurationSecs;
+
+    // Case 1: Voice Note Attached in Input Bar (with optional text caption)
+    if (attachedBytes != null && attachedBytes.isNotEmpty) {
+      HapticFeedback.mediumImpact();
+      _sendAnimController.forward(from: 0.0);
+
+      _disposePreviewPlayer();
+      _attachedAudioBytes = null;
+      _attachedAudioDurationSecs = 0;
+      _attachedAudioPath = null;
+
+      widget.controller.clear();
+      _typingDebounceTimer?.cancel();
+      _isCurrentlyTyping = false;
+      _lastTypingSignalSentTime = null;
+      widget.onTypingChanged(false);
+
+      widget.onSendAudio(
+        attachedBytes,
+        attachedDuration,
+        caption: text.isNotEmpty ? text : null,
+      );
+      setState(() {});
+      return;
+    }
+
+    // Case 2: Plain Text Send
     if (text.isNotEmpty) {
       HapticFeedback.mediumImpact();
       _typingDebounceTimer?.cancel();
@@ -274,6 +347,9 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
         return;
       }
     }
+
+    // Stop any existing attached preview audio before new recording
+    _clearAttachedAudio();
 
     final ok = await VoiceRecorderService.startRecording();
     if (ok && mounted) {
@@ -360,7 +436,7 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
       _cancelRecording(silent: true);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text("🎙️ Hold to record, slide left to cancel, slide up to lock"),
+          content: Text("🎙️ Hold to record voice, slide left to cancel, slide up to lock"),
           duration: Duration(seconds: 2),
           backgroundColor: Color(0xFF1E293B),
         ),
@@ -368,8 +444,8 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
       return;
     }
 
-    // Release finger to send
-    _stopAndSendRecording();
+    // Release finger to attach voice note inside input bar with preview & text caption!
+    _stopAndAttachRecording();
   }
 
   void _onMicPointerCancel(PointerCancelEvent event) {
@@ -423,7 +499,8 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
     }
   }
 
-  Future<void> _stopAndSendRecording() async {
+  /// Stops recording and systematically attaches it into the input bar preview island
+  Future<void> _stopAndAttachRecording() async {
     if (!_isRecordingVoice) return;
     _recordTimer?.cancel();
     _rippleController.stop();
@@ -453,23 +530,83 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
           ),
         );
       }
-    } else {
-      final res = await VoiceRecorderService.stopRecording();
-      if (res != null && res.bytes.isNotEmpty) {
-        HapticFeedback.heavyImpact();
-        final actualDuration = res.durationSeconds > 0 ? res.durationSeconds : durationSecs;
-        widget.onSendAudio(res.bytes, actualDuration);
+      return;
+    }
+
+    final res = await VoiceRecorderService.stopRecording();
+    if (res != null && res.bytes.isNotEmpty) {
+      HapticFeedback.heavyImpact();
+      final actualDuration = res.durationSeconds > 0 ? res.durationSeconds : durationSecs;
+
+      setState(() {
+        _attachedAudioBytes = res.bytes;
+        _attachedAudioDurationSecs = actualDuration;
+        _attachedAudioPath = res.filePath;
+      });
+
+      _initPreviewPlayer(res.filePath);
+      if (!_inputFocusNode.hasFocus) {
+        _inputFocusNode.requestFocus();
       }
     }
   }
 
-  /// Format tenths timer: 0:04,7 (Screenshot format)
+  void _initPreviewPlayer(String filePath) {
+    _disposePreviewPlayer();
+    try {
+      final file = File(filePath);
+      if (file.existsSync()) {
+        _previewPlayerController = VideoPlayerController.file(file)
+          ..initialize().then((_) {
+            if (mounted) setState(() {});
+          })
+          ..addListener(_previewPlayerListener);
+      }
+    } catch (e) {
+      debugPrint("Preview player init error: $e");
+    }
+  }
+
+  void _togglePreviewPlayback() {
+    if (_previewPlayerController == null || !_previewPlayerController!.value.isInitialized) {
+      if (_attachedAudioPath != null) {
+        _initPreviewPlayer(_attachedAudioPath!);
+      }
+      return;
+    }
+
+    HapticFeedback.selectionClick();
+    if (_previewPlayerController!.value.isPlaying) {
+      _previewPlayerController?.pause();
+    } else {
+      _previewPlayerController?.play();
+    }
+  }
+
+  void _clearAttachedAudio() {
+    if (_attachedAudioBytes == null) return;
+    HapticFeedback.lightImpact();
+    _disposePreviewPlayer();
+    setState(() {
+      _attachedAudioBytes = null;
+      _attachedAudioDurationSecs = 0;
+      _attachedAudioPath = null;
+    });
+  }
+
+  /// Format tenths timer: 0:04,7
   String _formatTenthsTimer(int totalMs) {
     final totalSecs = totalMs ~/ 1000;
     final mins = totalSecs ~/ 60;
     final secs = totalSecs % 60;
     final tenths = (totalMs % 1000) ~/ 100;
     return "$mins:${secs.toString().padLeft(2, '0')},$tenths";
+  }
+
+  String _formatSeconds(int secs) {
+    final mins = secs ~/ 60;
+    final remainingSecs = secs % 60;
+    return "$mins:${remainingSecs.toString().padLeft(2, '0')}";
   }
 
   void _showAttachmentSheet(BuildContext context) {
@@ -498,14 +635,22 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
             clipBehavior: Clip.none,
             alignment: Alignment.bottomCenter,
             children: [
-              // 1. Main Typing Bar / Locked Bar / Holding Bar
-              _isLocked
-                  ? _buildLockedRecordingBar(theme)
-                  : _isRecordingVoice
-                      ? _buildHoldingRecordingBar(theme)
-                      : _buildNormalInputBar(theme),
+              // 1. Permanent Main Typing Bar (Enxures TextField always stays mounted & focused)
+              _buildNormalInputBar(theme),
 
-              // 2. Floating "Slide up to lock recording" Glass Island Pod (Above mic during active hold)
+              // 2. Overlay Locked Recording Console Island
+              if (_isLocked)
+                Positioned.fill(
+                  child: _buildLockedRecordingBar(theme),
+                ),
+
+              // 3. Overlay Holding RecordingBar Island (Floats directly above TextField without unmounting it!)
+              if (_isRecordingVoice && !_isLocked)
+                Positioned.fill(
+                  child: _buildHoldingRecordingBar(theme),
+                ),
+
+              // 4. Floating "Slide up to lock recording" Glass Island Pod (Above mic during active hold)
               if (_isRecordingVoice && !_isLocked)
                 Positioned(
                   bottom: 60,
@@ -581,8 +726,10 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
     );
   }
 
-  /// 💬 Normal Typing Bar Island matching Screenshot 2
+  /// 💬 Normal Typing Bar Island with Attached Voice Preview & Mic/Send switcher
   Widget _buildNormalInputBar(ChatThemeModel theme) {
+    final bool canSend = _hasText || (_attachedAudioBytes != null && _attachedAudioBytes!.isNotEmpty);
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       child: Row(
@@ -620,13 +767,14 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
           ),
           const SizedBox(width: 8),
 
-          // 2. Pill Input Container with Text + Smiley + Paperclip (and embedded Reply Preview)
+          // 2. Pill Input Container with Embedded Voice Note Preview + Reply + Text Field
           Expanded(
             child: Container(
-              constraints: const BoxConstraints(minHeight: 46, maxHeight: 180),
+              constraints: const BoxConstraints(minHeight: 46, maxHeight: 220),
               decoration: BoxDecoration(
                 color: theme.isLight ? const Color(0xFFF3F4F6) : theme.podBackground,
-                borderRadius: BorderRadius.circular(widget.replyMessage != null ? 18 : 24),
+                borderRadius: BorderRadius.circular(
+                    (widget.replyMessage != null || _attachedAudioBytes != null) ? 18 : 24),
                 border: Border.all(
                   color: theme.isLight ? const Color(0xFFE5E7EB) : theme.podBorder,
                   width: 0.8,
@@ -640,7 +788,8 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
                 ],
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(widget.replyMessage != null ? 18 : 24),
+                borderRadius: BorderRadius.circular(
+                    (widget.replyMessage != null || _attachedAudioBytes != null) ? 18 : 24),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -653,6 +802,10 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
                         onTap: widget.onTapReply,
                         isEmbedded: true,
                       ),
+
+                    // 🎙️ ATTACHED VOICE NOTE PREVIEW POD (Systematic Attachment Island)
+                    if (_attachedAudioBytes != null)
+                      _buildAttachedVoicePreviewPod(theme),
 
                     // Main Text Field + Emoji Button Row
                     Padding(
@@ -689,7 +842,9 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
                                 },
                               ),
                               decoration: InputDecoration(
-                                hintText: "Type a message...",
+                                hintText: _attachedAudioBytes != null
+                                    ? "Add a caption with voice note..."
+                                    : "Type a message...",
                                 hintStyle: TextStyle(
                                   color: theme.isLight ? const Color(0xFF9CA3AF) : theme.textSecondary,
                                   fontSize: 14.5,
@@ -735,59 +890,231 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
           ),
           const SizedBox(width: 8),
 
-          // 3. Circular Action Button (Vibrant Blue Send Button)
+          // 3. Dynamic Action Button: Send button when text/voice is attached; Mic Button otherwise
           Padding(
             padding: const EdgeInsets.only(bottom: 2),
-            child: Tooltip(
-              message: "Send",
-              child: GestureDetector(
-                onTapDown: (_) => setState(() => _isSendPressed = true),
-                onTapUp: (_) => setState(() => _isSendPressed = false),
-                onTapCancel: () => setState(() => _isSendPressed = false),
-                onTap: _handleSend,
-                child: AnimatedScale(
-                  scale: _isSendPressed ? 0.88 : 1.0,
-                  duration: const Duration(milliseconds: 120),
-                  curve: Curves.easeOutBack,
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: theme.accentColor,
-                      boxShadow: [
-                        BoxShadow(
-                          color: theme.accentColor.withValues(alpha: 0.35),
-                          blurRadius: 8,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
-                    ),
-                    child: Center(
-                      child: AnimatedBuilder(
-                        animation: _sendAnimController,
-                        builder: (context, child) {
-                          return Transform.scale(
-                            scale: _sendScaleAnim.value,
-                            child: Transform.translate(
-                              offset: _sendOffsetAnim.value,
-                              child: child,
-                            ),
-                          );
-                        },
-                        child: const Icon(
-                          Icons.send_rounded,
-                          color: Colors.white,
-                          size: 20,
-                        ),
-                      ),
-                    ),
+            child: canSend
+                ? _buildSendActionButton(theme)
+                : _buildMicActionButton(theme),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 🎵 Attached Voice Note Preview Pod inside Input Box
+  Widget _buildAttachedVoicePreviewPod(ChatThemeModel theme) {
+    final durSecs = _attachedAudioDurationSecs;
+    final totalDuration = Duration(seconds: durSecs);
+    final pos = _previewCurrentPosition;
+    final progress = totalDuration.inMilliseconds > 0
+        ? (pos.inMilliseconds / totalDuration.inMilliseconds).clamp(0.0, 1.0)
+        : 0.0;
+    final displayTime = _isPreviewPlaying || pos > Duration.zero
+        ? _formatSeconds(pos.inSeconds)
+        : _formatSeconds(durSecs);
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: theme.isLight
+            ? const Color(0xFFE5E7EB)
+            : const Color(0xFF1E293B).withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: theme.accentColor.withValues(alpha: 0.35),
+          width: 1.0,
+        ),
+      ),
+      child: Row(
+        children: [
+          // Play / Pause Preview Button
+          GestureDetector(
+            onTap: _togglePreviewPlayback,
+            child: Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: theme.accentColor,
+                boxShadow: [
+                  BoxShadow(
+                    color: theme.accentColor.withValues(alpha: 0.35),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
                   ),
+                ],
+              ),
+              child: Center(
+                child: Icon(
+                  _isPreviewPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  color: Colors.white,
+                  size: 22,
                 ),
               ),
             ),
           ),
+          const SizedBox(width: 10),
+
+          // Waveform & Time Indicator
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.mic_rounded,
+                      size: 14,
+                      color: theme.accentColor,
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        "Voice Note Attached",
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: theme.isLight ? const Color(0xFF1F2937) : Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      displayTime,
+                      style: TextStyle(
+                        color: theme.isLight ? const Color(0xFF4B5563) : Colors.white70,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 5),
+
+                // Simulated progress waveform track
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(3),
+                  child: LinearProgressIndicator(
+                    value: progress > 0 ? progress : 0.0,
+                    minHeight: 4,
+                    backgroundColor: theme.isLight
+                        ? Colors.black.withValues(alpha: 0.1)
+                        : Colors.white.withValues(alpha: 0.15),
+                    valueColor: AlwaysStoppedAnimation<Color>(theme.accentColor),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+
+          // Delete / Remove Attached Voice Note Button
+          IconButton(
+            tooltip: "Remove voice note",
+            icon: const Icon(
+              Icons.close_rounded,
+              color: Color(0xFFEF4444),
+              size: 20,
+            ),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            onPressed: _clearAttachedAudio,
+          ),
         ],
+      ),
+    );
+  }
+
+  /// 🚀 Send Action Button (Appears when text is typed or voice note is attached)
+  Widget _buildSendActionButton(ChatThemeModel theme) {
+    return Tooltip(
+      message: "Send",
+      child: GestureDetector(
+        onTapDown: (_) => setState(() => _isSendPressed = true),
+        onTapUp: (_) => setState(() => _isSendPressed = false),
+        onTapCancel: () => setState(() => _isSendPressed = false),
+        onTap: _handleSend,
+        child: AnimatedScale(
+          scale: _isSendPressed ? 0.88 : 1.0,
+          duration: const Duration(milliseconds: 120),
+          curve: Curves.easeOutBack,
+          child: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: theme.accentColor,
+              boxShadow: [
+                BoxShadow(
+                  color: theme.accentColor.withValues(alpha: 0.35),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Center(
+              child: AnimatedBuilder(
+                animation: _sendAnimController,
+                builder: (context, child) {
+                  return Transform.scale(
+                    scale: _sendScaleAnim.value,
+                    child: Transform.translate(
+                      offset: _sendOffsetAnim.value,
+                      child: child,
+                    ),
+                  );
+                },
+                child: const Icon(
+                  Icons.send_rounded,
+                  color: Colors.white,
+                  size: 20,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 🎙️ Mic Action Button (Normal state: Hold to record, slide left to cancel, slide up to lock)
+  Widget _buildMicActionButton(ChatThemeModel theme) {
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: _onMicPointerDown,
+      onPointerMove: _onMicPointerMove,
+      onPointerUp: _onMicPointerUp,
+      onPointerCancel: _onMicPointerCancel,
+      child: Tooltip(
+        message: "Hold to record voice note",
+        child: Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: theme.accentColor,
+            boxShadow: [
+              BoxShadow(
+                color: theme.accentColor.withValues(alpha: 0.35),
+                blurRadius: 8,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: const Center(
+            child: Icon(
+              Icons.mic_rounded,
+              color: Colors.white,
+              size: 22,
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -952,7 +1279,7 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
     );
   }
 
-  /// 🔒 Locked Hands-Free Recording Console Island (Delete + Timer + Waveform + Pause/Resume + Send Button)
+  /// 🔒 Locked Hands-Free Recording Console Island (Delete + Timer + Waveform + Pause/Resume + Send/Attach Button)
   Widget _buildLockedRecordingBar(ChatThemeModel theme) {
     return Container(
       height: 52,
@@ -1035,11 +1362,11 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
             onPressed: _togglePauseRecording,
           ),
 
-          // 5. Send Button (Right)
+          // 5. Send / Attach Button (Right)
           Padding(
             padding: const EdgeInsets.only(right: 4),
             child: InkWell(
-              onTap: _stopAndSendRecording,
+              onTap: _stopAndAttachRecording,
               borderRadius: BorderRadius.circular(22),
               child: Container(
                 width: 42,

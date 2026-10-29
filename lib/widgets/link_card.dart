@@ -75,45 +75,6 @@ class _LinkCardState extends State<LinkCard> {
   String? _liveThumbnailUrl;
   bool _isAutoFetching = false;
   bool _isHovered = false;
-  static final Map<String, double> _aspectRatioCache = {};
-  static final Set<String> _resolvingUrls = {};
-
-  void _resolveImageAspectRatio(String url) {
-    if (url.isEmpty ||
-        _aspectRatioCache.containsKey(url) ||
-        _resolvingUrls.contains(url)) {
-      return;
-    }
-    _resolvingUrls.add(url);
-    try {
-      final ImageStream stream = NetworkImage(
-        url,
-        headers: AppConstants.imageHeaders,
-      ).resolve(ImageConfiguration.empty);
-      late final ImageStreamListener listener;
-      listener = ImageStreamListener(
-        (ImageInfo info, bool _) {
-          final w = info.image.width;
-          final h = info.image.height;
-          if (w > 0 && h > 0) {
-            final ratio = w / h;
-            _aspectRatioCache[url] = ratio;
-            if (mounted) setState(() {});
-          }
-          _resolvingUrls.remove(url);
-          stream.removeListener(listener);
-        },
-        onError: (dynamic err, dynamic stackTrace) {
-          _aspectRatioCache[url] = 16 / 9;
-          _resolvingUrls.remove(url);
-          stream.removeListener(listener);
-        },
-      );
-      stream.addListener(listener);
-    } catch (_) {
-      _resolvingUrls.remove(url);
-    }
-  }
 
   @override
   void initState() {
@@ -440,12 +401,6 @@ class _LinkCardState extends State<LinkCard> {
         ? DomainResolverService.buildHotPicFullUrl(rawImageUrl)
         : rawImageUrl;
 
-    if (displayImageUrl.isNotEmpty &&
-        !_aspectRatioCache.containsKey(displayImageUrl)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _resolveImageAspectRatio(displayImageUrl);
-      });
-    }
 
     final watchEntry = WatchHistoryService.getCachedEntry(
       link.id,

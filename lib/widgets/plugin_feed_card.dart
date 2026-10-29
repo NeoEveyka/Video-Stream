@@ -28,6 +28,10 @@ import '../models/desi49_model.dart';
 import '../views/plugins/desi49/desi49_detail_screen.dart';
 import '../models/auntymaza_model.dart';
 import '../views/plugins/auntymaza/auntymaza_detail_screen.dart';
+import '../models/pornhub_model.dart';
+import '../views/plugins/pornhub/pornhub_detail_screen.dart';
+import '../models/xhamster_model.dart';
+import '../views/plugins/xhamster/xhamster_detail_screen.dart';
 import '../views/study/batch_detail_screen.dart';
 import '../views/study/study_home_screen.dart';
 import '../models/framextv_model.dart';
@@ -73,6 +77,8 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
     if (pId.contains('kamababa')) return Icons.play_circle_fill_rounded;
     if (pId.contains('desi49')) return Icons.bolt_rounded;
     if (pId.contains('auntymaza')) return Icons.whatshot_rounded;
+    if (pId.contains('pornhub')) return Icons.play_circle_fill_rounded;
+    if (pId.contains('xhamster')) return Icons.play_circle_fill_rounded;
     if (pId.contains('pwstudy') || pId.contains('study')) {
       return Icons.school_rounded;
     }
@@ -92,6 +98,8 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
     if (pId.contains('kamababa')) return 'KamaBaba';
     if (pId.contains('desi49')) return 'Desi49';
     if (pId.contains('auntymaza')) return 'AuntyMaza';
+    if (pId.contains('pornhub')) return 'Pornhub';
+    if (pId.contains('xhamster')) return 'xHamster';
     if (pId.contains('pwstudy')) return 'PW Study';
     if (pId.contains('archive')) return 'Archive.org';
     if (pId.contains('dailymotion')) return 'Dailymotion';
@@ -264,6 +272,42 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
       return;
     }
 
+    // 5c. Pornhub -> Open PornhubDetailScreen
+    if (pId.contains('pornhub')) {
+      final phVideo = PornhubVideoItem(
+        id: item.id.replaceFirst('pornhub_', '').replaceFirst('ph_', ''),
+        title: item.title,
+        url: item.originalUrl,
+        posterUrl: item.thumbnailUrl,
+        duration: item.duration,
+        directStreamUrl: item.streamUrl ?? '',
+        categories: item.category.isNotEmpty ? [item.category] : const [],
+      );
+      AppRouter.push(
+        context,
+        PornhubDetailScreen(video: phVideo),
+      );
+      return;
+    }
+
+    // 5d. xHamster -> Open XHamsterDetailScreen
+    if (pId.contains('xhamster')) {
+      final xhVideo = XHamsterVideoItem(
+        id: item.id.replaceFirst('xhamster_', '').replaceFirst('xh_', ''),
+        title: item.title,
+        url: item.originalUrl,
+        posterUrl: item.thumbnailUrl,
+        duration: item.duration,
+        directStreamUrl: item.streamUrl ?? '',
+        categories: item.category.isNotEmpty ? [item.category] : const [],
+      );
+      AppRouter.push(
+        context,
+        XHamsterDetailScreen(video: xhVideo),
+      );
+      return;
+    }
+
     // 6. PW Study Courses
     if (pId.contains('pwstudy') || pId.contains('study')) {
       if (item.extra.containsKey('batch')) {
@@ -340,8 +384,9 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
         ? DomainResolverService.buildHotPicFullUrl(item.thumbnailUrl)
         : item.thumbnailUrl;
 
-    return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
+    return RepaintBoundary(
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
       cursor: SystemMouseCursors.click,
       child: AnimatedPressable(
@@ -394,6 +439,7 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
                 ),
         ),
       ),
+    ),
     );
   }
 

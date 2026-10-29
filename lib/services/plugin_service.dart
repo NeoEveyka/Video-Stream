@@ -21,6 +21,8 @@ import 'hd_movies_service.dart';
 import '../models/hd_media_model.dart';
 import '../views/hd_movies/widgets/hd_episode_quality_sheet.dart';
 import 'framextv_service.dart';
+import 'pornhub_service.dart';
+import 'xhamster_service.dart';
 import '../models/framextv_model.dart';
 
 /// Central Core Service for Dynamic Community Plugins & Extensible Git Repositories
@@ -515,6 +517,111 @@ class PluginService {
     },
   );
 
+  static const PluginModel pornhubOfficialPlugin = PluginModel(
+    id: 'com.community.pornhub',
+    name: 'Pornhub HD Videos',
+    version: '1.0.0',
+    description: 'Stream high-definition videos, trending clips, and explore channels directly from Pornhub with high-speed playback.',
+    author: 'Pornhub Community',
+    type: PluginType.websiteScraper,
+    iconUrl: 'https://ci.phncdn.com/www-static/favicon.ico',
+    downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/pornhub_provider.json',
+    sourceUrl: 'https://www.pornhub.org',
+    supportedDomains: [
+      'pornhub.org',
+      'www.pornhub.org',
+      'pornhub.com',
+      'www.pornhub.com',
+      'pornhubpremium.com',
+      'phncdn.com',
+    ],
+    isEnabled: true,
+    isInstalled: false,
+    config: {
+      'baseUrl': 'https://www.pornhub.org',
+      'category': '18+ Adult',
+      'is18Plus': true,
+      'isAdult': true,
+      'catalogEndpoint': 'https://www.pornhub.org/video?page={page}',
+      'searchEndpoint': 'https://www.pornhub.org/video/search?search={query}&page={page}',
+      'categories': [
+        'All',
+        'Trending',
+        'Most Viewed',
+        'Top Rated',
+        'Indian',
+        'Desi',
+        'HD',
+        'Amateur',
+        'Verified Amateurs',
+        'POV',
+        'Blowjob',
+        'Lesbian',
+        'MILF',
+        'Teen',
+        'Threesome',
+        'Anal',
+        'Mature',
+        'Japanese',
+      ],
+    },
+  );
+
+  static const PluginModel xhamsterOfficialPlugin = PluginModel(
+    id: 'com.community.xhamster',
+    name: 'xHamster 4K Streams',
+    version: '1.0.0',
+    description: 'Stream 4K Ultra HD videos, trending clips, and categories from xHamster with instant playback & mirror racing.',
+    author: 'xHamster Community',
+    type: PluginType.websiteScraper,
+    iconUrl: 'https://static-assets-xh.xhcdn.com/v3/favicon.ico',
+    downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/xhamster_provider.json',
+    sourceUrl: 'https://xhamster.com',
+    supportedDomains: [
+      'xhamster.com',
+      'www.xhamster.com',
+      'xhwide.com',
+      'www.xhwide.com',
+      'xhopen.com',
+      'www.xhopen.com',
+      'xhamster2.desi',
+      'xhamster.gold',
+      'xhamster.pet',
+      'xhcdn.com',
+      'xhpingcdn.com',
+    ],
+    isEnabled: true,
+    isInstalled: false,
+    config: {
+      'baseUrl': 'https://xhwide.com',
+      'category': '18+ Adult',
+      'is18Plus': true,
+      'isAdult': true,
+      'catalogEndpoint': 'https://xhwide.com/best/{page}',
+      'searchEndpoint': 'https://xhwide.com/search/{query}/{page}',
+      'categories': [
+        'All',
+        'Best',
+        'Trending',
+        'Indian',
+        'Desi',
+        '4K',
+        'HD',
+        'Amateur',
+        'POV',
+        'Blowjob',
+        'Lesbian',
+        'MILF',
+        'Teen',
+        'Threesome',
+        'Anal',
+        'Mature',
+        'Japanese',
+        'Hardcore',
+      ],
+    },
+  );
+
   static const PluginModel auntymazaOfficialPlugin = PluginModel(
     id: 'com.community.auntymaza',
     name: 'AuntyMaza Desi Hot Videos',
@@ -742,6 +849,28 @@ class PluginService {
       );
     }
 
+    // Ensure official Pornhub plugin is always present in catalog/store
+    if (!map.containsKey('com.community.pornhub')) {
+      final installedIndex = _installedPlugins.indexWhere((ip) => ip.id == 'com.community.pornhub' || ip.id.contains('pornhub'));
+      final isInst = installedIndex != -1;
+      final installed = isInst ? _installedPlugins[installedIndex] : null;
+      map['com.community.pornhub'] = pornhubOfficialPlugin.copyWith(
+        isInstalled: isInst,
+        isEnabled: installed?.isEnabled ?? true,
+      );
+    }
+
+    // Ensure official xHamster plugin is always present in catalog/store
+    if (!map.containsKey('com.community.xhamster')) {
+      final installedIndex = _installedPlugins.indexWhere((ip) => ip.id == 'com.community.xhamster' || ip.id.contains('xhamster'));
+      final isInst = installedIndex != -1;
+      final installed = isInst ? _installedPlugins[installedIndex] : null;
+      map['com.community.xhamster'] = xhamsterOfficialPlugin.copyWith(
+        isInstalled: isInst,
+        isEnabled: installed?.isEnabled ?? true,
+      );
+    }
+
     // Ensure official AuntyMaza plugin is always present in catalog/store
     if (!map.containsKey('com.community.auntymaza')) {
       final installedIndex = _installedPlugins.indexWhere((ip) => ip.id == 'com.community.auntymaza' || ip.id.contains('auntymaza'));
@@ -930,6 +1059,84 @@ class PluginService {
       debugPrint("Failed to import plugin from URL: $e");
     }
     return false;
+  }
+
+  /// Automatically creates and installs a custom website plugin using only its Name & Website URL.
+  /// Automatically extracts domain, configures favicon, scraper engine, and sets up default UI integration.
+  Future<PluginModel?> createAndInstallWebsitePlugin({
+    required String name,
+    required String url,
+    String? category,
+    bool is18Plus = false,
+  }) async {
+    try {
+      var cleanUrl = url.trim();
+      if (cleanUrl.isEmpty) return null;
+      if (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://')) {
+        cleanUrl = 'https://$cleanUrl';
+      }
+
+      final uri = Uri.tryParse(cleanUrl);
+      if (uri == null || uri.host.isEmpty) return null;
+
+      final host = uri.host.toLowerCase();
+      final cleanHost = host.startsWith('www.') ? host.substring(4) : host;
+      final baseUrl = '${uri.scheme}://${uri.host}${uri.hasPort ? ':${uri.port}' : ''}';
+      final cleanName = name.trim().isNotEmpty ? name.trim() : cleanHost;
+
+      // Deterministic yet unique ID for this website plugin
+      final sanitizedHost = cleanHost.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_');
+      final pluginId = 'custom.web.${sanitizedHost}_${DateTime.now().millisecondsSinceEpoch % 100000}';
+
+      // Favicon from Google high-resolution favicon service
+      final iconUrl = 'https://www.google.com/s2/favicons?domain=$cleanHost&sz=128';
+
+      // Supported domain variants for automatic URL interception & player matching
+      final List<String> supportedDomains = [
+        cleanHost,
+        if (!host.startsWith('www.')) 'www.$cleanHost',
+      ];
+
+      // Smart search endpoint detection
+      final searchEndpoint = cleanUrl.contains('?')
+          ? '$cleanUrl&s={query}'
+          : (cleanUrl.endsWith('/') ? '$cleanUrl?s={query}' : '$cleanUrl/?s={query}');
+
+      final config = <String, dynamic>{
+        'baseUrl': baseUrl,
+        'catalogEndpoint': cleanUrl,
+        'searchEndpoint': searchEndpoint,
+        'websiteUrl': cleanUrl,
+        'isCustomWebsite': true,
+        'isAdult': is18Plus,
+        'categories': [category ?? 'All', 'Latest', 'Trending', 'Videos'],
+        'streamExtractionRegex': r'''(https?:\/\/[^"'\s]+\.(?:mp4|m3u8|mkv|webm|ts)(?:\?[^"'\s]*)?)''',
+      };
+
+      final plugin = PluginModel(
+        id: pluginId,
+        name: cleanName,
+        version: '1.0.0',
+        description: 'Custom website extension for $cleanName ($cleanHost)',
+        author: 'Custom / User',
+        type: PluginType.websiteScraper,
+        iconUrl: iconUrl,
+        sourceUrl: cleanUrl,
+        supportedDomains: supportedDomains,
+        isEnabled: true,
+        isInstalled: true,
+        installedAt: DateTime.now(),
+        config: config,
+      );
+
+      final success = await installPlugin(plugin);
+      if (success) {
+        return plugin;
+      }
+    } catch (e) {
+      debugPrint("Error creating custom website plugin: $e");
+    }
+    return null;
   }
 
   // ── URL Extraction Interceptor Hook ───────────────────────────────────────
@@ -1449,6 +1656,56 @@ class PluginService {
       return items;
     }
 
+    // 2d-2. Pornhub HD Videos Scraper Engine
+    if (plugin.isPornhub || plugin.id == 'com.community.pornhub') {
+      try {
+        final videos = await PornhubService.instance.fetchVideos(
+          page: page,
+          categorySlug: category.isNotEmpty && category.toLowerCase() != 'all' ? category.toLowerCase() : null,
+        );
+        for (final v in videos) {
+          items.add(PluginMediaItem(
+            id: 'ph_${v.id}',
+            pluginId: plugin.id,
+            title: v.title,
+            originalUrl: v.url,
+            streamUrl: v.directStreamUrl.isNotEmpty ? v.directStreamUrl : v.url,
+            thumbnailUrl: v.posterUrl,
+            description: "${v.duration} • ${v.views} • ${v.uploader}",
+            category: 'Pornhub',
+          ));
+        }
+      } catch (e) {
+        debugPrint("Pornhub plugin fetch error: $e");
+      }
+      return items;
+    }
+
+    // 2d-3. xHamster 4K Videos Scraper Engine
+    if (plugin.isXHamster || plugin.id == 'com.community.xhamster') {
+      try {
+        final videos = await XHamsterService.instance.fetchVideos(
+          page: page,
+          categorySlug: category.isNotEmpty && category.toLowerCase() != 'all' ? category.toLowerCase() : null,
+        );
+        for (final v in videos) {
+          items.add(PluginMediaItem(
+            id: 'xh_${v.id}',
+            pluginId: plugin.id,
+            title: v.title,
+            originalUrl: v.url,
+            streamUrl: v.directStreamUrl.isNotEmpty ? v.directStreamUrl : v.url,
+            thumbnailUrl: v.posterUrl,
+            description: "${v.duration} • ${v.views} • ${v.uploader}",
+            category: 'xHamster',
+          ));
+        }
+      } catch (e) {
+        debugPrint("xHamster plugin fetch error: $e");
+      }
+      return items;
+    }
+
     // 2e. PW Study Courses & Batches Scraper Engine
     if (plugin.isPWStudy || plugin.id == 'in.stream.pwstudy') {
       try {
@@ -1501,26 +1758,9 @@ class PluginService {
               }
             }
           } else {
-            // HTML Webpage Scraper fallback
-            final cardRegex = RegExp(
-              r'<a\s+[^>]*href=["\x27]([^"\x27]+)["\x27][^>]*>[\s\S]*?<img\s+[^>]*(?:src|data-src)=["\x27]([^"\x27]+)["\x27][^>]*>[\s\S]*?<(?:h2|h3|span|p)[^>]*>(.*?)<\/(?:h2|h3|span|p)>',
-              caseSensitive: false,
-            );
-            for (final m in cardRegex.allMatches(bodyText).take(30)) {
-              final link = m.group(1)?.trim() ?? '';
-              final img = m.group(2)?.trim() ?? '';
-              final rawTitle = m.group(3)?.replaceAll(RegExp(r'<[^>]*>'), '').trim() ?? '';
-              if (link.isNotEmpty && rawTitle.isNotEmpty) {
-                items.add(PluginMediaItem(
-                  id: '${plugin.id}_${items.length}_${link.hashCode.abs()}',
-                  pluginId: plugin.id,
-                  title: rawTitle,
-                  originalUrl: link.startsWith('http') ? link : '${cfg['baseUrl'] ?? ''}$link',
-                  thumbnailUrl: img.startsWith('http') ? img : '${cfg['baseUrl'] ?? ''}$img',
-                  category: category,
-                ));
-              }
-            }
+            // Enhanced HTML Webpage Scraper fallback
+            final parsedItems = _parseGenericHtmlCatalog(bodyText, plugin, category, page: page);
+            items.addAll(parsedItems);
           }
         }
       } catch (e) {
@@ -1777,6 +2017,50 @@ class PluginService {
       return items;
     }
 
+    // 2d-2. Pornhub Search Engine
+    if (plugin.isPornhub || plugin.id == 'com.community.pornhub') {
+      try {
+        final videos = await PornhubService.instance.searchVideos(cleanQ, page: page);
+        for (final v in videos) {
+          items.add(PluginMediaItem(
+            id: 'ph_${v.id}',
+            pluginId: plugin.id,
+            title: v.title,
+            originalUrl: v.url,
+            streamUrl: v.directStreamUrl.isNotEmpty ? v.directStreamUrl : v.url,
+            thumbnailUrl: v.posterUrl,
+            description: "${v.duration} • ${v.views} • ${v.uploader}",
+            category: 'Pornhub',
+          ));
+        }
+      } catch (e) {
+        debugPrint("Pornhub plugin search error: $e");
+      }
+      return items;
+    }
+
+    // 2d-3. xHamster Search Engine
+    if (plugin.isXHamster || plugin.id == 'com.community.xhamster') {
+      try {
+        final videos = await XHamsterService.instance.searchVideos(cleanQ, page: page);
+        for (final v in videos) {
+          items.add(PluginMediaItem(
+            id: 'xh_${v.id}',
+            pluginId: plugin.id,
+            title: v.title,
+            originalUrl: v.url,
+            streamUrl: v.directStreamUrl.isNotEmpty ? v.directStreamUrl : v.url,
+            thumbnailUrl: v.posterUrl,
+            description: "${v.duration} • ${v.views} • ${v.uploader}",
+            category: 'xHamster',
+          ));
+        }
+      } catch (e) {
+        debugPrint("xHamster plugin search error: $e");
+      }
+      return items;
+    }
+
     // 2e. PW Study Search Engine
     if (plugin.isPWStudy || plugin.id == 'in.stream.pwstudy') {
       try {
@@ -1830,30 +2114,127 @@ class PluginService {
               }
             }
           } else {
-            // HTML search parsing fallback
-            final cardRegex = RegExp(
-              r'<a\s+[^>]*href=["\x27]([^"\x27]+)["\x27][^>]*>[\s\S]*?<img\s+[^>]*(?:src|data-src)=["\x27]([^"\x27]+)["\x27][^>]*>[\s\S]*?<(?:h2|h3|span|p)[^>]*>(.*?)<\/(?:h2|h3|span|p)>',
-              caseSensitive: false,
-            );
-            for (final m in cardRegex.allMatches(bodyText).take(30)) {
-              final link = m.group(1)?.trim() ?? '';
-              final img = m.group(2)?.trim() ?? '';
-              final rawTitle = m.group(3)?.replaceAll(RegExp(r'<[^>]*>'), '').trim() ?? '';
-              if (link.isNotEmpty && rawTitle.isNotEmpty) {
-                items.add(PluginMediaItem(
-                  id: '${plugin.id}_s_${items.length}_${link.hashCode.abs()}',
-                  pluginId: plugin.id,
-                  title: rawTitle,
-                  originalUrl: link.startsWith('http') ? link : '${cfg['baseUrl'] ?? ''}$link',
-                  thumbnailUrl: img.startsWith('http') ? img : '${cfg['baseUrl'] ?? ''}$img',
-                  category: 'Search Result',
-                ));
-              }
-            }
+            // Enhanced HTML search parsing fallback
+            final parsedItems = _parseGenericHtmlCatalog(bodyText, plugin, 'Search Result', page: page, isSearch: true);
+            items.addAll(parsedItems);
           }
         }
       } catch (e) {
         debugPrint("Search endpoint error: $e");
+      }
+    }
+
+    return items;
+  }
+
+  /// Cleans HTML entity strings (e.g. &amp;, &#039;, &quot;) into plain text
+  String _cleanHtmlEntities(String text) {
+    return text
+        .replaceAll('&amp;', '&')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#039;', "'")
+        .replaceAll('&apos;', "'")
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&nbsp;', ' ')
+        .trim();
+  }
+
+  /// High-compatibility HTML scraper that parses cards, articles, and media anchors from any website
+  List<PluginMediaItem> _parseGenericHtmlCatalog(
+    String bodyText,
+    PluginModel plugin,
+    String category, {
+    int page = 1,
+    bool isSearch = false,
+  }) {
+    final List<PluginMediaItem> items = [];
+    final cfg = plugin.config;
+    final base = cfg['baseUrl']?.toString() ?? '';
+    final Set<String> seenLinks = {};
+
+    String resolveUrl(String? u) {
+      if (u == null || u.isEmpty) return '';
+      final trimmed = u.trim();
+      if (trimmed.startsWith('//')) return 'https:$trimmed';
+      if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
+      if (trimmed.startsWith('/')) return '$base$trimmed';
+      return base.isNotEmpty ? '$base/$trimmed' : trimmed;
+    }
+
+    // Pattern 1: Classic card (a > img > heading/paragraph)
+    final cardRegex = RegExp(
+      r'<a\s+[^>]*href=["\x27]([^"\x27]+)["\x27][^>]*>[\s\S]*?<img\s+[^>]*(?:src|data-src|data-original|data-lazy-src)=["\x27]([^"\x27]+)["\x27][^>]*>[\s\S]*?<(?:h1|h2|h3|h4|span|p|div)[^>]*>(.*?)<\/(?:h1|h2|h3|h4|span|p|div)>',
+      caseSensitive: false,
+    );
+    for (final m in cardRegex.allMatches(bodyText).take(40)) {
+      final link = resolveUrl(m.group(1));
+      final img = resolveUrl(m.group(2));
+      final rawTitle = m.group(3)?.replaceAll(RegExp(r'<[^>]*>'), '').trim() ?? '';
+      if (link.isNotEmpty && rawTitle.isNotEmpty && !seenLinks.contains(link)) {
+        seenLinks.add(link);
+        items.add(PluginMediaItem(
+          id: '${plugin.id}_${isSearch ? 's_' : ''}${items.length}_${link.hashCode.abs()}',
+          pluginId: plugin.id,
+          title: _cleanHtmlEntities(rawTitle),
+          originalUrl: link,
+          thumbnailUrl: img.isNotEmpty ? img : plugin.iconUrl,
+          category: category,
+        ));
+      }
+    }
+
+    // Pattern 2: Article or Card container block
+    if (items.length < 5) {
+      final articleRegex = RegExp(
+        r'<(?:article|div)\s+[^>]*class=["\x27][^"\x27]*(?:post|card|item|movie|film|entry|video|result)[^"\x27]*["\x27][\s\S]*?<\/(?:article|div)>',
+        caseSensitive: false,
+      );
+      for (final match in articleRegex.allMatches(bodyText).take(40)) {
+        final block = match.group(0) ?? '';
+        final hrefM = RegExp(r'href=["\x27]([^"\x27]+)["\x27]', caseSensitive: false).firstMatch(block);
+        final srcM = RegExp(r'(?:src|data-src|data-original|data-lazy-src)=["\x27]([^"\x27]+)["\x27]', caseSensitive: false).firstMatch(block);
+        final titleM = RegExp(r'<(?:h1|h2|h3|h4|a)[^>]*>(.*?)<\/(?:h1|h2|h3|h4|a)>', caseSensitive: false).firstMatch(block) ??
+            RegExp(r'title=["\x27]([^"\x27]+)["\x27]', caseSensitive: false).firstMatch(block);
+
+        final link = resolveUrl(hrefM?.group(1));
+        final img = resolveUrl(srcM?.group(1));
+        final title = (titleM?.group(1) ?? '').replaceAll(RegExp(r'<[^>]*>'), '').trim();
+
+        if (link.isNotEmpty && title.isNotEmpty && !seenLinks.contains(link) && !link.endsWith('.css') && !link.endsWith('.js')) {
+          seenLinks.add(link);
+          items.add(PluginMediaItem(
+            id: '${plugin.id}_${isSearch ? 's_' : ''}${items.length}_${link.hashCode.abs()}',
+            pluginId: plugin.id,
+            title: _cleanHtmlEntities(title),
+            originalUrl: link,
+            thumbnailUrl: img.isNotEmpty ? img : plugin.iconUrl,
+            category: category,
+          ));
+        }
+      }
+    }
+
+    // Pattern 3: Links with titles
+    if (items.isEmpty) {
+      final anchorRegex = RegExp(
+        r'<a\s+[^>]*href=["\x27](https?:\/\/[^"\x27]+|\/[^"\x27]+)["\x27][^>]*title=["\x27]([^"\x27]{3,})["\x27][^>]*>',
+        caseSensitive: false,
+      );
+      for (final match in anchorRegex.allMatches(bodyText).take(30)) {
+        final link = resolveUrl(match.group(1));
+        final title = match.group(2)?.trim() ?? '';
+        if (link.isNotEmpty && title.isNotEmpty && !seenLinks.contains(link) && !link.endsWith('.css') && !link.endsWith('.js')) {
+          seenLinks.add(link);
+          items.add(PluginMediaItem(
+            id: '${plugin.id}_${isSearch ? 's_' : ''}${items.length}_${link.hashCode.abs()}',
+            pluginId: plugin.id,
+            title: _cleanHtmlEntities(title),
+            originalUrl: link,
+            thumbnailUrl: plugin.iconUrl,
+            category: category,
+          ));
+        }
       }
     }
 

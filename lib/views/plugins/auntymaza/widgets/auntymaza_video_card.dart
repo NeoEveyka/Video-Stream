@@ -42,8 +42,9 @@ class _AuntyMazaVideoCardState extends State<AuntyMazaVideoCard> {
         ? Colors.white.withValues(alpha: _isHovered ? 0.25 : 0.07)
         : Colors.black.withValues(alpha: _isHovered ? 0.20 : 0.06);
 
-    return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
+    return RepaintBoundary(
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
@@ -222,6 +223,7 @@ class _AuntyMazaVideoCardState extends State<AuntyMazaVideoCard> {
           ),
         ),
       ),
+    ),
     );
   }
 
@@ -236,6 +238,10 @@ class _AuntyMazaVideoCardState extends State<AuntyMazaVideoCard> {
               ? CachedNetworkImage(
                   imageUrl: widget.video.posterUrl,
                   fit: BoxFit.cover,
+                  memCacheWidth: 400,
+                  maxWidthDiskCache: 720,
+                  maxHeightDiskCache: 720,
+                  filterQuality: FilterQuality.low,
                   httpHeaders: const {
                     'User-Agent':
                         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',

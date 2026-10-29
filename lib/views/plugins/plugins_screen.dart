@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../models/plugin_model.dart';
@@ -16,6 +17,8 @@ import 'framextv/framextv_explorer_screen.dart';
 import 'kamababa/kamababa_explorer_screen.dart';
 import 'desi49/desi49_explorer_screen.dart';
 import 'auntymaza/auntymaza_explorer_screen.dart';
+import 'pornhub/pornhub_explorer_screen.dart';
+import 'xhamster/xhamster_explorer_screen.dart';
 import '../study/study_home_screen.dart';
 import '../profile/sub_screens/adult_content_settings_screen.dart';
 import '../hd_movies/hd_movies_screen.dart';
@@ -246,6 +249,259 @@ class _PluginsScreenState extends State<PluginsScreen>
     );
   }
 
+  void _showAddWebsitePluginDialog(BuildContext context) {
+    final nameController = TextEditingController();
+    final urlController = TextEditingController();
+    bool isAdult = false;
+    String detectedDomain = '';
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          return AlertDialog(
+            backgroundColor: AppColors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: BorderSide(color: AppColors.glassBorder),
+            ),
+            title: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    gradient: AppColors.primaryGradient,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(Icons.language_rounded, color: Colors.white, size: 18),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    "Add Website Plugin",
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    "Any website can be added as a plugin with just its Name and URL. It will automatically show in your default Plugins list.",
+                    style: TextStyle(color: AppColors.textSecondary, fontSize: 11.5, height: 1.3),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Website Name field
+                  Text(
+                    "Website Name",
+                    style: TextStyle(color: AppColors.textPrimary, fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: nameController,
+                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                    decoration: InputDecoration(
+                      hintText: "e.g. VegaMovies, CineBloom, BollyFlix",
+                      hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                      prefixIcon: Icon(Icons.title_rounded, color: AppColors.primaryLight, size: 18),
+                      filled: true,
+                      fillColor: AppColors.surfaceLight,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(color: AppColors.glassBorder),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Website URL field
+                  Text(
+                    "Website URL",
+                    style: TextStyle(color: AppColors.textPrimary, fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: urlController,
+                    keyboardType: TextInputType.url,
+                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                    onChanged: (val) {
+                      setDialogState(() {
+                        var clean = val.trim();
+                        if (clean.isNotEmpty && !clean.startsWith('http://') && !clean.startsWith('https://')) {
+                          clean = 'https://$clean';
+                        }
+                        final parsed = Uri.tryParse(clean);
+                        detectedDomain = parsed?.host ?? '';
+                      });
+                    },
+                    decoration: InputDecoration(
+                      hintText: "e.g. https://vegamovies.im or example.com",
+                      hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                      prefixIcon: Icon(Icons.link_rounded, color: AppColors.primaryLight, size: 18),
+                      filled: true,
+                      fillColor: AppColors.surfaceLight,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(color: AppColors.glassBorder),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                  ),
+
+                  // Live Domain & Favicon Preview
+                  if (detectedDomain.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: AppColors.surfaceLight.withValues(alpha: 0.6),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: AppColors.glassBorder),
+                      ),
+                      child: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: Image.network(
+                              'https://www.google.com/s2/favicons?domain=$detectedDomain&sz=64',
+                              width: 16,
+                              height: 16,
+                              errorBuilder: (_, _, _) => const Icon(Icons.public_rounded, size: 16, color: Colors.white70),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              detectedDomain,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: AppColors.primaryLight, fontSize: 11, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: AppColors.success.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: const Text("AUTO DETECTED", style: TextStyle(color: AppColors.success, fontSize: 8.5, fontWeight: FontWeight.bold)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  const SizedBox(height: 12),
+                  // 18+ Adult Toggle
+                  Row(
+                    children: [
+                      Icon(Icons.eighteen_up_rating_rounded, color: isAdult ? const Color(0xFFFF1744) : AppColors.textMuted, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          "Mark as 18+ Adult Content",
+                          style: TextStyle(color: AppColors.textPrimary, fontSize: 12),
+                        ),
+                      ),
+                      Switch(
+                        value: isAdult,
+                        activeThumbColor: const Color(0xFFFF1744),
+                        activeTrackColor: const Color(0xFFFF1744).withValues(alpha: 0.4),
+                        onChanged: (v) {
+                          setDialogState(() {
+                            isAdult = v;
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text("Cancel", style: TextStyle(color: AppColors.textMuted)),
+              ),
+              ElevatedButton.icon(
+                onPressed: () async {
+                  final name = nameController.text.trim();
+                  final rawUrl = urlController.text.trim();
+                  if (name.isEmpty) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text("Please enter website name"),
+                        backgroundColor: Color(0xFFEF4444),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                    return;
+                  }
+                  if (rawUrl.isEmpty) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text("Please enter website URL"),
+                        backgroundColor: Color(0xFFEF4444),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                    return;
+                  }
+
+                  Navigator.pop(ctx);
+                  final prov = context.read<PluginProvider>();
+                  final messenger = ScaffoldMessenger.of(context);
+                  final plugin = await prov.addQuickWebsitePlugin(
+                    name: name,
+                    url: rawUrl,
+                    is18Plus: isAdult,
+                  );
+
+                  if (mounted) {
+                    if (plugin != null) {
+                      messenger.showSnackBar(
+                        SnackBar(
+                          content: Text("🎉 '${plugin.name}' website plugin added successfully!"),
+                          backgroundColor: AppColors.success,
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                      _tabController.animateTo(0);
+                    } else {
+                      messenger.showSnackBar(
+                        const SnackBar(
+                          content: Text("Failed to add website. Please check the URL format."),
+                          backgroundColor: Color(0xFFEF4444),
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    }
+                  }
+                },
+                icon: const Icon(Icons.add_task_rounded, size: 16),
+                label: const Text("Add Website Plugin"),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   void _showImportCustomPluginDialog(BuildContext context) {
     final controller = TextEditingController();
     showDialog(
@@ -274,8 +530,40 @@ class _PluginsScreenState extends State<PluginsScreen>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            InkWell(
+              onTap: () {
+                Navigator.pop(ctx);
+                _showAddWebsitePluginDialog(context);
+              },
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.4)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.language_rounded, color: AppColors.primaryLight, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text("Add Website by Name & URL", style: TextStyle(color: AppColors.textPrimary, fontSize: 11.5, fontWeight: FontWeight.bold)),
+                          Text("No JSON needed — 1-click install", style: TextStyle(color: AppColors.textSecondary, fontSize: 10)),
+                        ],
+                      ),
+                    ),
+                    Icon(Icons.arrow_forward_ios_rounded, color: AppColors.primaryLight, size: 12),
+                  ],
+                ),
+              ),
+            ),
             Text(
-              "Paste custom plugin JSON manifest or direct HTTP URL to install:",
+              "Or paste custom plugin JSON manifest / direct HTTP URL to install:",
               style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
             ),
             const SizedBox(height: 10),
@@ -562,8 +850,14 @@ class _PluginsScreenState extends State<PluginsScreen>
             onPressed: () => pluginProv.refresh(),
           ),
           IconButton(
-            icon: const Icon(Icons.add_box_outlined, size: 20),
+            icon: const Icon(Icons.add_link_rounded, size: 22),
             color: AppColors.primaryLight,
+            tooltip: "Add Website Plugin",
+            onPressed: () => _showAddWebsitePluginDialog(context),
+          ),
+          IconButton(
+            icon: const Icon(Icons.add_box_outlined, size: 20),
+            color: AppColors.textSecondary,
             tooltip: "Import Custom Plugin",
             onPressed: () => _showImportCustomPluginDialog(context),
           ),
@@ -872,6 +1166,7 @@ class _PluginsScreenState extends State<PluginsScreen>
                         final cols = isDesktop ? 3 : (isTablet ? 2 : 1);
                         if (cols > 1) {
                           return GridView.builder(
+                            scrollCacheExtent: const ScrollCacheExtent.pixels(500.0),
                             padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
                             itemCount: displayList.length,
                             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -889,6 +1184,7 @@ class _PluginsScreenState extends State<PluginsScreen>
                           );
                         }
                         return ListView.builder(
+                          scrollCacheExtent: const ScrollCacheExtent.pixels(500.0),
                           padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
                           itemCount: displayList.length,
                           itemBuilder: (context, index) => _buildInstalledPluginCard(
@@ -995,6 +1291,82 @@ class _PluginsScreenState extends State<PluginsScreen>
     );
   }
 
+  Widget _buildQuickAddWebsiteBanner(BuildContext context, ThemeProvider theme) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            AppColors.primary.withValues(alpha: 0.16),
+            const Color(0xFF8B5CF6).withValues(alpha: 0.08),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: AppColors.primaryLight.withValues(alpha: 0.35),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.1),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              gradient: AppColors.primaryGradient,
+              borderRadius: BorderRadius.circular(10),
+              boxShadow: AppColors.glowShadow,
+            ),
+            child: const Icon(Icons.add_link_rounded, color: Colors.white, size: 20),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  "Add Any Website as Plugin",
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  "Enter only Name & URL to browse in default UI",
+                  style: TextStyle(color: AppColors.textSecondary, fontSize: 10.5),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          ElevatedButton.icon(
+            onPressed: () => _showAddWebsitePluginDialog(context),
+            icon: const Icon(Icons.add_rounded, size: 16),
+            label: const Text("Add Site"),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildStructuredGroupedInstalledList(
     BuildContext context,
     List<PluginModel> list,
@@ -1009,6 +1381,7 @@ class _PluginsScreenState extends State<PluginsScreen>
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 16),
       children: [
+        _buildQuickAddWebsiteBanner(context, theme),
         for (final cat in availableCats) ...[
           () {
             final catPlugins = list.where((p) => _pluginMatchesCategory(p, cat)).toList();
@@ -1125,8 +1498,9 @@ class _PluginsScreenState extends State<PluginsScreen>
     final isEnabled = plugin.isEnabled;
     final catColor = _getCategoryColor(plugin.categoryGroup);
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
+    return RepaintBoundary(
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
         color: theme.cardBgColor,
@@ -1350,6 +1724,7 @@ class _PluginsScreenState extends State<PluginsScreen>
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -1395,6 +1770,23 @@ class _PluginsScreenState extends State<PluginsScreen>
       onTap = () {
         if (!isEnabled) prov.togglePlugin(plugin.id, true);
         Navigator.push(context, MaterialPageRoute(builder: (_) => const AuntyMazaExplorerScreen()));
+      };
+    } else if (plugin.isPornhub) {
+      label = isEnabled ? "Explore Pornhub" : "Turn ON & Explore";
+      icon = Icons.play_circle_fill_rounded;
+      color = const Color(0xFFFFA31A);
+      onTap = () {
+        if (!isEnabled) prov.togglePlugin(plugin.id, true);
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const PornhubExplorerScreen()));
+      };
+
+    } else if (plugin.isXHamster) {
+      label = isEnabled ? "Explore xHamster" : "Turn ON & Explore";
+      icon = Icons.play_circle_fill_rounded;
+      color = const Color(0xFFFF2D55);
+      onTap = () {
+        if (!isEnabled) prov.togglePlugin(plugin.id, true);
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const XHamsterExplorerScreen()));
       };
     } else if (plugin.isPWStudy) {
       label = isEnabled ? "Open Study" : "Turn ON & Open";
@@ -1772,8 +2164,9 @@ class _PluginsScreenState extends State<PluginsScreen>
   ) {
     final catColor = _getCategoryColor(plugin.categoryGroup);
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
+    return RepaintBoundary(
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
         color: theme.cardBgColor,
@@ -1994,6 +2387,7 @@ class _PluginsScreenState extends State<PluginsScreen>
             ),
         ],
       ),
+    ),
     );
   }
 

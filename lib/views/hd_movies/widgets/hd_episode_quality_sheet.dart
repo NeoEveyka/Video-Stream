@@ -626,7 +626,9 @@ class _HdEpisodeQualitySheetState extends State<HdEpisodeQualitySheet> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      "Multiple Qualities • Fast CDN",
+                      ep.qualities.isNotEmpty
+                          ? "${ep.qualities.map((q) => q.quality.split(' ').first).toSet().join(' • ')} • Fast CDN"
+                          : "Multiple Qualities • Fast CDN",
                       style: TextStyle(
                         color: isDark ? AppColors.textSecondary : Colors.black54,
                         fontSize: 11,

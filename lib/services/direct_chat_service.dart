@@ -501,11 +501,26 @@ class DirectChatService {
 
       // Collect all possible key aliases for this chat connection
       final matchingChatIds = <String>{};
-      if (chatId.isNotEmpty) matchingChatIds.add(chatId);
+      if (chatId.isNotEmpty) {
+        matchingChatIds.add(chatId);
+        matchingChatIds.add(DirectConnectionModel.canonicalize(chatId));
+      }
       if (myUid.isNotEmpty && peerId.isNotEmpty) {
         matchingChatIds.add(DirectConnectionModel.getCanonicalId(myUid, peerId));
         matchingChatIds.add("${myUid}_$peerId");
         matchingChatIds.add("${peerId}_$myUid");
+      }
+      if (_activeChatId != null && _activeChatId!.isNotEmpty) {
+        matchingChatIds.add(_activeChatId!);
+        matchingChatIds.add(DirectConnectionModel.canonicalize(_activeChatId!));
+      }
+      await _ensureConnectionsLoaded();
+      for (final conn in _connectionsCache) {
+        if ((chatId.isNotEmpty && (conn.connectionId == chatId || DirectConnectionModel.canonicalize(conn.connectionId) == DirectConnectionModel.canonicalize(chatId))) ||
+            (peerId.isNotEmpty && conn.getOtherUserId(myUid) == peerId)) {
+          matchingChatIds.add(conn.connectionId);
+          matchingChatIds.add(DirectConnectionModel.canonicalize(conn.connectionId));
+        }
       }
 
       if (matchingChatIds.isEmpty) return;
@@ -586,6 +601,35 @@ class DirectChatService {
             chatId: cId,
             messages: messages,
           ));
+          // Synchronize last message and unread count in _connectionsCache so Chat List ticks reflect status immediately
+          if (messages.isNotEmpty) {
+            final latest = messages.last;
+            final cIdx = _connectionsCache.indexWhere((c) =>
+                c.connectionId == cId ||
+                DirectConnectionModel.canonicalize(c.connectionId) == DirectConnectionModel.canonicalize(cId) ||
+                (peerId.isNotEmpty && c.getOtherUserId(myUid) == peerId));
+            if (cIdx >= 0) {
+              final conn = _connectionsCache[cIdx];
+              int newUnreadUser1 = conn.unreadCountUser1;
+              int newUnreadUser2 = conn.unreadCountUser2;
+              if (event == 'message_read' || statusMap['status'] == 'read') {
+                if (conn.user1Id == myUid) {
+                  newUnreadUser2 = 0;
+                } else if (conn.user2Id == myUid) {
+                  newUnreadUser1 = 0;
+                }
+              }
+              _connectionsCache[cIdx] = conn.copyWith(
+                lastMessage: latest.text,
+                lastMessageType: latest.type.name,
+                lastMessageSenderId: latest.senderId,
+                lastMessageTime: latest.timestamp,
+                unreadCountUser1: newUnreadUser1,
+                unreadCountUser2: newUnreadUser2,
+              );
+              unawaited(ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache));
+            }
+          }
           // Instant update for chat list screen ticks
           _connectionsStreamController.add(List.of(_connectionsCache));
         }
@@ -1103,6 +1147,34 @@ class DirectChatService {
           chatId: targetChatId,
           messages: messages,
         );
+        // Refresh connection list ticks
+        await _ensureConnectionsLoaded();
+        if (messages.isNotEmpty) {
+          final cIdx = _connectionsCache.indexWhere((c) =>
+              c.connectionId == targetChatId ||
+              DirectConnectionModel.canonicalize(c.connectionId) == DirectConnectionModel.canonicalize(targetChatId));
+          if (cIdx >= 0) {
+            final conn = _connectionsCache[cIdx];
+            final latest = messages.last;
+            int newUnreadUser1 = conn.unreadCountUser1;
+            int newUnreadUser2 = conn.unreadCountUser2;
+            final isFullyRead = !messages.any((m) => m.senderId == myUid && m.status != MessageDeliveryStatus.read);
+            if (isFullyRead) {
+              if (conn.user1Id == myUid) newUnreadUser2 = 0;
+              if (conn.user2Id == myUid) newUnreadUser1 = 0;
+            }
+            _connectionsCache[cIdx] = conn.copyWith(
+              lastMessage: latest.text,
+              lastMessageType: latest.type.name,
+              lastMessageSenderId: latest.senderId,
+              lastMessageTime: latest.timestamp,
+              unreadCountUser1: newUnreadUser1,
+              unreadCountUser2: newUnreadUser2,
+            );
+            unawaited(ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache));
+          }
+        }
+        _connectionsStreamController.add(List.of(_connectionsCache));
       }
     } catch (e) {
       debugPrint("syncPendingMessageStatuses error: $e");

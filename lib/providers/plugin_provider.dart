@@ -125,6 +125,29 @@ class PluginProvider extends ChangeNotifier {
     return success;
   }
 
+  /// Adds a custom website plugin using only its Name and URL
+  Future<PluginModel?> addQuickWebsitePlugin({
+    required String name,
+    required String url,
+    String? category,
+    bool is18Plus = false,
+  }) async {
+    _isLoading = true;
+    notifyListeners();
+    try {
+      final plugin = await _service.createAndInstallWebsitePlugin(
+        name: name,
+        url: url,
+        category: category,
+        is18Plus: is18Plus,
+      );
+      return plugin;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
   // ── Admin Controls ────────────────────────────────────────────────────────
 
   Set<String> get verifiedPluginIds => _service.verifiedPluginIds;

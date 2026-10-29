@@ -426,12 +426,24 @@ class DirectChatProvider extends ChangeNotifier {
     _messagesSubscription?.cancel();
     _messagesSubscription =
         _chatService.streamMessages(canonicalConnId).listen((messages) async {
+      // Overwrite/reconcile status: incoming stream represents ground-truth latest state
       final msgMap = <String, DirectChatMessageModel>{};
       for (final m in _activeMessages) {
         msgMap[m.id] = m;
       }
       for (final m in messages) {
-        msgMap[m.id] = m;
+        final existing = msgMap[m.id];
+        if (existing != null) {
+          // If stream has a more advanced delivery status (sent -> delivered -> read), always adopt it
+          final bestStatus = m.status.index > existing.status.index ? m.status : m.status;
+          msgMap[m.id] = m.copyWith(
+            status: bestStatus,
+            deliveredAt: m.deliveredAt ?? existing.deliveredAt,
+            readAt: m.readAt ?? existing.readAt,
+          );
+        } else {
+          msgMap[m.id] = m;
+        }
       }
       final merged = msgMap.values.toList()..sort((a, b) => a.timestamp.compareTo(b.timestamp));
       _activeMessages = merged;
@@ -1568,6 +1580,7 @@ class DirectChatProvider extends ChangeNotifier {
     required String receiverId,
     required List<int> audioBytes,
     required int durationSeconds,
+    String? caption,
   }) async {
     if (_currentUser == null || audioBytes.isEmpty) return false;
 
@@ -1583,6 +1596,11 @@ class DirectChatProvider extends ChangeNotifier {
       final reply = _replyingToMessage;
       _replyingToMessage = null;
 
+      final trimmedCaption = caption?.trim();
+      final messageText = (trimmedCaption != null && trimmedCaption.isNotEmpty)
+          ? trimmedCaption
+          : "🎙️ Voice Message (${durationSeconds}s)";
+
       // ⚡ 1. 0ms INSTANT OPTIMISTIC RENDERING ON CHAT SCREEN
       final optimisticMsg = await _chatService.addOptimisticMediaMessage(
         connectionId: connectionId,
@@ -1590,12 +1608,13 @@ class DirectChatProvider extends ChangeNotifier {
         receiverId: receiverId,
         type: DirectMessageType.audio,
         localFilePath: localPath,
-        text: "🎙️ Voice Message (${durationSeconds}s)",
+        text: messageText,
         replyToMessageId: reply?.id,
         replyToText: reply?.text,
         replyToSenderName: reply?.senderName,
         extraData: {
           'durationSeconds': durationSeconds,
+          if (trimmedCaption != null && trimmedCaption.isNotEmpty) 'caption': trimmedCaption,
         },
       );
 
@@ -1622,6 +1641,7 @@ class DirectChatProvider extends ChangeNotifier {
             expiresAt: null,
             extraData: {
               'durationSeconds': durationSeconds,
+              if (trimmedCaption != null && trimmedCaption.isNotEmpty) 'caption': trimmedCaption,
             },
           );
         } catch (audErr) {

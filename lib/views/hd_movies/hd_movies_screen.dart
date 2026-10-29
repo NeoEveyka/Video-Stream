@@ -1129,8 +1129,9 @@ class _HdMovieCardState extends State<_HdMovieCard> {
     final isDark = widget.isDark;
     final item = widget.item;
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
+    return RepaintBoundary(
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
       child: GestureDetector(
@@ -1301,6 +1302,7 @@ class _HdMovieCardState extends State<_HdMovieCard> {
           ),
         ),
       ),
+    ),
     );
   }
 }

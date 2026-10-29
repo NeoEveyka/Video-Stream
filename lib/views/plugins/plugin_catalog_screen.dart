@@ -21,6 +21,10 @@ import '../../models/desi49_model.dart';
 import '../../services/desi49_service.dart';
 import '../../models/auntymaza_model.dart';
 import '../../services/auntymaza_service.dart';
+import '../../models/pornhub_model.dart';
+import '../../services/pornhub_service.dart';
+import '../../models/xhamster_model.dart';
+import '../../services/xhamster_service.dart';
 import '../study/study_home_screen.dart';
 import '../study/batch_detail_screen.dart';
 import '../../models/study_models.dart';
@@ -361,6 +365,12 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
               },
             ),
           IconButton(
+            icon: const Icon(Icons.play_circle_outline_rounded),
+            color: AppColors.primaryLight,
+            tooltip: "Stream URL from ${widget.plugin.name}",
+            onPressed: currentPlugin.isEnabled ? () => _showDirectUrlStreamDialog(context) : null,
+          ),
+          IconButton(
             icon: const Icon(Icons.refresh_rounded),
             color: AppColors.textSecondary,
             onPressed: currentPlugin.isEnabled ? () => _fetchCatalog(refresh: true) : null,
@@ -502,21 +512,49 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
                 ? const Center(child: CircularProgressIndicator())
                 : _items.isEmpty
                     ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.movie_outlined, size: 60, color: AppColors.textMuted.withValues(alpha: 0.4)),
-                            const SizedBox(height: 12),
-                            Text(
-                              "No media found",
-                              style: TextStyle(color: AppColors.textPrimary, fontSize: 16, fontWeight: FontWeight.bold),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              "Try a different search term or category.",
-                              style: TextStyle(color: AppColors.textMuted, fontSize: 12),
-                            ),
-                          ],
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(12),
+                                child: Image.network(
+                                  widget.plugin.iconUrl,
+                                  width: 44,
+                                  height: 44,
+                                  errorBuilder: (_, _, _) => Icon(
+                                    Icons.language_rounded,
+                                    size: 44,
+                                    color: AppColors.textMuted.withValues(alpha: 0.4),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                "No media found on ${widget.plugin.name}",
+                                style: TextStyle(color: AppColors.textPrimary, fontSize: 16, fontWeight: FontWeight.bold),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                "Try searching or enter any page / video link to stream directly.",
+                                style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 16),
+                              ElevatedButton.icon(
+                                onPressed: () => _showDirectUrlStreamDialog(context),
+                                icon: const Icon(Icons.play_circle_fill_rounded, size: 18),
+                                label: const Text("Stream Page URL"),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.primary,
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       )
                     : RefreshIndicator(
@@ -546,6 +584,90 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
                           },
                         ),
                       ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showDirectUrlStreamDialog(BuildContext context) {
+    final urlCtrl = TextEditingController(text: widget.plugin.sourceUrl);
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: AppColors.glassBorder),
+        ),
+        title: Row(
+          children: [
+            Icon(Icons.play_circle_fill_rounded, color: AppColors.primaryLight, size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                "Stream from ${widget.plugin.name}",
+                style: TextStyle(color: AppColors.textPrimary, fontSize: 15, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              "Enter any direct video or page URL from this website to extract & play:",
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: urlCtrl,
+              style: const TextStyle(color: Colors.white, fontSize: 13),
+              decoration: InputDecoration(
+                hintText: "https://...",
+                hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                filled: true,
+                fillColor: AppColors.surfaceLight,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(color: AppColors.glassBorder),
+                ),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text("Cancel", style: TextStyle(color: AppColors.textMuted)),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final raw = urlCtrl.text.trim();
+              if (raw.isNotEmpty) {
+                Navigator.pop(ctx);
+                final dummyItem = PluginMediaItem(
+                  id: 'direct_${DateTime.now().millisecondsSinceEpoch}',
+                  pluginId: widget.plugin.id,
+                  title: "${widget.plugin.name} Stream",
+                  originalUrl: raw,
+                  thumbnailUrl: widget.plugin.iconUrl,
+                  category: widget.plugin.cleanDisplayName,
+                );
+                await PluginService.instance.playMediaItem(
+                  context,
+                  dummyItem,
+                  plugin: widget.plugin,
+                );
+              }
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text("Stream Now"),
           ),
         ],
       ),
@@ -653,6 +775,34 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
           AuntyMazaService.instance.playVideo(
             context,
             video: amVideo,
+          );
+        } else if (widget.plugin.isPornhub) {
+          final phVideo = PornhubVideoItem(
+            id: item.id.replaceFirst('pornhub_', '').replaceFirst('ph_', ''),
+            title: item.title,
+            url: item.originalUrl,
+            posterUrl: item.thumbnailUrl,
+            directStreamUrl: (item.streamUrl != null && item.streamUrl!.isNotEmpty) ? item.streamUrl! : '',
+            duration: item.duration,
+            categories: item.category.isNotEmpty ? [item.category] : const [],
+          );
+          PornhubService.instance.playVideo(
+            context,
+            video: phVideo,
+          );
+        } else if (widget.plugin.isXHamster) {
+          final xhVideo = XHamsterVideoItem(
+            id: item.id.replaceFirst('xhamster_', '').replaceFirst('xh_', ''),
+            title: item.title,
+            url: item.originalUrl,
+            posterUrl: item.thumbnailUrl,
+            directStreamUrl: (item.streamUrl != null && item.streamUrl!.isNotEmpty) ? item.streamUrl! : '',
+            duration: item.duration,
+            categories: item.category.isNotEmpty ? [item.category] : const [],
+          );
+          XHamsterService.instance.playVideo(
+            context,
+            video: xhVideo,
           );
         } else if (widget.plugin.isPWStudy) {
           if (item.extra.containsKey('batch')) {
