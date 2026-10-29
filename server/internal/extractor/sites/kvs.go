@@ -6,6 +6,7 @@ import (
 	"html"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"url-video-stream-server/internal/httpx"
 	"url-video-stream-server/internal/models"
@@ -14,8 +15,8 @@ import (
 var (
 	// Precompiled KVS title patterns
 	kvsTitlePatterns = []*regexp.Regexp{
-		regexp.MustCompile(`video_title\s*:\s*['"]([^'"]+)['"]`),
-		regexp.MustCompile(`video_title\s*=\s*['"]([^'"]+)['"]`),
+		regexp.MustCompile(`video_title\s*:\s*['"]((?:[^'"\\]|\\.)+)['"]`),
+		regexp.MustCompile(`video_title\s*=\s*['"]((?:[^'"\\]|\\.)+)['"]`),
 		regexp.MustCompile(`property="og:title"\s+content="([^"]+)"`),
 		regexp.MustCompile(`content="([^"]+)"\s+property="og:title"`),
 		regexp.MustCompile(`name="twitter:title"\s+content="([^"]+)"`),
@@ -49,6 +50,7 @@ var (
 	kvsScreenRe      = regexp.MustCompile(`https?://[^"'\s<>]+\.(?:jpg|webp|jpeg|png)(?:\?[^"'\s<>]*)?`)
 	kvsRelScreenRe   = regexp.MustCompile(`(?:/contents/videos_screenshots/[^"'\s<>]+\.(?:jpg|webp|jpeg|png)(?:\?[^"'\s<>]*)?)`)
 	kvsMainVidRe     = regexp.MustCompile(`(?:video_url|video_url_hq|file|src)\s*:\s*['"]([^'"]+\.(?:mp4|m3u8)[^'"]*)['"]`)
+	kvsMainTextRe    = regexp.MustCompile(`video_url_text\s*:\s*['"]([^'"]+)['"]`)
 	kvsSourcesRe     = regexp.MustCompile(`['"]?(?:file|src)['"]?\s*:\s*['"]([^'"]+\.(?:mp4|m3u8)[^'"]*)['"]`)
 	kvsSourceTagRe   = regexp.MustCompile(`<(?:video|source)[^>]+(?:src|data-src)=["']([^"']+\.(?:mp4|m3u8)[^"']*)["']`)
 	kvsMetaContentRe = regexp.MustCompile(`(?:itemprop=["']contentUrl["']\s+content=["']([^"']+)["']|content=["']([^"']+)["']\s+itemprop=["']contentUrl["']|property=["']og:video(?::url)?["']\s+content=["']([^"']+)["'])`)
@@ -147,6 +149,9 @@ func (e *KVSExtractor) Extract(ctx context.Context, rawURL string) (*models.Extr
 	for _, p := range kvsTitlePatterns {
 		if m := p.FindStringSubmatch(cleanBody); len(m) > 1 {
 			cand := strings.TrimSpace(html.UnescapeString(m[1]))
+			// Unescape JS string escapes left over from flashvars (e.g. Gattouz0\'s).
+			cand = strings.ReplaceAll(cand, `\'`, `'`)
+			cand = strings.ReplaceAll(cand, `\"`, `"`)
 			cand = kvsHtmlTagRe.ReplaceAllString(cand, "")
 			cand = kvsBrandSuffixRe.ReplaceAllString(cand, "")
 			cand = strings.TrimSpace(cand)
@@ -205,7 +210,7 @@ func (e *KVSExtractor) Extract(ctx context.Context, rawURL string) (*models.Extr
 		cand := cleanKvsUrl(m[1], parsed)
 		if cand != "" && !strings.HasSuffix(cand, ".jpg") && !strings.Contains(cand, "trailer") {
 			streamURL = cand
-			qualities["HD Quality"] = cand
+			qualities[kvsStreamLabel(cand, cleanBody)] = cand
 		}
 	}
 
@@ -273,6 +278,13 @@ func (e *KVSExtractor) Extract(ctx context.Context, rawURL string) (*models.Extr
 		}
 	}
 
+	// Prefer the highest resolution available for the playable URL.
+	// `video_url` is the base (usually lowest) rendition while `video_alt_url*`
+	// carry the higher ones, so the first match is almost never the best one.
+	if best := bestKvsQuality(qualities); best != "" {
+		streamURL = best
+	}
+
 	if streamURL == "" {
 		return nil, fmt.Errorf("no valid KVS/YouX video stream found")
 	}
@@ -283,7 +295,9 @@ func (e *KVSExtractor) Extract(ctx context.Context, rawURL string) (*models.Extr
 	}
 
 	reqHeaders := map[string]string{
-		"Referer":    rawURL,
+		// KVS CDNs (e.g. PimpBunny) reject a Referer pointing at the watch page
+		// itself with HTTP 403. The site root is accepted everywhere.
+		"Referer":    fmt.Sprintf("%s://%s/", parsed.Scheme, parsed.Host),
 		"Origin":     fmt.Sprintf("%s://%s", parsed.Scheme, parsed.Host),
 		"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
 	}
@@ -317,7 +331,60 @@ func cleanKvsUrl(u string, base *url.URL) string {
 	if strings.HasPrefix(cleaned, "/") {
 		return fmt.Sprintf("%s://%s%s", base.Scheme, base.Host, cleaned)
 	}
+	// Resolve bare relative paths (e.g. "clip.mp4") against the source page.
+	if !hasURLScheme(cleaned) {
+		if ref, err := url.Parse(cleaned); err == nil && base != nil {
+			return base.ResolveReference(ref).String()
+		}
+	}
 	return cleaned
+}
+
+// kvsStreamLabel derives a quality label for the base rendition. KVS exposes the
+// resolution in the file name (`..._360p.mp4`), so that is preferred; the
+// declared `video_url_text` is used as a secondary hint. The old hardcoded
+// "HD Quality" label was wrong for the base stream (usually 360p) and made
+// quality pickers lie to the user.
+func kvsStreamLabel(streamURL, body string) string {
+	if m := kvsResRe.FindStringSubmatch(streamURL); len(m) > 1 {
+		return strings.ToLower(m[1]) + "p"
+	}
+	if m := kvsMainTextRe.FindStringSubmatch(body); len(m) > 1 {
+		label := strings.TrimSpace(m[1])
+		switch strings.ToLower(label) {
+		case "", "hd", "sd", "auto", "default":
+		default:
+			return label
+		}
+	}
+	return "Auto"
+}
+
+// kvsResRe matches a resolution token such as "1080p" or "720 P" in either a
+// quality label or the media file name.
+var kvsResRe = regexp.MustCompile(`(?i)(\d{3,4})\s*p`)
+
+// bestKvsQuality returns the URL of the highest-resolution rendition found,
+// falling back to any available URL when no resolution can be detected.
+func bestKvsQuality(qualities map[string]string) string {
+	bestURL := ""
+	bestScore := -1
+	for label, u := range qualities {
+		if strings.TrimSpace(u) == "" {
+			continue
+		}
+		score := 0
+		for _, m := range kvsResRe.FindAllStringSubmatch(label+" "+u, -1) {
+			if v, err := strconv.Atoi(m[1]); err == nil && v > score && v <= 4320 {
+				score = v
+			}
+		}
+		if score > bestScore {
+			bestScore = score
+			bestURL = u
+		}
+	}
+	return bestURL
 }
 
 func extractTitleFromSlug(rawURL string) string {

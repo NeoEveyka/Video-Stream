@@ -117,6 +117,31 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
   final bool _feedShuffled = false;
   final int _shuffleSeed = 0;
 
+  // ── Feed memoization cache ─────────────────────────────────────────────
+  // Avoids recomputing expensive feedEntries (filtering, sorting, plugin
+  // interleaving) on every rebuild when inputs haven't changed.
+  List<_FeedEntry>? _cachedFeedEntries;
+  int _cachePublicLinksVersion = 0;
+  int _cacheAlbumsVersion = 0;
+  int _cachePluginItemsVersion = 0;
+  int _cacheSearchVersion = 0;
+  int _cacheCategoryVersion = 0;
+  int _cacheFilterVersion = 0;
+  int _cachePinnedVersion = 0;
+  int _cacheHistoryVersion = 0;
+
+  void _bumpCacheVersion() {
+    _cachePublicLinksVersion++;
+    _cacheAlbumsVersion++;
+    _cachePluginItemsVersion++;
+    _cacheSearchVersion++;
+    _cacheCategoryVersion++;
+    _cacheFilterVersion++;
+    _cachePinnedVersion++;
+    _cacheHistoryVersion++;
+    _cachedFeedEntries = null;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -125,7 +150,10 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
     WatchHistoryService.onHistoryChanged.addListener(_onWatchHistoryChanged);
     // Subscribe to pinned public feed IDs from database
     _pinnedSub = _dbService.getPinnedPublicFeedItemIdsStream().listen((ids) {
-      if (mounted) setState(() => _pinnedFeedIds = ids);
+      if (mounted) setState(() {
+        _pinnedFeedIds = ids;
+        _bumpCacheVersion();
+      });
     });
     // Pre-load HDHub movies so trending is ready immediately & fetch active plugins
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -143,6 +171,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
         _localHistory = WatchHistoryService.getDedupedEntriesSync(
           includeTemp: true,
         );
+        _bumpCacheVersion();
       });
       _loadLocalHistory();
     }
@@ -252,6 +281,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
 
     if (mounted) {
       setState(() => _isLoadingPlugins = false);
+      _bumpCacheVersion();
     }
   }
 
@@ -303,6 +333,197 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
 
   void _openPlayer(BuildContext context, LinkModel link) {
     Navigator.push(context, VideoPlayerScreen.route(link: link));
+  }
+
+  // ── Memoized Feed Builder ──────────────────────────────────────────────
+  // Recomputes feedEntries only when underlying data changes, avoiding
+  // O(n) filtering/sorting/interleaving on every frame during scroll.
+  List<_FeedEntry> _buildCachedFeedEntries({
+    required List<LinkModel> sortedLinks,
+    required List<AlbumModel> sortedAlbums,
+    required List<PluginModel> activePlugins,
+    required PluginProvider pluginProv,
+    required bool isSearchActive,
+    required LinkProvider linkProvider,
+  }) {
+    final currentSearchVersion = linkProvider.searchQuery.hashCode;
+    final currentCategoryVersion = linkProvider.selectedCategory.hashCode;
+    final currentFilterVersion = _selectedFeedFilter.hashCode;
+    final currentPinnedVersion = _pinnedFeedIds.hashCode;
+    final currentHistoryVersion = _localHistory.length;
+
+    final needsRebuild = _cachedFeedEntries == null ||
+        _cacheSearchVersion != currentSearchVersion ||
+        _cacheCategoryVersion != currentCategoryVersion ||
+        _cacheFilterVersion != currentFilterVersion ||
+        _cachePinnedVersion != currentPinnedVersion ||
+        _cacheHistoryVersion != currentHistoryVersion;
+
+    if (!needsRebuild && _cachedFeedEntries != null) {
+      return _cachedFeedEntries!;
+    }
+
+    _cacheSearchVersion = currentSearchVersion;
+    _cacheCategoryVersion = currentCategoryVersion;
+    _cacheFilterVersion = currentFilterVersion;
+    _cachePinnedVersion = currentPinnedVersion;
+    _cacheHistoryVersion = currentHistoryVersion;
+
+    final feedEntries = <_FeedEntry>[];
+
+    if (_selectedFeedFilter == 'public_posts') {
+      // ── Show only user public links and albums ──
+      int linkIdx = 0;
+      int albumIdx = 0;
+      while (linkIdx < sortedLinks.length || albumIdx < sortedAlbums.length) {
+        for (int i = 0; i < 3 && linkIdx < sortedLinks.length; i++) {
+          feedEntries.add(_FeedEntry(link: sortedLinks[linkIdx++]));
+        }
+        if (albumIdx < sortedAlbums.length) {
+          feedEntries.add(_FeedEntry(album: sortedAlbums[albumIdx++]));
+        }
+        if (linkIdx >= sortedLinks.length && albumIdx < sortedAlbums.length) {
+          feedEntries.add(_FeedEntry(album: sortedAlbums[albumIdx++]));
+        }
+      }
+    } else if (_selectedFeedFilter != 'all') {
+      // ── Show only items from the selected enabled plugin ──
+      PluginModel? targetPlugin;
+      for (final p in activePlugins) {
+        if (p.id == _selectedFeedFilter) {
+          targetPlugin = p;
+          break;
+        }
+      }
+      if (targetPlugin != null) {
+        final rawItems = _pluginFeedItems[targetPlugin.id] ?? [];
+        final items = isSearchActive
+            ? rawItems.where((it) {
+                final q = linkProvider.searchQuery.toLowerCase();
+                return it.title.toLowerCase().contains(q) ||
+                    it.category.toLowerCase().contains(q) ||
+                    it.description.toLowerCase().contains(q);
+              }).toList()
+            : rawItems;
+
+        for (final it in items) {
+          feedEntries.add(_FeedEntry(pluginItem: it, plugin: targetPlugin));
+        }
+      }
+    } else {
+      // ── "All" Mode: mixed feed ──
+      final List<List<PluginMediaItem>> activePluginQueues = [];
+      final List<PluginModel> activePluginQueueModels = [];
+
+      for (final p in activePlugins) {
+        if (p.isIptv ||
+            p.id.toLowerCase().contains('livetv') ||
+            p.id.toLowerCase().contains('iptv')) {
+          continue;
+        }
+
+        final rawItems = _pluginFeedItems[p.id];
+        if (rawItems != null && rawItems.isNotEmpty) {
+          final items = (isSearchActive
+                  ? rawItems.where((it) {
+                      final q = linkProvider.searchQuery.toLowerCase();
+                      return it.title.toLowerCase().contains(q) ||
+                          it.category.toLowerCase().contains(q) ||
+                          it.description.toLowerCase().contains(q);
+                    }).toList()
+                  : rawItems)
+              .where((it) {
+            final cat = it.category.toLowerCase();
+            final title = it.title.toLowerCase();
+            return !cat.contains('live tv') &&
+                !cat.contains('iptv') &&
+                cat != 'live' &&
+                !title.contains('live tv');
+          })
+              .toList();
+
+          if (items.isNotEmpty) {
+            activePluginQueues.add(items);
+            activePluginQueueModels.add(p);
+          }
+        }
+      }
+
+      int linkIdx = 0;
+      int albumIdx = 0;
+      final List<int> pluginPointers = List.filled(
+        activePluginQueues.length,
+        0,
+      );
+      int rotatingPluginIdx = 0;
+
+      bool hasMore() {
+        if (linkIdx < sortedLinks.length) return true;
+        if (albumIdx < sortedAlbums.length) return true;
+        for (int i = 0; i < activePluginQueues.length; i++) {
+          if (pluginPointers[i] < activePluginQueues[i].length) return true;
+        }
+        return false;
+      }
+
+      while (hasMore()) {
+        for (int i = 0; i < 2 && linkIdx < sortedLinks.length; i++) {
+          feedEntries.add(_FeedEntry(link: sortedLinks[linkIdx++]));
+        }
+
+        if (activePluginQueues.isNotEmpty) {
+          int attempts = 0;
+          while (attempts < activePluginQueues.length) {
+            final pIdx = rotatingPluginIdx % activePluginQueues.length;
+            rotatingPluginIdx++;
+            attempts++;
+            if (pluginPointers[pIdx] < activePluginQueues[pIdx].length) {
+              final item = activePluginQueues[pIdx][pluginPointers[pIdx]++];
+              final plugin = activePluginQueueModels[pIdx];
+              feedEntries.add(_FeedEntry(pluginItem: item, plugin: plugin));
+              break;
+            }
+          }
+        }
+
+        if (albumIdx < sortedAlbums.length) {
+          feedEntries.add(_FeedEntry(album: sortedAlbums[albumIdx++]));
+        }
+
+        if (linkIdx >= sortedLinks.length && activePluginQueues.isNotEmpty) {
+          int attempts = 0;
+          while (attempts < activePluginQueues.length) {
+            final pIdx = rotatingPluginIdx % activePluginQueues.length;
+            rotatingPluginIdx++;
+            attempts++;
+            if (pluginPointers[pIdx] < activePluginQueues[pIdx].length) {
+              final item = activePluginQueues[pIdx][pluginPointers[pIdx]++];
+              final plugin = activePluginQueueModels[pIdx];
+              feedEntries.add(_FeedEntry(pluginItem: item, plugin: plugin));
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    if (_feedShuffled && feedEntries.isNotEmpty) {
+      final pinnedEntries = feedEntries.where((e) {
+        if (e.link != null) return _pinnedFeedIds.contains(e.link!.id);
+        if (e.album != null) return _pinnedFeedIds.contains(e.album!.id);
+        return false;
+      }).toList();
+      final nonPinned = feedEntries
+          .where((e) => !pinnedEntries.contains(e))
+          .toList();
+      nonPinned.shuffle(Random(_shuffleSeed));
+      feedEntries.clear();
+      feedEntries.addAll(pinnedEntries);
+      feedEntries.addAll(nonPinned);
+    }
+
+    _cachedFeedEntries = feedEntries;
+    return feedEntries;
   }
 
   void _openChannel(BuildContext context, ChannelModel channel) {
@@ -525,165 +746,15 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
       });
     }
 
-    // Build feed entries according to selected filter
-    final List<_FeedEntry> feedEntries = [];
-
-    if (_selectedFeedFilter == 'public_posts') {
-      // ── Show only user public links and albums ──
-      int linkIdx = 0;
-      int albumIdx = 0;
-      while (linkIdx < sortedLinks.length || albumIdx < sortedAlbums.length) {
-        for (int i = 0; i < 3 && linkIdx < sortedLinks.length; i++) {
-          feedEntries.add(_FeedEntry(link: sortedLinks[linkIdx++]));
-        }
-        if (albumIdx < sortedAlbums.length) {
-          feedEntries.add(_FeedEntry(album: sortedAlbums[albumIdx++]));
-        }
-        if (linkIdx >= sortedLinks.length && albumIdx < sortedAlbums.length) {
-          feedEntries.add(_FeedEntry(album: sortedAlbums[albumIdx++]));
-        }
-      }
-    } else if (_selectedFeedFilter != 'all') {
-      // ── Show only items from the selected enabled plugin ──
-      PluginModel? targetPlugin;
-      for (final p in activePlugins) {
-        if (p.id == _selectedFeedFilter) {
-          targetPlugin = p;
-          break;
-        }
-      }
-      if (targetPlugin != null) {
-        final rawItems = _pluginFeedItems[targetPlugin.id] ?? [];
-        final items = isSearchActive
-            ? rawItems.where((it) {
-                final q = linkProvider.searchQuery.toLowerCase();
-                return it.title.toLowerCase().contains(q) ||
-                    it.category.toLowerCase().contains(q) ||
-                    it.description.toLowerCase().contains(q);
-              }).toList()
-            : rawItems;
-
-        for (final it in items) {
-          feedEntries.add(_FeedEntry(pluginItem: it, plugin: targetPlugin));
-        }
-      }
-    } else {
-      // ── "All" Mode: SAAB MIXED HOKR DIKHEGA ──
-      final List<List<PluginMediaItem>> activePluginQueues = [];
-      final List<PluginModel> activePluginQueueModels = [];
-
-      for (final p in activePlugins) {
-        // Exclude Live TV / IPTV plugins completely in "All" mode
-        if (p.isIptv ||
-            p.id.toLowerCase().contains('livetv') ||
-            p.id.toLowerCase().contains('iptv')) {
-          continue;
-        }
-
-        final rawItems = _pluginFeedItems[p.id];
-        if (rawItems != null && rawItems.isNotEmpty) {
-          final items = (isSearchActive
-                  ? rawItems.where((it) {
-                      final q = linkProvider.searchQuery.toLowerCase();
-                      return it.title.toLowerCase().contains(q) ||
-                          it.category.toLowerCase().contains(q) ||
-                          it.description.toLowerCase().contains(q);
-                    }).toList()
-                  : rawItems)
-              .where((it) {
-                final cat = it.category.toLowerCase();
-                final title = it.title.toLowerCase();
-                return !cat.contains('live tv') &&
-                    !cat.contains('iptv') &&
-                    cat != 'live' &&
-                    !title.contains('live tv');
-              })
-              .toList();
-
-          if (items.isNotEmpty) {
-            activePluginQueues.add(items);
-            activePluginQueueModels.add(p);
-          }
-        }
-      }
-
-      int linkIdx = 0;
-      int albumIdx = 0;
-      final List<int> pluginPointers = List.filled(
-        activePluginQueues.length,
-        0,
-      );
-      int rotatingPluginIdx = 0;
-
-      bool hasMore() {
-        if (linkIdx < sortedLinks.length) return true;
-        if (albumIdx < sortedAlbums.length) return true;
-        for (int i = 0; i < activePluginQueues.length; i++) {
-          if (pluginPointers[i] < activePluginQueues[i].length) return true;
-        }
-        return false;
-      }
-
-      while (hasMore()) {
-        // Interleave 2 user links
-        for (int i = 0; i < 2 && linkIdx < sortedLinks.length; i++) {
-          feedEntries.add(_FeedEntry(link: sortedLinks[linkIdx++]));
-        }
-
-        // Interleave 1 item from rotating active plugin
-        if (activePluginQueues.isNotEmpty) {
-          int attempts = 0;
-          while (attempts < activePluginQueues.length) {
-            final pIdx = rotatingPluginIdx % activePluginQueues.length;
-            rotatingPluginIdx++;
-            attempts++;
-            if (pluginPointers[pIdx] < activePluginQueues[pIdx].length) {
-              final item = activePluginQueues[pIdx][pluginPointers[pIdx]++];
-              final plugin = activePluginQueueModels[pIdx];
-              feedEntries.add(_FeedEntry(pluginItem: item, plugin: plugin));
-              break;
-            }
-          }
-        }
-
-        // Interleave 1 public album
-        if (albumIdx < sortedAlbums.length) {
-          feedEntries.add(_FeedEntry(album: sortedAlbums[albumIdx++]));
-        }
-
-        // If user links are exhausted, continue adding plugin items
-        if (linkIdx >= sortedLinks.length && activePluginQueues.isNotEmpty) {
-          int attempts = 0;
-          while (attempts < activePluginQueues.length) {
-            final pIdx = rotatingPluginIdx % activePluginQueues.length;
-            rotatingPluginIdx++;
-            attempts++;
-            if (pluginPointers[pIdx] < activePluginQueues[pIdx].length) {
-              final item = activePluginQueues[pIdx][pluginPointers[pIdx]++];
-              final plugin = activePluginQueueModels[pIdx];
-              feedEntries.add(_FeedEntry(pluginItem: item, plugin: plugin));
-              break;
-            }
-          }
-        }
-      }
-    }
-
-    if (_feedShuffled && feedEntries.isNotEmpty) {
-      // Keep pinned items at top, shuffle the remainder
-      final pinnedEntries = feedEntries.where((e) {
-        if (e.link != null) return _pinnedFeedIds.contains(e.link!.id);
-        if (e.album != null) return _pinnedFeedIds.contains(e.album!.id);
-        return false;
-      }).toList();
-      final nonPinned = feedEntries
-          .where((e) => !pinnedEntries.contains(e))
-          .toList();
-      nonPinned.shuffle(Random(_shuffleSeed));
-      feedEntries.clear();
-      feedEntries.addAll(pinnedEntries);
-      feedEntries.addAll(nonPinned);
-    }
+    // Build feed entries according to selected filter (memoized for buttery-smooth scrolling)
+    final List<_FeedEntry> feedEntries = _buildCachedFeedEntries(
+      sortedLinks: sortedLinks,
+      sortedAlbums: sortedAlbums,
+      activePlugins: activePlugins,
+      pluginProv: pluginProv,
+      isSearchActive: isSearchActive,
+      linkProvider: linkProvider,
+    );
 
     final int columns = ResponsiveUtil.getFeedGridColumns(context);
     final double hPad = ResponsiveUtil.horizontalPadding(context);
@@ -1040,7 +1111,10 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                       selectedFilter: _selectedFeedFilter,
                       isLoadingPlugins: _isLoadingPlugins,
                       onSelectFilter: (filterId) {
-                        setState(() => _selectedFeedFilter = filterId);
+                        setState(() {
+                          _selectedFeedFilter = filterId;
+                          _bumpCacheVersion();
+                        });
                       },
                       onManagePlugins: () {
                         AppRouter.push(

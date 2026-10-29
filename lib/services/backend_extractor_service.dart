@@ -44,6 +44,18 @@ class BackendExtractorService {
     return _extractWithEndpoint(rawUrl, path: "/api/universal", forceRefresh: forceRefresh);
   }
 
+  /// PimpBunny dedicated extractor + same-host relay.
+  ///
+  /// PimpBunny (KVS engine) mints a `v-acctoken` that is only accepted by the CDN
+  /// for the IP that fetched the watch page. A token minted by the Go server can
+  /// therefore never be played directly on a device, and a device token can never
+  /// be relayed. The server endpoint returns both:
+  ///   * `playable_url` - direct CDN URL (works when the device is not blocked)
+  ///   * `relay_url`    - `/api/pb-stream` URL the device can always play
+  static Future<ExtractionResult> extractPimpBunnyRelay(String rawUrl, {bool forceRefresh = false}) async {
+    return _extractWithEndpoint(rawUrl, path: "/api/pimpbunny/extract", forceRefresh: forceRefresh);
+  }
+
   static Future<ExtractionResult> _extractWithEndpoint(
     String rawUrl, {
     required String path,
@@ -148,6 +160,17 @@ class BackendExtractorService {
               );
             }
 
+            // Same-host relay (server-side extract + stream). Needed for CDNs
+            // that bind their media token to the requesting IP.
+            String? relayUrl = data['relay_url']?.toString();
+            if (relayUrl != null && relayUrl.trim().isEmpty) relayUrl = null;
+            Map<String, String>? relayQualities;
+            if (data['relay_qualities'] is Map) {
+              relayQualities = (data['relay_qualities'] as Map).map(
+                (k, v) => MapEntry(k.toString(), v.toString()),
+              );
+            }
+
             List<VegaSeason>? seasons;
             if (data['seasons'] is List) {
               try {
@@ -187,6 +210,8 @@ class BackendExtractorService {
               needsProxy: needsProxy,
               seasons: seasons,
               audioTracks: audioTracks,
+              relayUrl: relayUrl,
+              relayQualities: relayQualities,
               message: data['message']?.toString() ?? "Extracted via Go Engine",
             );
           } else {

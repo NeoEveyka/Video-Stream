@@ -48,6 +48,10 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
   ThemeMode _themeMode = ThemeMode.system;
   double _cornerRadius = 14.0;
 
+  // Memoized ThemeData — rebuilt only when theme settings actually change
+  ThemeData? _cachedLightTheme;
+  ThemeData? _cachedDarkTheme;
+
   int get selectedThemeIndex => _selectedThemeIndex;
   int get selectedColorIndex => _selectedColorIndex;
   bool get enableAnimations => _enableAnimations;
@@ -260,6 +264,7 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void didChangePlatformBrightness() {
     if (_themeMode == ThemeMode.system) {
+      _invalidateThemeCache();
       _syncStaticValues();
       notifyListeners();
     }
@@ -338,6 +343,7 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
         _themeMode = ThemeMode.system;
       }
       _syncStaticValues();
+      _invalidateThemeCache();
       notifyListeners();
     } catch (e) {
       debugPrint("Error loading theme prefs: $e");
@@ -375,6 +381,7 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
     } else {
       _themeMode = ThemeMode.dark;
     }
+    _invalidateThemeCache();
     _syncStaticValues();
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
@@ -385,6 +392,7 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> setColorIndex(int index) async {
     if (index < 0 || index >= colorPresets.length) return;
     _selectedColorIndex = index;
+    _invalidateThemeCache();
     _syncStaticValues();
     notifyListeners();
     updateLauncherIcon(index);
@@ -394,6 +402,7 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> setEnableAnimations(bool enable) async {
     _enableAnimations = enable;
+    _invalidateThemeCache();
     _syncStaticValues();
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
@@ -402,6 +411,7 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> setCornerRadius(double radius) async {
     _cornerRadius = radius;
+    _invalidateThemeCache();
     _syncStaticValues();
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
@@ -415,6 +425,7 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
     } else if (mode == ThemeMode.dark && _selectedThemeIndex == 4) {
       _selectedThemeIndex = 0;
     }
+    _invalidateThemeCache();
     _syncStaticValues();
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
@@ -422,11 +433,19 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
     await prefs.setInt(_prefThemeKey, _selectedThemeIndex);
   }
 
-  // ── Public theme getters used by MaterialApp ────────────────────────────
-  ThemeData get lightThemeData => _buildThemeData(isLight: true);
-  ThemeData get darkThemeData => _buildThemeData(isLight: false);
+  void _invalidateThemeCache() {
+    _cachedLightTheme = null;
+    _cachedDarkTheme = null;
+  }
 
-  ThemeData get themeData => _buildThemeData(isLight: isLightTheme);
+  // ── Public theme getters used by MaterialApp ────────────────────────────
+  ThemeData get lightThemeData => _cachedLightTheme ??= _buildThemeData(isLight: true);
+  ThemeData get darkThemeData => _cachedDarkTheme ??= _buildThemeData(isLight: false);
+
+  ThemeData get themeData {
+    final isLight = isLightTheme;
+    return isLight ? lightThemeData : darkThemeData;
+  }
 
   ThemeData _buildThemeData({required bool isLight}) {
     if (_selectedColorIndex == 0) {

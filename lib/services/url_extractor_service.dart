@@ -1019,8 +1019,25 @@ class UrlExtractorService {
       }
     }
 
-    // 3b-3. PimpBunny: Fast direct stream extraction
+    // 3b-3. PimpBunny: server-side extract + same-host relay first.
+    // PimpBunny's `v-acctoken` is bound to the IP that fetched the watch page, so
+    // the only reliable path is "same host extracts AND streams". The relay is
+    // returned alongside the direct URL; the player prefers direct and falls
+    // back to the relay only when direct playback fails.
     if (isPimpbunnyUrl(clean)) {
+      try {
+        final pbRelay = await BackendExtractorService.extractPimpBunnyRelay(
+          clean,
+          forceRefresh: forceRefresh,
+        ).timeout(const Duration(seconds: 15));
+        if (pbRelay.success &&
+            ((pbRelay.extractedMp4Url?.isNotEmpty ?? false) || pbRelay.hasRelayStream)) {
+          return _sanitizeExtractionResult(pbRelay);
+        }
+      } catch (e) {
+        debugPrint("Go PimpBunny relay extraction failed, falling back to client: $e");
+      }
+
       try {
         final pbResult = await _extractPimpBunny(clean);
         if (pbResult != null && pbResult.success) {
@@ -1474,23 +1491,12 @@ class UrlExtractorService {
         debugPrint("Direct PimpBunny fetch note: $e");
       }
 
-      // 2. Fallback via Edge Proxy if ISP blocks domain
-      if (html == null || html.isEmpty || !html.contains('video_url')) {
-        try {
-          final fetchUrl =
-              '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(clean)}&referer=${Uri.encodeComponent(siteReferer)}';
-          final res = await http.get(Uri.parse(fetchUrl), headers: {
-            'User-Agent':
-                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-          }).timeout(const Duration(seconds: 12));
-
-          if (res.statusCode == 200 && res.body.isNotEmpty) {
-            html = res.body;
-          }
-        } catch (e) {
-          debugPrint("Edge Proxy PimpBunny fetch note: $e");
-        }
-      }
+      // 2. NOTE: deliberately no Cloudflare Worker / server-side HTML fallback here.
+      // A token minted from another IP (Cloudflare edge, Render, ...) is rejected
+      // by PimpBunny's CDN with HTTP 403 for the device, so fetching the page
+      // through a proxy only produces a *dead* stream URL. The device must mint
+      // its own token, or the server must extract AND relay (see
+      // BackendExtractorService.extractPimpBunnyRelay / `/api/pb-stream`).
 
       if (html == null || html.isEmpty) return null;
 

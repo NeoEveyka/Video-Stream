@@ -112,7 +112,7 @@ class GlassContainer extends StatelessWidget {
     this.padding,
     this.margin,
     this.borderRadius = 16.0,
-    this.blur = 20.0,
+    this.blur = 10.0,
     this.color,
     this.borderColor,
     this.borderWidth = 1.0,
@@ -204,7 +204,7 @@ class GlassCard extends StatelessWidget {
     this.padding = const EdgeInsets.all(12),
     this.margin,
     this.borderRadius = 16.0,
-    this.blur = 16.0,
+    this.blur = 10.0,
     this.color,
     this.borderColor,
     this.borderWidth = 1.0,
@@ -301,7 +301,7 @@ class GlassButton extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(borderRadius),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
           child: Material(
             color: Colors.transparent,
             child: InkWell(

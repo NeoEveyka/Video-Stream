@@ -363,6 +363,23 @@ class WatchPartyProvider extends ChangeNotifier {
     }
   }
 
+  /// Initializes a controller without leaking an unhandled platform exception.
+  ///
+  /// When the timeout wins the race, the original `initialize()` future still
+  /// completes later with a `PlatformException` ("Failed to open `<url>`") that has
+  /// no listener, which surfaces as an unhandled VM exception. Attaching an error
+  /// handler to the raw future keeps that late failure swallowed.
+  Future<bool> _safeInitialize(VideoPlayerController controller, Duration timeout) async {
+    final initFuture = controller.initialize();
+    unawaited(initFuture.then<void>((_) {}, onError: (Object _) {}));
+    try {
+      await initFuture.timeout(timeout);
+      return controller.value.isInitialized && !controller.value.hasError;
+    } catch (_) {
+      return false;
+    }
+  }
+
   VideoPlayerController _createVideoController(String url, {String? originalUrl, bool forceHls = false}) {
     final cleanUrl = UrlExtractorService.cleanUrl(url);
     final lowerUrl = cleanUrl.toLowerCase();
@@ -527,10 +544,7 @@ class WatchPartyProvider extends ChangeNotifier {
         // 1. Direct Play with generous timeout for Windows WMF / network buffer probing
         try {
           _videoController = _createVideoController(currentStreamUrl, originalUrl: _currentRoom!.originalUrl);
-          await _videoController!.initialize().timeout(directTimeout);
-          if (_videoController!.value.isInitialized && !_videoController!.value.hasError) {
-            initialized = true;
-          }
+          initialized = await _safeInitialize(_videoController!, directTimeout);
         } catch (e) {
           debugPrint("Direct stream init error: $e");
         }
@@ -541,10 +555,7 @@ class WatchPartyProvider extends ChangeNotifier {
             _videoController?.dispose();
             _videoController = null;
             _videoController = _createVideoController(currentStreamUrl, originalUrl: _currentRoom!.originalUrl, forceHls: true);
-            await _videoController!.initialize().timeout(const Duration(seconds: 12));
-            if (_videoController!.value.isInitialized && !_videoController!.value.hasError) {
-              initialized = true;
-            }
+            initialized = await _safeInitialize(_videoController!, const Duration(seconds: 12));
           } catch (e) {
             debugPrint("HLS fallback init error: $e");
           }
@@ -562,9 +573,8 @@ class WatchPartyProvider extends ChangeNotifier {
               _videoController?.dispose();
               _videoController = null;
               _videoController = _createVideoController(freshStream, originalUrl: orig);
-              await _videoController!.initialize().timeout(directTimeout);
-              if (_videoController!.value.isInitialized && !_videoController!.value.hasError) {
-                initialized = true;
+              initialized = await _safeInitialize(_videoController!, directTimeout);
+              if (initialized) {
                 if (_isHost && _currentRoom != null) {
                   final vType = (freshStream.toLowerCase().contains('.m3u8') || freshStream.toLowerCase().contains('hls')) ? 'hls' : 'mp4';
                   _partyService.updatePlayableUrl(
@@ -581,7 +591,11 @@ class WatchPartyProvider extends ChangeNotifier {
         }
 
         // 4. Cloudflare Worker Stream Proxy Fallback (with encoded Referer header)
-        if (!initialized && currentStreamUrl.isNotEmpty && _currentRoom != null) {
+        //    Skipped for PimpBunny: its CDN answers Cloudflare egress with 403.
+        if (!initialized &&
+            currentStreamUrl.isNotEmpty &&
+            _currentRoom != null &&
+            !currentStreamUrl.contains('pimpbunny')) {
           try {
             final String? ref = _currentRoom?.originalUrl.startsWith('http') == true ? _currentRoom!.originalUrl : null;
             final cfProxyUrl = ref != null && ref.isNotEmpty
@@ -590,29 +604,57 @@ class WatchPartyProvider extends ChangeNotifier {
             _videoController?.dispose();
             _videoController = null;
             _videoController = _createVideoController(cfProxyUrl, originalUrl: _currentRoom?.originalUrl ?? '');
-            await _videoController!.initialize().timeout(directTimeout);
-            if (_videoController!.value.isInitialized && !_videoController!.value.hasError) {
-              initialized = true;
-            }
+            initialized = await _safeInitialize(_videoController!, directTimeout);
           } catch (e) {
             debugPrint("Cloudflare proxy fallback error: $e");
           }
         }
 
         // 5. Go Server Streaming Proxy Fallback (with Referer header)
-        if (!initialized && currentStreamUrl.isNotEmpty && _currentRoom != null) {
+        if (!initialized &&
+            currentStreamUrl.isNotEmpty &&
+            _currentRoom != null &&
+            !currentStreamUrl.contains('pimpbunny')) {
           try {
             final String? ref = _currentRoom?.originalUrl.startsWith('http') == true ? _currentRoom!.originalUrl : null;
             final goProxyUrl = BackendExtractorService.getProxiedStreamUrl(currentStreamUrl, referer: ref);
             _videoController?.dispose();
             _videoController = null;
             _videoController = _createVideoController(goProxyUrl, originalUrl: _currentRoom?.originalUrl ?? '');
-            await _videoController!.initialize().timeout(const Duration(seconds: 12));
-            if (_videoController!.value.isInitialized && !_videoController!.value.hasError) {
-              initialized = true;
-            }
+            initialized = await _safeInitialize(_videoController!, const Duration(seconds: 12));
           } catch (e) {
             debugPrint("Go server streaming proxy fallback error: $e");
+          }
+        }
+
+        // 6. PimpBunny same-host relay fallback. The CDN only honours a token
+        //    minted by the IP that fetched the page, so the Go server has to
+        //    extract AND stream the bytes.
+        if (!initialized &&
+            _currentRoom != null &&
+            UrlExtractorService.isPimpbunnyUrl(_currentRoom!.originalUrl)) {
+          try {
+            final relayRes = await BackendExtractorService.extractPimpBunnyRelay(
+              _currentRoom!.originalUrl,
+            ).timeout(const Duration(seconds: 18));
+            final relayUrl = relayRes.relayUrl;
+            if (relayRes.success && relayUrl != null && relayUrl.isNotEmpty) {
+              currentStreamUrl = relayUrl;
+              _loadedStreamUrl = relayUrl;
+              _videoController?.dispose();
+              _videoController = null;
+              _videoController = _createVideoController(relayUrl, originalUrl: _currentRoom!.originalUrl);
+              initialized = await _safeInitialize(_videoController!, const Duration(seconds: 22));
+              if (initialized && _isHost && _currentRoom != null) {
+                _partyService.updatePlayableUrl(
+                  roomId: _currentRoom!.roomId,
+                  playableUrl: relayUrl,
+                  videoType: 'mp4',
+                );
+              }
+            }
+          } catch (e) {
+            debugPrint("PimpBunny relay fallback error: $e");
           }
         }
 

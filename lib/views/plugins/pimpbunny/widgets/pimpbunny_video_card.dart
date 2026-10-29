@@ -53,7 +53,9 @@ class _PimpbunnyVideoCardState extends State<PimpbunnyVideoCard> {
             color: cardBg,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: _isHovered ? brandPrimary.withValues(alpha: 0.6) : borderColor,
+              color: _isHovered
+                  ? brandPrimary.withValues(alpha: 0.6)
+                  : borderColor,
               width: _isHovered ? 1.5 : 1.0,
             ),
             boxShadow: [
@@ -98,7 +100,9 @@ class _PimpbunnyVideoCardState extends State<PimpbunnyVideoCard> {
                             style: TextStyle(
                               fontSize: widget.isCompactGrid ? 13 : 14.5,
                               fontWeight: FontWeight.w600,
-                              color: isDark ? Colors.white : const Color(0xFF1A1A1A),
+                              color: isDark
+                                  ? Colors.white
+                                  : const Color(0xFF1A1A1A),
                               height: 1.3,
                               letterSpacing: -0.2,
                             ),
@@ -128,47 +132,65 @@ class _PimpbunnyVideoCardState extends State<PimpbunnyVideoCard> {
                                 Icon(
                                   Icons.visibility_outlined,
                                   size: widget.isCompactGrid ? 12 : 14,
-                                  color: isDark ? Colors.white54 : Colors.black45,
+                                  color: isDark
+                                      ? Colors.white54
+                                      : Colors.black45,
                                 ),
                                 const SizedBox(width: 4),
-                                Text(
-                                  widget.video.views,
-                                  style: TextStyle(
-                                    fontSize: widget.isCompactGrid ? 11 : 12,
-                                    fontWeight: FontWeight.w500,
-                                    color: isDark ? Colors.white60 : Colors.black54,
+                                Flexible(
+                                  child: Text(
+                                    widget.video.views,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: widget.isCompactGrid ? 11 : 12,
+                                      fontWeight: FontWeight.w500,
+                                      color: isDark
+                                          ? Colors.white60
+                                          : Colors.black54,
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(width: 8),
                               ],
 
-                              // Direct Stream Badge
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: brandPrimary.withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(
-                                    color: brandPrimary.withValues(alpha: 0.3),
-                                    width: 0.6,
+                              // Direct Stream Badge (compact cells are too narrow)
+                              if (!widget.isCompactGrid)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
                                   ),
-                                ),
-                                child: const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.bolt_rounded, size: 11, color: brandPrimary),
-                                    SizedBox(width: 2),
-                                    Text(
-                                      "Direct",
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
+                                  decoration: BoxDecoration(
+                                    color: brandPrimary.withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: brandPrimary.withValues(
+                                        alpha: 0.3,
+                                      ),
+                                      width: 0.6,
+                                    ),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.bolt_rounded,
+                                        size: 11,
                                         color: brandPrimary,
                                       ),
-                                    ),
-                                  ],
+                                      SizedBox(width: 2),
+                                      Text(
+                                        "Direct",
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: brandPrimary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
 
                               const Spacer(),
 
@@ -176,21 +198,30 @@ class _PimpbunnyVideoCardState extends State<PimpbunnyVideoCard> {
                               InkWell(
                                 onTap: () async {
                                   HapticFeedback.lightImpact();
-                                  final success = await PimpbunnyService.instance
+                                  final success = await PimpbunnyService
+                                      .instance
                                       .saveToSavedLinks(context, widget.video);
                                   if (mounted) {
-                                    setState(() => _isSaved = success || _isSaved);
+                                    setState(
+                                      () => _isSaved = success || _isSaved,
+                                    );
                                   }
                                 },
                                 borderRadius: BorderRadius.circular(8),
                                 child: Padding(
-                                  padding: const EdgeInsets.all(4),
+                                  padding: EdgeInsets.all(
+                                    widget.isCompactGrid ? 2 : 4,
+                                  ),
                                   child: Icon(
-                                    _isSaved ? Icons.bookmark_added_rounded : Icons.bookmark_add_outlined,
-                                    size: widget.isCompactGrid ? 18 : 20,
+                                    _isSaved
+                                        ? Icons.bookmark_added_rounded
+                                        : Icons.bookmark_add_outlined,
+                                    size: widget.isCompactGrid ? 16 : 20,
                                     color: _isSaved
                                         ? brandPrimary
-                                        : (isDark ? Colors.white60 : Colors.black45),
+                                        : (isDark
+                                              ? Colors.white60
+                                              : Colors.black45),
                                   ),
                                 ),
                               ),
@@ -200,11 +231,15 @@ class _PimpbunnyVideoCardState extends State<PimpbunnyVideoCard> {
                                 onTap: () => _showContextMenu(context),
                                 borderRadius: BorderRadius.circular(8),
                                 child: Padding(
-                                  padding: const EdgeInsets.all(4),
+                                  padding: EdgeInsets.all(
+                                    widget.isCompactGrid ? 2 : 4,
+                                  ),
                                   child: Icon(
                                     Icons.more_vert_rounded,
-                                    size: widget.isCompactGrid ? 18 : 20,
-                                    color: isDark ? Colors.white60 : Colors.black45,
+                                    size: widget.isCompactGrid ? 16 : 20,
+                                    color: isDark
+                                        ? Colors.white60
+                                        : Colors.black45,
                                   ),
                                 ),
                               ),
@@ -231,9 +266,7 @@ class _PimpbunnyVideoCardState extends State<PimpbunnyVideoCard> {
         fit: StackFit.expand,
         children: [
           // Background Color Placeholder
-          Container(
-            color: const Color(0xFF1E1E24),
-          ),
+          Container(color: const Color(0xFF1E1E24)),
 
           // Image
           if (widget.video.posterUrl.isNotEmpty)
@@ -345,7 +378,11 @@ class _PimpbunnyVideoCardState extends State<PimpbunnyVideoCard> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.timer_outlined, size: 10, color: Colors.white70),
+                    const Icon(
+                      Icons.timer_outlined,
+                      size: 10,
+                      color: Colors.white70,
+                    ),
                     const SizedBox(width: 3),
                     Text(
                       widget.video.duration,
@@ -438,7 +475,10 @@ class _PimpbunnyVideoCardState extends State<PimpbunnyVideoCard> {
 
               // Title Header
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 6,
+                ),
                 child: Text(
                   widget.video.title,
                   maxLines: 1,
@@ -453,9 +493,14 @@ class _PimpbunnyVideoCardState extends State<PimpbunnyVideoCard> {
 
               // 1. Play Directly
               ListTile(
-                leading: const Icon(Icons.play_circle_fill_rounded, color: brandPrimary),
+                leading: const Icon(
+                  Icons.play_circle_fill_rounded,
+                  color: brandPrimary,
+                ),
                 title: const Text("Play Immediately"),
-                subtitle: const Text("Start video stream in hardware-accelerated player"),
+                subtitle: const Text(
+                  "Start video stream in hardware-accelerated player",
+                ),
                 onTap: () {
                   Navigator.pop(ctx);
                   PimpbunnyService.instance.playVideo(
@@ -468,9 +513,14 @@ class _PimpbunnyVideoCardState extends State<PimpbunnyVideoCard> {
 
               // 2. Open Details Page
               ListTile(
-                leading: const Icon(Icons.info_outline_rounded, color: Color(0xFF3B82F6)),
+                leading: const Icon(
+                  Icons.info_outline_rounded,
+                  color: Color(0xFF3B82F6),
+                ),
                 title: const Text("View Details & Qualities"),
-                subtitle: const Text("Select 1080p / 720p resolution and related clips"),
+                subtitle: const Text(
+                  "Select 1080p / 720p resolution and related clips",
+                ),
                 onTap: () {
                   Navigator.pop(ctx);
                   _playVideo(context);
@@ -479,19 +529,28 @@ class _PimpbunnyVideoCardState extends State<PimpbunnyVideoCard> {
 
               // 3. Save to Library
               ListTile(
-                leading: const Icon(Icons.bookmark_add_rounded, color: Color(0xFF10B981)),
+                leading: const Icon(
+                  Icons.bookmark_add_rounded,
+                  color: Color(0xFF10B981),
+                ),
                 title: const Text("Save to Library"),
                 subtitle: const Text("Bookmark to your Saved Links collection"),
                 onTap: () async {
                   Navigator.pop(ctx);
-                  final ok = await PimpbunnyService.instance.saveToSavedLinks(context, widget.video);
+                  final ok = await PimpbunnyService.instance.saveToSavedLinks(
+                    context,
+                    widget.video,
+                  );
                   if (mounted) setState(() => _isSaved = ok || _isSaved);
                 },
               ),
 
               // 4. Open in External Browser
               ListTile(
-                leading: const Icon(Icons.open_in_new_rounded, color: Colors.grey),
+                leading: const Icon(
+                  Icons.open_in_new_rounded,
+                  color: Colors.grey,
+                ),
                 title: const Text("Open on PimpBunny"),
                 subtitle: const Text("Open video page in mobile browser"),
                 onTap: () {

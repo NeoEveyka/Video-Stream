@@ -330,6 +330,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   String _selectedQuality = "Auto (Adaptive)";
   final Map<String, String> _parsedQualities = {};
 
+  // PimpBunny same-host relay (used only when direct CDN playback fails).
+  String? _pbRelayUrl;
+  String? _pbRelayPageUrl;
+
   // Video Subtitles System
   final Map<String, String> _parsedSubtitles = {};
   String _selectedSubtitle = "Off";
@@ -2741,6 +2745,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           cleanUrl.contains('tg-streamer') ||
           cleanUrl.contains('onrender.com/stream');
 
+      // Our own same-host relay (/api/pb-stream) applies the CDN headers itself;
+      // sending Referer/Cookie there is pointless and can confuse caches.
+      final isSameHostRelay = cleanUrl.contains('/api/pb-stream');
+
       final isInstagram = cleanUrl.contains('instagram.com') || cleanUrl.contains('cdninstagram.com');
       final isAdult = _isPhnCdn(cleanUrl) ||
           cleanUrl.contains('pornhub') ||
@@ -2748,9 +2756,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           cleanUrl.contains('xvideos') ||
           cleanUrl.contains('xnxx') ||
           cleanUrl.contains('eporner') ||
+          cleanUrl.contains('pimpbunny') ||
           cleanUrl.contains('pussyspace');
 
-      if (isTelegramStream) {
+      if (isTelegramStream || isSameHostRelay) {
         headers.remove('Cookie');
         headers.remove('Referer');
         headers.remove('Origin');
@@ -2766,6 +2775,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         } else if (cleanUrl.contains('pussyspace')) {
           headers['Referer'] = 'https://www.pussyspace.com/';
           headers['Origin'] = 'https://www.pussyspace.com';
+        } else if (cleanUrl.contains('pimpbunny') || origUrl.contains('pimpbunny')) {
+          // PimpBunny CDN only accepts the site root as Referer. Embed/page
+          // referers (e.g. /embed/<id>/, /videos/<slug>/) return 403.
+          headers['Referer'] = 'https://pimpbunny.com/';
+          headers['Origin'] = 'https://pimpbunny.com';
         } else if (referer.isNotEmpty) {
           headers['Referer'] = referer;
           if (origin.isNotEmpty) headers['Origin'] = origin;
@@ -3162,6 +3176,82 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   // â”€â”€ Try playing a direct URL with Chewie â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  /// Initializes a [VideoPlayerController] without leaking an unhandled
+  /// platform exception.
+  ///
+  /// `initialize()` is raced against [timeout]. When the timeout wins, the
+  /// original future still completes later with a `PlatformException`
+  /// ("Failed to open `<url>`") that has no listener attached, which surfaces in
+  /// logcat as an unhandled VM exception. Attaching an error handler to the raw
+  /// future keeps that late failure swallowed while the timeout result is what
+  /// the caller actually sees.
+  Future<bool> _initializeSafely(VideoPlayerController controller, Duration timeout) async {
+    final initFuture = controller.initialize();
+    unawaited(initFuture.then<void>((_) {}, onError: (Object _) {}));
+    try {
+      await initFuture.timeout(timeout);
+      return !controller.value.hasError;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  bool get _isPimpbunnyLink =>
+      _currentLink.id.startsWith('pimpbunny_') ||
+      _currentLink.category.toLowerCase().contains('pimpbunny') ||
+      UrlExtractorService.isPimpbunnyUrl(_currentLink.originalUrl);
+
+  /// Resolves (and caches) the same-host relay URL for the current PimpBunny
+  /// page. Returns null when the backend is unreachable or has no relay route
+  /// (e.g. an older deployment).
+  ///
+  /// PimpBunny's `v-acctoken` is bound to the IP that fetched the watch page,
+  /// so the Go same-host relay is the *only* reliable fallback when direct
+  /// CDN playback gets 403. Render free-tier backends spin down after
+  /// inactivity, so we warm up the backend with a health check and retry once
+  /// before giving up.
+  Future<String?> _resolvePimpbunnyRelay({bool force = false}) async {
+    final page = _currentLink.originalUrl;
+    if (!force &&
+        _pbRelayUrl != null &&
+        _pbRelayUrl!.isNotEmpty &&
+        _pbRelayPageUrl == page) {
+      return _pbRelayUrl;
+    }
+
+    // Warm up the Go backend (Render free tier spins down after inactivity).
+    // A failed health check is not fatal — the extract call itself may still work.
+    try {
+      await BackendExtractorService.checkHealth().timeout(const Duration(seconds: 8));
+    } catch (_) {
+      debugPrint('PimpBunny relay backend health check failed, trying extract anyway...');
+    }
+
+    int attempts = 0;
+    while (attempts < 2) {
+      attempts++;
+      try {
+        final res = await BackendExtractorService.extractPimpBunnyRelay(
+          page,
+          forceRefresh: force || attempts > 1,
+        ).timeout(const Duration(seconds: 20));
+        final relay = res.relayUrl;
+        if (res.success && relay != null && relay.isNotEmpty) {
+          _pbRelayUrl = relay;
+          _pbRelayPageUrl = page;
+          return relay;
+        }
+        debugPrint('PimpBunny relay unavailable (attempt $attempts): ${res.message}');
+      } catch (e) {
+        debugPrint('PimpBunny relay resolve failed (attempt $attempts): $e');
+      }
+      if (attempts < 2) {
+        await Future.delayed(const Duration(seconds: 2));
+      }
+    }
+    return null;
+  }
+
   Future<bool> _tryPlay(String url, {Duration? startAtPosition, bool isCachedAttempt = false}) async {
     _disposeControllers();
     String effectiveUrl = url.trim();
@@ -3183,6 +3273,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
     if (effectiveUrl.contains('.av1.')) {
       effectiveUrl = effectiveUrl.replaceAll('.av1.', '.h264.');
+    }
+
+    // Unwrap PimpBunny streams that older builds saved wrapped in our own CF
+    // Worker proxy. PimpBunny's CDN returns 403 to Cloudflare egress, so these
+    // must always be requested directly (with the site Referer).
+    if (effectiveUrl.contains('surify.online/proxy?url=')) {
+      try {
+        final inner = Uri.parse(effectiveUrl).queryParameters['url'];
+        if (inner != null && inner.toLowerCase().contains('pimpbunny')) {
+          effectiveUrl = inner.trim();
+        }
+      } catch (_) {}
     }
     if (effectiveUrl.contains('hv-h.phncdn.com') || effectiveUrl.contains('://hv-')) {
       effectiveUrl = effectiveUrl.replaceAll('hv-h.phncdn.com', 'ev-h.phncdn.com').replaceAll('://hv-', '://ev-');
@@ -3216,8 +3318,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         !lowerEffectiveUrl.contains('workers.dev') &&
         !lowerEffectiveUrl.contains('surify.online')) {
       effectiveUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://www.eporner.com/')}';
-      debugPrint('ðŸ”’ Eporner CF-Gate: Wrapped stream through Cloudflare Worker');
+      debugPrint('ðŸ"’ Eporner CF-Gate: Wrapped stream through Cloudflare Worker');
     }
+
+    // ⚠️ PimpBunny: DO NOT proxy /get_file/ streams through the Cloudflare Worker.
+    // PimpBunny's CDN explicitly rejects Cloudflare egress IPs (HTTP 403 with an
+    // empty body), so wrapping the URL guarantees a playback failure. The stream
+    // works fine when requested directly with `Referer: https://pimpbunny.com/`
+    // (verified: 206 Partial Content). `_createVideoController` already attaches
+    // the correct Referer/Origin for pimpbunny URLs, so we play the URL as-is.
+    // If the domain is DNS-blocked locally, the generic Cloudflare/Go proxy
+    // retries further below still apply as a last resort.
 
     // 🔒 xHamster CF Worker Hard Gate — ALWAYS route xhcdn/xhpingcdn streams
     // through Cloudflare Worker proxy to bypass ISP DNS sinkholing in India.
@@ -3287,7 +3398,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
       bool initFailed = false;
       try {
-        await controller.initialize().timeout(directTimeout);
+        initFailed = !await _initializeSafely(controller, directTimeout);
       } catch (_) {
         initFailed = true;
       }
@@ -3310,7 +3421,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         controller = _createVideoController(effectiveUrl, forceHls: true);
         initFailed = false;
         try {
-          await controller.initialize().timeout(const Duration(seconds: 8));
+          initFailed = !await _initializeSafely(controller, const Duration(seconds: 8));
         } catch (_) {
           initFailed = true;
         }
@@ -3322,8 +3433,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
 
       // 3. Auto-retry with Cloudflare Worker Streaming Proxy first (Universal CORS bypass, HLS token & referer propagation)
+      //    Skipped for PimpBunny: its CDN always answers Cloudflare egress with 403,
+      //    so we jump straight to the Go proxy / fresh re-extraction instead.
       if ((initFailed || isControllerBroken(controller)) &&
           !isLargeMedia &&
+          !cleanUrl.contains('pimpbunny') &&
           !cleanUrl.contains('workers.dev') &&
           !cleanUrl.contains('surify.online') &&
           !cleanUrl.contains('/proxy?url=')) {
@@ -3349,7 +3463,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         initFailed = false;
         try {
           controller = _createVideoController(cfProxyUrl);
-          await controller.initialize().timeout(const Duration(seconds: 15));
+          initFailed = !await _initializeSafely(controller, const Duration(seconds: 15));
         } catch (_) {
           initFailed = true;
         }
@@ -3360,8 +3474,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
 
       // 4. Auto-retry with Go Server Streaming Proxy if Cloudflare Worker failed
+      //    Skipped for PimpBunny: the Go proxy cannot reuse the device's
+      //    IP-bound token, so it always answers 403. Step 5 (same-host relay)
+      //    is the correct fallback and runs instead.
       if ((initFailed || isControllerBroken(controller)) &&
-          !cleanUrl.contains('/api/proxy?url=')) {
+          !cleanUrl.contains('/api/proxy?url=') &&
+          !cleanUrl.contains('pimpbunny')) {
         try { controller.dispose(); } catch (_) {}
 
         final String? ref = (cleanUrl.contains('kiwi') || cleanUrl.contains('hotpic'))
@@ -3374,13 +3492,41 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         initFailed = false;
         try {
           controller = _createVideoController(fallbackProxyUrl);
-          await controller.initialize().timeout(const Duration(seconds: 15));
+          initFailed = !await _initializeSafely(controller, const Duration(seconds: 15));
         } catch (_) {
           initFailed = true;
         }
         if (_isDisposed || !mounted) {
           try { controller.dispose(); } catch (_) {}
           return false;
+        }
+      }
+
+      // 5. PimpBunny same-host relay (last resort).
+      //    PimpBunny's `v-acctoken` is only honoured for the IP that fetched the
+      //    watch page. When the device's own token is rejected, the Go server
+      //    must extract AND stream the bytes, so the token and the request share
+      //    one IP. Direct playback stays the primary path (free, no bandwidth).
+      if ((initFailed || isControllerBroken(controller)) &&
+          !isCachedAttempt &&
+          !url.contains('/api/pb-stream') &&
+          _isPimpbunnyLink) {
+        try { controller.dispose(); } catch (_) {}
+
+        final relay = await _resolvePimpbunnyRelay();
+        if (relay != null && relay.isNotEmpty) {
+          debugPrint("🔁 PimpBunny direct playback failed, switching to same-host relay");
+          initFailed = false;
+          try {
+            controller = _createVideoController(relay);
+            initFailed = !await _initializeSafely(controller, const Duration(seconds: 22));
+          } catch (_) {
+            initFailed = true;
+          }
+          if (_isDisposed || !mounted) {
+            try { controller.dispose(); } catch (_) {}
+            return false;
+          }
         }
       }
 
@@ -3824,10 +3970,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       });
 
       String? resolvedUrl;
+      String? relayFromExtraction;
       try {
-        final res = await UrlExtractorService.extractMediaUrl(originalUrl).timeout(const Duration(seconds: 8));
-        if (res.success && res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty) {
-          resolvedUrl = res.extractedMp4Url;
+        final res = await UrlExtractorService.extractMediaUrl(originalUrl).timeout(const Duration(seconds: 20));
+        if (res.success) {
+          if (res.relayUrl != null && res.relayUrl!.isNotEmpty) {
+            relayFromExtraction = res.relayUrl;
+            _pbRelayUrl = res.relayUrl;
+            _pbRelayPageUrl = originalUrl;
+          }
+          if (res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty) {
+            resolvedUrl = res.extractedMp4Url;
+          }
         }
       } catch (_) {}
 
@@ -3839,6 +3993,23 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         setState(() => _statusMessage = "Buffering PimpBunny HD stream...");
         bool ok = await _tryPlay(resolvedUrl, startAtPosition: startPosition);
         if (ok) return;
+      }
+
+      // Same-host relay: PimpBunny only honours a `v-acctoken` minted by the IP
+      // that fetched the watch page, so when the device's token is rejected the
+      // Go server must extract AND stream. `_tryPlay` has the same fallback, but
+      // running it here means the first extraction already carries a usable URL.
+      final relay = (relayFromExtraction != null && relayFromExtraction.isNotEmpty)
+          ? relayFromExtraction
+          : _pbRelayUrl;
+      if (relay != null && relay.isNotEmpty) {
+        if (!mounted) return;
+        setState(() => _statusMessage = "⚡ Switching to secure relay stream...");
+        final ok = await _tryPlay(relay, startAtPosition: startPosition);
+        if (ok) {
+          _healLinkWithWorkingUrl(relay);
+          return;
+        }
       }
 
       if (!mounted) return;

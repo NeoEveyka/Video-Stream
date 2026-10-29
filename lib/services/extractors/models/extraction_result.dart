@@ -16,6 +16,14 @@ class ExtractionResult {
   final List<VegaSeason>? seasons;
   final List<ExtractedAudioTrack>? audioTracks;
 
+  /// Same-host relay URL (server fetches the page and streams the bytes).
+  /// Required for CDNs that bind their media token to the requesting IP, such
+  /// as PimpBunny's `v-acctoken`.
+  final String? relayUrl;
+
+  /// Quality label -> relay URL map for the same-host relay.
+  final Map<String, String>? relayQualities;
+
   ExtractionResult({
     required this.success,
     this.extractedMp4Url,
@@ -31,6 +39,8 @@ class ExtractionResult {
     this.needsProxy = false,
     this.seasons,
     this.audioTracks,
+    this.relayUrl,
+    this.relayQualities,
   });
 
   ExtractionResult copyWith({
@@ -48,6 +58,8 @@ class ExtractionResult {
     bool? needsProxy,
     List<VegaSeason>? seasons,
     List<ExtractedAudioTrack>? audioTracks,
+    String? relayUrl,
+    Map<String, String>? relayQualities,
   }) {
     return ExtractionResult(
       success: success ?? this.success,
@@ -64,11 +76,14 @@ class ExtractionResult {
       needsProxy: needsProxy ?? this.needsProxy,
       seasons: seasons ?? this.seasons,
       audioTracks: audioTracks ?? this.audioTracks,
+      relayUrl: relayUrl ?? this.relayUrl,
+      relayQualities: relayQualities ?? this.relayQualities,
     );
   }
 
   bool get hasDirectStream =>
       extractedMp4Url != null && extractedMp4Url!.isNotEmpty;
+  bool get hasRelayStream => relayUrl != null && relayUrl!.isNotEmpty;
   bool get hasQualities => qualities != null && qualities!.isNotEmpty;
   bool get hasSubtitles => subtitles != null && subtitles!.isNotEmpty;
   bool get hasSeasons => seasons != null && seasons!.isNotEmpty;
