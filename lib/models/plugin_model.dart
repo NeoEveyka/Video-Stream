@@ -411,6 +411,24 @@ class PluginRepositoryModel {
     this.plugins = const [],
   });
 
+  PluginRepositoryModel copyWith({
+    String? repositoryName,
+    String? repositoryUrl,
+    String? description,
+    String? version,
+    String? updatedAt,
+    List<PluginModel>? plugins,
+  }) {
+    return PluginRepositoryModel(
+      repositoryName: repositoryName ?? this.repositoryName,
+      repositoryUrl: repositoryUrl ?? this.repositoryUrl,
+      description: description ?? this.description,
+      version: version ?? this.version,
+      updatedAt: updatedAt ?? this.updatedAt,
+      plugins: plugins ?? this.plugins,
+    );
+  }
+
   factory PluginRepositoryModel.fromJson(
     Map<String, dynamic> json, {
     String? sourceUrl,
@@ -419,7 +437,11 @@ class PluginRepositoryModel {
     if (json['plugins'] is List) {
       for (final p in json['plugins']) {
         if (p is Map) {
-          list.add(PluginModel.fromJson(Map<String, dynamic>.from(p)));
+          final plugin = PluginModel.fromJson(Map<String, dynamic>.from(p));
+          if (!plugin.id.toLowerCase().contains('auntymaza') &&
+              !plugin.name.toLowerCase().contains('auntymaza')) {
+            list.add(plugin);
+          }
         }
       }
     }

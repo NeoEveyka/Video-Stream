@@ -51,12 +51,13 @@ class PluginService {
   final List<String> _repositoryUrls = [officialRepoUrl];
   final Set<String> _verifiedPluginIds = {};
   final Set<String> _featuredPluginIds = {};
-  final Set<String> _blacklistedPluginIds = {};
+  final Set<String> _blacklistedPluginIds = {'com.community.auntymaza'};
   final List<PluginModel> _adminCustomPlugins = [];
   bool _isInitialized = false;
 
   List<PluginModel> get installedPlugins {
-    final list = List<PluginModel>.from(_installedPlugins);
+    final list = List<PluginModel>.from(_installedPlugins)
+      ..removeWhere((p) => p.id.toLowerCase().contains('auntymaza') || p.name.toLowerCase().contains('auntymaza'));
     if (!list.any((p) => p.id == 'in.stream.hdhub4u' || p.isHdhub)) {
       list.insert(0, hdhub4uOfficialPlugin.copyWith(isInstalled: true, isEnabled: true));
     }
@@ -130,8 +131,8 @@ class PluginService {
       }
 
       // Ensure AuntyMaza is purged and Desi49 is not installed by default
-      if (_installedPlugins.any((p) => p.id.contains('auntymaza'))) {
-        _installedPlugins.removeWhere((p) => p.id.contains('auntymaza'));
+      if (_installedPlugins.any((p) => p.id.toLowerCase().contains('auntymaza') || p.name.toLowerCase().contains('auntymaza'))) {
+        _installedPlugins.removeWhere((p) => p.id.toLowerCase().contains('auntymaza') || p.name.toLowerCase().contains('auntymaza'));
         coreNeedsSave = true;
       }
       final adultDefaultCleaned = prefs.getBool('adult_default_plugins_cleaned_v1') ?? false;
@@ -748,7 +749,12 @@ class PluginService {
               Map<String, dynamic>.from(data),
               sourceUrl: repoUrl,
             );
-            updated.add(repo);
+            // Purge any AuntyMaza references from remote plugins
+            final sanitizedPlugins = repo.plugins.where((p) =>
+              !p.id.toLowerCase().contains('auntymaza') &&
+              !p.name.toLowerCase().contains('auntymaza')
+            ).toList();
+            updated.add(repo.copyWith(plugins: sanitizedPlugins));
           }
         }
       } catch (e) {
@@ -796,6 +802,9 @@ class PluginService {
     final Map<String, PluginModel> map = {};
     for (final repo in _loadedRepositories) {
       for (final p in repo.plugins) {
+        if (p.id.toLowerCase().contains('auntymaza') || p.name.toLowerCase().contains('auntymaza')) {
+          continue;
+        }
         // Match with local installed status
         final installedIndex = _installedPlugins.indexWhere((ip) => ip.id == p.id);
         if (installedIndex != -1) {
@@ -813,6 +822,9 @@ class PluginService {
 
     // Also include any locally installed plugin not present in remote repos
     for (final ip in _installedPlugins) {
+      if (ip.id.toLowerCase().contains('auntymaza') || ip.name.toLowerCase().contains('auntymaza')) {
+        continue;
+      }
       if (!map.containsKey(ip.id)) {
         map[ip.id] = ip;
       }
@@ -948,6 +960,9 @@ class PluginService {
 
     final List<PluginModel> list = [];
     for (final p in map.values) {
+      if (p.id.toLowerCase().contains('auntymaza') || p.name.toLowerCase().contains('auntymaza')) {
+        continue;
+      }
       final isVer = _verifiedPluginIds.contains(p.id) || p.isVerified;
       final isFeat = _featuredPluginIds.contains(p.id) || p.isFeatured;
       final isBlack = _blacklistedPluginIds.contains(p.id) || p.isBlacklisted;

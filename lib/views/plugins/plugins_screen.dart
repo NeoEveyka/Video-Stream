@@ -771,6 +771,7 @@ class _PluginsScreenState extends State<PluginsScreen>
 
     // Filter plugins based on adult setting
     final installedAll = pluginProv.installedPlugins.where((p) {
+      if (p.id.toLowerCase().contains('auntymaza') || p.name.toLowerCase().contains('auntymaza')) return false;
       if (hideAdult && p.is18Plus) return false;
       return true;
     }).toList();
@@ -922,6 +923,7 @@ class _PluginsScreenState extends State<PluginsScreen>
     bool hideAdult,
   ) {
     final all = prov.installedPlugins.where((p) {
+      if (p.id.toLowerCase().contains('auntymaza') || p.name.toLowerCase().contains('auntymaza')) return false;
       if (hideAdult && p.is18Plus) return false;
       return true;
     }).toList();
@@ -1939,6 +1941,7 @@ class _PluginsScreenState extends State<PluginsScreen>
     bool hideAdult,
   ) {
     final available = prov.availablePlugins.where((p) {
+      if (p.id.toLowerCase().contains('auntymaza') || p.name.toLowerCase().contains('auntymaza')) return false;
       if (hideAdult && p.is18Plus) return false;
       return true;
     }).toList();
