@@ -19,6 +19,7 @@ import '../views/plugins/desi49/desi49_explorer_screen.dart';
 import '../views/plugins/auntymaza/auntymaza_explorer_screen.dart';
 import '../views/plugins/pornhub/pornhub_explorer_screen.dart';
 import '../views/plugins/xhamster/xhamster_explorer_screen.dart';
+import '../views/plugins/pimpbunny/pimpbunny_explorer_screen.dart';
 import '../views/plugins/plugin_catalog_screen.dart';
 import '../views/plugins/plugins_screen.dart';
 import '../views/plugins/vegamovies/vegamovies_explorer_screen.dart';
@@ -408,6 +409,8 @@ class HomeInstalledPluginsSection extends StatelessWidget {
       destination = const PornhubExplorerScreen();
     } else if (plugin.isXHamster) {
       destination = const XHamsterExplorerScreen();
+    } else if (plugin.isPimpbunny) {
+      destination = const PimpbunnyExplorerScreen();
     } else if (plugin.isPWStudy) {
       destination = const StudyHomeScreen();
     } else if (plugin.isIptv) {
@@ -811,6 +814,17 @@ class _InstalledPluginCard extends StatelessWidget {
         isDefault: false,
         badgeGradient: const [Color(0xFFFF2D55), Color(0xFFC2185B)],
         badgeLabel: "4K 18+",
+      );
+    } else if (plugin.isPimpbunny) {
+      return _PluginStyleInfo(
+        title: "PimpBunny",
+        category: "18+ Adult Videos",
+        subtitle: "HD Video Player",
+        accentColor: const Color(0xFFFF1B79),
+        iconData: Icons.play_circle_fill_rounded,
+        isDefault: false,
+        badgeGradient: const [Color(0xFFFF1B79), Color(0xFFFF4081)],
+        badgeLabel: "18+",
       );
     } else if (plugin.isPWStudy) {
       return _PluginStyleInfo(

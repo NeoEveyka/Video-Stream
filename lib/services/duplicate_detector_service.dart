@@ -58,6 +58,18 @@ class DuplicateDetectorService {
         }
       }
 
+      // 2b. PimpBunny normalization
+      if (host.contains('pimpbunny')) {
+        final m = RegExp(r'/videos/([^/]+)').firstMatch(path);
+        if (m != null) return 'pb_${m.group(1)}';
+      }
+
+      // 2c. xHamster normalization
+      if (host.contains('xhamster') || host.contains('xhwide')) {
+        final m = RegExp(r'/videos/([^/]+)').firstMatch(path);
+        if (m != null) return 'xh_${m.group(1)}';
+      }
+
       // 3. XVideos normalization
       if (host.contains('xvideos')) {
         final xvMatch = RegExp(r'video(\d+)').firstMatch(path);
@@ -85,6 +97,13 @@ class DuplicateDetectorService {
         final segments = path.split('/').where((s) => s.isNotEmpty).toList();
         final slug = segments.isNotEmpty ? segments.last : path;
         return 'iss_$slug';
+      }
+
+      // 6b. PimpBunny normalization
+      if (host.contains('pimpbunny')) {
+        final segments = path.split('/').where((s) => s.isNotEmpty).toList();
+        final slug = segments.isNotEmpty ? segments.last : path;
+        return 'pb_$slug';
       }
 
       // 7. Generic URL normalization: strip common dynamic tracking parameters

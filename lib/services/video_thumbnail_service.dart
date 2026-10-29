@@ -90,6 +90,10 @@ class VideoThumbnailService {
         resolvedHeaders['User-Agent'] =
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
         resolvedHeaders['Referer'] = 'https://hotpic2.cc/';
+      } else if (videoUrl.contains('pimpbunny')) {
+        resolvedHeaders['User-Agent'] =
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+        resolvedHeaders['Referer'] = 'https://pimpbunny.com/';
       }
       if (customHeaders != null) {
         resolvedHeaders.addAll(customHeaders);

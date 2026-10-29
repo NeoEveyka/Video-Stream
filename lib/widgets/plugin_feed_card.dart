@@ -32,6 +32,8 @@ import '../models/pornhub_model.dart';
 import '../views/plugins/pornhub/pornhub_detail_screen.dart';
 import '../models/xhamster_model.dart';
 import '../views/plugins/xhamster/xhamster_detail_screen.dart';
+import '../models/pimpbunny_model.dart';
+import '../views/plugins/pimpbunny/pimpbunny_detail_screen.dart';
 import '../views/study/batch_detail_screen.dart';
 import '../views/study/study_home_screen.dart';
 import '../models/framextv_model.dart';
@@ -79,6 +81,7 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
     if (pId.contains('auntymaza')) return Icons.whatshot_rounded;
     if (pId.contains('pornhub')) return Icons.play_circle_fill_rounded;
     if (pId.contains('xhamster')) return Icons.play_circle_fill_rounded;
+    if (pId.contains('pimpbunny')) return Icons.play_circle_fill_rounded;
     if (pId.contains('pwstudy') || pId.contains('study')) {
       return Icons.school_rounded;
     }
@@ -100,6 +103,7 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
     if (pId.contains('auntymaza')) return 'AuntyMaza';
     if (pId.contains('pornhub')) return 'Pornhub';
     if (pId.contains('xhamster')) return 'xHamster';
+    if (pId.contains('pimpbunny')) return 'PimpBunny';
     if (pId.contains('pwstudy')) return 'PW Study';
     if (pId.contains('archive')) return 'Archive.org';
     if (pId.contains('dailymotion')) return 'Dailymotion';
@@ -304,6 +308,24 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
       AppRouter.push(
         context,
         XHamsterDetailScreen(video: xhVideo),
+      );
+      return;
+    }
+
+    // 5e. PimpBunny -> Open PimpbunnyDetailScreen
+    if (pId.contains('pimpbunny')) {
+      final pbVideo = PimpbunnyVideoItem(
+        id: item.id.replaceFirst('pimpbunny_', '').replaceFirst('pb_', ''),
+        title: item.title,
+        url: item.originalUrl,
+        posterUrl: item.thumbnailUrl,
+        duration: item.duration,
+        directStreamUrl: item.streamUrl ?? '',
+        categories: item.category.isNotEmpty ? [item.category] : const [],
+      );
+      AppRouter.push(
+        context,
+        PimpbunnyDetailScreen(video: pbVideo),
       );
       return;
     }

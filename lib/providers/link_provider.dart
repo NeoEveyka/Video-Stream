@@ -314,6 +314,16 @@ class LinkProvider extends ChangeNotifier {
           return 'pornhub_vk_$vk';
         }
       }
+      // PimpBunny URLs: normalize by video slug
+      if (host.contains('pimpbunny')) {
+        final m = RegExp(r'/videos/([^/]+)').firstMatch(path);
+        if (m != null) return 'pimpbunny_${m.group(1)}';
+      }
+      // xHamster URLs: normalize by video slug
+      if (host.contains('xhamster') || host.contains('xhwide')) {
+        final m = RegExp(r'/videos/([^/]+)').firstMatch(path);
+        if (m != null) return 'xhamster_${m.group(1)}';
+      }
       // YouTube URLs: normalize by video ID
       if (host.contains('youtube') || host.contains('youtu.be')) {
         final v = uri.queryParameters['v'];

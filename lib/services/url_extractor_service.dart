@@ -59,7 +59,7 @@ class UrlExtractorService {
       'javsub', 'missav', 'jable', 'supjav', 'javmost', 'daftsex', 'youjizz', 'slutload', 'empflix',
       '4tube', 'pornone', 'pussyspace', 'xfantasy', 'xmovies', 'desiuncut', 'desitales', 'fapnado',
       'kamareels', 'youx', 'kamababa', 'indiansexstories', 'bhabhixxx', 'desisex', 'hotsex', 'xhamsterlive',
-      'streamporn', 'porn555', 'tubegalore', 'pornhat', 'gotporn', 'upornia',
+      'streamporn', 'porn555', 'tubegalore', 'pornhat', 'gotporn', 'upornia', 'pimpbunny',
     ];
 
     for (final domain in adultDomains) {
@@ -1019,6 +1019,18 @@ class UrlExtractorService {
       }
     }
 
+    // 3b-3. PimpBunny: Fast direct stream extraction
+    if (isPimpbunnyUrl(clean)) {
+      try {
+        final pbResult = await _extractPimpBunny(clean);
+        if (pbResult != null && pbResult.success) {
+          return pbResult;
+        }
+      } catch (e) {
+        debugPrint("Client-side PimpBunny extraction failed: $e");
+      }
+    }
+
     // 3c. IndianSexStories / KVS Fast-Path (Client-side HTML scraping via Edge Proxy)
     if (isIndianSexStoriesUrl(clean)) {
       try {
@@ -1046,7 +1058,7 @@ class UrlExtractorService {
     // 3e. HubDrive / HubCloud / GDFlix / Gamerxyt Fast-Path (Go backend fast extractor + client-side fallback)
     if (isHubDriveUrl(clean)) {
       try {
-        final backendResult = await BackendExtractorService.extract(clean, forceRefresh: forceRefresh).timeout(const Duration(seconds: 8));
+        final backendResult = await BackendExtractorService.extract(clean, forceRefresh: forceRefresh).timeout(const Duration(seconds: 15));
         if (backendResult.success) {
           return _sanitizeExtractionResult(backendResult);
         }
@@ -1131,7 +1143,7 @@ class UrlExtractorService {
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
       'Referer': '$base/#$videoId',
       'Origin': base,
-    }).timeout(const Duration(seconds: 8));
+    }).timeout(const Duration(seconds: 15));
 
     if (resp.statusCode != 200) return null;
 
@@ -1190,6 +1202,12 @@ class UrlExtractorService {
         lower.contains('xhamster2.desi') ||
         lower.contains('xhamster.gold') ||
         lower.contains('xhamster.pet');
+  }
+
+  /// Check if the URL belongs to PimpBunny network
+  static bool isPimpbunnyUrl(String url) {
+    final lower = url.toLowerCase();
+    return lower.contains('pimpbunny.com') || lower.contains('pimpbunny');
   }
 
   /// Client-side direct extractor for Pornhub videos via edge worker proxy
@@ -1372,6 +1390,218 @@ class UrlExtractorService {
     );
   }
 
+  /// Check if the URL belongs to PimpBunny
+  static bool isPimpBunnyUrl(String url) {
+    final lower = url.toLowerCase();
+    return lower.contains('pimpbunny.com') || lower.contains('pimpbunny');
+  }
+
+  /// Client-side high-performance extractor for PimpBunny videos
+  static Future<ExtractionResult?> _extractPimpBunny(String rawUrl) async {
+    try {
+      final clean = cleanUrl(rawUrl);
+      final uri = Uri.tryParse(clean);
+      if (uri == null) return null;
+
+      final host = uri.host.isNotEmpty ? uri.host : 'pimpbunny.com';
+      final siteReferer = 'https://$host/';
+
+      String? html;
+
+      // 1. Direct fetch (sub-second high-speed client-side extraction)
+      try {
+        final res = await http.get(Uri.parse(clean), headers: {
+          'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'en-US,en;q=0.9',
+          'Referer': siteReferer,
+        }).timeout(const Duration(seconds: 15));
+
+        if (res.statusCode == 200 && res.body.isNotEmpty && res.body.contains('video_url')) {
+          html = res.body;
+        }
+      } catch (e) {
+        debugPrint("Direct PimpBunny fetch note: $e");
+      }
+
+      // 2. Fallback via Edge Proxy if ISP blocks domain
+      if (html == null || html.isEmpty || !html.contains('video_url')) {
+        try {
+          final fetchUrl =
+              '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(clean)}&referer=${Uri.encodeComponent(siteReferer)}';
+          final res = await http.get(Uri.parse(fetchUrl), headers: {
+            'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          }).timeout(const Duration(seconds: 12));
+
+          if (res.statusCode == 200 && res.body.isNotEmpty) {
+            html = res.body;
+          }
+        } catch (e) {
+          debugPrint("Edge Proxy PimpBunny fetch note: $e");
+        }
+      }
+
+      if (html == null || html.isEmpty) return null;
+
+      // 3. Extract Video Qualities & Stream URLs
+      final Map<String, String> qualities = {};
+
+      void addStream(String? rawStreamUrl, String? label) {
+        if (rawStreamUrl == null || rawStreamUrl.trim().isEmpty) return;
+        var sUrl = rawStreamUrl.replaceAll(r'\/', '/').replaceAll('&amp;', '&').trim();
+        if (sUrl.startsWith('//')) {
+          sUrl = 'https:$sUrl';
+        }
+        final l = (label != null && label.trim().isNotEmpty) ? label.trim() : 'Default';
+        qualities[l] = sUrl;
+      }
+
+      final fvVideoUrl = RegExp(r"video_url\s*:\s*['\x22]([^'\x22]+)['\x22]").firstMatch(html);
+      final fvVideoUrlText = RegExp(r"video_url_text\s*:\s*['\x22]([^'\x22]+)['\x22]").firstMatch(html);
+      if (fvVideoUrl != null && fvVideoUrl.group(1) != null) {
+        addStream(fvVideoUrl.group(1), fvVideoUrlText?.group(1) ?? '360p');
+      }
+
+      for (int i = 1; i <= 8; i++) {
+        final altKey = i == 1 ? 'video_alt_url' : 'video_alt_url$i';
+        final altTextKey = i == 1 ? 'video_alt_url_text' : 'video_alt_url${i}_text';
+        final altMatch = RegExp('$altKey\\s*:\\s*[\'\\x22]([^\'\\x22]+)[\'\\x22]').firstMatch(html);
+        final altTextMatch = RegExp('$altTextKey\\s*:\\s*[\'\\x22]([^\'\\x22]+)[\'\\x22]').firstMatch(html);
+        if (altMatch != null && altMatch.group(1) != null) {
+          final fallbackLabel = i == 1 ? '480p' : (i == 2 ? '720p' : (i == 3 ? '1080p' : 'Quality $i'));
+          addStream(altMatch.group(1), altTextMatch?.group(1) ?? fallbackLabel);
+        }
+      }
+
+      // Regex fallback for direct file streams in HTML
+      if (qualities.isEmpty) {
+        final directFileMatches = RegExp(r'''https?://[^'"\s<>]*/get_file/[^'"\s<>]+''').allMatches(html);
+        for (final m in directFileMatches) {
+          final u = m.group(0)!;
+          if (u.contains('.mp4')) {
+            String qLabel = 'Default';
+            if (u.contains('_1080p')) {
+              qLabel = '1080p';
+            } else if (u.contains('_720p')) {
+              qLabel = '720p';
+            } else if (u.contains('_480p')) {
+              qLabel = '480p';
+            } else if (u.contains('_360p')) {
+              qLabel = '360p';
+            }
+            qualities[qLabel] = u;
+          }
+        }
+      }
+
+      if (qualities.isEmpty) return null;
+
+      // Select highest preferred quality as primary stream
+      String? primaryStream;
+      for (final pref in ['1080p', '1080p HD', '720p', '720p HD', '480p', '360p', 'Default']) {
+        if (qualities.containsKey(pref)) {
+          primaryStream = qualities[pref];
+          break;
+        }
+      }
+      primaryStream ??= qualities.values.last;
+
+      // 4. Extract Title
+      String title = extractTitleFromUrl(clean);
+      final fvTitle = RegExp(r"video_title\s*:\s*['\x22]((?:[^'\x22\\]|\\.)*)['\x22]").firstMatch(html);
+      final ogTitle = RegExp(
+        r'<meta\s+property=["\x27]og:title["\x27]\s+content=["\x27]([^"\x27]+)["\x27]',
+        caseSensitive: false,
+      ).firstMatch(html);
+      final tMatch = RegExp(r'<title>(.*?)</title>', caseSensitive: false).firstMatch(html);
+
+      if (fvTitle != null && fvTitle.group(1) != null && fvTitle.group(1)!.trim().isNotEmpty) {
+        title = _unescapeHtml(fvTitle.group(1)!.replaceAll(r"\'", "'").replaceAll(r'\"', '"'));
+      } else if (ogTitle != null && ogTitle.group(1) != null && ogTitle.group(1)!.trim().isNotEmpty) {
+        title = _unescapeHtml(ogTitle.group(1)!);
+      } else if (tMatch != null && tMatch.group(1) != null && tMatch.group(1)!.trim().isNotEmpty) {
+        title = _unescapeHtml(tMatch.group(1)!);
+      }
+      title = title.replaceAll(RegExp(r'\s*[-|]\s*PimpBunny.*$', caseSensitive: false), '').trim();
+
+      // 5. Extract Thumbnail
+      String? thumb;
+      final fvThumb = RegExp(r"preview_url\s*:\s*['\x22]([^'\x22]+)['\x22]").firstMatch(html);
+      final ogThumb = RegExp(
+        r'<meta\s+property=["\x27]og:image["\x27]\s+content=["\x27]([^"\x27]+)["\x27]',
+        caseSensitive: false,
+      ).firstMatch(html);
+      final twitterThumb = RegExp(
+        r'<meta\s+name=["\x27]twitter:image["\x27]\s+content=["\x27]([^"\x27]+)["\x27]',
+        caseSensitive: false,
+      ).firstMatch(html);
+
+      if (fvThumb != null && fvThumb.group(1) != null) {
+        thumb = fvThumb.group(1)!.trim();
+      } else if (ogThumb != null && ogThumb.group(1) != null) {
+        thumb = ogThumb.group(1)!.trim();
+      } else if (twitterThumb != null && twitterThumb.group(1) != null) {
+        thumb = twitterThumb.group(1)!.trim();
+      }
+
+      if (thumb != null && thumb.isNotEmpty) {
+        thumb = thumb.replaceAll(r'\/', '/').trim();
+        if (thumb.startsWith('//')) {
+          thumb = 'https:$thumb';
+        }
+      }
+
+      // 6. Extract Duration
+      String? duration;
+      final durMeta = RegExp(r'<meta\s+property=["\x27]video:duration["\x27]\s+content=["\x27](\d+)["\x27]', caseSensitive: false).firstMatch(html);
+      if (durMeta != null && durMeta.group(1) != null) {
+        final totalSecs = int.tryParse(durMeta.group(1)!) ?? 0;
+        if (totalSecs > 0) {
+          final m = totalSecs ~/ 60;
+          final s = totalSecs % 60;
+          duration = '$m:${s.toString().padLeft(2, '0')}';
+        }
+      }
+      if (duration == null) {
+        final fvCount = RegExp(r"timeline_screens_count\s*:\s*['\x22]?(\d+)['\x22]?").firstMatch(html);
+        final fvInt = RegExp(r"timeline_screens_interval\s*:\s*['\x22]?(\d+)['\x22]?").firstMatch(html);
+        if (fvCount != null && fvInt != null) {
+          final count = int.tryParse(fvCount.group(1) ?? '0') ?? 0;
+          final interval = int.tryParse(fvInt.group(1) ?? '0') ?? 0;
+          final totalSecs = count * interval;
+          if (totalSecs > 0) {
+            final m = totalSecs ~/ 60;
+            final s = totalSecs % 60;
+            duration = '$m:${s.toString().padLeft(2, '0')}';
+          }
+        }
+      }
+
+      return ExtractionResult(
+        success: true,
+        extractedMp4Url: primaryStream,
+        title: title,
+        thumbnailUrl: thumb,
+        category: '18+ / Adult',
+        duration: duration,
+        qualities: qualities,
+        headers: {
+          'Referer': siteReferer,
+          'Origin': 'https://$host',
+          'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        },
+        needsProxy: false,
+        message: 'PimpBunny video extracted successfully 🚀',
+      );
+    } catch (e) {
+      debugPrint('Client-side PimpBunny extraction error: $e');
+      return null;
+    }
+  }
+
   /// Check if the URL belongs to IndianSexStories or its mirror network
   static bool isIndianSexStoriesUrl(String url) {
     final lower = url.toLowerCase();
@@ -1430,7 +1660,8 @@ class UrlExtractorService {
       final html = resp.body;
 
       // Locate flashvars block or fallback to whole HTML
-      final fvMatch = RegExp(r'var\s+flashvars\s*=\s*(\{.*?\});', dotAll: true).firstMatch(html);
+      final fvMatch = RegExp(r'var\s+[a-zA-Z0-9_$]+\s*=\s*(\{[^;]*video_url[^;]*\});', dotAll: true).firstMatch(html) ??
+          RegExp(r'var\s+flashvars\s*=\s*(\{.*?\});', dotAll: true).firstMatch(html);
       final String fvContent = fvMatch?.group(1) ?? html;
 
       // 1. Extract Video URLs & Qualities
@@ -1842,7 +2073,7 @@ class UrlExtractorService {
 
       // Stage 1: HubDrive File Page (e.g. hubdrive.pics/file/3104762054)
       if (currentUrl.contains('hubdrive') && currentUrl.contains('/file/')) {
-        final resp = await http.get(Uri.parse(currentUrl), headers: defaultHeaders).timeout(const Duration(seconds: 8));
+        final resp = await http.get(Uri.parse(currentUrl), headers: defaultHeaders).timeout(const Duration(seconds: 15));
         if (resp.statusCode == 200 && resp.body.isNotEmpty) {
           final html = resp.body;
           // Extract Clean Title
@@ -1866,7 +2097,7 @@ class UrlExtractorService {
 
       // Stage 2: HubCloud Drive Page (e.g. hubcloud.ist/drive/e1pfp7lpfmo9ptn)
       if (currentUrl.contains('hubcloud') || currentUrl.contains('/drive/')) {
-        final resp = await http.get(Uri.parse(currentUrl), headers: defaultHeaders).timeout(const Duration(seconds: 8));
+        final resp = await http.get(Uri.parse(currentUrl), headers: defaultHeaders).timeout(const Duration(seconds: 15));
         if (resp.statusCode == 200 && resp.body.isNotEmpty) {
           final html = resp.body.replaceAll('&amp;', '&');
           if (extractedTitle.isEmpty) {
@@ -1894,7 +2125,7 @@ class UrlExtractorService {
         final resp = await http.get(Uri.parse(currentUrl), headers: {
           ...defaultHeaders,
           'Referer': 'https://hubcloud.ist/',
-        }).timeout(const Duration(seconds: 8));
+        }).timeout(const Duration(seconds: 15));
         if (resp.statusCode == 200 && resp.body.isNotEmpty) {
           final html = resp.body;
           final Map<String, String> qualities = {};

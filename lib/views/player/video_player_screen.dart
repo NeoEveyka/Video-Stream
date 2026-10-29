@@ -1813,6 +1813,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       referer = 'https://www.pornhub.com/';
     } else if (lower.contains('xhcdn.com') || lower.contains('xhpingcdn') || lower.contains('xhamster') || lower.contains('xhwide')) {
       referer = 'https://xhwide.com/';
+    } else if (lower.contains('pimpbunny')) {
+      referer = 'https://pimpbunny.com/';
     }
 
     final Map<String, String> requestHeaders = {
@@ -2188,7 +2190,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             result.extractedMp4Url!.contains('pornhub.com') ||
             result.extractedMp4Url!.contains('xhcdn.com') ||
             result.extractedMp4Url!.contains('xhpingcdn.com') ||
-            result.extractedMp4Url!.contains('xhamster');
+            result.extractedMp4Url!.contains('xhamster') ||
+            result.extractedMp4Url!.contains('pimpbunny');
 
         final saveableUrl = isExpiringUrl ? _currentLink.extractedMp4Url : result.extractedMp4Url;
 
@@ -2651,6 +2654,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         } else if (_isXhCdn(cleanUrl)) {
           referer = 'https://xhwide.com/';
           origin = 'https://xhwide.com';
+        } else if (cleanUrl.contains('pimpbunny') || origUrl.contains('pimpbunny')) {
+          referer = 'https://pimpbunny.com/';
+          origin = 'https://pimpbunny.com';
         } else if (cleanUrl.contains('kiwi') || cleanUrl.contains('hotpic') || origUrl.contains('hotpic')) {
           referer = 'https://hotpic2.cc/';
           origin = 'https://hotpic2.cc';
@@ -3806,6 +3812,59 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       return;
     }
 
+    // 0e. PimpBunny Dedicated Fast-Path (Instant Launch & High Speed Playback)
+    final isPimpbunnyLink = _currentLink.id.startsWith('pimpbunny_') ||
+        _currentLink.category.toLowerCase().contains('pimpbunny') ||
+        UrlExtractorService.isPimpbunnyUrl(originalUrl);
+
+    if (isPimpbunnyLink) {
+      _activeStreamHeaders = {
+        'Referer': 'https://pimpbunny.com/',
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      };
+
+      var candidateStream = _currentLink.extractedMp4Url;
+      if (_isValidDirectMediaUrl(candidateStream, originalUrl)) {
+        if (!mounted) return;
+        setState(() => _statusMessage = "Buffering PimpBunny HD stream...");
+        final ok = await _tryPlay(candidateStream!, startAtPosition: startPosition);
+        if (ok) return;
+      }
+
+      // Fast extraction
+      if (!mounted) return;
+      setState(() {
+        _isExtractingInBackground = true;
+        _statusMessage = "⚡ Extracting PimpBunny HD stream at light speed...";
+      });
+
+      String? resolvedUrl;
+      try {
+        final res = await UrlExtractorService.extractMediaUrl(originalUrl).timeout(const Duration(seconds: 8));
+        if (res.success && res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty) {
+          resolvedUrl = res.extractedMp4Url;
+        }
+      } catch (_) {}
+
+      if (mounted) setState(() => _isExtractingInBackground = false);
+
+      if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
+        _healLinkWithWorkingUrl(resolvedUrl);
+        if (!mounted) return;
+        setState(() => _statusMessage = "Buffering PimpBunny HD stream...");
+        bool ok = await _tryPlay(resolvedUrl, startAtPosition: startPosition);
+        if (ok) return;
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _isInitializing = false;
+        _errorMessage = "PimpBunny video stream could not be loaded. Please tap retry.";
+      });
+      return;
+    }
+
     // 1. HD Movies & HubStream Dedicated In-Player Fast-Path
     final isHdLink = _currentHdMediaItem != null ||
         _currentLink.id.startsWith("hd_") ||
@@ -4432,7 +4491,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
            result.extractedMp4Url!.contains('xhpingcdn.com') ||
            result.extractedMp4Url!.contains('xhamster') ||
            result.extractedMp4Url!.contains('eporner') ||
-           result.extractedMp4Url!.contains('indiansexstories'));
+           result.extractedMp4Url!.contains('indiansexstories') ||
+           result.extractedMp4Url!.contains('pimpbunny'));
 
       final validExtractedMp4 = (!isExpiringUrl &&
               result.extractedMp4Url != null &&
@@ -12537,6 +12597,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (lower.contains('kamababa') || lower.contains('kb_')) {
       return const {
         'Referer': 'https://www.mykamababa.com/',
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      };
+    }
+    if (lower.contains('pimpbunny')) {
+      return const {
+        'Referer': 'https://pimpbunny.com/',
         'User-Agent':
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
       };

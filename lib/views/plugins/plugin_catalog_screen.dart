@@ -25,6 +25,8 @@ import '../../models/pornhub_model.dart';
 import '../../services/pornhub_service.dart';
 import '../../models/xhamster_model.dart';
 import '../../services/xhamster_service.dart';
+import '../../models/pimpbunny_model.dart';
+import '../../services/pimpbunny_service.dart';
 import '../study/study_home_screen.dart';
 import '../study/batch_detail_screen.dart';
 import '../../models/study_models.dart';
@@ -803,6 +805,20 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
           XHamsterService.instance.playVideo(
             context,
             video: xhVideo,
+          );
+        } else if (widget.plugin.isPimpbunny) {
+          final pbVideo = PimpbunnyVideoItem(
+            id: item.id.replaceFirst('pimpbunny_', '').replaceFirst('pb_', ''),
+            title: item.title,
+            url: item.originalUrl,
+            posterUrl: item.thumbnailUrl,
+            directStreamUrl: (item.streamUrl != null && item.streamUrl!.isNotEmpty) ? item.streamUrl! : '',
+            duration: item.duration,
+            categories: item.category.isNotEmpty ? [item.category] : const [],
+          );
+          PimpbunnyService.instance.playVideo(
+            context,
+            video: pbVideo,
           );
         } else if (widget.plugin.isPWStudy) {
           if (item.extra.containsKey('batch')) {

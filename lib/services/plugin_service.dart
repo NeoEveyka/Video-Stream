@@ -23,6 +23,7 @@ import '../views/hd_movies/widgets/hd_episode_quality_sheet.dart';
 import 'framextv_service.dart';
 import 'pornhub_service.dart';
 import 'xhamster_service.dart';
+import 'pimpbunny_service.dart';
 import '../models/framextv_model.dart';
 
 /// Central Core Service for Dynamic Community Plugins & Extensible Git Repositories
@@ -622,6 +623,58 @@ class PluginService {
     },
   );
 
+  static const PluginModel pimpbunnyOfficialPlugin = PluginModel(
+    id: 'com.community.pimpbunny',
+    name: 'PimpBunny HD Streams',
+    version: '1.0.0',
+    description: 'Stream Ultra HD adult videos, trending clips, model channels and exclusive content from PimpBunny with high-speed direct playback.',
+    author: 'PimpBunny Community',
+    type: PluginType.websiteScraper,
+    iconUrl: 'https://pimpbunny.com/static/v2/images/favicon/favicon-32x32.png',
+    downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/pimpbunny_provider.json',
+    sourceUrl: 'https://pimpbunny.com',
+    supportedDomains: [
+      'pimpbunny.com',
+      'www.pimpbunny.com',
+    ],
+    isEnabled: true,
+    isInstalled: false,
+    config: {
+      'baseUrl': 'https://pimpbunny.com',
+      'category': '18+ Adult',
+      'is18Plus': true,
+      'isAdult': true,
+      'catalogEndpoint': 'https://pimpbunny.com/videos/{page}',
+      'searchEndpoint': 'https://pimpbunny.com/search/{query}/{page}',
+      'categories': [
+        'All',
+        'Trending',
+        'Most Viewed',
+        'Best Rated',
+        'Exclusive',
+        '4K',
+        'BBC',
+        'MILF',
+        'Big Boobs',
+        'Blowjob',
+        'Anal',
+        'Lesbian',
+        'Threesome',
+        'Deep Throat',
+        'Cosplay',
+        'Asian',
+        'PAWG',
+        'Double Penetration',
+        'Fetish',
+        'Striptease',
+        'Seduction',
+        'Masturbation',
+        'Sex',
+        'Bunnies',
+      ],
+    },
+  );
+
   static const PluginModel auntymazaOfficialPlugin = PluginModel(
     id: 'com.community.auntymaza',
     name: 'AuntyMaza Desi Hot Videos',
@@ -866,6 +919,17 @@ class PluginService {
       final isInst = installedIndex != -1;
       final installed = isInst ? _installedPlugins[installedIndex] : null;
       map['com.community.xhamster'] = xhamsterOfficialPlugin.copyWith(
+        isInstalled: isInst,
+        isEnabled: installed?.isEnabled ?? true,
+      );
+    }
+
+    // Ensure official PimpBunny plugin is always present in catalog/store
+    if (!map.containsKey('com.community.pimpbunny')) {
+      final installedIndex = _installedPlugins.indexWhere((ip) => ip.id == 'com.community.pimpbunny' || ip.id.contains('pimpbunny'));
+      final isInst = installedIndex != -1;
+      final installed = isInst ? _installedPlugins[installedIndex] : null;
+      map['com.community.pimpbunny'] = pimpbunnyOfficialPlugin.copyWith(
         isInstalled: isInst,
         isEnabled: installed?.isEnabled ?? true,
       );
@@ -1706,6 +1770,31 @@ class PluginService {
       return items;
     }
 
+    // 2d-4. PimpBunny HD Videos Scraper Engine
+    if (plugin.isPimpbunny || plugin.id == 'com.community.pimpbunny') {
+      try {
+        final videos = await PimpbunnyService.instance.fetchVideos(
+          page: page,
+          categorySlug: category.isNotEmpty && category.toLowerCase() != 'all' ? category.toLowerCase() : null,
+        );
+        for (final v in videos) {
+          items.add(PluginMediaItem(
+            id: 'pb_${v.id}',
+            pluginId: plugin.id,
+            title: v.title,
+            originalUrl: v.url,
+            streamUrl: v.directStreamUrl.isNotEmpty ? v.directStreamUrl : v.url,
+            thumbnailUrl: v.posterUrl,
+            description: "${v.duration} • ${v.views}${v.uploader.isNotEmpty ? ' • ${v.uploader}' : ''}",
+            category: 'PimpBunny',
+          ));
+        }
+      } catch (e) {
+        debugPrint("PimpBunny plugin fetch error: $e");
+      }
+      return items;
+    }
+
     // 2e. PW Study Courses & Batches Scraper Engine
     if (plugin.isPWStudy || plugin.id == 'in.stream.pwstudy') {
       try {
@@ -2057,6 +2146,28 @@ class PluginService {
         }
       } catch (e) {
         debugPrint("xHamster plugin search error: $e");
+      }
+      return items;
+    }
+
+    // 2d-4. PimpBunny Search Engine
+    if (plugin.isPimpbunny || plugin.id == 'com.community.pimpbunny') {
+      try {
+        final videos = await PimpbunnyService.instance.searchVideos(cleanQ, page: page);
+        for (final v in videos) {
+          items.add(PluginMediaItem(
+            id: 'pb_${v.id}',
+            pluginId: plugin.id,
+            title: v.title,
+            originalUrl: v.url,
+            streamUrl: v.directStreamUrl.isNotEmpty ? v.directStreamUrl : v.url,
+            thumbnailUrl: v.posterUrl,
+            description: "${v.duration} • ${v.views}${v.uploader.isNotEmpty ? ' • ${v.uploader}' : ''}",
+            category: 'PimpBunny',
+          ));
+        }
+      } catch (e) {
+        debugPrint("PimpBunny plugin search error: $e");
       }
       return items;
     }
