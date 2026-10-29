@@ -16,7 +16,6 @@ import '../views/plugins/gaiaflix/gaiaflix_explorer_screen.dart';
 import '../views/plugins/hotpic/hotpic_explorer_screen.dart';
 import '../views/plugins/kamababa/kamababa_explorer_screen.dart';
 import '../views/plugins/desi49/desi49_explorer_screen.dart';
-import '../views/plugins/auntymaza/auntymaza_explorer_screen.dart';
 import '../views/plugins/pornhub/pornhub_explorer_screen.dart';
 import '../views/plugins/xhamster/xhamster_explorer_screen.dart';
 import '../views/plugins/pimpbunny/pimpbunny_explorer_screen.dart';
@@ -403,8 +402,7 @@ class HomeInstalledPluginsSection extends StatelessWidget {
       destination = const KamaBabaExplorerScreen();
     } else if (plugin.isDesi49) {
       destination = const Desi49ExplorerScreen();
-    } else if (plugin.isAuntyMaza) {
-      destination = const AuntyMazaExplorerScreen();
+
     } else if (plugin.isPornhub) {
       destination = const PornhubExplorerScreen();
     } else if (plugin.isXHamster) {
@@ -782,17 +780,7 @@ class _InstalledPluginCard extends StatelessWidget {
         badgeGradient: const [Color(0xFFFF4081), Color(0xFFE91E63)],
         badgeLabel: "18+",
       );
-    } else if (plugin.isAuntyMaza) {
-      return _PluginStyleInfo(
-        title: "AuntyMaza",
-        category: "18+ Adult Content",
-        subtitle: "Go Engine Player",
-        accentColor: const Color(0xFFFF3565),
-        iconData: Icons.whatshot_rounded,
-        isDefault: false,
-        badgeGradient: const [Color(0xFFFF3565), Color(0xFFFF1744)],
-        badgeLabel: "18+",
-      );
+
     } else if (plugin.isPornhub) {
       return _PluginStyleInfo(
         title: "Pornhub",

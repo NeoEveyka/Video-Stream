@@ -129,10 +129,14 @@ class PluginService {
         coreNeedsSave = true;
       }
 
-      // Ensure adult plugins (Desi49 & AuntyMaza) are NOT installed by default
+      // Ensure AuntyMaza is purged and Desi49 is not installed by default
+      if (_installedPlugins.any((p) => p.id.contains('auntymaza'))) {
+        _installedPlugins.removeWhere((p) => p.id.contains('auntymaza'));
+        coreNeedsSave = true;
+      }
       final adultDefaultCleaned = prefs.getBool('adult_default_plugins_cleaned_v1') ?? false;
       if (!adultDefaultCleaned) {
-        _installedPlugins.removeWhere((p) => p.isDesi49 || p.isAuntyMaza);
+        _installedPlugins.removeWhere((p) => p.isDesi49);
         await prefs.setBool('adult_default_plugins_cleaned_v1', true);
         coreNeedsSave = true;
       }
@@ -675,50 +679,6 @@ class PluginService {
     },
   );
 
-  static const PluginModel auntymazaOfficialPlugin = PluginModel(
-    id: 'com.community.auntymaza',
-    name: 'AuntyMaza Desi Hot Videos',
-    version: '1.0.0',
-    description: 'Stream high-definition Indian Desi Porn, Viral MMS, Uncut Web Series, Hot Aunty & Bhabhi videos directly with high-speed Go Engine.',
-    author: 'AuntyMaza Community',
-    type: PluginType.websiteScraper,
-    iconUrl: 'https://auntymaza.co.im/wp-content/themes/retrotube/images/logo.png',
-    downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/auntymaza_provider.json',
-    sourceUrl: 'https://auntymaza.co.im',
-    supportedDomains: [
-      'auntymaza.co.im',
-      'www.auntymaza.co.im',
-      'luluvido.com',
-      'luluvdo.com',
-      'lulustream.com',
-    ],
-    isEnabled: true,
-    isInstalled: false,
-    config: {
-      'baseUrl': 'https://auntymaza.co.im',
-      'category': '18+ Adult',
-      'is18Plus': true,
-      'isAdult': true,
-      'catalogEndpoint': 'https://auntymaza.co.im/page/{page}/',
-      'searchEndpoint': 'https://auntymaza.co.im/page/{page}/?s={query}',
-      'categories': [
-        'All',
-        'Best Indian Porn',
-        'Viral MMS',
-        'Doggy Fuck',
-        'Latest Web Series',
-        'Desi MMS',
-        'Desi Porn',
-        'Actress Porn',
-        'App Content',
-        'Mature',
-        'Model Sex',
-        'Lesbian',
-        'Ibamovies',
-      ],
-    },
-  );
-
   static const PluginModel pwStudyOfficialPlugin = PluginModel(
     id: 'in.stream.pwstudy',
     name: 'PW Study Courses & Batches',
@@ -930,17 +890,6 @@ class PluginService {
       final isInst = installedIndex != -1;
       final installed = isInst ? _installedPlugins[installedIndex] : null;
       map['com.community.pimpbunny'] = pimpbunnyOfficialPlugin.copyWith(
-        isInstalled: isInst,
-        isEnabled: installed?.isEnabled ?? true,
-      );
-    }
-
-    // Ensure official AuntyMaza plugin is always present in catalog/store
-    if (!map.containsKey('com.community.auntymaza')) {
-      final installedIndex = _installedPlugins.indexWhere((ip) => ip.id == 'com.community.auntymaza' || ip.id.contains('auntymaza'));
-      final isInst = installedIndex != -1;
-      final installed = isInst ? _installedPlugins[installedIndex] : null;
-      map['com.community.auntymaza'] = auntymazaOfficialPlugin.copyWith(
         isInstalled: isInst,
         isEnabled: installed?.isEnabled ?? true,
       );

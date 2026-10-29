@@ -19,8 +19,6 @@ import '../../models/kamababa_model.dart';
 import '../../services/kamababa_service.dart';
 import '../../models/desi49_model.dart';
 import '../../services/desi49_service.dart';
-import '../../models/auntymaza_model.dart';
-import '../../services/auntymaza_service.dart';
 import '../../models/pornhub_model.dart';
 import '../../services/pornhub_service.dart';
 import '../../models/xhamster_model.dart';
@@ -765,19 +763,7 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
             context,
             video: d49Video,
           );
-        } else if (widget.plugin.isAuntyMaza) {
-          final amVideo = AuntyMazaVideoItem(
-            id: item.id.replaceFirst('auntymaza_', ''),
-            title: item.title,
-            url: item.originalUrl,
-            posterUrl: item.thumbnailUrl,
-            directStreamUrl: (item.streamUrl != null && item.streamUrl!.isNotEmpty) ? item.streamUrl! : '',
-            categories: item.category.isNotEmpty ? [item.category] : const [],
-          );
-          AuntyMazaService.instance.playVideo(
-            context,
-            video: amVideo,
-          );
+
         } else if (widget.plugin.isPornhub) {
           final phVideo = PornhubVideoItem(
             id: item.id.replaceFirst('pornhub_', '').replaceFirst('ph_', ''),

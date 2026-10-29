@@ -26,8 +26,6 @@ import '../views/plugins/hotpic/hotpic_album_detail_screen.dart';
 import '../views/plugins/kamababa/kamababa_detail_screen.dart';
 import '../models/desi49_model.dart';
 import '../views/plugins/desi49/desi49_detail_screen.dart';
-import '../models/auntymaza_model.dart';
-import '../views/plugins/auntymaza/auntymaza_detail_screen.dart';
 import '../models/pornhub_model.dart';
 import '../views/plugins/pornhub/pornhub_detail_screen.dart';
 import '../models/xhamster_model.dart';
@@ -78,7 +76,6 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
     if (pId.contains('hotpic')) return Icons.photo_library_rounded;
     if (pId.contains('kamababa')) return Icons.play_circle_fill_rounded;
     if (pId.contains('desi49')) return Icons.bolt_rounded;
-    if (pId.contains('auntymaza')) return Icons.whatshot_rounded;
     if (pId.contains('pornhub')) return Icons.play_circle_fill_rounded;
     if (pId.contains('xhamster')) return Icons.play_circle_fill_rounded;
     if (pId.contains('pimpbunny')) return Icons.play_circle_fill_rounded;
@@ -100,7 +97,6 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
     if (pId.contains('hotpic')) return 'HotPic';
     if (pId.contains('kamababa')) return 'KamaBaba';
     if (pId.contains('desi49')) return 'Desi49';
-    if (pId.contains('auntymaza')) return 'AuntyMaza';
     if (pId.contains('pornhub')) return 'Pornhub';
     if (pId.contains('xhamster')) return 'xHamster';
     if (pId.contains('pimpbunny')) return 'PimpBunny';
@@ -258,23 +254,7 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
       return;
     }
 
-    // 5b. AuntyMaza -> Open AuntyMazaDetailScreen
-    if (pId.contains('auntymaza')) {
-      final amVideo = AuntyMazaVideoItem(
-        id: item.id.replaceFirst('auntymaza_', ''),
-        title: item.title,
-        url: item.originalUrl,
-        posterUrl: item.thumbnailUrl,
-        duration: item.duration,
-        directStreamUrl: item.streamUrl ?? '',
-        categories: item.category.isNotEmpty ? [item.category] : const [],
-      );
-      AppRouter.push(
-        context,
-        AuntyMazaDetailScreen(video: amVideo),
-      );
-      return;
-    }
+
 
     // 5c. Pornhub -> Open PornhubDetailScreen
     if (pId.contains('pornhub')) {

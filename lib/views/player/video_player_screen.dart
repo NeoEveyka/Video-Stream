@@ -44,8 +44,6 @@ import '../../models/framextv_model.dart';
 import '../../services/vegamovies_service.dart';
 import '../../models/desi49_model.dart';
 import '../../services/desi49_service.dart';
-import '../../models/auntymaza_model.dart';
-import '../../services/auntymaza_service.dart';
 import '../../providers/in_app_mini_player_provider.dart';
 import '../../providers/watch_party_provider.dart';
 import '../../providers/hd_movies_provider.dart';
@@ -1807,7 +1805,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       referer = 'https://hotpic2.cc/';
     } else if (lower.contains('pvtcdn') || lower.contains('desi49')) {
       referer = 'https://www.desi49.nl/';
-    } else if (lower.contains('luluvido') || lower.contains('tnmr.org') || lower.contains('auntymaza')) {
+    } else if (lower.contains('luluvido') || lower.contains('tnmr.org')) {
       referer = 'https://luluvido.com/';
     } else if (lower.contains('phncdn.com') || lower.contains('pornhub')) {
       referer = 'https://www.pornhub.com/';
@@ -2645,7 +2643,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         if (cleanUrl.contains('pvtcdn') || cleanUrl.contains('desi49') || origUrl.contains('desi49')) {
           referer = 'https://www.desi49.nl/';
           origin = 'https://www.desi49.nl';
-        } else if (cleanUrl.contains('tnmr.org') || cleanUrl.contains('luluvdo') || cleanUrl.contains('luluvido') || cleanUrl.contains('lulustream') || origUrl.contains('auntymaza')) {
+        } else if (cleanUrl.contains('tnmr.org') || cleanUrl.contains('luluvdo') || cleanUrl.contains('luluvido') || cleanUrl.contains('lulustream')) {
           referer = 'https://luluvido.com/';
           origin = 'https://luluvido.com';
         } else if (_isPhnCdn(cleanUrl)) {
@@ -3244,7 +3242,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           !c.value.isInitialized || c.value.hasError;
 
       // 1. Direct Play - smart timeout based on stream source type
-      // Desi49/AuntyMaza/pvtcdn are reliable direct CDN streams - use 8s to fail fast
+      // Desi49/pvtcdn are reliable direct CDN streams - use 8s to fail fast
       final bool isLargeMedia = lowerEffectiveUrl.contains('.r2.cloudflarestorage.com') ||
           lowerEffectiveUrl.contains('.mkv') ||
           lowerEffectiveUrl.contains('x-amz-signature');
@@ -3456,7 +3454,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final clean = u.trim().toLowerCase();
     final orig = originalUrl.trim().toLowerCase();
     if (clean == orig) return false;
-    if (clean.contains('auntymaza.co.im') || clean.contains('desi49.nl') || clean.contains('vegamovies') || clean.contains('hotpic') || clean.contains('pornhub')) {
+    if (clean.contains('desi49.nl') || clean.contains('vegamovies') || clean.contains('hotpic') || clean.contains('pornhub')) {
       if (!clean.contains('.mp4') && !clean.contains('.m3u8') && !clean.contains('video.') && !clean.contains('/video/')) {
         return false;
       }
@@ -3483,89 +3481,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final originalUrl = _currentLink.originalUrl;
     final startPosition = _lastKnownPosition;
 
-    // 0a. AuntyMaza Dedicated Fast-Path (Instant 0ms launch & High-Speed Playback)
-    final isAuntyMazaLink = _currentLink.id.startsWith('auntymaza_') ||
-        _currentLink.category.toLowerCase().contains('auntymaza') ||
-        originalUrl.contains('auntymaza.co.im');
 
-    if (isAuntyMazaLink) {
-      // Pre-set headers upfront so every _tryPlay call has correct Referer
-      _activeStreamHeaders = {
-        'Referer': 'https://luluvido.com/',
-        'Origin': 'https://luluvido.com',
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-      };
-
-      var candidateStream = _currentLink.extractedMp4Url;
-      if (_isValidDirectMediaUrl(candidateStream, originalUrl)) {
-        if (!mounted) return;
-        setState(() => _statusMessage = "Buffering AuntyMaza HD stream...");
-        final ok = await _tryPlay(candidateStream!, startAtPosition: startPosition);
-        if (ok) return;
-      }
-
-      // Fast extraction via Parallel Race: Go backend engine vs Direct client edge unpacker
-      if (!mounted) return;
-      setState(() {
-        _isExtractingInBackground = true;
-        _statusMessage = "âš¡ Extracting HD stream at light speed...";
-      });
-
-      final dummyItem = AuntyMazaVideoItem(
-        id: _currentLink.id,
-        title: _currentLink.title,
-        url: originalUrl,
-        posterUrl: _currentLink.thumbnailUrl,
-      );
-
-      final Completer<String?> raceCompleter = Completer<String?>();
-      int pending = 2;
-
-      void onCandidate(String? cand) {
-        if (!raceCompleter.isCompleted) {
-          if (cand != null && cand.isNotEmpty) {
-            raceCompleter.complete(cand);
-          } else {
-            pending--;
-            if (pending <= 0) raceCompleter.complete(null);
-          }
-        }
-      }
-
-      // Candidate 1: Client Edge Unpacker (Direct device token match)
-      AuntyMazaService.instance.resolveStreamFast(dummyItem).then(onCandidate).catchError((_) => onCandidate(null));
-
-      // Candidate 2: Go Backend Extractor
-      BackendExtractorService.extract(originalUrl)
-          .then((res) => onCandidate(res.success && res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty ? res.extractedMp4Url : null))
-          .catchError((_) => onCandidate(null));
-
-      final resolvedUrl = await raceCompleter.future.timeout(
-        const Duration(seconds: 8),
-        onTimeout: () => null,
-      );
-
-      if (mounted) setState(() => _isExtractingInBackground = false);
-
-      if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
-        _healLinkWithWorkingUrl(resolvedUrl);
-        if (!mounted) return;
-        setState(() => _statusMessage = "Buffering AuntyMaza HD stream...");
-        bool ok = await _tryPlay(resolvedUrl, startAtPosition: startPosition);
-        if (!ok && !resolvedUrl.contains('workers.dev') && !resolvedUrl.contains('surify.online')) {
-          final proxied = BackendExtractorService.getProxiedStreamUrl(resolvedUrl, referer: 'https://luluvido.com/');
-          ok = await _tryPlay(proxied, startAtPosition: startPosition);
-        }
-        if (ok) return;
-      }
-
-      if (!mounted) return;
-      setState(() {
-        _isInitializing = false;
-        _errorMessage = "AuntyMaza video stream could not be loaded. Please tap retry.";
-      });
-      return;
-    }
 
     // 0b. Desi49 Dedicated Fast-Path (Instant 0ms launch & Direct 10Gbps Stream)
     final isDesi49Link = _currentLink.id.startsWith('desi49_') ||

@@ -208,7 +208,7 @@ class _AdultContentSettingsScreenState extends State<AdultContentSettingsScreen>
                         style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w500),
                       ),
                       subtitle: Text(
-                        "Conceal adult plugins (KamaBaba, Desi49, AuntyMaza, HotPic) and 18+ category in Plugins & Extensions",
+                        "Conceal adult plugins (KamaBaba, Desi49, HotPic) and 18+ category in Plugins & Extensions",
                         style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                       ),
                       onChanged: (val) async {

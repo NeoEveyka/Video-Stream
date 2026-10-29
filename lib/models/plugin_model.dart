@@ -111,7 +111,6 @@ class PluginModel {
   bool get isFrameXTV => id == 'in.stream.framextv' || id.contains('framextv');
   bool get isKamaBaba => id == 'com.community.kamababa' || id.contains('kamababa');
   bool get isDesi49 => id == 'com.community.desi49' || id.contains('desi49');
-  bool get isAuntyMaza => id == 'com.community.auntymaza' || id.contains('auntymaza');
   bool get isPornhub => id == 'com.community.pornhub' || id.contains('pornhub');
   bool get isXHamster => id == 'com.community.xhamster' || id.contains('xhamster');
   bool get isPimpbunny => id == 'com.community.pimpbunny' || id.contains('pimpbunny');
@@ -125,7 +124,6 @@ class PluginModel {
       isHotPic ||
       isKamaBaba ||
       isDesi49 ||
-      isAuntyMaza ||
       isPornhub ||
       isXHamster ||
       isPimpbunny ||
@@ -163,7 +161,6 @@ class PluginModel {
     if (isHotPic) return 'HotPic';
     if (isKamaBaba) return 'KamaBaba';
     if (isDesi49) return 'Desi49';
-    if (isAuntyMaza) return 'AuntyMaza';
     if (isPornhub) return 'Pornhub';
     if (isXHamster) return 'xHamster';
     if (isPimpbunny) return 'PimpBunny';

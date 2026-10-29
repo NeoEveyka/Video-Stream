@@ -253,15 +253,14 @@ class BackendExtractorService {
         lower.contains('luluvido') ||
         lower.contains('luluvdo') ||
         lower.contains('lulustream') ||
-        lower.contains('auntymaza') ||
-        lower.contains('hybrows.workers.dev')) {
+                lower.contains('hybrows.workers.dev')) {
       String defaultRef = referer ?? '';
       if (defaultRef.isEmpty) {
         if (lower.contains('phncdn.com') || lower.contains('pornhub.com')) {
           defaultRef = 'https://www.pornhub.com/';
         } else if (lower.contains('pvtcdn') || lower.contains('desi49')) {
           defaultRef = 'https://www.desi49.nl/';
-        } else if (lower.contains('tnmr.org') || lower.contains('luluvido') || lower.contains('luluvdo') || lower.contains('lulustream') || lower.contains('auntymaza')) {
+        } else if (lower.contains('tnmr.org') || lower.contains('luluvido') || lower.contains('luluvdo') || lower.contains('lulustream')) {
           defaultRef = 'https://luluvido.com/';
         } else if (lower.contains('eporner')) {
           defaultRef = 'https://www.eporner.com/';
