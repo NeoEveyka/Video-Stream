@@ -206,6 +206,19 @@ func (e *XHamsterExtractor) Extract(ctx context.Context, rawURL string) (*models
 	thumb = strings.ReplaceAll(thumb, `\/`, `/`)
 	thumb = strings.ReplaceAll(thumb, `&amp;`, `&`)
 
+	// Ensure _TPL_. placeholder in streamURL is resolved to a playable quality
+	if strings.Contains(streamURL, "_TPL_.") {
+		if q720, ok := qualities["720p"]; ok && q720 != "" {
+			streamURL = q720
+		} else if q480, ok := qualities["480p"]; ok && q480 != "" {
+			streamURL = q480
+		} else if q1080, ok := qualities["1080p"]; ok && q1080 != "" {
+			streamURL = q1080
+		} else {
+			streamURL = strings.Replace(streamURL, "_TPL_.", "720p.", 1)
+		}
+	}
+
 	return &models.ExtractResponse{
 		Success:      true,
 		OriginalURL:  rawURL,

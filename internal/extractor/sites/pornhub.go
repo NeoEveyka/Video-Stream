@@ -447,7 +447,13 @@ func pickBestStream(defs []mediaDefAPI) (streamURL, format string, qualities map
 		}
 	}
 
-	// Always prefer HLS: adaptive bitrate (1080p, 720p, 480p, 240p)
+	// Prefer 720p or 480p over heavy 1080p to prevent mobile client buffering timeouts
+	if q, ok := qualities["720p"]; ok && q != "" {
+		return q, "m3u8", qualities
+	}
+	if q, ok := qualities["480p"]; ok && q != "" {
+		return q, "m3u8", qualities
+	}
 	if bestHLS != "" {
 		return bestHLS, "m3u8", qualities
 	}
@@ -493,7 +499,13 @@ func pickBestStreamRaw(defs []interface{}) (streamURL, format string, qualities 
 		}
 	}
 
-	// Always prefer HLS: adaptive bitrate (1080p, 720p, 480p, 240p)
+	// Prefer 720p or 480p over heavy 1080p to prevent mobile client buffering timeouts
+	if q, ok := qualities["720p"]; ok && q != "" {
+		return q, "m3u8", qualities
+	}
+	if q, ok := qualities["480p"]; ok && q != "" {
+		return q, "m3u8", qualities
+	}
 	if bestHLS != "" {
 		return bestHLS, "m3u8", qualities
 	}
