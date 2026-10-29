@@ -185,6 +185,10 @@ func (h *PimpBunnyHandler) ServeRelay(w http.ResponseWriter, r *http.Request) {
 
 	// Re-dispatch through the shared stream proxy so Range seeking, HLS
 	// rewriting and header handling behave exactly like every other stream.
+	// Range responses must never be cached by an intermediary: a cached
+	// `bytes=0-1023` slice would corrupt every later seek.
+	w.Header().Set("Cache-Control", "no-store")
+
 	q := r.URL.Query()
 	q.Set("url", direct)
 	q.Set("referer", pbSiteReferer(direct))
