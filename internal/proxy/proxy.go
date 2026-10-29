@@ -169,8 +169,11 @@ func (p *StreamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	upstreamResp, err := p.client.HTTPClient().Do(upstreamReq)
-	// Fallback: if direct connection failed or returned error status (e.g. 403, 404, 410, 5xx), try CF Worker
-	if (err != nil || (upstreamResp != nil && upstreamResp.StatusCode >= 400)) && !strings.Contains(targetURL, "workers.dev") {
+	// Fallback: if direct connection failed or returned error status (e.g. 403, 404, 410, 5xx), try CF Worker.
+	// PimpBunny is excluded: its `v-acctoken` is only valid for the IP that fetched the
+	// page, so a Cloudflare-egress retry can never succeed (always 403) and only adds latency.
+	isPimpBunnyTarget := strings.Contains(lowerTarget, "pimpbunny")
+	if (err != nil || (upstreamResp != nil && upstreamResp.StatusCode >= 400)) && !strings.Contains(targetURL, "workers.dev") && !isPimpBunnyTarget {
 		if upstreamResp != nil {
 			upstreamResp.Body.Close()
 		}

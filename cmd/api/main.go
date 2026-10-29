@@ -61,6 +61,13 @@ func main() {
 	// Zero-Copy Video Stream Proxy Endpoint (/api/proxy)
 	mux.Handle("/api/proxy", streamProxy)
 
+	// PimpBunny Dedicated Extract + Same-Host Relay (/api/pimpbunny/extract, /api/pb-stream)
+	// Required because PimpBunny's `v-acctoken` only works when the page fetch and
+	// the media request originate from the same IP.
+	pbHandler := handler.NewPimpBunnyHandler(router, streamProxy)
+	mux.HandleFunc("/api/pimpbunny/extract", pbHandler.ServeExtract)
+	mux.HandleFunc("/api/pb-stream", pbHandler.ServeRelay)
+
 	// Telegram Direct Streaming & Media Endpoints
 	mux.Handle("/stream/", tgProxy)
 	mux.Handle("/download/", tgProxy)
