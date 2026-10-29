@@ -2627,9 +2627,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         'Connection': 'keep-alive',
       });
 
+      final bool isSignedDirectMedia = lowerUrl.contains('.r2.cloudflarestorage.com') ||
+          lowerUrl.contains('x-amz-signature') ||
+          lowerUrl.contains('googleusercontent.com');
+
       // Determine origin page for Referer
       final origUrl = _currentLink.originalUrl;
-      String referer = origUrl;
+      String referer = isSignedDirectMedia ? '' : origUrl;
       String origin = '';
       try {
         final origUri = Uri.parse(origUrl);
@@ -3211,6 +3215,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       debugPrint('ðŸ”’ Eporner CF-Gate: Wrapped stream through Cloudflare Worker');
     }
 
+    // 🔒 xHamster CF Worker Hard Gate — ALWAYS route xhcdn/xhpingcdn streams
+    // through Cloudflare Worker proxy to bypass ISP DNS sinkholing in India.
+    if ((lowerEffectiveUrl.contains('xhcdn.com') ||
+            lowerEffectiveUrl.contains('xhpingcdn.com') ||
+            lowerEffectiveUrl.contains('xhamster') ||
+            lowerEffectiveUrl.contains('xhwide')) &&
+        !lowerEffectiveUrl.contains('workers.dev') &&
+        !lowerEffectiveUrl.contains('surify.online')) {
+      effectiveUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://xhwide.com/')}';
+      debugPrint('🔒 xHamster CF-Gate: Wrapped stream through Cloudflare Worker');
+    }
+
     if (!_parsedQualities.containsKey("Auto (Adaptive)")) {
       _parsedQualities["Auto (Adaptive)"] = effectiveUrl;
     }
@@ -3223,16 +3239,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
       // 1. Direct Play - smart timeout based on stream source type
       // Desi49/AuntyMaza/pvtcdn are reliable direct CDN streams - use 8s to fail fast
+      final bool isLargeMedia = lowerEffectiveUrl.contains('.r2.cloudflarestorage.com') ||
+          lowerEffectiveUrl.contains('.mkv') ||
+          lowerEffectiveUrl.contains('x-amz-signature');
       final bool isFastCdnStream = lowerEffectiveUrl.contains('pvtcdn') ||
           lowerEffectiveUrl.contains('desi49') ||
           lowerEffectiveUrl.contains('luluvido') ||
           lowerEffectiveUrl.contains('tnmr.org') ||
           (lowerEffectiveUrl.contains('.mp4') && !lowerEffectiveUrl.contains('phncdn'));
       final directTimeout = isCachedAttempt
-          ? const Duration(seconds: 5)
-          : isFastCdnStream
-              ? const Duration(seconds: 8)
-              : const Duration(seconds: 15);
+          ? const Duration(seconds: 4)
+          : isLargeMedia
+              ? const Duration(seconds: 18)
+              : isFastCdnStream
+                  ? const Duration(seconds: 8)
+                  : const Duration(seconds: 12);
       VideoPlayerController controller = _createVideoController(effectiveUrl);
 
       bool initFailed = false;
@@ -3253,14 +3274,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         return false;
       }
 
-      // 2. Retry with explicit HLS format hint only if URL might be HLS (avoid 15s delay on direct MP4s)
+      // 2. Retry with explicit HLS format hint ONLY if URL is an HLS stream (avoid delay on MP4/MKV)
       if ((initFailed || isControllerBroken(controller)) &&
-          (effectiveUrl.contains('.m3u8') || !effectiveUrl.toLowerCase().contains('.mp4'))) {
+          (effectiveUrl.contains('.m3u8') || effectiveUrl.contains('/hls/'))) {
         try { controller.dispose(); } catch (_) {}
         controller = _createVideoController(effectiveUrl, forceHls: true);
         initFailed = false;
         try {
-          await controller.initialize().timeout(const Duration(seconds: 15));
+          await controller.initialize().timeout(const Duration(seconds: 8));
         } catch (_) {
           initFailed = true;
         }
@@ -3273,6 +3294,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
       // 3. Auto-retry with Cloudflare Worker Streaming Proxy first (Universal CORS bypass, HLS token & referer propagation)
       if ((initFailed || isControllerBroken(controller)) &&
+          !isLargeMedia &&
           !cleanUrl.contains('workers.dev') &&
           !cleanUrl.contains('surify.online') &&
           !cleanUrl.contains('/proxy?url=')) {

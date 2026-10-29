@@ -26,6 +26,7 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
   final _videoControllers = HashMap<int, VideoController>();
   final _streamControllers = HashMap<int, StreamController<VideoEvent>>();
   final _streamSubscriptions = HashMap<int, List<StreamSubscription>>();
+  final _fallbackTimers = HashMap<int, Timer?>();
 
   /// Registers this class as the default instance of [VideoPlayerPlatform].
   static void registerWith() {
@@ -100,6 +101,10 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
       await dispose(textureId);
     }
 
+    for (final t in _fallbackTimers.values) {
+      t?.cancel();
+    }
+    _fallbackTimers.clear();
     _players.clear();
     _videoControllers.clear();
     _streamControllers.clear();
@@ -116,6 +121,8 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
       _streamSubscriptions[textureId]?.map((e) => e.cancel()) ?? [],
     );
 
+    _fallbackTimers[textureId]?.cancel();
+    _fallbackTimers.remove(textureId);
     _players.remove(textureId);
     _videoControllers.remove(textureId);
     _streamControllers.remove(textureId);
@@ -128,7 +135,7 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
     final player = Player(
       configuration: const PlayerConfiguration(
         pitch: true,
-        bufferSize: 128 * 1024 * 1024,
+        bufferSize: 32 * 1024 * 1024,
       ),
     );
 
@@ -195,11 +202,11 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
         await plat.setProperty('hr-seek', 'default');
         await plat.setProperty('hr-seek-framedrop', 'yes');
         await plat.setProperty('cache', 'yes');
-        await plat.setProperty('cache-secs', '300');
-        await plat.setProperty('demuxer-max-bytes', '268435456');
-        await plat.setProperty('demuxer-max-back-bytes', '134217728');
-        await plat.setProperty('demuxer-readahead-secs', '120');
-        await plat.setProperty('network-timeout', '15');
+        await plat.setProperty('cache-secs', '15');
+        await plat.setProperty('demuxer-max-bytes', '33554432');
+        await plat.setProperty('demuxer-max-back-bytes', '16777216');
+        await plat.setProperty('demuxer-readahead-secs', '5');
+        await plat.setProperty('network-timeout', '10');
       }
     } catch (_) {}
 
@@ -380,24 +387,43 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
       int? width;
       int? height;
       Duration? duration;
+      Timer? fallbackTimer;
 
-      void notify() {
+      void notify({bool force = false}) {
         if (!completer.isCompleted) {
-          if (width != null && height != null && duration != null) {
-            streamController.add(
-              VideoEvent(
-                eventType: VideoEventType.initialized,
-                size: Size(
-                  (width ?? 0) * 1.0,
-                  (height ?? 0) * 1.0,
+          final effectiveDuration = duration ?? (player.state.duration > Duration.zero ? player.state.duration : Duration.zero);
+          final hasDimensions = (width != null && height != null && (width! > 0 || height! > 0));
+          final hasDuration = effectiveDuration > Duration.zero;
+
+          if ((hasDimensions && hasDuration) || force || (hasDimensions && effectiveDuration >= Duration.zero)) {
+            fallbackTimer?.cancel();
+            fallbackTimer = null;
+            _fallbackTimers.remove(textureId);
+
+            final effWidth = (width != null && width! > 0) ? width! : 1920;
+            final effHeight = (height != null && height! > 0) ? height! : 1080;
+
+            if (!streamController.isClosed) {
+              streamController.add(
+                VideoEvent(
+                  eventType: VideoEventType.initialized,
+                  size: Size(effWidth * 1.0, effHeight * 1.0),
+                  duration: effectiveDuration,
                 ),
-                duration: player.state.duration,
-              ),
-            );
+              );
+            }
             completer.complete();
           }
         }
       }
+
+      // Fast-start grace timer: if probe takes > 800ms, force initialization so video starts playing immediately!
+      fallbackTimer = Timer(const Duration(milliseconds: 800), () {
+        if (!completer.isCompleted) {
+          notify(force: true);
+        }
+      });
+      _fallbackTimers[textureId] = fallbackTimer;
 
       streamSubscriptions.add(
         player.stream.duration.listen(
@@ -415,7 +441,19 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
             width = event.dw;
             height = event.dh;
             if ((width ?? 0) > 0 && (height ?? 0) > 0) {
-              notify();
+              if (completer.isCompleted) {
+                if (!streamController.isClosed) {
+                  streamController.add(
+                    VideoEvent(
+                      eventType: VideoEventType.initialized,
+                      size: Size((width ?? 0) * 1.0, (height ?? 0) * 1.0),
+                      duration: duration ?? player.state.duration,
+                    ),
+                  );
+                }
+              } else {
+                notify();
+              }
             }
           },
         ),

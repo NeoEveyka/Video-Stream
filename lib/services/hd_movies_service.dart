@@ -14,6 +14,8 @@ class _HdCacheEntry<T> {
 }
 
 class HdMoviesService {
+  static final Map<String, String> _resolvedStreamCache = {};
+
   static final HdMoviesService instance = HdMoviesService._internal();
   HdMoviesService._internal();
 
@@ -851,6 +853,15 @@ class HdMoviesService {
     required String title,
     List<String> serverUrls = const [],
   }) async {
+    final cacheKey = "${title}_$rawUrl";
+    if (_resolvedStreamCache.containsKey(cacheKey)) {
+      final cached = _resolvedStreamCache[cacheKey]!;
+      if (cached.isNotEmpty) {
+        debugPrint("HD resolve: returning cached stream ($cached)");
+        return cached;
+      }
+    }
+
     final allUrls = <String>{};
     if (rawUrl.trim().isNotEmpty) allUrls.add(rawUrl.trim());
     for (final u in serverUrls) {
@@ -862,6 +873,7 @@ class HdMoviesService {
     // 1. Direct media check
     for (final u in allUrls) {
       if (u.endsWith('.mp4') || u.endsWith('.m3u8') || u.endsWith('.mkv') || u.contains('.r2.cloudflarestorage.com')) {
+        _resolvedStreamCache[cacheKey] = u;
         return u;
       }
     }
@@ -873,24 +885,52 @@ class HdMoviesService {
     final otherUrls = allUrls.where((u) => !directUrls.contains(u) && !driveUrls.contains(u) && !instantUrls.contains(u)).toList();
 
     final orderedCandidates = [...directUrls, ...driveUrls, ...instantUrls, ...otherUrls];
+    if (orderedCandidates.isEmpty) return null;
 
-    // Try each server in strict order
-    for (final candidate in orderedCandidates) {
-      debugPrint("Trying server priority [${_getServerLabel(candidate)}]: $candidate");
-      final resolved = await _resolveSingleServerUrl(candidate);
-      if (resolved != null && resolved.isNotEmpty) {
-        debugPrint("Successfully resolved stream using [${_getServerLabel(candidate)}]: $resolved");
-        return resolved;
-      }
-      debugPrint("Server [${_getServerLabel(candidate)}] failed, falling back to next available server...");
+    // Fast parallel race: stagger candidates by 800ms to favor primary priority while preventing stalls
+    final completer = Completer<String?>();
+    int pending = orderedCandidates.length;
+
+    for (int i = 0; i < orderedCandidates.length; i++) {
+      final candidate = orderedCandidates[i];
+      final delay = Duration(milliseconds: i * 800);
+
+      Future.delayed(delay, () async {
+        if (completer.isCompleted) return;
+        debugPrint("Trying server priority [${_getServerLabel(candidate)}]: $candidate");
+        try {
+          final resolved = await _resolveSingleServerUrl(candidate);
+          if (resolved != null && resolved.isNotEmpty) {
+            if (!completer.isCompleted) {
+              _resolvedStreamCache[cacheKey] = resolved;
+              debugPrint("Successfully resolved stream using [${_getServerLabel(candidate)}]: $resolved");
+              completer.complete(resolved);
+            }
+            return;
+          }
+        } catch (_) {}
+
+        pending--;
+        if (pending <= 0 && !completer.isCompleted) {
+          completer.complete(null);
+        }
+      });
+    }
+
+    final racedResult = await completer.future.timeout(
+      const Duration(seconds: 12),
+      onTimeout: () => null,
+    );
+    if (racedResult != null && racedResult.isNotEmpty) {
+      return racedResult;
     }
 
     // 3. Query Go backend extractor fallback
-    for (final fallbackCandidate in orderedCandidates) {
+    for (final fallbackCandidate in orderedCandidates.take(2)) {
       try {
         final goEngineUrl =
             "${AppConstants.goBackendUrl}/api/extract?url=${Uri.encodeComponent(fallbackCandidate)}";
-        final res = await _client.get(Uri.parse(goEngineUrl)).timeout(const Duration(seconds: 8));
+        final res = await _client.get(Uri.parse(goEngineUrl)).timeout(const Duration(seconds: 5));
         if (res.statusCode == 200) {
           final data = jsonDecode(res.body);
           if (data is Map && data['success'] == true) {
@@ -900,7 +940,9 @@ class HdMoviesService {
                 directUrl.toString().isNotEmpty &&
                 !directUrl.toString().contains('.css') &&
                 !directUrl.toString().contains('.html')) {
-              return directUrl.toString();
+              final resolvedUrl = directUrl.toString();
+              _resolvedStreamCache[cacheKey] = resolvedUrl;
+              return resolvedUrl;
             }
           }
         }
