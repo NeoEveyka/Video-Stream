@@ -464,7 +464,27 @@ func cleanStreamUrl(u string, base *url.URL) string {
 	if strings.HasPrefix(cleaned, "/") {
 		return fmt.Sprintf("%s://%s%s", base.Scheme, base.Host, cleaned)
 	}
+	// Bare relative paths (e.g. "mov_bbb.mp4" or "media/clip.mp4") must be
+	// resolved against the page they were scraped from. Returning them as-is
+	// produced unplayable URLs for the client (ExoPlayer needs an absolute URL).
+	if !hasURLScheme(cleaned) {
+		if ref, err := url.Parse(cleaned); err == nil && base != nil {
+			return base.ResolveReference(ref).String()
+		}
+	}
 	return cleaned
+}
+
+// hasURLScheme reports whether the value is already an absolute URL (or an
+// inline data/blob source) that must not be resolved against a base page.
+func hasURLScheme(v string) bool {
+	lower := strings.ToLower(strings.TrimSpace(v))
+	for _, p := range []string{"http://", "https://", "data:", "blob:", "file:"} {
+		if strings.HasPrefix(lower, p) {
+			return true
+		}
+	}
+	return false
 }
 
 func (e *UniversalExtractor) extractTracksAndQualities(body string, base *url.URL) (map[string]string, map[string]string) {

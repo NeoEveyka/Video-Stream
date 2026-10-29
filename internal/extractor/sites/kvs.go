@@ -6,6 +6,7 @@ import (
 	"html"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"url-video-stream-server/internal/httpx"
 	"url-video-stream-server/internal/models"
@@ -273,6 +274,13 @@ func (e *KVSExtractor) Extract(ctx context.Context, rawURL string) (*models.Extr
 		}
 	}
 
+	// Prefer the highest resolution available for the playable URL.
+	// `video_url` is the base (usually lowest) rendition while `video_alt_url*`
+	// carry the higher ones, so the first match is almost never the best one.
+	if best := bestKvsQuality(qualities); best != "" {
+		streamURL = best
+	}
+
 	if streamURL == "" {
 		return nil, fmt.Errorf("no valid KVS/YouX video stream found")
 	}
@@ -283,7 +291,9 @@ func (e *KVSExtractor) Extract(ctx context.Context, rawURL string) (*models.Extr
 	}
 
 	reqHeaders := map[string]string{
-		"Referer":    rawURL,
+		// KVS CDNs (e.g. PimpBunny) reject a Referer pointing at the watch page
+		// itself with HTTP 403. The site root is accepted everywhere.
+		"Referer":    fmt.Sprintf("%s://%s/", parsed.Scheme, parsed.Host),
 		"Origin":     fmt.Sprintf("%s://%s", parsed.Scheme, parsed.Host),
 		"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
 	}
@@ -317,7 +327,40 @@ func cleanKvsUrl(u string, base *url.URL) string {
 	if strings.HasPrefix(cleaned, "/") {
 		return fmt.Sprintf("%s://%s%s", base.Scheme, base.Host, cleaned)
 	}
+	// Resolve bare relative paths (e.g. "clip.mp4") against the source page.
+	if !hasURLScheme(cleaned) {
+		if ref, err := url.Parse(cleaned); err == nil && base != nil {
+			return base.ResolveReference(ref).String()
+		}
+	}
 	return cleaned
+}
+
+// kvsResRe matches a resolution token such as "1080p" or "720 P" in either a
+// quality label or the media file name.
+var kvsResRe = regexp.MustCompile(`(?i)(\d{3,4})\s*p`)
+
+// bestKvsQuality returns the URL of the highest-resolution rendition found,
+// falling back to any available URL when no resolution can be detected.
+func bestKvsQuality(qualities map[string]string) string {
+	bestURL := ""
+	bestScore := -1
+	for label, u := range qualities {
+		if strings.TrimSpace(u) == "" {
+			continue
+		}
+		score := 0
+		for _, m := range kvsResRe.FindAllStringSubmatch(label+" "+u, -1) {
+			if v, err := strconv.Atoi(m[1]); err == nil && v > score && v <= 4320 {
+				score = v
+			}
+		}
+		if score > bestScore {
+			bestScore = score
+			bestURL = u
+		}
+	}
+	return bestURL
 }
 
 func extractTitleFromSlug(rawURL string) string {
