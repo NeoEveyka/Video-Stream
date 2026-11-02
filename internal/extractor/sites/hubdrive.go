@@ -1,4 +1,4 @@
-package sites
+﻿package sites
 
 import (
 	"context"
@@ -27,6 +27,12 @@ var (
 	downloadBtnHrefRe= regexp.MustCompile(`(?i)<a[^>]+href=["'](https?://[^"']+)["'][^>]*>(?:[^<]*Download[^<]*)</a>`)
 	hubPageTitleRe   = regexp.MustCompile(`(?i)<title[^>]*>([^<]+)</title>`)
 	hubCardHeaderRe  = regexp.MustCompile(`(?i)<div[^>]*class=["'][^"']*card-header[^"']*["'][^>]*>([^<]+)</div>`)
+
+	// Google User Content video source - HubCloud/Gamerxyt sometimes embeds the
+	// media directly in a hidden <video><source> tag as a GoogleUserContent URL.
+	// e.g. <source src="https://lh3.googleusercontent.com/pw/AP1G...=m18" type="video/mp4">
+	googleUCVideoRe = regexp.MustCompile(`(?i)<source[^>]+src=["'](https://lh3\.googleusercontent\.com/[^"'#\s]+)["']`)
+	googleUCAnyRe   = regexp.MustCompile(`https://lh3\.googleusercontent\.com/[^\s"'<>#]+`)
 )
 
 type HubDriveExtractor struct{}
@@ -73,7 +79,7 @@ func (e *HubDriveExtractor) Extract(ctx context.Context, rawURL string) (*models
 	var pageTitle string
 	currentURL := cleanURL
 
-	// ── STEP 1: Handle HubDrive page (e.g. https://hubdrive.pics/file/3104762054) ──
+	// â”€â”€ STEP 1: Handle HubDrive page (e.g. https://hubdrive.pics/file/3104762054) â”€â”€
 	if strings.Contains(strings.ToLower(currentURL), "hubdrive") {
 		bodyBytes, code, err := httpx.DefaultClient.FastGet(ctx, currentURL, stdHeaders, 512*1024)
 		if err != nil || code != 200 {
@@ -103,7 +109,7 @@ func (e *HubDriveExtractor) Extract(ctx context.Context, rawURL string) (*models
 		}
 	}
 
-	// ── STEP 2: Handle HubCloud page (e.g. https://hubcloud.ist/drive/e1pfp7lpfmo9ptn) ──
+	// â”€â”€ STEP 2: Handle HubCloud page (e.g. https://hubcloud.ist/drive/e1pfp7lpfmo9ptn) â”€â”€
 	if strings.Contains(strings.ToLower(currentURL), "hubcloud") || strings.Contains(strings.ToLower(currentURL), "drivehub") {
 		bodyBytes, code, err := httpx.DefaultClient.FastGet(ctx, currentURL, stdHeaders, 512*1024)
 		if err != nil || code != 200 {
@@ -129,7 +135,7 @@ func (e *HubDriveExtractor) Extract(ctx context.Context, rawURL string) (*models
 		}
 	}
 
-	// ── STEP 3: Handle Gamerxyt / Resolver page & Extract Direct Playable Media Stream ──
+	// â”€â”€ STEP 3: Handle Gamerxyt / Resolver page & Extract Direct Playable Media Stream â”€â”€
 	var directPlayableURL string
 
 	if strings.Contains(strings.ToLower(currentURL), "gamerxyt.com") || strings.Contains(strings.ToLower(currentURL), "hubcloud.php") {
@@ -152,8 +158,21 @@ func (e *HubDriveExtractor) Extract(ctx context.Context, rawURL string) (*models
 			}
 		}
 
-		// Priority 1: hbplay.pages.dev/?u=<base64> decode
-		if matches := hbplayParamRe.FindStringSubmatch(bodyStr); len(matches) > 1 {
+		// Priority 1: Google User Content <video><source> embed — HubCloud/Gamerxyt
+		// injects the actual media into a hidden <video> tag using a lh3.googleusercontent.com
+		// URL. This is the most reliable signal when present.
+		if matches := googleUCVideoRe.FindStringSubmatch(bodyStr); len(matches) > 1 {
+			directPlayableURL = strings.TrimSpace(matches[1])
+		}
+		if directPlayableURL == "" {
+			if matches := googleUCAnyRe.FindStringSubmatch(bodyStr); len(matches) > 0 {
+				directPlayableURL = strings.TrimSpace(matches[0])
+			}
+		}
+
+		// Priority 2: hbplay.pages.dev/?u=<base64> decode
+		if directPlayableURL == "" {
+			if matches := hbplayParamRe.FindStringSubmatch(bodyStr); len(matches) > 1 {
 			if decodedBytes, err := base64.StdEncoding.DecodeString(matches[1]); err == nil {
 				decoded := string(decodedBytes)
 				if strings.HasPrefix(decoded, "http") {
@@ -161,15 +180,16 @@ func (e *HubDriveExtractor) Extract(ctx context.Context, rawURL string) (*models
 				}
 			}
 		}
+		}
 
-		// Priority 2: Cloudflare R2 Direct Stream anywhere in script / HTML
+		// Priority 3: Cloudflare R2 Direct Stream anywhere in script / HTML
 		if directPlayableURL == "" {
 			if matches := r2AnyLinkRe.FindStringSubmatch(bodyStr); len(matches) > 0 {
 				directPlayableURL = html.UnescapeString(strings.TrimSpace(matches[0]))
 			}
 		}
 
-		// Priority 3: High-Speed CDN Direct Stream (e.g. cdn.lenin.buzz)
+		// Priority 4: High-Speed CDN Direct Stream (e.g. cdn.lenin.buzz)
 		if directPlayableURL == "" {
 			if matches := cdnDirectLinkRe.FindStringSubmatch(bodyStr); len(matches) > 1 {
 				directPlayableURL = html.UnescapeString(strings.TrimSpace(matches[1]))
@@ -178,28 +198,28 @@ func (e *HubDriveExtractor) Extract(ctx context.Context, rawURL string) (*models
 			}
 		}
 
-		// Priority 4: 10Gbps High Speed Server Stream (GPDL)
+		// Priority 5: 10Gbps High Speed Server Stream (GPDL)
 		if directPlayableURL == "" {
 			if matches := gpdlDirectLinkRe.FindStringSubmatch(bodyStr); len(matches) > 0 {
 				directPlayableURL = html.UnescapeString(strings.TrimSpace(matches[0]))
 			}
 		}
 
-		// Priority 5: PixelDrain API direct stream
+		// Priority 6: PixelDrain API direct stream
 		if directPlayableURL == "" {
 			if matches := pixeldrainLinkRe.FindStringSubmatch(bodyStr); len(matches) > 1 {
 				directPlayableURL = fmt.Sprintf("https://pixeldrain.com/api/file/%s", matches[1])
 			}
 		}
 
-		// Priority 6: Any Direct Media link (.mkv, .mp4)
+		// Priority 7: Any Direct Media link (.mkv, .mp4)
 		if directPlayableURL == "" {
 			if matches := directMediaHrefRe.FindStringSubmatch(bodyStr); len(matches) > 1 {
 				directPlayableURL = html.UnescapeString(strings.TrimSpace(matches[1]))
 			}
 		}
 
-		// Priority 7: Any Download anchor button href
+		// Priority 8: Any Download anchor button href
 		if directPlayableURL == "" {
 			matchesAll := downloadBtnHrefRe.FindAllStringSubmatch(bodyStr, -1)
 			for _, m := range matchesAll {
@@ -271,7 +291,7 @@ func (e *HubDriveExtractor) Extract(ctx context.Context, rawURL string) (*models
 			quality: directPlayableURL,
 		},
 		Headers: headers,
-		Message: "HubDrive fast stream extracted successfully 🚀",
+		Message: "HubDrive fast stream extracted successfully ðŸš€",
 	}, nil
 }
 
