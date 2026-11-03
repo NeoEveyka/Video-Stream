@@ -29,6 +29,7 @@ class _FloatingCallPipOverlayState extends State<FloatingCallPipOverlay>
   late final AnimationController _snapController;
   Animation<Offset>? _snapAnimation;
   bool _isHovered = false;
+  bool _isSwappedInPip = false;
 
   @override
   void initState() {
@@ -136,8 +137,8 @@ class _FloatingCallPipOverlayState extends State<FloatingCallPipOverlay>
     final double pipHeight;
 
     if (isVideo) {
-      pipWidth = isMobile ? 128.0 : 230.0;
-      pipHeight = isMobile ? 188.0 : 150.0;
+      pipWidth = isMobile ? 138.0 : 235.0;
+      pipHeight = isMobile ? 198.0 : 160.0;
     } else {
       pipWidth = isMobile ? 228.0 : 285.0;
       pipHeight = isMobile ? 68.0 : 72.0;
@@ -190,8 +191,8 @@ class _FloatingCallPipOverlayState extends State<FloatingCallPipOverlay>
               width: pipWidth,
               height: pipHeight,
               decoration: BoxDecoration(
-                color: const Color(0xFF14171E),
-                borderRadius: BorderRadius.circular(isVideo ? 18 : 24),
+                color: const Color(0xFF0F121A),
+                borderRadius: BorderRadius.circular(isVideo ? 20 : 24),
                 border: Border.all(
                   color: _isHovered
                       ? Colors.white.withValues(alpha: 0.9)
@@ -241,7 +242,7 @@ class _FloatingCallPipOverlayState extends State<FloatingCallPipOverlay>
     );
   }
 
-  /// 📹 Mini WhatsApp-style Live Video Screen
+  /// Dual-Stream Live Video Screen (Remote Main View + Local Camera Thumbnail PiP)
   Widget _buildVideoPipContent({
     required CallSessionModel activeCall,
     required DirectCallProvider callProvider,
@@ -257,25 +258,29 @@ class _FloatingCallPipOverlayState extends State<FloatingCallPipOverlay>
     final hasLocalVideo = !callProvider.isVideoOff &&
         callProvider.callService.localRenderer.srcObject != null;
 
+    final showRemoteInMain = !_isSwappedInPip;
+
     return Stack(
       fit: StackFit.expand,
       children: [
-        // 1. Live WebRTC Stream
-        if (hasRemoteVideo)
-          SafeRTCVideoView(
-            renderer: callProvider.callService.remoteRenderer,
-            objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
-            fallback: _buildVideoFallbackAvatar(otherName, otherPhoto, isConnected),
-          )
-        else if (hasLocalVideo)
-          SafeRTCVideoView(
-            renderer: callProvider.callService.localRenderer,
-            mirror: callProvider.isFrontCamera,
-            objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
-            fallback: _buildVideoFallbackAvatar(otherName, otherPhoto, isConnected),
-          )
+        // 1. Primary Video Stream (Background)
+        if (showRemoteInMain)
+          (hasRemoteVideo
+              ? SafeRTCVideoView(
+                  renderer: callProvider.callService.remoteRenderer,
+                  objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                  fallback: _buildVideoFallbackAvatar(otherName, otherPhoto, isConnected),
+                )
+              : _buildVideoFallbackAvatar(otherName, otherPhoto, isConnected))
         else
-          _buildVideoFallbackAvatar(otherName, otherPhoto, isConnected),
+          (hasLocalVideo
+              ? SafeRTCVideoView(
+                  renderer: callProvider.callService.localRenderer,
+                  mirror: callProvider.isFrontCamera,
+                  objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                  fallback: _buildVideoFallbackAvatar("You", callProvider.currentUser?.photoUrl ?? '', true),
+                )
+              : _buildVideoFallbackAvatar("You", callProvider.currentUser?.photoUrl ?? '', true)),
 
         // 2. Subtle Gradient Overlay for Top & Bottom Controls
         Positioned.fill(
@@ -285,17 +290,17 @@ class _FloatingCallPipOverlayState extends State<FloatingCallPipOverlay>
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
-                  Colors.black.withValues(alpha: 0.65),
+                  Colors.black.withValues(alpha: 0.70),
                   Colors.transparent,
-                  Colors.black.withValues(alpha: 0.85),
+                  Colors.black.withValues(alpha: 0.88),
                 ],
-                stops: const [0.0, 0.45, 1.0],
+                stops: const [0.0, 0.40, 1.0],
               ),
             ),
           ),
         ),
 
-        // 3. Top Header Bar (HD Live Indicator + Expand Button)
+        // 3. Top Header Bar (HD Live Indicator + Expand Fullscreen Button)
         Positioned(
           top: 6,
           left: 6,
@@ -358,7 +363,100 @@ class _FloatingCallPipOverlayState extends State<FloatingCallPipOverlay>
           ),
         ),
 
-        // 4. Center Camera Off / Status notice if video paused
+        // 4. Inset Picture-in-Picture Thumbnail (Shows the OTHER participant's live stream!)
+        Positioned(
+          top: 32,
+          right: 6,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              HapticFeedback.lightImpact();
+              setState(() => _isSwappedInPip = !_isSwappedInPip);
+            },
+            child: Container(
+              width: isMobile ? 44.0 : 64.0,
+              height: isMobile ? 62.0 : 84.0,
+              decoration: BoxDecoration(
+                color: const Color(0xFF13151D),
+                borderRadius: BorderRadius.circular(10),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.60),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // Stream in thumbnail
+                    if (showRemoteInMain)
+                      (hasLocalVideo
+                          ? SafeRTCVideoView(
+                              renderer: callProvider.callService.localRenderer,
+                              mirror: callProvider.isFrontCamera,
+                              objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                              fallback: _buildMiniFallbackAvatar("You", callProvider.currentUser?.photoUrl ?? ''),
+                            )
+                          : _buildMiniFallbackAvatar("You", callProvider.currentUser?.photoUrl ?? ''))
+                    else
+                      (hasRemoteVideo
+                          ? SafeRTCVideoView(
+                              renderer: callProvider.callService.remoteRenderer,
+                              objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                              fallback: _buildMiniFallbackAvatar(otherName, otherPhoto),
+                            )
+                          : _buildMiniFallbackAvatar(otherName, otherPhoto)),
+
+                    // Smooth Border on thumbnail
+                    Positioned.fill(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.40),
+                            width: 1.0,
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    // Mini label at bottom of thumbnail
+                    Positioned(
+                      bottom: 2,
+                      left: 2,
+                      right: 2,
+                      child: Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 0.5),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.70),
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                          child: Text(
+                            showRemoteInMain ? "You" : otherName,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 7.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+
+        // 5. Center Camera Off / Status notice if both videos paused
         if (!hasRemoteVideo && !hasLocalVideo)
           Center(
             child: Container(
@@ -378,7 +476,7 @@ class _FloatingCallPipOverlayState extends State<FloatingCallPipOverlay>
             ),
           ),
 
-        // 5. Bottom Control Row (Name, Mic Mute, End Call Button)
+        // 6. Bottom Control Row (Name, Duration, Mic Mute, End Call Button)
         Positioned(
           bottom: 6,
           left: 6,
@@ -402,9 +500,13 @@ class _FloatingCallPipOverlayState extends State<FloatingCallPipOverlay>
                       overflow: TextOverflow.ellipsis,
                     ),
                     Text(
-                      callProvider.formatDuration(),
-                      style: const TextStyle(
-                        color: Color(0xFF10B981),
+                      isConnected
+                          ? callProvider.formatDuration()
+                          : (callProvider.isRinging ? "Ringing..." : "Connecting..."),
+                      style: TextStyle(
+                        color: isConnected
+                            ? const Color(0xFF10B981)
+                            : (callProvider.isRinging ? const Color(0xFF38BDF8) : Colors.amber),
                         fontSize: 9.5,
                         fontWeight: FontWeight.w600,
                       ),
@@ -453,14 +555,62 @@ class _FloatingCallPipOverlayState extends State<FloatingCallPipOverlay>
                   child: const Icon(
                     Icons.call_end_rounded,
                     color: Colors.white,
-                    size: 13,
+                    size: 12,
                   ),
                 ),
               ),
             ],
           ),
         ),
+
+        // 7. Crisp Border Overlay for whole floating PiP (Smooth 100% antialiased rounded edge)
+        Positioned.fill(
+          child: IgnorePointer(
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.25),
+                  width: 1.5,
+                ),
+              ),
+            ),
+          ),
+        ),
       ],
+    );
+  }
+
+  /// Mini Avatar fallback for inset thumbnail in PiP mode
+  Widget _buildMiniFallbackAvatar(String name, String photo) {
+    return Container(
+      color: const Color(0xFF1E222D),
+      child: Center(
+        child: ClipOval(
+          child: Container(
+            width: 26,
+            height: 26,
+            color: AppColors.primary,
+            child: photo.isNotEmpty
+                ? CachedNetworkImage(
+                    imageUrl: photo,
+                    fit: BoxFit.cover,
+                    errorWidget: (context, url, error) => Center(
+                      child: Text(
+                        name.isNotEmpty ? name[0].toUpperCase() : 'U',
+                        style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  )
+                : Center(
+                    child: Text(
+                      name.isNotEmpty ? name[0].toUpperCase() : 'U',
+                      style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -573,9 +723,13 @@ class _FloatingCallPipOverlayState extends State<FloatingCallPipOverlay>
                     _buildAnimatedSoundWaves(),
                     const SizedBox(width: 5),
                     Text(
-                      isConnected ? callProvider.formatDuration() : "Connecting...",
+                      isConnected
+                          ? callProvider.formatDuration()
+                          : (callProvider.isRinging ? "Ringing..." : "Connecting..."),
                       style: TextStyle(
-                        color: isConnected ? const Color(0xFF10B981) : Colors.amber,
+                        color: isConnected
+                            ? const Color(0xFF10B981)
+                            : (callProvider.isRinging ? const Color(0xFF38BDF8) : Colors.amber),
                         fontSize: 10,
                         fontWeight: FontWeight.w600,
                       ),

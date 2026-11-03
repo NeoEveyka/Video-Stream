@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:cached_network_image/cached_network_image.dart';
+import '../../../widgets/fast_network_image.dart';
 import '../../../models/pimpbunny_model.dart';
 import '../../../services/pimpbunny_service.dart';
 import 'pimpbunny_creators_screen.dart';
@@ -573,22 +573,12 @@ class _PimpbunnyExplorerScreenState extends State<PimpbunnyExplorerScreen> {
               children: [
                 // Image
                 creator.avatarUrl.isNotEmpty
-                    ? CachedNetworkImage(
-                        imageUrl: creator.avatarUrl,
+                    ? FastNetworkImage(
+                        imageUrl: PimpbunnyService.sanitizePimpbunnyImageUrl(creator.avatarUrl),
                         fit: BoxFit.cover,
                         memCacheWidth: 200,
-                        httpHeaders: const {
-                          'User-Agent':
-                              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-                          'Referer': 'https://pimpbunny.com/',
-                        },
-                        placeholder: (_, _) => Container(
-                          color: const Color(0xFF1E202B),
-                          child: const Center(
-                            child: Icon(Icons.person_rounded, size: 24, color: Colors.white24),
-                          ),
-                        ),
-                        errorWidget: (_, _, _) => Container(
+                        placeholderColor: const Color(0xFF1E202B),
+                        customPlaceholder: Container(
                           color: const Color(0xFF1E202B),
                           child: const Center(
                             child: Icon(Icons.person_rounded, size: 24, color: Colors.white24),
@@ -821,6 +811,8 @@ class _PimpbunnyExplorerScreenState extends State<PimpbunnyExplorerScreen> {
         return CustomScrollView(
           controller: _scrollController,
           physics: const BouncingScrollPhysics(),
+          // ignore: deprecated_member_use
+          cacheExtent: 1000.0,
           slivers: [
             // OnlyFans Creators Row (Now scrolls naturally with the video feed)
             if (showCreators)
@@ -849,6 +841,8 @@ class _PimpbunnyExplorerScreenState extends State<PimpbunnyExplorerScreen> {
                       );
                     },
                     childCount: _videos.length,
+                    addAutomaticKeepAlives: true,
+                    addRepaintBoundaries: true,
                   ),
                 ),
               )
@@ -866,9 +860,11 @@ class _PimpbunnyExplorerScreenState extends State<PimpbunnyExplorerScreen> {
                           playlistIndex: index,
                         ),
                       );
-                      },
-                      childCount: _videos.length,
-                    ),
+                    },
+                    childCount: _videos.length,
+                    addAutomaticKeepAlives: true,
+                    addRepaintBoundaries: true,
+                  ),
                   ),
                 ),
 

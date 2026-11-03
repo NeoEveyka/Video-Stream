@@ -83,6 +83,7 @@ class DirectCallService {
   StreamSubscription? _signalSubscription;
 
   CallSessionModel? _activeCall;
+  CallSessionModel? get activeCall => _activeCall;
   String? _currentRemoteUserId;
   String? _callEndReason;
   String? get callEndReason => _callEndReason;
@@ -253,7 +254,8 @@ class DirectCallService {
             break;
 
           case 'call_ringing':
-            if (_activeCall != null && _activeCall!.status == DirectCallStatus.calling) {
+            debugPrint("📞 DirectCallService: caller received call_ringing for callId: ${payload['callId']}");
+            if (_activeCall != null && _activeCall!.status != DirectCallStatus.connected) {
               _activeCall = _activeCall!.copyWith(status: DirectCallStatus.ringing);
               _callSessionController.add(_activeCall);
             }
@@ -366,8 +368,11 @@ class DirectCallService {
   }
 
   /// Stream call session status changes
-  Stream<CallSessionModel?> streamCallSession(String callId) {
-    return _callSessionController.stream;
+  Stream<CallSessionModel?> streamCallSession(String callId) async* {
+    if (_activeCall != null && _activeCall!.callId == callId) {
+      yield _activeCall;
+    }
+    yield* _callSessionController.stream;
   }
 
   /// Initialize video renderers safely
@@ -825,7 +830,17 @@ class DirectCallService {
       }
     });
 
-    return callSession;
+    return _activeCall ?? callSession;
+  }
+
+  /// Acknowledge ringing to caller
+  void acknowledgeRinging(String callId, String callerId) {
+    if (callerId.isNotEmpty) {
+      _relay.sendCallSignal('call_ringing', {
+        'callId': callId,
+      }, targetId: callerId);
+      debugPrint("📞 Sent call_ringing acknowledgment to $callerId for call $callId");
+    }
   }
 
   /// Answer an Incoming Call (Callee)

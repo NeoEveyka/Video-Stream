@@ -24,6 +24,9 @@ class DirectCallProvider extends ChangeNotifier {
 
   bool _isInCall = false;
   bool get isInCall => _isInCall;
+  bool get isRinging =>
+      _currentCall?.status == DirectCallStatus.ringing ||
+      callService.activeCall?.status == DirectCallStatus.ringing;
 
   bool _isPipActive = false;
   bool get isPipActive => _isPipActive;
@@ -138,6 +141,7 @@ class DirectCallProvider extends ChangeNotifier {
         );
         _startIncomingVibration();
         notifyListeners();
+        callService.acknowledgeRinging(call.callId, call.callerId);
       } else if (call == null && _incomingCall != null) {
         _stopIncomingVibration();
         _incomingCall = null;

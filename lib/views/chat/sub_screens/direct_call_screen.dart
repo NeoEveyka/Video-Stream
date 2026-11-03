@@ -12,6 +12,7 @@ import '../../../models/call_session_model.dart';
 import '../../../providers/direct_call_provider.dart';
 import '../../watch_party/widgets/safe_rtc_video_view.dart';
 import '../../../widgets/cnevoz_brand_header.dart';
+import '../../../utils/constants.dart';
 import '../../../utils/responsive_util.dart';
 import 'widgets/direct_call_desktop_view.dart';
 
@@ -19,10 +20,7 @@ import 'widgets/direct_call_desktop_view.dart';
 class DirectCallScreen extends StatefulWidget {
   final CallSessionModel call;
 
-  const DirectCallScreen({
-    super.key,
-    required this.call,
-  });
+  const DirectCallScreen({super.key, required this.call});
 
   @override
   State<DirectCallScreen> createState() => _DirectCallScreenState();
@@ -42,7 +40,8 @@ class _DirectCallScreenState extends State<DirectCallScreen>
   // Effects & Video Filters
   bool _isBeautyOn = false;
   bool _isBlurOn = false;
-  int _selectedFilterIndex = 0; // 0 = Normal, 1 = Warm, 2 = Cool, 3 = Golden, 4 = Noir, 5 = Vivid
+  int _selectedFilterIndex =
+      0; // 0 = Normal, 1 = Warm, 2 = Cool, 3 = Golden, 4 = Noir, 5 = Vivid
   bool _showFiltersPanel = false;
 
   // Visualizer & Pulse animation
@@ -56,7 +55,8 @@ class _DirectCallScreenState extends State<DirectCallScreen>
   void initState() {
     super.initState();
     if (ResponsiveUtil.isNativeDesktop || kIsWeb) {
-      _isCoverFit = false; // Default to natural contain fit on PC to prevent stretched/flat ("chapta") video
+      _isCoverFit =
+          false; // Default to natural contain fit on PC to prevent stretched/flat ("chapta") video
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -139,16 +139,25 @@ class _DirectCallScreenState extends State<DirectCallScreen>
     final activeCall = callProvider.currentCall ?? widget.call;
 
     // Determine if this is currently a video call
-    final bool isVideoCall = _isManualVideoMode ??
-        (activeCall.callType == DirectCallType.video || !callProvider.isVideoOff);
+    final bool isVideoCall =
+        _isManualVideoMode ??
+        (activeCall.callType == DirectCallType.video ||
+            !callProvider.isVideoOff);
 
     final isConnected =
-        activeCall.status == DirectCallStatus.connected || callProvider.isConnected;
+        activeCall.status == DirectCallStatus.connected ||
+        callProvider.isConnected;
+    final isRinging =
+        activeCall.status == DirectCallStatus.ringing || callProvider.isRinging;
     final isCaller = activeCall.callerId == callProvider.currentUser?.uid;
     final otherUserName = isCaller
-        ? (activeCall.receiverName.isNotEmpty ? activeCall.receiverName : 'Elyka')
+        ? (activeCall.receiverName.isNotEmpty
+              ? activeCall.receiverName
+              : 'Elyka')
         : (activeCall.callerName.isNotEmpty ? activeCall.callerName : 'Elyka');
-    final otherUserPhoto = isCaller ? activeCall.receiverPhoto : activeCall.callerPhoto;
+    final otherUserPhoto = isCaller
+        ? activeCall.receiverPhoto
+        : activeCall.callerPhoto;
 
     final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
@@ -162,18 +171,26 @@ class _DirectCallScreenState extends State<DirectCallScreen>
     }
 
     final screenSize = MediaQuery.of(context).size;
-    final isDesktop = ResponsiveUtil.isDesktop(context) || (!isMobile && screenSize.width >= 800);
+    final isDesktop =
+        ResponsiveUtil.isDesktop(context) ||
+        (!isMobile && screenSize.width >= 800);
     final pipWidth = isMobile ? 120.0 : 160.0;
     final pipHeight = isMobile ? 165.0 : 135.0;
     final clampedX = _localPipOffset.dx.clamp(
-        12.0, (screenSize.width - pipWidth - 12.0).clamp(12.0, screenSize.width));
+      12.0,
+      (screenSize.width - pipWidth - 12.0).clamp(12.0, screenSize.width),
+    );
     final clampedY = _localPipOffset.dy.clamp(
-        80.0, (screenSize.height - pipHeight - 110.0).clamp(80.0, screenSize.height));
+      80.0,
+      (screenSize.height - pipHeight - 110.0).clamp(80.0, screenSize.height),
+    );
 
-    final hasRemoteVideo = isConnected &&
+    final hasRemoteVideo =
+        isConnected &&
         !callProvider.isRemoteVideoOff &&
         callProvider.callService.remoteRenderer.srcObject != null;
-    final hasLocalVideo = !callProvider.isVideoOff &&
+    final hasLocalVideo =
+        !callProvider.isVideoOff &&
         callProvider.callService.localRenderer.srcObject != null;
 
     final callShortcuts = <ShortcutActivator, VoidCallback>{
@@ -239,13 +256,17 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                         final next = !_isBeautyOn;
                         setState(() => _isBeautyOn = next);
                         callProvider.setFilterState(isBeautyOn: next);
-                        _showToast(next ? 'Beauty Glow: ON' : 'Beauty Glow: OFF');
+                        _showToast(
+                          next ? 'Beauty Glow: ON' : 'Beauty Glow: OFF',
+                        );
                       },
                       onToggleBlur: () {
                         final next = !_isBlurOn;
                         setState(() => _isBlurOn = next);
                         callProvider.setFilterState(isBlurOn: next);
-                        _showToast(next ? 'Background Blur: ON' : 'Background Blur: OFF');
+                        _showToast(
+                          next ? 'Background Blur: ON' : 'Background Blur: OFF',
+                        );
                       },
                       onSelectFilter: (idx) {
                         setState(() => _selectedFilterIndex = idx);
@@ -256,7 +277,11 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                         callProvider.setPipActive(true);
                         Navigator.of(context).pop();
                       },
-                      onShowOptions: () => _showCallOptionsSheet(context, callProvider, isVideoCall),
+                      onShowOptions: () => _showCallOptionsSheet(
+                        context,
+                        callProvider,
+                        isVideoCall,
+                      ),
                       pulseController: _pulseController,
                       waveController: _waveController,
                       applyFilter: _applyVideoFilterToFeed,
@@ -301,11 +326,17 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                           child: BackdropFilter(
                             filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                                vertical: 8,
+                              ),
                               decoration: BoxDecoration(
                                 color: Colors.black.withValues(alpha: 0.8),
                                 borderRadius: BorderRadius.circular(20),
-                                border: Border.all(color: Colors.white24, width: 0.8),
+                                border: Border.all(
+                                  color: Colors.white24,
+                                  width: 0.8,
+                                ),
                                 boxShadow: [
                                   BoxShadow(
                                     color: Colors.black.withValues(alpha: 0.4),
@@ -358,6 +389,8 @@ class _DirectCallScreenState extends State<DirectCallScreen>
     required String otherUserPhoto,
     required bool isConnected,
   }) {
+    final bool isRinging =
+        activeCall.status == DirectCallStatus.ringing || callProvider.isRinging;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -406,7 +439,10 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                   child: BackdropFilter(
                     filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10.0,
+                        vertical: 6.0,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(22),
@@ -464,7 +500,11 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                           Material(
                             color: Colors.transparent,
                             child: InkWell(
-                              onTap: () => _showCallOptionsSheet(context, callProvider, false),
+                              onTap: () => _showCallOptionsSheet(
+                                context,
+                                callProvider,
+                                false,
+                              ),
                               borderRadius: BorderRadius.circular(20),
                               child: Container(
                                 width: 38,
@@ -506,7 +546,9 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: const Color(0xFFD4A574).withValues(alpha: 0.25),
+                          color: const Color(
+                            0xFFD4A574,
+                          ).withValues(alpha: 0.25),
                           blurRadius: 26,
                           spreadRadius: 2,
                         ),
@@ -522,8 +564,10 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                           ? CachedNetworkImage(
                               imageUrl: otherUserPhoto,
                               fit: BoxFit.cover,
-                              placeholder: (_, _) => _buildInitials(otherUserName),
-                              errorWidget: (_, _, _) => _buildInitials(otherUserName),
+                              placeholder: (_, _) =>
+                                  _buildInitials(otherUserName),
+                              errorWidget: (_, _, _) =>
+                                  _buildInitials(otherUserName),
                             )
                           : _buildInitials(otherUserName),
                     ),
@@ -550,9 +594,7 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                 Text(
                   isConnected
                       ? callProvider.formatDuration()
-                      : (activeCall.status == DirectCallStatus.ringing
-                          ? "Ringing..."
-                          : "Calling..."),
+                      : (isRinging ? "Ringing..." : "Calling..."),
                   style: TextStyle(
                     color: Colors.white.withValues(alpha: 0.72),
                     fontSize: 16,
@@ -597,8 +639,12 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                             icon: Icons.volume_up_rounded,
                             label: "Speaker",
                             isActive: callProvider.isSpeakerOn,
-                            activeBgColor: const Color(0xFF99D6F9), // Light pastel cyan
-                            activeIconColor: const Color(0xFF0F172A), // Dark navy
+                            activeBgColor: const Color(
+                              0xFF99D6F9,
+                            ), // Light pastel cyan
+                            activeIconColor: const Color(
+                              0xFF0F172A,
+                            ), // Dark navy
                             activeLabelColor: const Color(0xFF99D6F9),
                             onTap: () {
                               HapticFeedback.lightImpact();
@@ -608,7 +654,8 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                           _buildCircularCallButton(
                             icon: Icons.add_rounded,
                             label: "Add Call",
-                            onTap: () => _showAddCallSheet(context, otherUserName),
+                            onTap: () =>
+                                _showAddCallSheet(context, otherUserName),
                           ),
                         ],
                       ),
@@ -632,12 +679,20 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                           _buildCircularCallButton(
                             icon: Icons.chat_bubble_rounded,
                             label: "Message",
-                            onTap: () => _showQuickChatSheet(context, otherUserName, activeCall),
+                            onTap: () => _showQuickChatSheet(
+                              context,
+                              otherUserName,
+                              activeCall,
+                            ),
                           ),
                           _buildCircularCallButton(
                             icon: Icons.more_horiz_rounded,
                             label: "More",
-                            onTap: () => _showCallOptionsSheet(context, callProvider, false),
+                            onTap: () => _showCallOptionsSheet(
+                              context,
+                              callProvider,
+                              false,
+                            ),
                           ),
                         ],
                       ),
@@ -677,37 +732,57 @@ class _DirectCallScreenState extends State<DirectCallScreen>
     required double pipWidth,
     required double pipHeight,
   }) {
+    final bool isRinging =
+        activeCall.status == DirectCallStatus.ringing || callProvider.isRinging;
     return Stack(
       fit: StackFit.expand,
       children: [
         // ── 1. Fullscreen Main Video (Remote or Swapped Local) ─────────────
         Positioned.fill(
           child: _applyVideoFilterToFeed(
-            filterIndex: !_isSwapped ? callProvider.remoteFilterIndex : _selectedFilterIndex,
+            filterIndex: !_isSwapped
+                ? callProvider.remoteFilterIndex
+                : _selectedFilterIndex,
             isBlurOn: !_isSwapped ? callProvider.remoteIsBlurOn : _isBlurOn,
-            isBeautyOn: !_isSwapped ? callProvider.remoteIsBeautyOn : _isBeautyOn,
+            isBeautyOn: !_isSwapped
+                ? callProvider.remoteIsBeautyOn
+                : _isBeautyOn,
             child: !_isSwapped
                 ? (hasRemoteVideo
-                    ? SafeRTCVideoView(
-                        key: const ValueKey('video_call_remote_main'),
-                        renderer: callProvider.callService.remoteRenderer,
-                        objectFit: _isCoverFit
-                            ? RTCVideoViewObjectFit.RTCVideoViewObjectFitCover
-                            : RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
-                        fallback: _buildVideoAvatarFallback(otherUserName, otherUserPhoto),
-                      )
-                    : _buildVideoAvatarFallback(otherUserName, otherUserPhoto))
+                      ? SafeRTCVideoView(
+                          key: const ValueKey('video_call_remote_main'),
+                          renderer: callProvider.callService.remoteRenderer,
+                          objectFit: _isCoverFit
+                              ? RTCVideoViewObjectFit.RTCVideoViewObjectFitCover
+                              : RTCVideoViewObjectFit
+                                    .RTCVideoViewObjectFitContain,
+                          fallback: _buildVideoAvatarFallback(
+                            otherUserName,
+                            otherUserPhoto,
+                          ),
+                        )
+                      : _buildVideoAvatarFallback(
+                          otherUserName,
+                          otherUserPhoto,
+                        ))
                 : (hasLocalVideo
-                    ? SafeRTCVideoView(
-                        key: const ValueKey('video_call_local_swapped'),
-                        renderer: callProvider.callService.localRenderer,
-                        mirror: callProvider.isFrontCamera,
-                        objectFit: _isCoverFit
-                            ? RTCVideoViewObjectFit.RTCVideoViewObjectFitCover
-                            : RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
-                        fallback: _buildVideoAvatarFallback("You", callProvider.currentUser?.photoUrl ?? ''),
-                      )
-                    : _buildVideoAvatarFallback("You", callProvider.currentUser?.photoUrl ?? '')),
+                      ? SafeRTCVideoView(
+                          key: const ValueKey('video_call_local_swapped'),
+                          renderer: callProvider.callService.localRenderer,
+                          mirror: callProvider.isFrontCamera,
+                          objectFit: _isCoverFit
+                              ? RTCVideoViewObjectFit.RTCVideoViewObjectFitCover
+                              : RTCVideoViewObjectFit
+                                    .RTCVideoViewObjectFitContain,
+                          fallback: _buildVideoAvatarFallback(
+                            "You",
+                            callProvider.currentUser?.photoUrl ?? '',
+                          ),
+                        )
+                      : _buildVideoAvatarFallback(
+                          "You",
+                          callProvider.currentUser?.photoUrl ?? '',
+                        )),
           ),
         ),
 
@@ -741,13 +816,19 @@ class _DirectCallScreenState extends State<DirectCallScreen>
           right: 0,
           child: SafeArea(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 14.0,
+                vertical: 8.0,
+              ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(22),
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10.0,
+                      vertical: 8.0,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.black.withValues(alpha: 0.40),
                       borderRadius: BorderRadius.circular(22),
@@ -826,13 +907,22 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                                       shape: BoxShape.circle,
                                       color: isConnected
                                           ? const Color(0xFF22C55E)
-                                          : const Color(0xFFEAB308),
+                                          : (isRinging
+                                                ? const Color(0xFF38BDF8)
+                                                : const Color(0xFFEAB308)),
                                       boxShadow: [
                                         BoxShadow(
-                                          color: (isConnected
-                                                  ? const Color(0xFF22C55E)
-                                                  : const Color(0xFFEAB308))
-                                              .withValues(alpha: 0.7),
+                                          color:
+                                              (isConnected
+                                                      ? const Color(0xFF22C55E)
+                                                      : (isRinging
+                                                            ? const Color(
+                                                                0xFF38BDF8,
+                                                              )
+                                                            : const Color(
+                                                                0xFFEAB308,
+                                                              )))
+                                                  .withValues(alpha: 0.7),
                                           blurRadius: 6,
                                         ),
                                       ],
@@ -843,13 +933,15 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                                     child: Text(
                                       isConnected
                                           ? "${callProvider.formatDuration()} • HD"
-                                          : (activeCall.status == DirectCallStatus.ringing
-                                              ? "Ringing..."
-                                              : "Connecting..."),
+                                          : (isRinging
+                                                ? "Ringing..."
+                                                : "Connecting..."),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        color: Colors.white.withValues(alpha: 0.82),
+                                        color: Colors.white.withValues(
+                                          alpha: 0.82,
+                                        ),
                                         fontSize: 12,
                                         fontWeight: FontWeight.w500,
                                         letterSpacing: 0.2,
@@ -864,42 +956,15 @@ class _DirectCallScreenState extends State<DirectCallScreen>
 
                         const SizedBox(width: 8),
 
-                        // C. Systematic CNEVOZ Brand Logo from Home Screen
+                        // C. Systematic CNEVOZ Brand Logo with Real App Icon on the Right
                         const CnevozBrandHeader(
-                          iconSize: 26,
-                          fontSize: 14,
+                          iconSize: 28,
+                          fontSize: 14.5,
                           showBadge: true,
                           showTag: true,
                           tagText: "CALL",
                           brandColor: Colors.white,
-                        ),
-
-                        const SizedBox(width: 6),
-
-                        // D. Tactile Circular 3-Dots Options Menu Button
-                        Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            onTap: () => _showCallOptionsSheet(context, callProvider, true),
-                            borderRadius: BorderRadius.circular(20),
-                            child: Container(
-                              width: 36,
-                              height: 36,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: Colors.white.withValues(alpha: 0.10),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.15),
-                                  width: 0.8,
-                                ),
-                              ),
-                              child: const Icon(
-                                Icons.more_vert_rounded,
-                                color: Colors.white,
-                                size: 19,
-                              ),
-                            ),
-                          ),
+                          useAppIconAsset: true,
                         ),
                       ],
                     ),
@@ -930,74 +995,176 @@ class _DirectCallScreenState extends State<DirectCallScreen>
               width: pipWidth,
               height: pipHeight,
               decoration: BoxDecoration(
-                color: const Color(0xFF1E1E24),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.30),
-                  width: 1.2,
-                ),
+                color: const Color(0xFF13151D),
+                borderRadius: BorderRadius.circular(20),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.6),
-                    blurRadius: 18,
-                    offset: const Offset(0, 6),
+                    color: Colors.black.withValues(alpha: 0.65),
+                    blurRadius: 20,
+                    offset: const Offset(0, 8),
+                  ),
+                  BoxShadow(
+                    color: AppColors.primary.withValues(alpha: 0.20),
+                    blurRadius: 10,
+                    spreadRadius: 0.5,
                   ),
                 ],
               ),
-              clipBehavior: Clip.antiAlias,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  // PiP Stream (Local or Remote with Real-time Filter Sync)
-                  _applyVideoFilterToFeed(
-                    filterIndex: _isSwapped ? callProvider.remoteFilterIndex : _selectedFilterIndex,
-                    isBlurOn: _isSwapped ? callProvider.remoteIsBlurOn : _isBlurOn,
-                    isBeautyOn: _isSwapped ? callProvider.remoteIsBeautyOn : _isBeautyOn,
-                    child: !_isSwapped
-                        ? (hasLocalVideo
-                            ? SafeRTCVideoView(
-                                renderer: callProvider.callService.localRenderer,
-                                mirror: callProvider.isFrontCamera,
-                                objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
-                                fallback: _buildVideoAvatarFallback("You", callProvider.currentUser?.photoUrl ?? ''),
-                              )
-                            : _buildVideoAvatarFallback("You", callProvider.currentUser?.photoUrl ?? ''))
-                        : (hasRemoteVideo
-                            ? SafeRTCVideoView(
-                                renderer: callProvider.callService.remoteRenderer,
-                                objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
-                                fallback: _buildVideoAvatarFallback(otherUserName, otherUserPhoto),
-                              )
-                            : _buildVideoAvatarFallback(otherUserName, otherUserPhoto)),
-                  ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(20),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // PiP Stream (Local or Remote with Real-time Filter Sync)
+                    _applyVideoFilterToFeed(
+                      filterIndex: _isSwapped
+                          ? callProvider.remoteFilterIndex
+                          : _selectedFilterIndex,
+                      isBlurOn: _isSwapped
+                          ? callProvider.remoteIsBlurOn
+                          : _isBlurOn,
+                      isBeautyOn: _isSwapped
+                          ? callProvider.remoteIsBeautyOn
+                          : _isBeautyOn,
+                      child: !_isSwapped
+                          ? (hasLocalVideo
+                                ? SafeRTCVideoView(
+                                    renderer:
+                                        callProvider.callService.localRenderer,
+                                    mirror: callProvider.isFrontCamera,
+                                    objectFit: RTCVideoViewObjectFit
+                                        .RTCVideoViewObjectFitCover,
+                                    fallback: _buildVideoAvatarFallback(
+                                      "You",
+                                      callProvider.currentUser?.photoUrl ?? '',
+                                    ),
+                                  )
+                                : _buildVideoAvatarFallback(
+                                    "You",
+                                    callProvider.currentUser?.photoUrl ?? '',
+                                  ))
+                          : (hasRemoteVideo
+                                ? SafeRTCVideoView(
+                                    renderer:
+                                        callProvider.callService.remoteRenderer,
+                                    objectFit: RTCVideoViewObjectFit
+                                        .RTCVideoViewObjectFitCover,
+                                    fallback: _buildVideoAvatarFallback(
+                                      otherUserName,
+                                      otherUserPhoto,
+                                    ),
+                                  )
+                                : _buildVideoAvatarFallback(
+                                    otherUserName,
+                                    otherUserPhoto,
+                                  )),
+                    ),
 
-                  // Camera Flip Icon on Bottom Right of the PiP Card
-                  if (!_isSwapped && isMobile && hasLocalVideo)
-                    Positioned(
-                      bottom: 8,
-                      right: 8,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          HapticFeedback.lightImpact();
-                          callProvider.switchCamera();
-                        },
+                    // Crisp Border Overlay (Renders seamlessly on top of video feed with no corner bleeding)
+                    Positioned.fill(
+                      child: IgnorePointer(
                         child: Container(
-                          padding: const EdgeInsets.all(6),
                           decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: Colors.black.withValues(alpha: 0.65),
-                            border: Border.all(color: Colors.white30, width: 0.8),
-                          ),
-                          child: const Icon(
-                            Icons.flip_camera_ios_rounded,
-                            color: Colors.white,
-                            size: 15,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.32),
+                              width: 1.5,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                ],
+
+                    // Top Subtle Identity Badge ("You" or other user)
+                    Positioned(
+                      top: 8,
+                      left: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.60),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.22),
+                            width: 0.7,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 5.5,
+                              height: 5.5,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color:
+                                    (!_isSwapped
+                                        ? hasLocalVideo
+                                        : hasRemoteVideo)
+                                    ? const Color(0xFF22C55E)
+                                    : const Color(0xFFEAB308),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              !_isSwapped ? "You" : otherUserName,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    // Camera Flip Icon on Bottom Right of the PiP Card
+                    if (!_isSwapped && isMobile && hasLocalVideo)
+                      Positioned(
+                        bottom: 8,
+                        right: 8,
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: () {
+                              HapticFeedback.lightImpact();
+                              callProvider.switchCamera();
+                            },
+                            borderRadius: BorderRadius.circular(20),
+                            child: Container(
+                              width: 32,
+                              height: 32,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.black.withValues(alpha: 0.65),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.35),
+                                  width: 1.0,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.40),
+                                    blurRadius: 6,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
+                              ),
+                              child: const Icon(
+                                Icons.flip_camera_ios_rounded,
+                                color: Colors.white,
+                                size: 16,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1035,7 +1202,9 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                   final next = !_isBlurOn;
                   setState(() => _isBlurOn = next);
                   callProvider.setFilterState(isBlurOn: next);
-                  _showToast(next ? "Background Blur: ON" : "Background Blur: OFF");
+                  _showToast(
+                    next ? "Background Blur: ON" : "Background Blur: OFF",
+                  );
                 },
               ),
               const SizedBox(height: 18),
@@ -1057,7 +1226,9 @@ class _DirectCallScreenState extends State<DirectCallScreen>
         AnimatedPositioned(
           duration: const Duration(milliseconds: 240),
           curve: Curves.easeOutCubic,
-          bottom: _showControls ? (MediaQuery.paddingOf(context).bottom + 20) : -120,
+          bottom: _showControls
+              ? (MediaQuery.paddingOf(context).bottom + 20)
+              : -120,
           left: 0,
           right: 0,
           child: Center(
@@ -1106,7 +1277,9 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                       icon: Icons.volume_up_rounded,
                       label: "Speaker",
                       isActive: callProvider.isSpeakerOn,
-                      activeBgColor: const Color(0xFF99D6F9).withValues(alpha: 0.35),
+                      activeBgColor: const Color(
+                        0xFF99D6F9,
+                      ).withValues(alpha: 0.35),
                       activeIconColor: const Color(0xFF99D6F9),
                       onTap: () {
                         HapticFeedback.lightImpact();
@@ -1118,7 +1291,8 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                     _buildVideoBottomBtn(
                       icon: Icons.more_horiz_rounded,
                       label: "More",
-                      onTap: () => _showCallOptionsSheet(context, callProvider, true),
+                      onTap: () =>
+                          _showCallOptionsSheet(context, callProvider, true),
                     ),
                   ],
                 ),
@@ -1296,9 +1470,7 @@ class _DirectCallScreenState extends State<DirectCallScreen>
             color: isActive ? const Color(0xFFD4A574) : Colors.white,
             fontSize: 11.5,
             fontWeight: FontWeight.w500,
-            shadows: const [
-              Shadow(color: Color(0xCC000000), blurRadius: 4),
-            ],
+            shadows: const [Shadow(color: Color(0xCC000000), blurRadius: 4)],
           ),
         ),
       ],
@@ -1342,7 +1514,9 @@ class _DirectCallScreenState extends State<DirectCallScreen>
             ),
             child: Icon(
               icon,
-              color: isActive ? (activeIconColor ?? Colors.white) : Colors.white,
+              color: isActive
+                  ? (activeIconColor ?? Colors.white)
+                  : Colors.white,
               size: 26,
             ),
           ),
@@ -1354,9 +1528,7 @@ class _DirectCallScreenState extends State<DirectCallScreen>
             color: Colors.white.withValues(alpha: 0.9),
             fontSize: 12,
             fontWeight: FontWeight.w500,
-            shadows: const [
-              Shadow(color: Color(0xCC000000), blurRadius: 4),
-            ],
+            shadows: const [Shadow(color: Color(0xCC000000), blurRadius: 4)],
           ),
         ),
       ],
@@ -1405,9 +1577,7 @@ class _DirectCallScreenState extends State<DirectCallScreen>
             color: Colors.white,
             fontSize: 12,
             fontWeight: FontWeight.w500,
-            shadows: [
-              Shadow(color: Color(0xCC000000), blurRadius: 4),
-            ],
+            shadows: [Shadow(color: Color(0xCC000000), blurRadius: 4)],
           ),
         ),
       ],
@@ -1450,12 +1620,17 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                       setState(() {
                         _selectedFilterIndex = index;
                       });
-                      context.read<DirectCallProvider>().setFilterState(filterIndex: index);
+                      context.read<DirectCallProvider>().setFilterState(
+                        filterIndex: index,
+                      );
                       _showToast("Filter applied: ${f['name']}");
                     },
                     borderRadius: BorderRadius.circular(16),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
                       decoration: BoxDecoration(
                         color: isSelected
                             ? const Color(0xFFD4A574)
@@ -1472,7 +1647,9 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                         style: TextStyle(
                           color: isSelected ? Colors.black : Colors.white,
                           fontSize: 12,
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                          fontWeight: isSelected
+                              ? FontWeight.bold
+                              : FontWeight.w500,
                         ),
                       ),
                     ),
@@ -1500,10 +1677,26 @@ class _DirectCallScreenState extends State<DirectCallScreen>
       // Warm Glow
       filtered = ColorFiltered(
         colorFilter: const ColorFilter.matrix(<double>[
-          1.15, 0, 0, 0, 15,
-          0, 1.05, 0, 0, 8,
-          0, 0, 0.9, 0, 0,
-          0, 0, 0, 1, 0,
+          1.15,
+          0,
+          0,
+          0,
+          15,
+          0,
+          1.05,
+          0,
+          0,
+          8,
+          0,
+          0,
+          0.9,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
         ]),
         child: filtered,
       );
@@ -1511,10 +1704,26 @@ class _DirectCallScreenState extends State<DirectCallScreen>
       // Cool Breeze
       filtered = ColorFiltered(
         colorFilter: const ColorFilter.matrix(<double>[
-          0.9, 0, 0, 0, 0,
-          0, 1.05, 0, 0, 5,
-          0, 0, 1.2, 0, 20,
-          0, 0, 0, 1, 0,
+          0.9,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1.05,
+          0,
+          0,
+          5,
+          0,
+          0,
+          1.2,
+          0,
+          20,
+          0,
+          0,
+          0,
+          1,
+          0,
         ]),
         child: filtered,
       );
@@ -1522,10 +1731,26 @@ class _DirectCallScreenState extends State<DirectCallScreen>
       // Golden Hour
       filtered = ColorFiltered(
         colorFilter: const ColorFilter.matrix(<double>[
-          1.2, 0, 0, 0, 20,
-          0, 1.1, 0, 0, 15,
-          0, 0, 0.75, 0, -10,
-          0, 0, 0, 1, 0,
+          1.2,
+          0,
+          0,
+          0,
+          20,
+          0,
+          1.1,
+          0,
+          0,
+          15,
+          0,
+          0,
+          0.75,
+          0,
+          -10,
+          0,
+          0,
+          0,
+          1,
+          0,
         ]),
         child: filtered,
       );
@@ -1533,10 +1758,26 @@ class _DirectCallScreenState extends State<DirectCallScreen>
       // Noir B&W
       filtered = ColorFiltered(
         colorFilter: const ColorFilter.matrix(<double>[
-          0.33, 0.59, 0.11, 0, 0,
-          0.33, 0.59, 0.11, 0, 0,
-          0.33, 0.59, 0.11, 0, 0,
-          0, 0, 0, 1, 0,
+          0.33,
+          0.59,
+          0.11,
+          0,
+          0,
+          0.33,
+          0.59,
+          0.11,
+          0,
+          0,
+          0.33,
+          0.59,
+          0.11,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
         ]),
         child: filtered,
       );
@@ -1544,10 +1785,26 @@ class _DirectCallScreenState extends State<DirectCallScreen>
       // Vivid
       filtered = ColorFiltered(
         colorFilter: const ColorFilter.matrix(<double>[
-          1.2, 0, 0, 0, 0,
-          0, 1.2, 0, 0, 0,
-          0, 0, 1.2, 0, 0,
-          0, 0, 0, 1, 0,
+          1.2,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1.2,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1.2,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
         ]),
         child: filtered,
       );
@@ -1593,10 +1850,7 @@ class _DirectCallScreenState extends State<DirectCallScreen>
         gradient: RadialGradient(
           center: Alignment(0, -0.15),
           radius: 1.2,
-          colors: [
-            Color(0xFF231C18),
-            Color(0xFF0F0E11),
-          ],
+          colors: [Color(0xFF231C18), Color(0xFF0F0E11)],
         ),
       ),
     );
@@ -1680,7 +1934,9 @@ class _DirectCallScreenState extends State<DirectCallScreen>
               padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
               decoration: BoxDecoration(
                 color: const Color(0xFF1E1D24).withValues(alpha: 0.95),
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(28),
+                ),
                 border: Border.all(color: Colors.white12),
               ),
               child: Column(
@@ -1722,12 +1978,25 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                         shape: BoxShape.circle,
                         color: const Color(0xFFD4A574).withValues(alpha: 0.2),
                       ),
-                      child: const Icon(Icons.link_rounded, color: Color(0xFFD4A574)),
+                      child: const Icon(
+                        Icons.link_rounded,
+                        color: Color(0xFFD4A574),
+                      ),
                     ),
-                    title: const Text("Copy Call Invite Link", style: TextStyle(color: Colors.white)),
-                    subtitle: const Text("Share with friends to join room", style: TextStyle(color: Colors.white60, fontSize: 12)),
+                    title: const Text(
+                      "Copy Call Invite Link",
+                      style: TextStyle(color: Colors.white),
+                    ),
+                    subtitle: const Text(
+                      "Share with friends to join room",
+                      style: TextStyle(color: Colors.white60, fontSize: 12),
+                    ),
                     onTap: () {
-                      Clipboard.setData(const ClipboardData(text: "https://cnevoz.app/call/join"));
+                      Clipboard.setData(
+                        const ClipboardData(
+                          text: "https://cnevoz.app/call/join",
+                        ),
+                      );
                       Navigator.pop(ctx);
                       _showToast("Call invite link copied!");
                     },
@@ -1739,10 +2008,19 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                         shape: BoxShape.circle,
                         color: Colors.blueAccent.withValues(alpha: 0.2),
                       ),
-                      child: const Icon(Icons.group_add_rounded, color: Colors.blueAccent),
+                      child: const Icon(
+                        Icons.group_add_rounded,
+                        color: Colors.blueAccent,
+                      ),
                     ),
-                    title: const Text("Invite Contacts", style: TextStyle(color: Colors.white)),
-                    subtitle: const Text("Choose from your direct chat contacts", style: TextStyle(color: Colors.white60, fontSize: 12)),
+                    title: const Text(
+                      "Invite Contacts",
+                      style: TextStyle(color: Colors.white),
+                    ),
+                    subtitle: const Text(
+                      "Choose from your direct chat contacts",
+                      style: TextStyle(color: Colors.white60, fontSize: 12),
+                    ),
                     onTap: () {
                       Navigator.pop(ctx);
                       _showToast("Opening contacts list...");
@@ -1757,7 +2035,11 @@ class _DirectCallScreenState extends State<DirectCallScreen>
     );
   }
 
-  void _showQuickChatSheet(BuildContext context, String recipientName, CallSessionModel activeCall) {
+  void _showQuickChatSheet(
+    BuildContext context,
+    String recipientName,
+    CallSessionModel activeCall,
+  ) {
     final textController = TextEditingController();
     HapticFeedback.lightImpact();
 
@@ -1767,7 +2049,9 @@ class _DirectCallScreenState extends State<DirectCallScreen>
       backgroundColor: Colors.transparent,
       builder: (ctx) {
         return Padding(
-          padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(ctx).viewInsets.bottom,
+          ),
           child: ClipRRect(
             borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
             child: BackdropFilter(
@@ -1776,7 +2060,9 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
                 decoration: BoxDecoration(
                   color: const Color(0xFF1E1D24).withValues(alpha: 0.95),
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(28),
+                  ),
                   border: Border.all(color: Colors.white12),
                 ),
                 child: Column(
@@ -1806,7 +2092,10 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                           ),
                         ),
                         IconButton(
-                          icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            color: Colors.white70,
+                          ),
                           onPressed: () => Navigator.pop(ctx),
                         ),
                       ],
@@ -1817,7 +2106,9 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                       style: const TextStyle(color: Colors.white),
                       decoration: InputDecoration(
                         hintText: "Type a message...",
-                        hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.45)),
+                        hintStyle: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.45),
+                        ),
                         filled: true,
                         fillColor: Colors.white.withValues(alpha: 0.08),
                         border: OutlineInputBorder(
@@ -1825,7 +2116,10 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                           borderSide: BorderSide.none,
                         ),
                         suffixIcon: IconButton(
-                          icon: const Icon(Icons.send_rounded, color: Color(0xFFD4A574)),
+                          icon: const Icon(
+                            Icons.send_rounded,
+                            color: Color(0xFFD4A574),
+                          ),
                           onPressed: () {
                             final text = textController.text.trim();
                             if (text.isNotEmpty) {
@@ -1840,9 +2134,18 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                     Wrap(
                       spacing: 8,
                       children: [
-                        _buildQuickReplyChip("Can you hear me?", textController),
-                        _buildQuickReplyChip("Switching to video", textController),
-                        _buildQuickReplyChip("Hold on 1 minute", textController),
+                        _buildQuickReplyChip(
+                          "Can you hear me?",
+                          textController,
+                        ),
+                        _buildQuickReplyChip(
+                          "Switching to video",
+                          textController,
+                        ),
+                        _buildQuickReplyChip(
+                          "Hold on 1 minute",
+                          textController,
+                        ),
                       ],
                     ),
                   ],
@@ -1857,7 +2160,10 @@ class _DirectCallScreenState extends State<DirectCallScreen>
 
   Widget _buildQuickReplyChip(String text, TextEditingController controller) {
     return ActionChip(
-      label: Text(text, style: const TextStyle(color: Colors.white, fontSize: 11.5)),
+      label: Text(
+        text,
+        style: const TextStyle(color: Colors.white, fontSize: 11.5),
+      ),
       backgroundColor: Colors.white.withValues(alpha: 0.1),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       side: BorderSide.none,
@@ -1886,7 +2192,9 @@ class _DirectCallScreenState extends State<DirectCallScreen>
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
               decoration: BoxDecoration(
                 color: const Color(0xFF1E1D24).withValues(alpha: 0.96),
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(28),
+                ),
                 border: Border.all(color: Colors.white12),
               ),
               child: Column(
@@ -1917,16 +2225,25 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                   // Mode Switcher: Voice vs Video
                   ListTile(
                     leading: Icon(
-                      isVideoCall ? Icons.phone_rounded : Icons.videocam_rounded,
+                      isVideoCall
+                          ? Icons.phone_rounded
+                          : Icons.videocam_rounded,
                       color: const Color(0xFFD4A574),
                     ),
                     title: Text(
-                      isVideoCall ? "Switch to Voice Only Call" : "Switch to Video Call",
+                      isVideoCall
+                          ? "Switch to Voice Only Call"
+                          : "Switch to Video Call",
                       style: const TextStyle(color: Colors.white),
                     ),
                     subtitle: Text(
-                      isVideoCall ? "Turns off camera and switches layout" : "Enables camera feed",
-                      style: const TextStyle(color: Colors.white60, fontSize: 12),
+                      isVideoCall
+                          ? "Turns off camera and switches layout"
+                          : "Enables camera feed",
+                      style: const TextStyle(
+                        color: Colors.white60,
+                        fontSize: 12,
+                      ),
                     ),
                     onTap: () async {
                       Navigator.pop(ctx);
@@ -1942,16 +2259,25 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                           await provider.toggleCamera();
                         }
                       }
-                      _showToast(!isVideoCall ? "Switched to Video Mode" : "Switched to Voice Mode");
+                      _showToast(
+                        !isVideoCall
+                            ? "Switched to Video Mode"
+                            : "Switched to Voice Mode",
+                      );
                     },
                   ),
 
                   // Aspect Ratio Toggle
                   if (isVideoCall)
                     ListTile(
-                      leading: const Icon(Icons.aspect_ratio_rounded, color: Colors.white70),
+                      leading: const Icon(
+                        Icons.aspect_ratio_rounded,
+                        color: Colors.white70,
+                      ),
                       title: Text(
-                        _isCoverFit ? "Aspect Ratio: Fill Screen (Cover)" : "Aspect Ratio: Fit",
+                        _isCoverFit
+                            ? "Aspect Ratio: Fill Screen (Cover)"
+                            : "Aspect Ratio: Fit",
                         style: const TextStyle(color: Colors.white),
                       ),
                       onTap: () {
@@ -1962,11 +2288,20 @@ class _DirectCallScreenState extends State<DirectCallScreen>
 
                   // Diagnostics Info Row
                   ListTile(
-                    leading: const Icon(Icons.network_check_rounded, color: Color(0xFF22C55E)),
-                    title: const Text("WebRTC Quality Diagnostics", style: TextStyle(color: Colors.white)),
+                    leading: const Icon(
+                      Icons.network_check_rounded,
+                      color: Color(0xFF22C55E),
+                    ),
+                    title: const Text(
+                      "WebRTC Quality Diagnostics",
+                      style: TextStyle(color: Colors.white),
+                    ),
                     subtitle: Text(
                       "HD Stream • Latency: ${provider.roundTripTimeMs > 0 ? '${provider.roundTripTimeMs}ms' : 'Optimal'} • DTLS-SRTP 256-bit",
-                      style: const TextStyle(color: Colors.white60, fontSize: 12),
+                      style: const TextStyle(
+                        color: Colors.white60,
+                        fontSize: 12,
+                      ),
                     ),
                     onTap: () {
                       Navigator.pop(ctx);
@@ -2039,7 +2374,8 @@ class AnimatedAudioWaveformWidget extends StatelessWidget {
             children: List.generate(totalBars, (index) {
               // Distance from center determines baseline height
               final distFromCenter = (index - centerIndex).abs();
-              final normDist = distFromCenter / centerIndex; // 0.0 at center, 1.0 at edges
+              final normDist =
+                  distFromCenter / centerIndex; // 0.0 at center, 1.0 at edges
 
               // Harmonic oscillations
               final phase = index * 0.45;
@@ -2061,7 +2397,9 @@ class AnimatedAudioWaveformWidget extends StatelessWidget {
                     borderRadius: BorderRadius.circular(3),
                     boxShadow: [
                       BoxShadow(
-                        color: const Color(0xFF38BDF8).withValues(alpha: isActive ? 0.6 : 0.25),
+                        color: const Color(
+                          0xFF38BDF8,
+                        ).withValues(alpha: isActive ? 0.6 : 0.25),
                         blurRadius: isActive ? 6 : 2,
                         spreadRadius: isActive ? 1 : 0,
                       ),

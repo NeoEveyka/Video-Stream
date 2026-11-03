@@ -46,6 +46,30 @@ class PimpbunnyService {
     'Referer': 'https://pimpbunny.com/',
   };
 
+  /// Cleans and sanitizes PimpBunny image URLs:
+  /// - Strips base64/data:image dummy placeholders.
+  /// - Replaces unencoded spaces with %20.
+  /// - Converts AVIF to WebP format for fast hardware-accelerated decoding.
+  /// - Ensures valid https scheme.
+  static String sanitizePimpbunnyImageUrl(String rawUrl) {
+    if (rawUrl.isEmpty || rawUrl.startsWith('data:image')) return '';
+    var url = rawUrl.trim();
+    if (url.startsWith('//')) {
+      url = 'https:$url';
+    } else if (url.startsWith('/')) {
+      url = '$defaultBaseUrl$url';
+    }
+    // Encode spaces
+    if (url.contains(' ')) {
+      url = url.replaceAll(' ', '%20');
+    }
+    // Convert format=avif to format=webp for fast decoding
+    if (url.contains('format=avif')) {
+      url = url.replaceAll('format=avif', 'format=webp');
+    }
+    return url;
+  }
+
   /// Check whether PimpBunny plugin is installed in PluginService
   bool isInstalled() {
     return PluginService.instance.installedPlugins
@@ -225,7 +249,16 @@ class PimpbunnyService {
           final linkEl = el.querySelector('a.ui-card-link__KxRw6l, a[href*="/videos/"]');
           if (linkEl == null) continue;
           final href = linkEl.attributes['href'] ?? '';
-          if (!href.contains('/videos/')) continue;
+          if (href == '#' || !href.contains('/videos/')) continue;
+
+          // Skip sponsored ad elements / iframes without real content
+          final inner = el.innerHtml;
+          if (inner.contains('sponsored') ||
+              inner.contains('dreamserve') ||
+              inner.contains('<iframe') ||
+              inner.contains('>AD<')) {
+            continue;
+          }
 
           final fullUrl = href.startsWith('http') ? href : '$defaultBaseUrl$href';
           final slugMatch = RegExp(r'/videos/([^/]+)').firstMatch(fullUrl);
@@ -233,10 +266,12 @@ class PimpbunnyService {
           if (id.isEmpty || seenIds.contains(id)) continue;
 
           final imgEl = el.querySelector('img');
-          final poster = imgEl?.attributes['data-original'] ??
+          var poster = imgEl?.attributes['data-original'] ??
               imgEl?.attributes['data-webp'] ??
               imgEl?.attributes['src'] ??
               '';
+          poster = sanitizePimpbunnyImageUrl(poster);
+          if (poster.isEmpty) continue;
 
           final previewMp4 = imgEl?.attributes['data-preview'] ?? '';
           final title = imgEl?.attributes['alt'] ??
@@ -287,10 +322,19 @@ class PimpbunnyService {
   }
 
   PimpbunnyVideoItem? _parseSingleCard(String chunk) {
+    // 0. Filter out sponsored ad blocks / iframes with no video
+    if (chunk.contains('sponsored') ||
+        chunk.contains('dreamserve') ||
+        chunk.contains('<iframe') ||
+        chunk.contains('>AD<')) {
+      return null;
+    }
+
     // 1. Link & ID
     final hrefMatch = RegExp(r'href="(https://pimpbunny\.com/videos/[^"/]+/?|/videos/[^"/]+/?)"').firstMatch(chunk);
     if (hrefMatch == null) return null;
     var rawHref = hrefMatch.group(1)!;
+    if (rawHref == '#' || rawHref.isEmpty) return null;
     final fullUrl = rawHref.startsWith('http') ? rawHref : '$defaultBaseUrl$rawHref';
 
     final idMatch = RegExp(r'/videos/([^/]+)').firstMatch(fullUrl);
@@ -298,9 +342,15 @@ class PimpbunnyService {
     if (id.isEmpty) return null;
 
     // 2. Poster & Preview
-    final posterMatch = RegExp(r'(?:data-original|data-webp)="([^"]+)"').firstMatch(chunk) ??
+    final posterMatch = RegExp(r'data-original="([^"]+)"').firstMatch(chunk) ??
+        RegExp(r'data-webp="([^"]+)"').firstMatch(chunk) ??
         RegExp(r'<img[^>]+src="(https://[^"]+)"').firstMatch(chunk);
-    final posterUrl = posterMatch?.group(1) ?? '';
+    var posterUrl = posterMatch?.group(1) ?? '';
+    posterUrl = sanitizePimpbunnyImageUrl(posterUrl);
+    if (posterUrl.isEmpty) {
+      // Must have valid poster URL to avoid blank/broken cards
+      return null;
+    }
 
     final previewMatch = RegExp(r'data-preview="([^"]+)"').firstMatch(chunk);
     final previewMp4 = previewMatch?.group(1) ?? '';
@@ -421,12 +471,11 @@ class PimpbunnyService {
     final id = href.replaceAll(RegExp(r'.*/(?:onlyfans-creators|models|male-models)/([^/]+)/?'), r'$1');
 
     // 2. Avatar / Thumbnail
-    final imgMatch = RegExp(r'(?:data-original|src)="([^"]+)"').firstMatch(chunk);
+    final imgMatch = RegExp(r'data-original="([^"]+)"').firstMatch(chunk) ??
+        RegExp(r'data-webp="([^"]+)"').firstMatch(chunk) ??
+        RegExp(r'src="([^"]+)"').firstMatch(chunk);
     var avatarUrl = imgMatch?.group(1) ?? '';
-    if (avatarUrl.startsWith('data:image')) {
-      final origMatch = RegExp(r'data-original="([^"]+)"').firstMatch(chunk);
-      if (origMatch != null) avatarUrl = origMatch.group(1)!;
-    }
+    avatarUrl = sanitizePimpbunnyImageUrl(avatarUrl);
 
     // 3. Rank
     final rankMatch = RegExp(r'<span>(#\d+)</span>').firstMatch(chunk);

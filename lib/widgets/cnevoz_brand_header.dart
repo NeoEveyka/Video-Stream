@@ -1,3 +1,5 @@
+import 'package:provider/provider.dart';
+import '../providers/theme_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../utils/constants.dart';
@@ -101,16 +103,63 @@ class CnevozLogoIcon extends StatelessWidget {
   final double size;
   final Color? color;
   final bool useBadge;
+  final bool useAppIconAsset;
+  final String? customAssetPath;
 
   const CnevozLogoIcon({
     super.key,
     this.size = 36,
     this.color,
     this.useBadge = true,
+    this.useAppIconAsset = true,
+    this.customAssetPath,
   });
 
   @override
   Widget build(BuildContext context) {
+    if (useAppIconAsset || customAssetPath != null) {
+      String assetPath = customAssetPath ?? 'assets/icons/app_icon.png';
+      try {
+        final theme = Provider.of<ThemeProvider>(context, listen: false);
+        assetPath = customAssetPath ?? theme.activeAppIconAsset;
+      } catch (_) {}
+
+      final double badgeRadius = (size * 0.26).clamp(6.0, 16.0);
+      return Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(badgeRadius),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.32),
+            width: 1.0,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.40),
+              blurRadius: size * 0.35,
+              offset: Offset(0, size * 0.08),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(badgeRadius),
+          child: Image.asset(
+            assetPath,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            errorBuilder: (context, error, stackTrace) => Image.asset(
+              'assets/icons/app_icon.png',
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+            ),
+          ),
+        ),
+      );
+    }
+
     final activeColor = color ?? AppColors.primary;
 
     if (!useBadge) {
@@ -189,6 +238,8 @@ class CnevozBrandHeader extends StatelessWidget {
   final String tagText;
   final bool showSubtitle;
   final String subtitle;
+  final bool useAppIconAsset;
+  final String? customAssetPath;
 
   const CnevozBrandHeader({
     super.key,
@@ -200,6 +251,8 @@ class CnevozBrandHeader extends StatelessWidget {
     this.tagText = "STREAM",
     this.showSubtitle = false,
     this.subtitle = "Watch Anywhere",
+    this.useAppIconAsset = true,
+    this.customAssetPath,
   });
 
   @override
@@ -214,7 +267,12 @@ class CnevozBrandHeader extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        CnevozLogoIcon(size: iconSize, useBadge: showBadge),
+        CnevozLogoIcon(
+          size: iconSize,
+          useBadge: showBadge,
+          useAppIconAsset: useAppIconAsset,
+          customAssetPath: customAssetPath,
+        ),
         const SizedBox(width: 10),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,

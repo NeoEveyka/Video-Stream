@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import '../../../../models/pimpbunny_model.dart';
 import '../../../../services/deep_link_service.dart';
 import '../../../../services/pimpbunny_service.dart';
+import '../../../../widgets/fast_network_image.dart';
 import '../pimpbunny_detail_screen.dart';
 import '../pimpbunny_explorer_screen.dart';
 
@@ -367,38 +367,11 @@ class _PimpbunnyVideoCardState extends State<PimpbunnyVideoCard> {
 
           // Image
           if (widget.video.posterUrl.isNotEmpty)
-            CachedNetworkImage(
-              imageUrl: widget.video.posterUrl,
+            FastNetworkImage(
+              imageUrl: PimpbunnyService.sanitizePimpbunnyImageUrl(widget.video.posterUrl),
               fit: BoxFit.cover,
-              memCacheWidth: 640,
-              httpHeaders: const {
-                'User-Agent':
-                    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-                'Referer': 'https://pimpbunny.com/',
-              },
-              placeholder: (context, url) => Container(
-                color: const Color(0xFF1E1E24),
-                child: const Center(
-                  child: SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(brandPrimary),
-                    ),
-                  ),
-                ),
-              ),
-              errorWidget: (context, url, error) => Container(
-                color: const Color(0xFF1E1E24),
-                child: const Center(
-                  child: Icon(
-                    Icons.broken_image_rounded,
-                    color: Colors.white38,
-                    size: 32,
-                  ),
-                ),
-              ),
+              memCacheWidth: 360,
+              placeholderColor: const Color(0xFF1E1E24),
             )
           else
             const Center(

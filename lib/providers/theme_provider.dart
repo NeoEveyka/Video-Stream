@@ -362,6 +362,16 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
     'gold',
   ];
 
+  String get activeAppIconAsset {
+    if (_selectedColorIndex >= 0 && _selectedColorIndex < _iconAliasKeys.length) {
+      final key = _iconAliasKeys[_selectedColorIndex];
+      if (key != 'default') {
+        return 'assets/icons/app_icon_$key.png';
+      }
+    }
+    return 'assets/icons/app_icon.png';
+  }
+
   static Future<void> updateLauncherIcon(int colorIndex) async {
     try {
       if (colorIndex >= 0 && colorIndex < _iconAliasKeys.length) {

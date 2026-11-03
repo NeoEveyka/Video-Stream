@@ -302,12 +302,16 @@ class _DirectCallDesktopViewState extends State<DirectCallDesktopView> {
                             shape: BoxShape.circle,
                             color: widget.isConnected
                                 ? const Color(0xFF22C55E)
-                                : const Color(0xFFEAB308),
+                                : (widget.callProvider.isRinging
+                                    ? const Color(0xFF38BDF8)
+                                    : const Color(0xFFEAB308)),
                             boxShadow: [
                               BoxShadow(
                                 color: (widget.isConnected
                                         ? const Color(0xFF22C55E)
-                                        : const Color(0xFFEAB308))
+                                        : (widget.callProvider.isRinging
+                                            ? const Color(0xFF38BDF8)
+                                            : const Color(0xFFEAB308)))
                                     .withValues(alpha: 0.6),
                                 blurRadius: 4,
                               ),
@@ -318,7 +322,7 @@ class _DirectCallDesktopViewState extends State<DirectCallDesktopView> {
                         Text(
                           widget.isConnected
                               ? "${widget.callProvider.formatDuration()} • 1080p HD"
-                              : "Connecting...",
+                              : (widget.callProvider.isRinging ? "Ringing..." : "Connecting..."),
                           style: TextStyle(
                             color: Colors.white.withValues(alpha: 0.8),
                             fontSize: 11,
