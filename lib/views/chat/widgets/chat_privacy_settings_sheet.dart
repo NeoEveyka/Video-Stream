@@ -136,7 +136,7 @@ class ChatPrivacySettingsSheet extends StatelessWidget {
                     iconBg: const Color(0xFF10B981).withValues(alpha: 0.12),
                     title: "Hide Live Online Status",
                     subtitle:
-                        "Appear completely offline to peers. Incognito mode ensures others won't see when you're online.",
+                        "If you don't share your online status, you won't be able to see other users' online status either.",
                     value: privacy.hideOnlineStatus,
                     onChanged: (val) {
                       HapticFeedback.selectionClick();
@@ -157,7 +157,7 @@ class ChatPrivacySettingsSheet extends StatelessWidget {
                     iconBg: const Color(0xFF8B5CF6).withValues(alpha: 0.12),
                     title: "Hide Last Seen",
                     subtitle:
-                        "Peers will not be able to see the exact time or date you were last active in chat.",
+                        "If you don't share your last seen, you won't be able to see other users' last seen timestamp either.",
                     value: privacy.hideLastSeen,
                     onChanged: (val) {
                       HapticFeedback.selectionClick();
@@ -195,7 +195,7 @@ class ChatPrivacySettingsSheet extends StatelessWidget {
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            "Privacy protection works in real time across all direct chats. You can update these preferences anytime with instant effect.",
+                            "Reciprocal Privacy Protection: Just like WhatsApp, if you turn off your own Online Status or Last Seen, you will not see other users' Online Status or Last Seen either. Updates take effect immediately.",
                             style: TextStyle(
                               color: isLight
                                   ? const Color(0xFF1E3A8A)

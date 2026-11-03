@@ -534,6 +534,11 @@ class WatchPartyProvider extends ChangeNotifier {
       } else {
         bool initialized = false;
         String currentStreamUrl = targetUrl;
+        if (_currentRoom != null &&
+            UrlExtractorService.isPimpbunnyUrl(_currentRoom!.originalUrl) &&
+            !currentStreamUrl.contains('/api/pb-stream')) {
+          currentStreamUrl = BackendExtractorService.buildPimpBunnyRelayUrl(_currentRoom!.originalUrl);
+        }
         if (isYouTube && isDesktop) {
           final directStream = await YoutubeDownloaderService.getDirectPlayableStream(targetUrl);
           if (directStream != null && directStream.isNotEmpty) {

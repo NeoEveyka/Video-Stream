@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="video.play.in">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
@@ -104,7 +105,7 @@
 
         <!-- ── Dynamic Themed App Icon Aliases (Changes icon when Highlight Color is changed) ── -->
         <activity-alias
-            android:name=".MainActivityDefault"
+            android:name="video.play.in.MainActivityDefault"
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_default"
@@ -117,7 +118,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityBronze"
+            android:name="video.play.in.MainActivityBronze"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_bronze"
@@ -130,7 +131,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivitySky"
+            android:name="video.play.in.MainActivitySky"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_sky"
@@ -143,7 +144,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityGreen"
+            android:name="video.play.in.MainActivityGreen"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_green"
@@ -156,7 +157,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityViolet"
+            android:name="video.play.in.MainActivityViolet"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_violet"
@@ -169,7 +170,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityGold"
+            android:name="video.play.in.MainActivityGold"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_gold"
@@ -180,6 +181,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="chat_messages_channel" />

@@ -411,6 +411,9 @@ class _ChatHeaderStatusTickerState extends State<ChatHeaderStatusTicker>
 
   /// 🕒 Offline last seen status with clean clock icon
   Widget _buildLastSeenContent() {
+    if (widget.formattedLastSeen.trim().isEmpty) {
+      return const SizedBox.shrink();
+    }
     return Row(
       key: ValueKey("status_${widget.formattedLastSeen}"),
       mainAxisSize: MainAxisSize.min,

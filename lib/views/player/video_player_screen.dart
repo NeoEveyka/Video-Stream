@@ -44,10 +44,13 @@ import '../../models/framextv_model.dart';
 import '../../services/vegamovies_service.dart';
 import '../../models/desi49_model.dart';
 import '../../services/desi49_service.dart';
+import '../../services/pimpbunny_service.dart';
 import '../../providers/in_app_mini_player_provider.dart';
 import '../../providers/watch_party_provider.dart';
 import '../../providers/hd_movies_provider.dart';
 import '../../models/hd_media_model.dart';
+import '../../models/wowmovie_model.dart';
+import '../../services/wowmovie_service.dart';
 import '../hd_movies/widgets/hd_episode_quality_sheet.dart';
 import '../../widgets/edit_link_dialog.dart';
 import '../watch_party/watch_party_room_screen.dart';
@@ -315,6 +318,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   bool _isExtractingInBackground = false;
   bool _isAutoNextPending = false;
   bool _userPaused = false; // ignore: prefer_final_fields
+  bool _isDescriptionExpanded = false;
   String _statusMessage = "Loading high-speed video player...";
   String? _errorMessage;
   Duration _lastKnownPosition = Duration.zero;
@@ -405,11 +409,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
     }
 
-    // 1. If widget didn't pass hdMediaItem, but the link is an HDHub link (id starts with 'hd_')
-    if (_currentHdMediaItem == null && _currentLink.id.startsWith("hd_")) {
+    // 1. If widget didn't pass hdMediaItem, but the link is an HDHub link (id starts with 'hd_', contains 'hdhub', or hubcloud/hubdrive)
+    if (_currentHdMediaItem == null && (_currentLink.id.startsWith("hd_") || _currentLink.id.contains("hdhub") || _currentLink.originalUrl.contains("hubdrive") || _currentLink.originalUrl.contains("hubcloud") || _currentLink.originalUrl.contains("hdhub4u"))) {
+      if (hdProvider.catalog.isEmpty) {
+        await hdProvider.loadCatalog();
+      }
       final match = hdProvider.catalog.where((m) =>
         _currentLink.id.contains(m.id) ||
-        _currentLink.title.toLowerCase().contains(m.title.toLowerCase())
+        _currentLink.title.toLowerCase().contains(m.title.toLowerCase()) ||
+        m.title.toLowerCase().contains(_currentLink.title.toLowerCase())
       ).firstOrNull;
       if (match != null) {
         _currentHdMediaItem = match;
@@ -443,6 +451,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (hdProvider.catalog.isEmpty) {
       hdProvider.loadCatalog();
     }
+  }
+
+  /// Best known display title of the currently playing FrameXTV item.
+  /// Used to verify that a mirror serves the same movie/series as the poster.
+  String? get _frameXtvExpectedTitle {
+    final itemTitle = _frameXtvItem?.title.trim() ?? '';
+    if (itemTitle.isNotEmpty) return itemTitle;
+    final linkTitle = _currentLink.title.trim();
+    return linkTitle.isEmpty ? null : linkTitle;
   }
 
   int? _extractFrameXTVTmdbId() {
@@ -609,11 +626,20 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         tmdbId: tmdbId,
         season: s,
         episode: ep,
+        expectedTitle: baseTitle,
       );
 
       if (!mounted) return;
 
       if (res.isDirectMedia && res.url.isNotEmpty) {
+        String streamToPlay = res.url;
+        if (res.audioTracks != null && res.audioTracks!.isNotEmpty) {
+          final hindiTrack = res.audioTracks!.where((t) => t.isHindi).firstOrNull;
+          if (hindiTrack != null && hindiTrack.url.isNotEmpty) {
+            streamToPlay = hindiTrack.url;
+          }
+        }
+
         final auth = context.read<AuthProvider>();
         final uid = auth.isAuthenticated ? auth.userModel.uid : 'guest';
         final uName = auth.isAuthenticated ? auth.userModel.displayName : 'Guest User';
@@ -631,8 +657,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           title: "$baseTitle$epSuffix",
           description: episode.overview.isNotEmpty ? episode.overview : (_frameXtvItem?.overview ?? ''),
           duration: epDuration,
-          originalUrl: res.url,
-          extractedMp4Url: res.url,
+          originalUrl: streamToPlay,
+          extractedMp4Url: streamToPlay,
           thumbnailUrl: episode.stillUrl.isNotEmpty ? episode.stillUrl : (_frameXtvItem?.posterUrl ?? _currentLink.thumbnailUrl),
           category: 'Series',
           createdAt: DateTime.now(),
@@ -656,7 +682,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           _lastKnownPosition = Duration.zero;
           _selectedQuality = "Auto (Adaptive)";
           _parsedQualities.clear();
-          _parsedQualities["Auto (Adaptive)"] = res.url;
+          _parsedQualities["Auto (Adaptive)"] = streamToPlay;
           if (res.qualities != null && res.qualities!.isNotEmpty) {
             for (final entry in res.qualities!.entries) {
               final k = entry.key.toLowerCase();
@@ -671,8 +697,38 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               }
             }
           }
-          if (res.url.toLowerCase().contains('.m3u8')) {
-            _discoverQualitiesInBackground(res.url);
+          if (res.audioTracks != null && res.audioTracks!.isNotEmpty) {
+            _parsedAudioTracks.clear();
+            for (final at in res.audioTracks!) {
+              _parsedAudioTracks.add(HlsAudioTrack(
+                rawName: at.trackId ?? at.label,
+                displayName: at.label,
+                language: at.language,
+                uri: at.url,
+                isDefault: at.isDefault,
+              ));
+            }
+            _parsedAudioTracks.sort((a, b) {
+              final aHindi = a.language.toLowerCase().contains('hin') ||
+                  a.displayName.toLowerCase().contains('hindi');
+              final bHindi = b.language.toLowerCase().contains('hin') ||
+                  b.displayName.toLowerCase().contains('hindi');
+              if (aHindi && !bHindi) return -1;
+              if (!aHindi && bHindi) return 1;
+              return 0;
+            });
+            final defaultTrack = _parsedAudioTracks.firstWhere(
+              (t) => t.isDefault,
+              orElse: () => _parsedAudioTracks.first,
+            );
+            _selectedAudioTrack = defaultTrack.displayName;
+          }
+          if (res.subtitles != null && res.subtitles!.isNotEmpty) {
+            _parsedSubtitles.clear();
+            _parsedSubtitles.addAll(res.subtitles!);
+          }
+          if (streamToPlay.toLowerCase().contains('.m3u8')) {
+            _discoverQualitiesInBackground(streamToPlay);
           }
           _errorMessage = null;
           _statusMessage = "Loading episode...";
@@ -727,7 +783,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 : 'https://framextv.cc/embed/tv/${item.id}/1/1',
             thumbnailUrl: item.posterUrl,
             category: item.isMovie ? 'Movies' : 'Series',
-            isPortrait: true,
+            isPortrait: false,
             createdAt: DateTime.now(),
           );
         }).toList();
@@ -778,13 +834,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       final pos = _youtubeController!.value.position;
       _youtubeController!.seekTo(pos + Duration(seconds: seconds));
     } else if (_videoPlayerController != null) {
-      final pos = _videoPlayerController!.value.position;
-      final dur = _videoPlayerController!.value.duration;
+      final livePos = AppMediaKitVideoPlayer.getLivePosition(_videoPlayerController!);
+      final pos = (livePos != null && livePos > Duration.zero) ? livePos : _videoPlayerController!.value.position;
+      final dur = _effectiveTotalDuration ?? _videoPlayerController!.value.duration;
       final target = pos + Duration(seconds: seconds);
       final clamped = target < Duration.zero
           ? Duration.zero
           : (dur > Duration.zero && target > dur ? dur : target);
-      _videoPlayerController!.seekTo(clamped);
+      _safeSeekTo(clamped, dur);
     }
   }
 
@@ -941,16 +998,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         _youtubeController?.seekTo(target);
         _youtubeController?.play();
       } else if (_videoPlayerController != null) {
-        _videoPlayerController?.seekTo(target);
+        _safeSeekTo(target);
         _videoPlayerController?.play();
       }
-      _showInPlayerToast("â–¶ Resumed from ${_formatDurationText(target)}");
+      _showInPlayerToast("▶ Resumed from ${_formatDurationText(target)}");
     } else {
       if (_isYouTube && _youtubeController != null) {
         _youtubeController?.seekTo(Duration.zero);
         _youtubeController?.play();
       } else if (_videoPlayerController != null) {
-        _videoPlayerController?.seekTo(Duration.zero);
+        _safeSeekTo(Duration.zero);
         _videoPlayerController?.play();
       }
       WatchHistoryService.savePosition(
@@ -1036,9 +1093,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       final ytDur = _youtubeController!.value.metaData.duration;
       if (ytDur > Duration.zero) return ytDur;
     }
-    if (_videoPlayerController != null && _videoPlayerController!.value.isInitialized) {
-      final ctrlDur = _videoPlayerController!.value.duration;
-      if (ctrlDur > Duration.zero) return ctrlDur;
+    if (_videoPlayerController != null) {
+      if (_videoPlayerController!.value.isInitialized) {
+        final ctrlDur = _videoPlayerController!.value.duration;
+        if (ctrlDur > Duration.zero) return ctrlDur;
+      }
+      final liveDur = AppMediaKitVideoPlayer.getLiveDuration(_videoPlayerController);
+      if (liveDur != null && liveDur > Duration.zero) return liveDur;
     }
     if (_currentLink.parsedDuration != null && _currentLink.parsedDuration! > Duration.zero) {
       return _currentLink.parsedDuration;
@@ -1075,11 +1136,46 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     return "0";
   }
 
+  bool _isPortraitVideo(VideoPlayerController? controller, [LinkModel? link]) {
+    final current = link ?? _currentLink;
+    if (controller != null && controller.value.isInitialized) {
+      final size = controller.value.size;
+      if (size.width > 0 && size.height > 0) {
+        return size.height > size.width;
+      }
+      final aspect = controller.value.aspectRatio;
+      if (aspect > 0) {
+        return aspect < 0.98;
+      }
+    }
+    // Controller not initialized yet, fallback to link hints
+    final cat = current.category.trim().toLowerCase();
+    if (cat == 'movies' ||
+        cat == 'movie' ||
+        cat == 'series' ||
+        cat == 'tv' ||
+        cat == 'hollywood' ||
+        cat == 'bollywood') {
+      return false;
+    }
+    final idLower = current.id.toLowerCase();
+    if (idLower.startsWith('framextv_') ||
+        idLower.startsWith('vega_') ||
+        idLower.startsWith('hd_') ||
+        idLower.startsWith('tmdb_')) {
+      return false;
+    }
+    final urlLower = current.originalUrl.toLowerCase();
+    if (urlLower.contains('framextv') ||
+        urlLower.contains('vegamovies') ||
+        urlLower.contains('themoviedb')) {
+      return false;
+    }
+    return current.isPortrait;
+  }
+
   Widget _buildFullScreenRoute(BuildContext context, VideoPlayerController controller) {
-    final isPortrait = _currentLink.isPortrait ||
-        (controller.value.isInitialized &&
-            (controller.value.size.height > controller.value.size.width ||
-                (controller.value.aspectRatio > 0 && controller.value.aspectRatio < 0.98)));
+    final isPortrait = _isPortraitVideo(controller, _currentLink);
 
     final nextIndex = _playlistIndex + 1;
     final hasNext = nextIndex < _playlist.length;
@@ -1089,6 +1185,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) {
           _currentPlaybackSpeed = PlaybackSettingsService.preferredPlaybackSpeed;
+          if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+            SystemChrome.setPreferredOrientations([
+              DeviceOrientation.portraitUp,
+              DeviceOrientation.portraitDown,
+            ]);
+          }
         }
       },
       child: Material(
@@ -1137,6 +1239,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     );
   }
 
+  void _safeSeekTo(Duration target, [Duration? knownDuration]) {
+    final controller = _videoPlayerController;
+    if (controller == null) return;
+    final dur = knownDuration ?? _effectiveTotalDuration ?? controller.value.duration;
+    if (dur > Duration.zero && controller.value.duration <= Duration.zero) {
+      try {
+        controller.value = controller.value.copyWith(duration: dur);
+      } catch (_) {}
+    }
+    AppMediaKitVideoPlayer.seek(controller, target);
+    try {
+      controller.seekTo(target);
+    } catch (_) {}
+  }
+
   void _onDoubleTapDown(TapDownDetails details, double screenWidth) {
     final dx = details.globalPosition.dx;
     final controller = _videoPlayerController;
@@ -1144,21 +1261,22 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     _doubleTapTimer?.cancel();
 
+    final livePos = AppMediaKitVideoPlayer.getLivePosition(controller);
+    final pos = (livePos != null && livePos > Duration.zero) ? livePos : controller.value.position;
+    final duration = _effectiveTotalDuration ?? controller.value.duration;
+
     if (dx < (screenWidth * 0.42)) {
-      final pos = controller.value.position;
       final target = pos - const Duration(seconds: 10);
-      controller.seekTo(target < Duration.zero ? Duration.zero : target);
+      _safeSeekTo(target < Duration.zero ? Duration.zero : target, duration);
 
       setState(() {
         _showDoubleTapLeft = true;
         _showDoubleTapRight = false;
       });
     } else if (dx > (screenWidth * 0.58)) {
-      final pos = controller.value.position;
-      final duration = controller.value.duration;
       final target = pos + const Duration(seconds: 10);
       final clamped = (duration > Duration.zero && target > duration) ? duration : target;
-      controller.seekTo(clamped);
+      _safeSeekTo(clamped, duration);
 
       setState(() {
         _showDoubleTapRight = true;
@@ -1277,14 +1395,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final controller = _videoPlayerController;
     if (controller == null || !controller.value.isInitialized) return;
 
-    final duration = controller.value.duration;
+    final duration = _effectiveTotalDuration ?? controller.value.duration;
     if (duration <= Duration.zero) return;
 
     // Calculate skip seconds (10s per 70px drag)
     final secondsDelta = (_dragAccumulator / 70.0 * 10).round();
     if (secondsDelta == 0) return;
 
-    final newPos = controller.value.position + Duration(seconds: secondsDelta);
+    final livePos = AppMediaKitVideoPlayer.getLivePosition(controller);
+    final curPos = (livePos != null && livePos > Duration.zero) ? livePos : controller.value.position;
+    final newPos = curPos + Duration(seconds: secondsDelta);
     final clampedPos = newPos < Duration.zero
         ? Duration.zero
         : (newPos > duration ? duration : newPos);
@@ -1315,17 +1435,19 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final controller = _videoPlayerController;
     if (controller == null || !controller.value.isInitialized) return;
 
-    final duration = controller.value.duration;
+    final duration = _effectiveTotalDuration ?? controller.value.duration;
     if (duration <= Duration.zero) return;
 
     final secondsDelta = (_dragAccumulator / 70.0 * 10).round();
     if (secondsDelta != 0) {
-      final newPos = controller.value.position + Duration(seconds: secondsDelta);
+      final livePos = AppMediaKitVideoPlayer.getLivePosition(controller);
+      final curPos = (livePos != null && livePos > Duration.zero) ? livePos : controller.value.position;
+      final newPos = curPos + Duration(seconds: secondsDelta);
       final clampedPos = newPos < Duration.zero
           ? Duration.zero
           : (newPos > duration ? duration : newPos);
 
-      controller.seekTo(clampedPos);
+      _safeSeekTo(clampedPos, duration);
     }
 
     _swipeHUDTimer?.cancel();
@@ -1953,11 +2075,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     // â±ï¸ Auto-monitor & sync 100% accurate video duration from player directly
-    if (value.isInitialized && value.duration > Duration.zero) {
-      _checkAndSyncRealDuration(value.duration);
+    final effectiveDur = (value.duration > Duration.zero)
+        ? value.duration
+        : (_effectiveTotalDuration ?? Duration.zero);
+    if (value.isInitialized && effectiveDur > Duration.zero) {
+      if (value.duration <= Duration.zero && _videoPlayerController != null) {
+        try {
+          _videoPlayerController!.value = value.copyWith(duration: effectiveDur);
+        } catch (_) {}
+      }
+      _checkAndSyncRealDuration(effectiveDur);
 
-      final posMs = value.position.inMilliseconds;
-      final durMs = value.duration.inMilliseconds;
+      final livePos = AppMediaKitVideoPlayer.getLivePosition(_videoPlayerController);
+      final currentPos = (livePos != null && livePos > Duration.zero) ? livePos : value.position;
+      final posMs = currentPos.inMilliseconds;
+      final durMs = effectiveDur.inMilliseconds;
       if (posMs >= durMs - 3000) {
         WatchHistoryService.savePosition(_currentLink.id, 0, totalDurationMs: durMs, link: _currentLink, isTemp: widget.isTempPlayback);
         if (widget.isTempPlayback) {
@@ -2514,8 +2646,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             tmdbId: tmdbId,
             season: s,
             episode: ep,
+            expectedTitle: _frameXtvExpectedTitle,
           );
           if (mounted && res.isDirectMedia) {
+            HlsAudioTrack? hindiTrackToSwitch;
             setState(() {
               if (res.qualities != null && res.qualities!.isNotEmpty) {
                 for (final entry in res.qualities!.entries) {
@@ -2541,17 +2675,37 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     isDefault: at.isDefault,
                   ));
                 }
+                _parsedAudioTracks.sort((a, b) {
+                  final aHindi = a.language.toLowerCase().contains('hin') ||
+                      a.displayName.toLowerCase().contains('hindi');
+                  final bHindi = b.language.toLowerCase().contains('hin') ||
+                      b.displayName.toLowerCase().contains('hindi');
+                  if (aHindi && !bHindi) return -1;
+                  if (!aHindi && bHindi) return 1;
+                  return 0;
+                });
                 final defaultTrack = _parsedAudioTracks.firstWhere(
                   (t) => t.isDefault,
                   orElse: () => _parsedAudioTracks.first,
                 );
                 _selectedAudioTrack = defaultTrack.displayName;
+                final foundHindi = _parsedAudioTracks.where((t) {
+                  return t.language.toLowerCase().contains('hin') ||
+                      t.displayName.toLowerCase().contains('hindi');
+                }).firstOrNull;
+                if (foundHindi != null && _activePlayingDirectUrl != foundHindi.uri) {
+                  hindiTrackToSwitch = foundHindi;
+                }
               }
               if (res.subtitles != null && res.subtitles!.isNotEmpty) {
                 _parsedSubtitles.clear();
                 _parsedSubtitles.addAll(res.subtitles!);
               }
             });
+            final trackToSwitch = hindiTrackToSwitch;
+            if (trackToSwitch != null) {
+              _changeAudioTrack(trackToSwitch);
+            }
             final streamToParse = _activePlayingDirectUrl ?? res.url;
             if (streamToParse.toLowerCase().contains('.m3u8')) {
               _discoverQualitiesInBackground(streamToParse);
@@ -2870,6 +3024,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }) {
     final hasPrev = _playlistIndex > 0;
     final hasNext = _playlistIndex + 1 < _playlist.length || _cachedRecommendations.isNotEmpty;
+    final isPortrait = _isPortraitVideo(controller, _currentLink);
 
     return ChewieController(
       videoPlayerController: controller,
@@ -2887,7 +3042,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         onNext: hasNext ? _playNext : null,
         isAutoPlayNext: PlaybackSettingsService.autoPlayNext,
         onToggleAutoPlayNext: () {
-          _showInPlayerToast(PlaybackSettingsService.autoPlayNext ? "AutoPlay Next: ON âš¡" : "AutoPlay Next: OFF");
+          _showInPlayerToast(PlaybackSettingsService.autoPlayNext ? "AutoPlay Next: ON ⚡" : "AutoPlay Next: OFF");
         },
         onOptionsPressed: () => _showPlayerSettingsModal(context),
         fallbackDuration: _effectiveTotalDuration,
@@ -2905,11 +3060,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         serverName: _isFrameXTVMedia ? (_frameXtvActiveServer ?? FrameXTVStreamExtractor.defaultServer.name) : null,
         onServerPressed: _isFrameXTVMedia ? () => _showFrameXTVServerSelector(context) : null,
       ),
-      deviceOrientationsOnEnterFullScreen: const [
-        DeviceOrientation.portraitUp,
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ],
+      deviceOrientationsOnEnterFullScreen: isPortrait
+          ? const [
+              DeviceOrientation.portraitUp,
+              DeviceOrientation.portraitDown,
+            ]
+          : const [
+              DeviceOrientation.landscapeLeft,
+              DeviceOrientation.landscapeRight,
+            ],
       deviceOrientationsAfterFullScreen: const [
         DeviceOrientation.portraitUp,
         DeviceOrientation.portraitDown,
@@ -3134,11 +3293,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     _prepareForControllerSwitch();
     _disposeControllers();
 
+    // Intercept PimpBunny quality switch to ensure reliable same-host relay stream
+    String effectiveQualityUrl = url;
+    if (_isPimpbunnyLink && !effectiveQualityUrl.contains('/api/pb-stream')) {
+      effectiveQualityUrl = BackendExtractorService.buildPimpBunnyRelayUrl(_currentLink.originalUrl, quality: label);
+    }
+
     try {
-      final isHlsStream = url.toLowerCase().contains('.m3u8') ||
-          url.toLowerCase().contains('hls') ||
-          url.toLowerCase().contains('mpegurl');
-      final controller = _createVideoController(url, forceHls: isHlsStream);
+      final isHlsStream = effectiveQualityUrl.toLowerCase().contains('.m3u8') ||
+          effectiveQualityUrl.toLowerCase().contains('hls') ||
+          effectiveQualityUrl.toLowerCase().contains('mpegurl');
+      final controller = _createVideoController(effectiveQualityUrl, forceHls: isHlsStream);
 
       controller.addListener(_onVideoUpdate);
       await controller.initialize();
@@ -3153,7 +3318,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (mounted) {
         setState(() {
           _isYouTube = false;
-          _activePlayingDirectUrl = url;
+          _activePlayingDirectUrl = effectiveQualityUrl;
           _videoPlayerController = controller;
           _chewieController = chewie;
           _isInitializing = false;
@@ -3219,13 +3384,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       return _pbRelayUrl;
     }
 
-    // Warm up the Go backend (Render free tier spins down after inactivity).
-    // A failed health check is not fatal — the extract call itself may still work.
-    try {
-      await BackendExtractorService.checkHealth().timeout(const Duration(seconds: 8));
-    } catch (_) {
-      debugPrint('PimpBunny relay backend health check failed, trying extract anyway...');
+    // Check PimpbunnyService cache
+    final cached = PimpbunnyService.instance.cachedRelayUrl(page);
+    if (!force && cached != null && cached.isNotEmpty) {
+      _pbRelayUrl = cached;
+      _pbRelayPageUrl = page;
+      return cached;
     }
+
+    // Warm up the Go backend non-blockingly in background
+    unawaited(BackendExtractorService.checkHealth().catchError((_) => false));
 
     int attempts = 0;
     while (attempts < 2) {
@@ -3234,11 +3402,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         final res = await BackendExtractorService.extractPimpBunnyRelay(
           page,
           forceRefresh: force || attempts > 1,
-        ).timeout(const Duration(seconds: 20));
+        ).timeout(const Duration(seconds: 15));
         final relay = res.relayUrl;
         if (res.success && relay != null && relay.isNotEmpty) {
           _pbRelayUrl = relay;
           _pbRelayPageUrl = page;
+          if (res.relayQualities != null && res.relayQualities!.isNotEmpty) {
+            _parsedQualities.clear();
+            _parsedQualities.addAll(res.relayQualities!);
+          }
           return relay;
         }
         debugPrint('PimpBunny relay unavailable (attempt $attempts): ${res.message}');
@@ -3246,10 +3418,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         debugPrint('PimpBunny relay resolve failed (attempt $attempts): $e');
       }
       if (attempts < 2) {
-        await Future.delayed(const Duration(seconds: 2));
+        await Future.delayed(const Duration(milliseconds: 800));
       }
     }
-    return null;
+
+    // Fallback: build relay URL directly so the player can always stream reliably
+    final directRelay = BackendExtractorService.buildPimpBunnyRelayUrl(page);
+    _pbRelayUrl = directRelay;
+    _pbRelayPageUrl = page;
+    return directRelay;
   }
 
   Future<bool> _tryPlay(String url, {Duration? startAtPosition, bool isCachedAttempt = false}) async {
@@ -3380,7 +3557,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           lowerEffectiveUrl.contains('xhamster') ||
           lowerEffectiveUrl.contains('xhwide');
       final bool isFastCdnStream = !isTubeProxiedStream &&
-          (lowerEffectiveUrl.contains('pvtcdn') ||
+          (lowerEffectiveUrl.contains('pb-stream') ||
+          lowerEffectiveUrl.contains('pvtcdn') ||
           lowerEffectiveUrl.contains('desi49') ||
           lowerEffectiveUrl.contains('luluvido') ||
           lowerEffectiveUrl.contains('tnmr.org') ||
@@ -3954,33 +4132,64 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
       };
 
+      // 1. Same-Host Relay Priority:
+      // Direct PimpBunny CDN URLs are IP-bound and fail with HTTP 403 on mobile
+      // players. The Go same-host relay (/api/pb-stream) streams with the matching
+      // server IP and succeeds 100% reliably. We prioritize the relay stream FIRST
+      // so video plays immediately without 403 timeout or delays!
       var candidateStream = _currentLink.extractedMp4Url;
-      if (_isValidDirectMediaUrl(candidateStream, originalUrl)) {
+      final String relayToTry = (candidateStream != null && candidateStream.contains('/api/pb-stream'))
+          ? candidateStream
+          : (_pbRelayUrl ??
+              PimpbunnyService.instance.cachedRelayUrl(originalUrl) ??
+              BackendExtractorService.buildPimpBunnyRelayUrl(originalUrl));
+
+      if (relayToTry.isNotEmpty) {
+        _pbRelayUrl = relayToTry;
+        _pbRelayPageUrl = originalUrl;
         if (!mounted) return;
         setState(() => _statusMessage = "Buffering PimpBunny HD stream...");
-        final ok = await _tryPlay(candidateStream!, startAtPosition: startPosition);
+        final ok = await _tryPlay(relayToTry, startAtPosition: startPosition);
+        if (ok) {
+          _healLinkWithWorkingUrl(relayToTry);
+          return;
+        }
+      }
+
+      // 2. Direct Media URL Fallback (only if candidateStream is present and not relay)
+      if (candidateStream != null &&
+          _isValidDirectMediaUrl(candidateStream, originalUrl) &&
+          candidateStream != relayToTry) {
+        if (!mounted) return;
+        setState(() => _statusMessage = "Buffering PimpBunny stream fallback...");
+        final ok = await _tryPlay(candidateStream, startAtPosition: startPosition);
         if (ok) return;
       }
 
-      // Fast extraction
+      // 3. Fresh extraction via Go Backend Extractor
       if (!mounted) return;
       setState(() {
         _isExtractingInBackground = true;
-        _statusMessage = "⚡ Extracting PimpBunny HD stream at light speed...";
+        _statusMessage = "⚡ Extracting PimpBunny HD stream...";
       });
 
       String? resolvedUrl;
-      String? relayFromExtraction;
       try {
-        final res = await UrlExtractorService.extractMediaUrl(originalUrl).timeout(const Duration(seconds: 20));
+        final res = await BackendExtractorService.extractPimpBunnyRelay(
+          originalUrl,
+          forceRefresh: true,
+        ).timeout(const Duration(seconds: 15));
         if (res.success) {
           if (res.relayUrl != null && res.relayUrl!.isNotEmpty) {
-            relayFromExtraction = res.relayUrl;
+            resolvedUrl = res.relayUrl;
             _pbRelayUrl = res.relayUrl;
             _pbRelayPageUrl = originalUrl;
-          }
-          if (res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty) {
+          } else if (res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty) {
             resolvedUrl = res.extractedMp4Url;
+          }
+          if (res.relayQualities != null && res.relayQualities!.isNotEmpty) {
+            _parsedQualities.clear();
+            _parsedQualities.addAll(res.relayQualities!);
           }
         }
       } catch (_) {}
@@ -3995,23 +4204,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         if (ok) return;
       }
 
-      // Same-host relay: PimpBunny only honours a `v-acctoken` minted by the IP
-      // that fetched the watch page, so when the device's token is rejected the
-      // Go server must extract AND stream. `_tryPlay` has the same fallback, but
-      // running it here means the first extraction already carries a usable URL.
-      final relay = (relayFromExtraction != null && relayFromExtraction.isNotEmpty)
-          ? relayFromExtraction
-          : _pbRelayUrl;
-      if (relay != null && relay.isNotEmpty) {
-        if (!mounted) return;
-        setState(() => _statusMessage = "⚡ Switching to secure relay stream...");
-        final ok = await _tryPlay(relay, startAtPosition: startPosition);
-        if (ok) {
-          _healLinkWithWorkingUrl(relay);
-          return;
-        }
-      }
-
       if (!mounted) return;
       setState(() {
         _isInitializing = false;
@@ -4023,8 +4215,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     // 1. HD Movies & HubStream Dedicated In-Player Fast-Path
     final isHdLink = _currentHdMediaItem != null ||
         _currentLink.id.startsWith("hd_") ||
+        _currentLink.id.contains("hdhub") ||
         _currentLink.userId == "system_hd_movies" ||
-        _currentLink.userName == "HD Hub Movies";
+        _currentLink.userName == "HD Hub Movies" ||
+        _currentLink.category.toLowerCase().contains("hdhub") ||
+        originalUrl.contains("hubdrive") ||
+        originalUrl.contains("hubcloud") ||
+        originalUrl.contains("hdhub4u") ||
+        originalUrl.contains("4khdhub") ||
+        originalUrl.contains("hubstream");
 
     if (isHdLink) {
       final candidate = _currentLink.extractedMp4Url;
@@ -4081,6 +4280,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     // 1b. VegaMovies Dedicated In-Player Fast-Path
     final isVegaLink = _currentLink.id.startsWith("vm_") ||
         _currentLink.category.toLowerCase().contains("vegamovie") ||
+        originalUrl.contains("vegamovies") ||
         originalUrl.contains("nexdrive") ||
         originalUrl.contains("fast-dl") ||
         originalUrl.contains("vegamoviess");
@@ -4118,6 +4318,79 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         }
       } catch (e) {
         debugPrint("Player VegaMovies resolve error: $e");
+        if (mounted) setState(() => _isExtractingInBackground = false);
+      }
+    }
+
+    // 1c. WowMovie Dedicated In-Player Fast-Path
+    final isWowMovieLink = _currentLink.id.contains("wowmovie") ||
+        _currentLink.category.toLowerCase().contains("wowmovie") ||
+        originalUrl.contains("wowmovie") ||
+        originalUrl.contains("ultrashow.club") ||
+        originalUrl.contains("nxsha.space") ||
+        originalUrl.contains("modiplay.xyz") ||
+        originalUrl.contains("rozgarlelo.modiplay.xyz") ||
+        originalUrl.contains("vidout.pages.dev") ||
+        originalUrl.contains("fmov.my") ||
+        originalUrl.contains("bingr.one") ||
+        originalUrl.contains("vidbolt.xyz") ||
+        originalUrl.contains("vidrift.net");
+
+    if (isWowMovieLink) {
+      final candidate = _currentLink.extractedMp4Url;
+      if (candidate != null && candidate.isNotEmpty && isDirectMediaUrl(candidate)) {
+        if (!mounted) return;
+        setState(() => _statusMessage = "Connecting to WowMovie High-Speed Stream...");
+        final ok = await _tryPlay(candidate, startAtPosition: startPosition);
+        if (ok) return;
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _isExtractingInBackground = true;
+        _statusMessage = "Resolving WowMovie Ultra Stream...";
+      });
+
+      try {
+        final tmdbMatch = RegExp(r'(?:[?&](?:tmdb_id|id|tmdb)=|/(?:movie|tv|embed/movie|embed/tv)/|wowmovie_)(\d+)').firstMatch('${_currentLink.id} $originalUrl');
+        if (tmdbMatch != null) {
+          final tmdbId = int.tryParse(tmdbMatch.group(1)!);
+          if (tmdbId != null && tmdbId > 0) {
+            bool isTv = originalUrl.contains('/tv/') || _currentLink.category.toLowerCase().contains('series');
+            int season = 1;
+            int episode = 1;
+            final sMatch = RegExp(r'(?:[?&](?:season|s)=|/tv/\d+/)([0-9]+)').firstMatch('${_currentLink.id} $originalUrl');
+            if (sMatch != null) season = int.tryParse(sMatch.group(1)!) ?? 1;
+            final epMatch = RegExp(r'(?:[?&](?:episode|ep|e)=|/tv/\d+/\d+/)([0-9]+)').firstMatch('${_currentLink.id} $originalUrl');
+            if (epMatch != null) episode = int.tryParse(epMatch.group(1)!) ?? 1;
+
+            final item = WowMovieItem(
+              id: tmdbId,
+              title: _currentLink.title,
+              mediaType: isTv ? 'tv' : 'movie',
+              posterPath: _currentLink.thumbnailUrl,
+            );
+
+            final streamRes = await WowMovieService.instance.resolveStream(
+              item: item,
+              season: season,
+              episode: episode,
+            );
+
+            if (!mounted) return;
+            setState(() => _isExtractingInBackground = false);
+
+            if (streamRes.success && (streamRes.extractedMp4Url?.isNotEmpty ?? false)) {
+              final streamUrl = streamRes.extractedMp4Url!;
+              _healLinkWithWorkingUrl(streamUrl);
+              _activeStreamHeaders = streamRes.headers ?? {};
+              final ok = await _tryPlay(streamUrl, startAtPosition: startPosition);
+              if (ok) return;
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint("Player WowMovie resolve error: $e");
         if (mounted) setState(() => _isExtractingInBackground = false);
       }
     }
@@ -4463,18 +4736,30 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             tmdbId: tmdbId,
             season: s,
             episode: ep,
+            expectedTitle: _frameXtvExpectedTitle,
           );
           if (!mounted) return;
 
           if (res.isDirectMedia && res.url.isNotEmpty) {
-            _healLinkWithWorkingUrl(res.url);
+            String streamToPlay = res.url;
+            if (res.audioTracks != null && res.audioTracks!.isNotEmpty) {
+              final hindiTrack = res.audioTracks!.where((t) => t.isHindi).firstOrNull;
+              if (hindiTrack != null && hindiTrack.url.isNotEmpty) {
+                streamToPlay = hindiTrack.url;
+              }
+            }
+            _healLinkWithWorkingUrl(streamToPlay);
+            final resolvedServer = FrameXTVStreamExtractor.servers.firstWhere(
+              (srv) => srv.id == res.serverId,
+              orElse: () => targetServer,
+            );
             setState(() {
               _isExtractingInBackground = false;
-              _frameXtvActiveServer = res.serverName;
-              _frameXtvActiveServerNotifier.value = res.serverName;
+              _frameXtvActiveServer = resolvedServer.name;
+              _frameXtvActiveServerNotifier.value = resolvedServer.name;
             });
             _parsedQualities.clear();
-            _parsedQualities["Auto (Adaptive)"] = res.url;
+            _parsedQualities["Auto (Adaptive)"] = streamToPlay;
             if (res.qualities != null && res.qualities!.isNotEmpty) {
               for (final entry in res.qualities!.entries) {
                 if (!entry.key.toLowerCase().contains('auto') &&
@@ -4488,8 +4773,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 }
               }
             }
-            if (res.url.toLowerCase().contains('.m3u8')) {
-              _discoverQualitiesInBackground(res.url);
+            if (streamToPlay.toLowerCase().contains('.m3u8')) {
+              _discoverQualitiesInBackground(streamToPlay);
             }
             if (res.audioTracks != null && res.audioTracks!.isNotEmpty) {
               _parsedAudioTracks.clear();
@@ -4502,6 +4787,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   isDefault: at.isDefault,
                 ));
               }
+              _parsedAudioTracks.sort((a, b) {
+                final aHindi = a.language.toLowerCase().contains('hin') ||
+                    a.displayName.toLowerCase().contains('hindi');
+                final bHindi = b.language.toLowerCase().contains('hin') ||
+                    b.displayName.toLowerCase().contains('hindi');
+                if (aHindi && !bHindi) return -1;
+                if (!aHindi && bHindi) return 1;
+                return 0;
+              });
               final defaultTrack = _parsedAudioTracks.firstWhere(
                 (t) => t.isDefault,
                 orElse: () => _parsedAudioTracks.first,
@@ -4515,8 +4809,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             if (res.headers != null && res.headers!.isNotEmpty) {
               _activeStreamHeaders = res.headers;
             }
-            final ok2 = await _tryPlay(res.url, startAtPosition: startPosition);
+            final ok2 = await _tryPlay(streamToPlay, startAtPosition: startPosition);
             if (ok2) return;
+            if (streamToPlay != res.url) {
+              final okOriginal = await _tryPlay(res.url, startAtPosition: startPosition);
+              if (okOriginal) return;
+            }
 
             // Secondary fallback: Test alternate parsed resolutions/sources from FrameXTV result
             if (res.qualities != null && res.qualities!.isNotEmpty) {
@@ -6177,11 +6475,19 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         isTv: isTv,
         season: s,
         episode: ep,
+        expectedTitle: _frameXtvExpectedTitle,
       );
 
       if (res != null && res.isDirectMedia && res.url.isNotEmpty) {
+        String streamToPlay = res.url;
+        if (res.audioTracks != null && res.audioTracks!.isNotEmpty) {
+          final hindiTrack = res.audioTracks!.where((t) => t.isHindi).firstOrNull;
+          if (hindiTrack != null && hindiTrack.url.isNotEmpty) {
+            streamToPlay = hindiTrack.url;
+          }
+        }
         _parsedQualities.clear();
-        _parsedQualities["Auto (Adaptive)"] = res.url;
+        _parsedQualities["Auto (Adaptive)"] = streamToPlay;
         if (res.qualities != null && res.qualities!.isNotEmpty) {
           for (final entry in res.qualities!.entries) {
             final k = entry.key.toLowerCase();
@@ -6196,8 +6502,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             }
           }
         }
-        if (res.url.toLowerCase().contains('.m3u8')) {
-          _discoverQualitiesInBackground(res.url);
+        if (streamToPlay.toLowerCase().contains('.m3u8')) {
+          _discoverQualitiesInBackground(streamToPlay);
         }
         if (res.audioTracks != null && res.audioTracks!.isNotEmpty) {
           _parsedAudioTracks.clear();
@@ -6210,6 +6516,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               isDefault: at.isDefault,
             ));
           }
+          _parsedAudioTracks.sort((a, b) {
+            final aHindi = a.language.toLowerCase().contains('hin') ||
+                a.displayName.toLowerCase().contains('hindi');
+            final bHindi = b.language.toLowerCase().contains('hin') ||
+                b.displayName.toLowerCase().contains('hindi');
+            if (aHindi && !bHindi) return -1;
+            if (!aHindi && bHindi) return 1;
+            return 0;
+          });
           final defaultTrack = _parsedAudioTracks.firstWhere(
             (t) => t.isDefault,
             orElse: () => _parsedAudioTracks.first,
@@ -6221,16 +6536,22 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           _parsedSubtitles.addAll(res.subtitles!);
         }
 
+        final actualServer = FrameXTVStreamExtractor.servers.firstWhere(
+          (srv) => srv.id == res.serverId,
+          orElse: () => server,
+        );
+        final usedFallback = actualServer.id != server.id;
+
         setState(() {
-          _frameXtvActiveServer = server.name;
-          _frameXtvActiveServerNotifier.value = server.name;
+          _frameXtvActiveServer = actualServer.name;
+          _frameXtvActiveServerNotifier.value = actualServer.name;
         });
 
-        final ok = await _tryPlay(res.url, startAtPosition: currentPos);
+        final ok = await _tryPlay(streamToPlay, startAtPosition: currentPos);
         if (ok) {
-          _showInPlayerToast("âš¡ Connected to ${server.name}!");
+          _showInPlayerToast(usedFallback ? "${server.name} served a different title. Playing the verified ${actualServer.name} stream." : "Connected to ${server.name}!");
         } else {
-          _showInPlayerToast("Stream from ${server.name} could not buffer, retrying...");
+          _showInPlayerToast("Stream from ${actualServer.name} could not buffer, retrying...");
         }
       } else {
         _showInPlayerToast("${server.name} has no available stream for this title. Try another server.");
@@ -8180,20 +8501,31 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
     }
 
-    // Auto-apply Default Audio Language setting if matching track exists
+    // Auto-apply Default Audio Language setting if matching track exists (FrameXTV prioritizes Hindi)
     if (mounted && _parsedAudioTracks.isNotEmpty) {
-      await PlaybackSettingsService.loadSettings();
-      final prefLang = PlaybackSettingsService.defaultAudioLanguage.toLowerCase();
-      if (prefLang != "default / auto") {
-        for (final track in _parsedAudioTracks) {
-          if (track.displayName.toLowerCase().contains(prefLang) ||
-              track.language.toLowerCase() == prefLang ||
-              (prefLang.contains("hindi") && (track.displayName.toLowerCase().contains("hindi") || track.language == "hi" || track.language == "hin")) ||
-              (prefLang.contains("telugu") && (track.displayName.toLowerCase().contains("telugu") || track.language == "te" || track.language == "tel")) ||
-              (prefLang.contains("tamil") && (track.displayName.toLowerCase().contains("tamil") || track.language == "ta" || track.language == "tam")) ||
-              (prefLang.contains("english") && (track.displayName.toLowerCase().contains("english") || track.language == "en" || track.language == "eng"))) {
-            _changeAudioTrack(track);
-            break;
+      if (_isFrameXTVMedia) {
+        final hindiTrack = _parsedAudioTracks.where((t) {
+          final d = t.displayName.toLowerCase();
+          final l = t.language.toLowerCase();
+          return d.contains("hindi") || l.contains("hin") || l == "hi";
+        }).firstOrNull;
+        if (hindiTrack != null && _selectedAudioTrack != hindiTrack.displayName) {
+          _changeAudioTrack(hindiTrack);
+        }
+      } else {
+        await PlaybackSettingsService.loadSettings();
+        final prefLang = PlaybackSettingsService.defaultAudioLanguage.toLowerCase();
+        if (prefLang != "default / auto") {
+          for (final track in _parsedAudioTracks) {
+            if (track.displayName.toLowerCase().contains(prefLang) ||
+                track.language.toLowerCase() == prefLang ||
+                (prefLang.contains("hindi") && (track.displayName.toLowerCase().contains("hindi") || track.language == "hi" || track.language == "hin")) ||
+                (prefLang.contains("telugu") && (track.displayName.toLowerCase().contains("telugu") || track.language == "te" || track.language == "tel")) ||
+                (prefLang.contains("tamil") && (track.displayName.toLowerCase().contains("tamil") || track.language == "ta" || track.language == "tam")) ||
+                (prefLang.contains("english") && (track.displayName.toLowerCase().contains("english") || track.language == "en" || track.language == "eng"))) {
+              _changeAudioTrack(track);
+              break;
+            }
           }
         }
       }
@@ -8274,19 +8606,30 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         if (mounted && _parsedAudioTracks.isNotEmpty) {
           setState(() {});
 
-          // Auto-apply Default Audio Language setting if matching track exists
-          await PlaybackSettingsService.loadSettings();
-          final prefLang = PlaybackSettingsService.defaultAudioLanguage.toLowerCase();
-          if (prefLang != "default / auto") {
-            for (final track in _parsedAudioTracks) {
-              if (track.displayName.toLowerCase().contains(prefLang) ||
-                  track.language.toLowerCase() == prefLang ||
-                  (prefLang.contains("hindi") && (track.displayName == "Hindi" || track.language == "hi")) ||
-                  (prefLang.contains("telugu") && (track.displayName == "Telugu" || track.language == "te")) ||
-                  (prefLang.contains("tamil") && (track.displayName == "Tamil" || track.language == "ta")) ||
-                  (prefLang.contains("english") && (track.displayName == "English" || track.language == "en"))) {
-                _changeAudioTrack(track);
-                break;
+          if (_isFrameXTVMedia) {
+            final hindiTrack = _parsedAudioTracks.where((t) {
+              final d = t.displayName.toLowerCase();
+              final l = t.language.toLowerCase();
+              return d.contains("hindi") || l.contains("hin") || l == "hi";
+            }).firstOrNull;
+            if (hindiTrack != null && _selectedAudioTrack != hindiTrack.displayName) {
+              _changeAudioTrack(hindiTrack);
+            }
+          } else {
+            // Auto-apply Default Audio Language setting if matching track exists
+            await PlaybackSettingsService.loadSettings();
+            final prefLang = PlaybackSettingsService.defaultAudioLanguage.toLowerCase();
+            if (prefLang != "default / auto") {
+              for (final track in _parsedAudioTracks) {
+                if (track.displayName.toLowerCase().contains(prefLang) ||
+                    track.language.toLowerCase() == prefLang ||
+                    (prefLang.contains("hindi") && (track.displayName == "Hindi" || track.language == "hi" || track.language == "hin")) ||
+                    (prefLang.contains("telugu") && (track.displayName == "Telugu" || track.language == "te" || track.language == "tel")) ||
+                    (prefLang.contains("tamil") && (track.displayName == "Tamil" || track.language == "ta" || track.language == "tam")) ||
+                    (prefLang.contains("english") && (track.displayName == "English" || track.language == "en" || track.language == "eng"))) {
+                  _changeAudioTrack(track);
+                  break;
+                }
               }
             }
           }
@@ -10186,33 +10529,70 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 1. Video Title (YouTube bold headline)
+          // 1. Video Title (YouTube bold headline with inline dropdown toggle)
           GestureDetector(
-            onTap: () => _showFullTitleAndDescriptionModal(context),
+            onTap: () {
+              HapticFeedback.selectionClick();
+              setState(() {
+                _isDescriptionExpanded = !_isDescriptionExpanded;
+              });
+            },
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: Text(
-                    _formatDisplayTitle(_currentLink.title),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: AppColors.textPrimary,
-                      fontSize: 16.5,
-                      fontWeight: FontWeight.w700,
-                      height: 1.3,
-                      letterSpacing: -0.2,
+                  child: AnimatedCrossFade(
+                    duration: const Duration(milliseconds: 260),
+                    crossFadeState: _isDescriptionExpanded
+                        ? CrossFadeState.showSecond
+                        : CrossFadeState.showFirst,
+                    firstChild: Text(
+                      _formatDisplayTitle(_currentLink.title),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w700,
+                        height: 1.3,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                    secondChild: Text(
+                      _formatDisplayTitle(_currentLink.title),
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w700,
+                        height: 1.3,
+                        letterSpacing: -0.2,
+                      ),
                     ),
                   ),
                 ),
                 const SizedBox(width: 8),
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
-                  child: Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    color: AppColors.textSecondary,
-                    size: 22,
+                  child: AnimatedRotation(
+                    turns: _isDescriptionExpanded ? 0.5 : 0.0,
+                    duration: const Duration(milliseconds: 280),
+                    curve: Curves.easeOutCubic,
+                    child: Container(
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        color: _isDescriptionExpanded
+                            ? AppColors.primary.withValues(alpha: 0.15)
+                            : Colors.transparent,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        color: _isDescriptionExpanded
+                            ? AppColors.primary
+                            : AppColors.textSecondary,
+                        size: 22,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -10339,10 +10719,65 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   ),
                 ),
               ],
+              // Quick '...more' pill button to expand description downward
+              if (!_isDescriptionExpanded) ...[
+                const SizedBox(width: 8),
+                InkWell(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() => _isDescriptionExpanded = true);
+                  },
+                  borderRadius: BorderRadius.circular(5),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2.5),
+                    child: Text(
+                      '...more',
+                      style: TextStyle(
+                        color: AppColors.primary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ],
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 8),
+
+          // 2b. Smooth Inline Accordion Description (Expands Downwards directly below Title/Views like YouTube!)
+          AnimatedSize(
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: _isDescriptionExpanded
+                ? Padding(
+                    padding: const EdgeInsets.only(top: 4, bottom: 8),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: AppColors.cardBg,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: AppColors.primary.withValues(alpha: 0.45),
+                          width: 1,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.shadowColor,
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: _buildExpandedDescriptionContent(context, formattedDate),
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          const SizedBox(height: 6),
 
           // 3. Channel / Uploader Row (YouTube style) - Interactive Profile Navigation
           Container(
@@ -10580,96 +11015,217 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           ),
           const SizedBox(height: 12),
 
-          // 5. YouTube Style Description Preview Snippet (Tapping opens YouTube Description Bottom Sheet)
-          GestureDetector(
-            onTap: () => _showFullTitleAndDescriptionModal(context),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: AppColors.cardBg,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.glassBorder),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.shadowColor,
-                    blurRadius: 4,
-                    offset: const Offset(0, 1),
-                  ),
-                ],
+          const SizedBox(height: 6),
+
+          // 6. Recommended Videos Section (Only rendered on mobile here; on desktop it lives in right sidebar)
+          if (!ResponsiveUtil.isDesktop(context))
+            _buildRecommendedVideosSection(context, linkProvider),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildExpandedDescriptionContent(BuildContext context, String formattedDate) {
+    final uploadDate = (_currentLink.videoUploadDate != null && _currentLink.videoUploadDate!.isNotEmpty)
+        ? _currentLink.videoUploadDate!
+        : formattedDate;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Header with Views, Date, Category and "Show less"
+        Row(
+          children: [
+            Text(
+              "${_currentLink.views > 0 ? '${NumberFormat.compact().format(_currentLink.views)} views' : '0 views'}  •  $uploadDate",
+              style: TextStyle(
+                color: AppColors.textPrimary,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        "${_currentLink.views > 0 ? '${NumberFormat.compact().format(_currentLink.views)} views' : '0 views'}  \u2022  $formattedDate",
-                        style: TextStyle(
-                          color: AppColors.textPrimary,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppColors.primary.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            _currentLink.category.isNotEmpty ? _currentLink.category : "Public",
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: AppColors.primary,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  _currentLink.category.isNotEmpty ? _currentLink.category : "Public",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: AppColors.primary,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.bold,
                   ),
-                  const SizedBox(height: 6),
-                  RichText(
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    text: TextSpan(
+                ),
+              ),
+            ),
+            const Spacer(),
+            InkWell(
+              onTap: () {
+                HapticFeedback.selectionClick();
+                setState(() => _isDescriptionExpanded = false);
+              },
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      "Show less",
                       style: TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: 12.5,
-                        height: 1.35,
+                        color: AppColors.primary,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.bold,
                       ),
-                      children: [
-                        TextSpan(
-                          text: _currentLink.description.trim().isNotEmpty
-                              ? _currentLink.description.trim()
-                              : (_currentLink.title.isNotEmpty
-                                  ? _formatDisplayTitle(_currentLink.title)
-                                  : "Tap to view description and source link"),
-                        ),
-                        TextSpan(
-                          text: " ...more",
-                          style: TextStyle(
-                            color: AppColors.primary,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
                     ),
+                    const SizedBox(width: 2),
+                    Icon(
+                      Icons.keyboard_arrow_up_rounded,
+                      size: 16,
+                      color: AppColors.primary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 10),
+        Divider(color: AppColors.glassBorder, height: 1),
+        const SizedBox(height: 10),
+
+        // Full Description text
+        if (_currentLink.description.trim().isNotEmpty) ...[
+          SelectableText(
+            _currentLink.description.trim(),
+            style: TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: 12.5,
+              height: 1.45,
+            ),
+          ),
+          const SizedBox(height: 12),
+        ] else ...[
+          SelectableText(
+            _formatDisplayTitle(_currentLink.title),
+            style: TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: 12.5,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+
+        // Quick Stats / Info Row (Likes, Duration, Quality, Copy Link)
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            if (_currentLink.likes > 0)
+              _buildDescriptionPill(
+                icon: Icons.thumb_up_alt_rounded,
+                text: "${NumberFormat.compact().format(_currentLink.likes)} Likes",
+              ),
+            if (_currentLink.duration != null && _currentLink.duration!.isNotEmpty)
+              _buildDescriptionPill(
+                icon: Icons.timer_outlined,
+                text: _currentLink.duration!,
+              ),
+            if (_selectedQuality.isNotEmpty && _selectedQuality != "Auto (Adaptive)")
+              _buildDescriptionPill(
+                icon: Icons.high_quality_rounded,
+                text: _selectedQuality,
+              ),
+            if (_currentLink.originalUrl.isNotEmpty)
+              InkWell(
+                onTap: () {
+                  Clipboard.setData(ClipboardData(text: _currentLink.originalUrl));
+                  _showInPlayerToast("Link copied to clipboard 📋");
+                },
+                borderRadius: BorderRadius.circular(6),
+                child: _buildDescriptionPill(
+                  icon: Icons.copy_rounded,
+                  text: "Copy Link",
+                  color: AppColors.primary,
+                ),
+              ),
+          ],
+        ),
+
+        const SizedBox(height: 10),
+
+        // Bottom "Show less" Bar
+        Align(
+          alignment: Alignment.centerRight,
+          child: InkWell(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              setState(() => _isDescriptionExpanded = false);
+            },
+            borderRadius: BorderRadius.circular(8),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    "Show less",
+                    style: TextStyle(
+                      color: AppColors.primary,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    Icons.keyboard_arrow_up_rounded,
+                    size: 16,
+                    color: AppColors.primary,
                   ),
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 8),
+        ),
+      ],
+    );
+  }
 
-          // 6. Recommended Videos Section (Only rendered on mobile here; on desktop it lives in right sidebar)
-          if (!ResponsiveUtil.isDesktop(context))
-            _buildRecommendedVideosSection(context, linkProvider),
+  Widget _buildDescriptionPill({
+    required IconData icon,
+    required String text,
+    Color? color,
+  }) {
+    final effectiveColor = color ?? AppColors.textSecondary;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceLight,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: AppColors.glassBorder),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: effectiveColor),
+          const SizedBox(width: 4),
+          Text(
+            text,
+            style: TextStyle(
+              color: effectiveColor,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
         ],
       ),
     );
@@ -11430,119 +11986,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     );
   }
 
-  /// âš¡ Dynamic Island Frosted Glass Autoplay Next Pill Toggle
+  /// ⚡ Dynamic Island Frosted Glass Autoplay Next Pill Toggle
   Widget _buildAutoPlayNextCompactToggle() {
-    return ValueListenableBuilder<bool>(
-      valueListenable: PlaybackSettingsService.autoPlayNextNotifier,
-      builder: (context, isAutoPlay, _) {
-        return Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () {
-              HapticFeedback.selectionClick();
-              final newVal = !isAutoPlay;
-              PlaybackSettingsService.setAutoPlayNext(newVal);
-              _showInPlayerToast(newVal ? "Autoplay Next: ON âš¡" : "Autoplay Next: OFF");
-            },
-            borderRadius: BorderRadius.circular(20),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeOutCubic,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: isAutoPlay
-                    ? AppColors.primary.withValues(alpha: 0.14)
-                    : AppColors.cardBg,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: isAutoPlay
-                      ? AppColors.primary.withValues(alpha: 0.5)
-                      : AppColors.glassBorder,
-                  width: 1,
-                ),
-                boxShadow: isAutoPlay
-                    ? [
-                        BoxShadow(
-                          color: AppColors.primary.withValues(alpha: 0.22),
-                          blurRadius: 6,
-                          offset: const Offset(0, 1),
-                        ),
-                      ]
-                    : [
-                        BoxShadow(
-                          color: AppColors.shadowColor,
-                          blurRadius: 3,
-                          offset: const Offset(0, 1),
-                        ),
-                      ],
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    "Autoplay",
-                    style: TextStyle(
-                      color: isAutoPlay ? AppColors.primary : AppColors.textSecondary,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  // Dynamic Island Animated Switch Capsule
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
-                    width: 32,
-                    height: 18,
-                    padding: const EdgeInsets.all(1.8),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      color: isAutoPlay
-                          ? AppColors.primary
-                          : AppColors.textMuted.withValues(alpha: 0.25),
-                      border: Border.all(
-                        color: isAutoPlay
-                            ? AppColors.primary
-                            : AppColors.glassBorder,
-                        width: 0.5,
-                      ),
-                    ),
-                    child: AnimatedAlign(
-                      duration: const Duration(milliseconds: 220),
-                      curve: Curves.easeOutCubic,
-                      alignment: isAutoPlay ? Alignment.centerRight : Alignment.centerLeft,
-                      child: Container(
-                        width: 14.4,
-                        height: 14.4,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Colors.white,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.3),
-                              blurRadius: 2.5,
-                              offset: const Offset(0, 0.8),
-                            ),
-                          ],
-                        ),
-                        child: Center(
-                          child: Icon(
-                            isAutoPlay ? Icons.play_arrow_rounded : Icons.pause_rounded,
-                            size: 10.5,
-                            color: isAutoPlay ? AppColors.primary : const Color(0xFF616161),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
+    return const _AnimatedAutoPlayToggle();
   }
 
   /// ðŸ“‘ YouTube-style Collapsible Playlist / Queue Panel
@@ -13176,7 +13622,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             ),
             const Spacer(),
             _buildAutoPlayNextCompactToggle(),
-            _buildAutoPlayNextCompactToggle(),
           ],
         ),
         const SizedBox(height: 10),
@@ -13532,6 +13977,214 @@ class _SubtitleCue {
   });
 }
 
+/// ⚡ YouTube-style compact switch that dynamically slides "Autoplay on/off" out from the button on toggle and then collapses back into it
+class _AnimatedAutoPlayToggle extends StatefulWidget {
+  const _AnimatedAutoPlayToggle();
+
+  @override
+  State<_AnimatedAutoPlayToggle> createState() => _AnimatedAutoPlayToggleState();
+}
+
+class _AnimatedAutoPlayToggleState extends State<_AnimatedAutoPlayToggle>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _animController;
+  late final Animation<double> _expandAnimation;
+  late final Animation<double> _fadeAnimation;
+  late final Animation<Offset> _slideAnimation;
+  Timer? _hideTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _animController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+      reverseDuration: const Duration(milliseconds: 260),
+    );
+    _expandAnimation = CurvedAnimation(
+      parent: _animController,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInOutCubic,
+    );
+    _fadeAnimation = CurvedAnimation(
+      parent: _animController,
+      curve: const Interval(0.2, 1.0, curve: Curves.easeOut),
+      reverseCurve: const Interval(0.0, 0.5, curve: Curves.easeIn),
+    );
+    // Slides out directly from inside the switch button to the left, and retreats back into it
+    _slideAnimation = Tween<Offset>(
+      begin: const Offset(0.7, 0.0),
+      end: Offset.zero,
+    ).animate(CurvedAnimation(
+      parent: _animController,
+      curve: Curves.easeOutBack,
+      reverseCurve: Curves.easeInCubic,
+    ));
+  }
+
+  @override
+  void dispose() {
+    _hideTimer?.cancel();
+    _animController.dispose();
+    super.dispose();
+  }
+
+  void _triggerToggle(bool currentVal) {
+    HapticFeedback.selectionClick();
+    final newVal = !currentVal;
+    PlaybackSettingsService.setAutoPlayNext(newVal);
+
+    _hideTimer?.cancel();
+    _animController.forward(from: _animController.value > 0 ? 0.5 : 0.0);
+
+    _hideTimer = Timer(const Duration(milliseconds: 1800), () {
+      if (mounted) {
+        _animController.reverse();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: PlaybackSettingsService.autoPlayNextNotifier,
+      builder: (context, isAutoPlay, _) {
+        return Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => _triggerToggle(isAutoPlay),
+            borderRadius: BorderRadius.circular(16),
+            splashColor: AppColors.primary.withValues(alpha: 0.15),
+            highlightColor: Colors.transparent,
+            child: AnimatedBuilder(
+              animation: _animController,
+              builder: (context, _) {
+                final bool isExpanded = _animController.value > 0.01;
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isExpanded ? 5 : 0,
+                    vertical: isExpanded ? 3 : 0,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isExpanded
+                        ? (isAutoPlay
+                            ? AppColors.primary.withValues(alpha: 0.14)
+                            : AppColors.cardBg)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(20),
+                    border: isExpanded
+                        ? Border.all(
+                            color: isAutoPlay
+                                ? AppColors.primary.withValues(alpha: 0.55)
+                                : AppColors.glassBorder,
+                            width: 1,
+                          )
+                        : null,
+                    boxShadow: isExpanded
+                        ? [
+                            BoxShadow(
+                              color: isAutoPlay
+                                  ? AppColors.primary.withValues(alpha: 0.22)
+                                  : AppColors.shadowColor,
+                              blurRadius: 6,
+                              offset: const Offset(0, 1),
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      // Animated Text emerging from and returning to the switch button
+                      ClipRect(
+                        child: SizeTransition(
+                          sizeFactor: _expandAnimation,
+                          axis: Axis.horizontal,
+                          alignment: Alignment.centerRight,
+                          child: FadeTransition(
+                            opacity: _fadeAnimation,
+                            child: SlideTransition(
+                              position: _slideAnimation,
+                              child: Padding(
+                                padding: const EdgeInsets.only(left: 4, right: 6),
+                                child: Text(
+                                  isAutoPlay ? 'Autoplay on' : 'Autoplay off',
+                                  style: TextStyle(
+                                    color: isAutoPlay ? AppColors.primary : AppColors.textSecondary,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.2,
+                                  ),
+                                  maxLines: 1,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      // The On/Off Switch Capsule (knob slides left/right with play/pause)
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 240),
+                        curve: Curves.easeOutCubic,
+                        width: 34,
+                        height: 20,
+                        padding: const EdgeInsets.all(2.0),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          color: isAutoPlay
+                              ? AppColors.primary
+                              : AppColors.textMuted.withValues(alpha: 0.28),
+                          border: Border.all(
+                            color: isAutoPlay
+                                ? AppColors.primary
+                                : AppColors.glassBorder,
+                            width: 0.5,
+                          ),
+                        ),
+                        child: AnimatedAlign(
+                          duration: const Duration(milliseconds: 240),
+                          curve: Curves.easeOutCubic,
+                          alignment: isAutoPlay ? Alignment.centerRight : Alignment.centerLeft,
+                          child: Container(
+                            width: 15.2,
+                            height: 15.2,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.white,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.35),
+                                  blurRadius: 2.5,
+                                  offset: const Offset(0, 0.8),
+                                ),
+                              ],
+                            ),
+                            child: Center(
+                              child: Icon(
+                                isAutoPlay ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                                size: 11,
+                                color: isAutoPlay ? AppColors.primary : const Color(0xFF616161),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// YouTube-style custom Chewie controls with systematic spacing and Auto Next Play integration
 class AppChewieControls extends StatefulWidget {
   final bool hasPrevious;
@@ -13583,6 +14236,7 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
   bool _showRemainingTime = false;
   VideoPlayerController? _lastController;
   bool _isLocked = false;
+  Timer? _positionUpdateTimer;
 
   // Double tap seek ripple indicators
   int _seekFeedbackSeconds = 0;
@@ -13599,15 +14253,31 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
       _lastController = controller;
       _lastController?.addListener(_onControllerUpdate);
     }
+    _startPositionTimer();
     _startHideTimer();
   }
 
   @override
   void dispose() {
+    _positionUpdateTimer?.cancel();
     _hideTimer?.cancel();
     _seekFeedbackTimer?.cancel();
     _lastController?.removeListener(_onControllerUpdate);
     super.dispose();
+  }
+
+  void _startPositionTimer() {
+    _positionUpdateTimer?.cancel();
+    _positionUpdateTimer = Timer.periodic(const Duration(milliseconds: 300), (_) {
+      if (mounted && !_hideControls && !_isDragging) {
+        setState(() {});
+      }
+    });
+  }
+
+  void _stopPositionTimer() {
+    _positionUpdateTimer?.cancel();
+    _positionUpdateTimer = null;
   }
 
   void _onControllerUpdate() {
@@ -13626,6 +14296,7 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
           setState(() {
             _hideControls = true;
           });
+          _stopPositionTimer();
         }
       }
     });
@@ -13633,6 +14304,7 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
 
   void _hideControlsNow() {
     _hideTimer?.cancel();
+    _stopPositionTimer();
     if (!_hideControls) {
       setState(() {
         _hideControls = true;
@@ -13647,7 +14319,20 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
         _hideControls = false;
       });
     }
+    _startPositionTimer();
     _startHideTimer();
+  }
+
+  void _safeSeekTo(VideoPlayerController controller, Duration target, Duration totalDur) {
+    if (totalDur > Duration.zero && controller.value.duration <= Duration.zero) {
+      try {
+        controller.value = controller.value.copyWith(duration: totalDur);
+      } catch (_) {}
+    }
+    AppMediaKitVideoPlayer.seek(controller, target);
+    try {
+      controller.seekTo(target);
+    } catch (_) {}
   }
 
   void _triggerDoubleTapSeek(bool forward) {
@@ -13656,16 +14341,20 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
     final controller = chewie.videoPlayerController;
     if (!controller.value.isInitialized) return;
 
-    final curPos = controller.value.position;
+    final livePos = AppMediaKitVideoPlayer.getLivePosition(controller);
+    final curPos = (livePos != null && livePos > Duration.zero) ? livePos : controller.value.position;
+    final liveDur = AppMediaKitVideoPlayer.getLiveDuration(controller);
     final totalDur = controller.value.duration > Duration.zero
         ? controller.value.duration
-        : (widget.fallbackDuration ?? Duration.zero);
+        : ((liveDur != null && liveDur > Duration.zero)
+            ? liveDur
+            : (widget.fallbackDuration ?? Duration.zero));
     final delta = const Duration(seconds: 10);
     final target = forward
         ? (curPos + delta > totalDur ? totalDur : curPos + delta)
         : (curPos - delta < Duration.zero ? Duration.zero : curPos - delta);
 
-    controller.seekTo(target);
+    _safeSeekTo(controller, target, totalDur);
 
     setState(() {
       _isSeekingForward = forward;
@@ -13705,13 +14394,21 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
 
     // Systematic effective duration calculation
     final rawDuration = isInitialized ? value.duration : Duration.zero;
+    final liveDuration = AppMediaKitVideoPlayer.getLiveDuration(controller);
     final effectiveDuration = rawDuration > Duration.zero
         ? rawDuration
-        : (widget.fallbackDuration ?? Duration.zero);
+        : ((liveDuration != null && liveDuration > Duration.zero)
+            ? liveDuration
+            : (widget.fallbackDuration ?? Duration.zero));
     final duration = effectiveDuration;
 
+    final livePos = AppMediaKitVideoPlayer.getLivePosition(controller);
     final position = isInitialized
-        ? (_isDragging ? Duration(milliseconds: _dragPositionMs.toInt()) : value.position)
+        ? (_isDragging
+            ? Duration(milliseconds: _dragPositionMs.toInt())
+            : ((livePos != null && livePos > Duration.zero)
+                ? livePos
+                : value.position))
         : Duration.zero;
     final isEnded = isInitialized && duration > Duration.zero && position >= duration;
 
@@ -13982,9 +14679,9 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                                     child: InkWell(
                                       onTap: () {
                                         _startHideTimer();
-                                        final cur = controller.value.position;
+                                        final cur = position;
                                         final target = cur - const Duration(seconds: 10);
-                                        controller.seekTo(target < Duration.zero ? Duration.zero : target);
+                                        _safeSeekTo(controller, target < Duration.zero ? Duration.zero : target, duration);
                                       },
                                       borderRadius: BorderRadius.circular(28),
                                       child: ClipRRect(
@@ -14025,7 +14722,7 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                                       onTap: () {
                                         _startHideTimer();
                                         if (isEnded) {
-                                          controller.seekTo(Duration.zero);
+                                          _safeSeekTo(controller, Duration.zero, duration);
                                           controller.play();
                                         } else if (isPlaying) {
                                           controller.pause();
@@ -14080,12 +14777,10 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                                     child: InkWell(
                                       onTap: () {
                                         _startHideTimer();
-                                        final cur = controller.value.position;
-                                        final dur = controller.value.duration > Duration.zero
-                                            ? controller.value.duration
-                                            : (widget.fallbackDuration ?? Duration.zero);
+                                        final cur = position;
+                                        final dur = duration;
                                         final target = cur + const Duration(seconds: 10);
-                                        controller.seekTo(dur > Duration.zero && target > dur ? dur : target);
+                                        _safeSeekTo(controller, dur > Duration.zero && target > dur ? dur : target, dur);
                                       },
                                       borderRadius: BorderRadius.circular(28),
                                       child: ClipRRect(
@@ -14219,6 +14914,26 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                                 child: InkWell(
                                   onTap: () {
                                     _startHideTimer();
+                                    final ctrl = chewie.videoPlayerController;
+                                    final val = ctrl.value;
+                                    final bool isPortrait = (val.isInitialized && val.size.width > 0 && val.size.height > 0)
+                                        ? (val.size.height > val.size.width)
+                                        : (val.isInitialized && val.aspectRatio > 0
+                                            ? val.aspectRatio < 0.98
+                                            : false);
+                                    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+                                      if (isPortrait) {
+                                        SystemChrome.setPreferredOrientations([
+                                          DeviceOrientation.portraitUp,
+                                          DeviceOrientation.portraitDown,
+                                        ]);
+                                      } else {
+                                        SystemChrome.setPreferredOrientations([
+                                          DeviceOrientation.landscapeLeft,
+                                          DeviceOrientation.landscapeRight,
+                                        ]);
+                                      }
+                                    }
                                     chewie.toggleFullScreen();
                                   },
                                   borderRadius: BorderRadius.circular(16),
@@ -14311,7 +15026,7 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                                         setState(() {
                                           _isDragging = false;
                                         });
-                                        controller.seekTo(Duration(milliseconds: val.toInt()));
+                                        _safeSeekTo(controller, Duration(milliseconds: val.toInt()), duration);
                                         _startHideTimer();
                                       },
                                     ),

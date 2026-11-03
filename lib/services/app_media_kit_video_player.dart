@@ -27,6 +27,54 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
   final _streamControllers = HashMap<int, StreamController<VideoEvent>>();
   final _streamSubscriptions = HashMap<int, List<StreamSubscription>>();
   final _fallbackTimers = HashMap<int, Timer?>();
+  static final Map<int, Duration> _liveDurations = HashMap<int, Duration>();
+
+  /// Returns the live stream duration for a given texture/player id, if resolved.
+  static Duration? getLiveDuration([dynamic idOrController]) {
+    final player = getPlayer(idOrController);
+    if (player != null && player.state.duration > Duration.zero) {
+      return player.state.duration;
+    }
+    int? id;
+    if (idOrController is int) {
+      id = idOrController;
+    } else if (idOrController != null) {
+      try {
+        id = (idOrController as dynamic).playerId as int?;
+      } catch (_) {}
+    }
+    if (id != null && _liveDurations.containsKey(id)) {
+      final d = _liveDurations[id];
+      if (d != null && d > Duration.zero) return d;
+    }
+    return null;
+  }
+
+  /// Returns the live playback position for a given texture/player id.
+  static Duration? getLivePosition([dynamic idOrController]) {
+    final player = getPlayer(idOrController);
+    if (player != null) {
+      return player.state.position;
+    }
+    return null;
+  }
+
+  /// Directly seeks the underlying MPV player, bypassing any framework clamping.
+  static Future<void> seek(dynamic idOrController, Duration position) async {
+    final player = getPlayer(idOrController);
+    if (player == null) return;
+
+    try {
+      final dynamic plat = player.platform;
+      if (plat != null) {
+        await plat.setProperty('force-seekable', 'yes');
+        await plat.setProperty('hr-seek', 'default');
+        await plat.setProperty('hr-seek-framedrop', 'yes');
+      }
+    } catch (_) {}
+
+    return player.seek(position);
+  }
 
   /// Registers this class as the default instance of [VideoPlayerPlatform].
   static void registerWith() {
@@ -114,6 +162,7 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
   /// Clears one video.
   @override
   Future<void> dispose(int textureId) async {
+    _liveDurations.remove(textureId);
     await _players[textureId]?.dispose();
 
     await _streamControllers[textureId]?.close();
@@ -144,6 +193,7 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
       player,
       configuration: const VideoControllerConfiguration(
         enableHardwareAcceleration: true,
+        hwdec: 'auto-safe',
       ),
     );
     final streamController = StreamController<VideoEvent>();
@@ -184,9 +234,11 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
 
     final Map<String, String> httpHeaders = Map.from(dataSource.httpHeaders);
     final lowerResource = resource.toLowerCase();
-    if (lowerResource.contains('googleusercontent.com') ||
-        lowerResource.contains('video-downloads') ||
+    final bool isNonRangeStream = lowerResource.contains('googleusercontent.com') ||
+        lowerResource.contains('video-downloads');
+    if (isNonRangeStream ||
         lowerResource.contains('.r2.cloudflarestorage.com') ||
+        lowerResource.contains('pixeldrain') ||
         lowerResource.contains('x-amz-signature')) {
       httpHeaders.remove('Referer');
       httpHeaders.remove('Origin');
@@ -202,11 +254,17 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
         await plat.setProperty('hr-seek', 'default');
         await plat.setProperty('hr-seek-framedrop', 'yes');
         await plat.setProperty('cache', 'yes');
-        await plat.setProperty('cache-secs', '15');
-        await plat.setProperty('demuxer-max-bytes', '33554432');
-        await plat.setProperty('demuxer-max-back-bytes', '16777216');
-        await plat.setProperty('demuxer-readahead-secs', '5');
+        await plat.setProperty('cache-secs', '30');
+        await plat.setProperty('demuxer-max-bytes', '67108864');
+        await plat.setProperty('demuxer-max-back-bytes', '33554432');
+        await plat.setProperty('demuxer-readahead-secs', '15');
         await plat.setProperty('network-timeout', '30');
+        // 🛡️ Downmix 5.1/7.1 surround audio to stereo to prevent OpenSL ES crash on Vivo/Xiaomi/Samsung devices
+        await plat.setProperty('audio-channels', 'stereo');
+        // ⚡ Prioritize Hindi audio tracks if available in multi-audio containers/manifests
+        await plat.setProperty('alang', 'hin,hi,hindi,eng,en');
+        // 🛡️ Safe hardware decoding with automatic fallback for 10-bit HEVC (x265)
+        await plat.setProperty('hwdec', 'auto-safe');
       }
     } catch (_) {}
 
@@ -311,19 +369,9 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
     try {
       final dynamic plat = player.platform;
       if (plat != null) {
-        // Ensure stream is force-seekable and framedrop is permitted for instantaneous jumping
         await plat.setProperty('force-seekable', 'yes');
         await plat.setProperty('hr-seek', 'default');
         await plat.setProperty('hr-seek-framedrop', 'yes');
-
-        // ⚡ Fast keyframe seek allows jumping directly to the middle or skipping large amounts instantaneously
-        final seconds = (position.inMilliseconds / 1000).toStringAsFixed(4);
-        await plat.command([
-          'seek',
-          seconds,
-          'absolute+keyframes',
-        ]);
-        return;
       }
     } catch (_) {}
 
@@ -339,7 +387,14 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
   /// Gets the video position as [Duration] from the start.
   @override
   Future<Duration> getPosition(int textureId) async {
-    return _players[textureId]?.platform?.state.position ?? Duration.zero;
+    final player = _players[textureId];
+    if (player != null) {
+      if (player.state.position > Duration.zero) {
+        return player.state.position;
+      }
+      return player.platform?.state.position ?? Duration.zero;
+    }
+    return Duration.zero;
   }
 
   /// Returns a widget displaying the video with a given textureId.
@@ -388,14 +443,24 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
       int? height;
       Duration? duration;
       Timer? fallbackTimer;
+      bool hasError = false;
 
       void notify({bool force = false}) {
         if (!completer.isCompleted) {
+          if (hasError) {
+            fallbackTimer?.cancel();
+            fallbackTimer = null;
+            _fallbackTimers.remove(textureId);
+            completer.complete();
+            return;
+          }
           final effectiveDuration = duration ?? (player.state.duration > Duration.zero ? player.state.duration : Duration.zero);
           final hasDimensions = (width != null && height != null && (width! > 0 || height! > 0));
           final hasDuration = effectiveDuration > Duration.zero;
 
-          if ((hasDimensions && hasDuration) || force || (hasDimensions && effectiveDuration >= Duration.zero)) {
+          // Only complete initialization when BOTH dimensions and duration are resolved,
+          // OR when the fallback timer forces completion (for live streams / unprobed streams).
+          if ((hasDimensions && hasDuration) || force) {
             fallbackTimer?.cancel();
             fallbackTimer = null;
             _fallbackTimers.remove(textureId);
@@ -417,8 +482,8 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
         }
       }
 
-      // Fast-start grace timer: if probe takes > 800ms, force initialization so video starts playing immediately!
-      fallbackTimer = Timer(const Duration(milliseconds: 800), () {
+      // Fast-start grace timer: if probe takes > 2500ms, force initialization so live streams start playing immediately!
+      fallbackTimer = Timer(const Duration(milliseconds: 2500), () {
         if (!completer.isCompleted) {
           notify(force: true);
         }
@@ -430,7 +495,10 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
           (event) {
             if (event > Duration.zero) {
               duration = event;
-              notify();
+              _liveDurations[textureId] = event;
+              if (!completer.isCompleted) {
+                notify();
+              }
             }
           },
         ),
@@ -441,17 +509,7 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
             width = event.dw;
             height = event.dh;
             if ((width ?? 0) > 0 && (height ?? 0) > 0) {
-              if (completer.isCompleted) {
-                if (!streamController.isClosed) {
-                  streamController.add(
-                    VideoEvent(
-                      eventType: VideoEventType.initialized,
-                      size: Size((width ?? 0) * 1.0, (height ?? 0) * 1.0),
-                      duration: duration ?? player.state.duration,
-                    ),
-                  );
-                }
-              } else {
+              if (!completer.isCompleted) {
                 notify();
               }
             }
@@ -537,12 +595,20 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
       );
       streamSubscriptions.add(
         player.stream.error.listen(
-          (event) async {
-            await completer.future;
+          (event) {
+            hasError = true;
+            fallbackTimer?.cancel();
+            fallbackTimer = null;
+            _fallbackTimers.remove(textureId);
+
+            if (!completer.isCompleted) {
+              completer.complete();
+            }
+
             if (!streamController.isClosed) {
               streamController.addError(
                 PlatformException(
-                  code: '',
+                  code: 'MEDIA_KIT_ERROR',
                   message: event,
                 ),
               );

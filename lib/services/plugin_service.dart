@@ -24,7 +24,10 @@ import 'framextv_service.dart';
 import 'pornhub_service.dart';
 import 'xhamster_service.dart';
 import 'pimpbunny_service.dart';
+import 'desi49_service.dart';
 import '../models/framextv_model.dart';
+import 'wowmovie_service.dart';
+import '../models/wowmovie_model.dart';
 
 /// Central Core Service for Dynamic Community Plugins & Extensible Git Repositories
 class PluginService {
@@ -130,6 +133,13 @@ class PluginService {
         coreNeedsSave = true;
       }
 
+      final wowCleaned = prefs.getBool('wowmovie_uninstalled_default_v1') ?? false;
+      if (!wowCleaned) {
+        _installedPlugins.removeWhere((p) => p.id == 'in.stream.wowmovie' || p.isWowMovie);
+        await prefs.setBool('wowmovie_uninstalled_default_v1', true);
+        coreNeedsSave = true;
+      }
+
       // Ensure AuntyMaza is purged and Desi49 is not installed by default
       if (_installedPlugins.any((p) => p.id.toLowerCase().contains('auntymaza') || p.name.toLowerCase().contains('auntymaza'))) {
         _installedPlugins.removeWhere((p) => p.id.toLowerCase().contains('auntymaza') || p.name.toLowerCase().contains('auntymaza'));
@@ -148,9 +158,9 @@ class PluginService {
 
       // 4. Load local admin cached flags
       final savedVerified = prefs.getStringList(_adminVerifiedKey);
-      _verifiedPluginIds.addAll(savedVerified ?? ['in.stream.hdhub4u', 'in.stream.livetv.india', 'in.stream.framextv', 'com.community.dailymotion', 'org.community.archiveorg']);
+      _verifiedPluginIds.addAll(savedVerified ?? ['in.stream.hdhub4u', 'in.stream.livetv.india', 'in.stream.framextv', 'in.stream.wowmovie', 'com.community.dailymotion', 'org.community.archiveorg']);
       final savedFeatured = prefs.getStringList(_adminFeaturedKey);
-      _featuredPluginIds.addAll(savedFeatured ?? ['in.stream.hdhub4u', 'in.stream.framextv', 'in.stream.livetv.india']);
+      _featuredPluginIds.addAll(savedFeatured ?? ['in.stream.hdhub4u', 'in.stream.framextv', 'in.stream.wowmovie', 'in.stream.livetv.india']);
       final savedBlacklisted = prefs.getStringList(_adminBlacklistedKey);
       if (savedBlacklisted != null) _blacklistedPluginIds.addAll(savedBlacklisted);
 
@@ -164,6 +174,29 @@ class PluginService {
     }
   }
 
+  static const PluginModel livetvOfficialPlugin = PluginModel(
+    id: 'in.stream.livetv.india',
+    name: 'Live TV India (IPTV)',
+    version: '1.0.1',
+    description: 'Watch 100+ Live Indian TV channels including News, Entertainment, Music & Sports.',
+    author: 'IPTV Org / Community',
+    type: PluginType.iptv,
+    iconUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/assets/iptv.png',
+    downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/livetv_india_provider.json',
+    sourceUrl: 'https://github.com/NeoEveyka/HeyEV-Plugins',
+    supportedDomains: ['iptv-org.github.io'],
+    isEnabled: true,
+    isInstalled: true,
+    config: {
+      'playlistUrls': [
+        'https://iptv-org.github.io/iptv/countries/in.m3u',
+        'https://raw.githubusercontent.com/iptv-org/iptv/master/streams/in.m3u',
+        'https://iptv-org.github.io/iptv/languages/hin.m3u',
+        'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/livetv_channels.m3u',
+      ],
+    },
+  );
+
   static const PluginModel hdhub4uOfficialPlugin = PluginModel(
     id: 'in.stream.hdhub4u',
     name: 'HDHub4u Movies & Series',
@@ -174,7 +207,7 @@ class PluginService {
     iconUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/assets/hdhub.png',
     downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/hdhub4u_provider.json',
     sourceUrl: 'https://github.com/NeoEveyka/HeyEV-Plugins',
-    supportedDomains: ['hdhub4u.tv', 'hdhub4u.bi', 'hdhub4u.ms', 'hdhub4u.mom', 'hubcloud.club'],
+    supportedDomains: ['hdhub4u.cl', 'hdhub4u.eco', 'hdhub4u.tv', 'hdhub4u.bi', 'hdhub4u.ms', 'hdhub4u.mom', 'hubcloud.club'],
     isEnabled: true,
     isInstalled: true,
     isVerified: true,
@@ -207,28 +240,7 @@ class PluginService {
         isInstalled: true,
         isEnabled: true,
       ),
-      const PluginModel(
-        id: 'in.stream.livetv.india',
-        name: 'Live TV India (IPTV)',
-        version: '1.0.1',
-        description: 'Watch 100+ Live Indian TV channels including News, Entertainment, Music & Sports.',
-        author: 'IPTV Org / Community',
-        type: PluginType.iptv,
-        iconUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/assets/iptv.png',
-        downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/livetv_india_provider.json',
-        sourceUrl: 'https://github.com/NeoEveyka/HeyEV-Plugins',
-        supportedDomains: ['iptv-org.github.io'],
-        isEnabled: true,
-        isInstalled: true,
-        config: {
-          'playlistUrls': [
-            'https://iptv-org.github.io/iptv/countries/in.m3u',
-            'https://raw.githubusercontent.com/iptv-org/iptv/master/streams/in.m3u',
-            'https://iptv-org.github.io/iptv/languages/hin.m3u',
-            'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/livetv_channels.m3u',
-          ],
-        },
-      ),
+      livetvOfficialPlugin.copyWith(isInstalled: true, isEnabled: true),
       const PluginModel(
         id: 'com.community.dailymotion',
         name: 'Dailymotion Extractor',
@@ -273,6 +285,7 @@ class PluginService {
         isInstalled: true,
         isEnabled: true,
       ),
+
     ]);
   }
 
@@ -393,6 +406,49 @@ class PluginService {
         'Anime',
         'Cartoons',
         'Sports',
+      ],
+    },
+  );
+
+  static const PluginModel wowmovieOfficialPlugin = PluginModel(
+    id: 'in.stream.wowmovie',
+    name: 'WowMovie Cinema & Series',
+    version: '1.0.0',
+    description: 'High-speed streaming for latest Bollywood, Indian Web Series, South Indian & Hollywood movies.',
+    author: 'WowMovie Team',
+    type: PluginType.moviesScraper,
+    iconUrl: 'https://www.wowmovie.in/favicon.ico',
+    downloadUrl: 'https://raw.githubusercontent.com/NeoEveyka/HeyEV-Plugins/main/plugins/wowmovie_provider.json',
+    sourceUrl: 'https://www.wowmovie.in',
+    supportedDomains: [
+      'wowmovie.in',
+      'www.wowmovie.in',
+      'wowmovie.online',
+      'www.wowmovie.online',
+      'ultrashow.club',
+      'nxsha.space',
+      'rozgarlelo.modiplay.xyz',
+      'vidout.pages.dev',
+      'fmov.my',
+      'bingr.one',
+      'vidbolt.xyz',
+      'vidrift.net',
+    ],
+    isEnabled: true,
+    isInstalled: true,
+    isVerified: true,
+    isFeatured: true,
+    config: {
+      'categories': [
+        'All',
+        'Top 10',
+        'Indian Movies',
+        'Indian Web Series',
+        'Bollywood',
+        'South Indian',
+        'Hollywood',
+        'Anime',
+        'Top Rated',
       ],
     },
   );
@@ -935,6 +991,17 @@ class PluginService {
       final isInst = installedIndex != -1;
       final installed = isInst ? _installedPlugins[installedIndex] : null;
       map['in.stream.framextv'] = framextvOfficialPlugin.copyWith(
+        isInstalled: isInst,
+        isEnabled: installed?.isEnabled ?? true,
+      );
+    }
+
+    // Ensure official WowMovie plugin is always present in catalog/store
+    if (!map.containsKey('in.stream.wowmovie')) {
+      final installedIndex = _installedPlugins.indexWhere((ip) => ip.id == 'in.stream.wowmovie' || ip.isWowMovie);
+      final isInst = installedIndex != -1;
+      final installed = isInst ? _installedPlugins[installedIndex] : null;
+      map['in.stream.wowmovie'] = wowmovieOfficialPlugin.copyWith(
         isInstalled: isInst,
         isEnabled: installed?.isEnabled ?? true,
       );
@@ -1507,6 +1574,49 @@ class PluginService {
       return items;
     }
 
+    // 1d. WowMovie HD Cinema Scraper Engine
+    if (plugin.isWowMovie || plugin.id == 'in.stream.wowmovie') {
+      try {
+        List<WowMovieItem> wmItems = [];
+        final cat = category.toLowerCase();
+        if (cat == 'top 10' || cat == 'top10') {
+          wmItems = await WowMovieService.instance.fetchTop10(page: page);
+        } else if (cat == 'indian movies' || cat == 'bollywood') {
+          wmItems = await WowMovieService.instance.fetchIndianMovies(page: page);
+        } else if (cat == 'indian web series' || cat == 'series' || cat == 'web series') {
+          wmItems = await WowMovieService.instance.fetchIndianWebseries(page: page);
+        } else if (cat == 'south indian' || cat == 'south') {
+          wmItems = await WowMovieService.instance.fetchSouthIndian(page: page);
+        } else if (cat == 'hollywood') {
+          wmItems = await WowMovieService.instance.fetchHollywood(page: page);
+        } else if (cat == 'anime') {
+          wmItems = await WowMovieService.instance.fetchAnime(page: page);
+        } else if (cat == 'top rated') {
+          wmItems = await WowMovieService.instance.fetchTopRated(page: page);
+        } else {
+          wmItems = await WowMovieService.instance.fetchTrending(page: page);
+        }
+        for (final m in wmItems) {
+          final server = WowMovieService.defaultServer;
+          final embedUrl = server.getEmbedUrl(m.id, isTv: m.isTv);
+          items.add(PluginMediaItem(
+            id: 'wowmovie_${m.id}',
+            pluginId: plugin.id,
+            title: m.title,
+            originalUrl: embedUrl,
+            streamUrl: embedUrl,
+            thumbnailUrl: m.posterUrl.isNotEmpty ? m.posterUrl : m.backdropUrl,
+            description: "${m.isTv ? 'TV Series' : 'Movie'} • ${m.displayRating} ★ • ${m.year}",
+            category: m.isTv ? 'Indian Web Series' : 'Indian Movies',
+            extra: {'wowMovieItem': m.toJson()},
+          ));
+        }
+      } catch (e) {
+        debugPrint("WowMovie plugin fetch error: $e");
+      }
+      return items;
+    }
+
     // 1c. FrameXTV HD Cinema Scraper Engine
     if (plugin.isFrameXTV || plugin.id == 'in.stream.framextv') {
       try {
@@ -1927,6 +2037,31 @@ class PluginService {
       return items;
     }
 
+    // 1d. WowMovie Search Engine
+    if (plugin.isWowMovie || plugin.id == 'in.stream.wowmovie') {
+      try {
+        final searchResults = await WowMovieService.instance.search(cleanQ, page: page);
+        for (final m in searchResults) {
+          final server = WowMovieService.defaultServer;
+          final embedUrl = server.getEmbedUrl(m.id, isTv: m.isTv);
+          items.add(PluginMediaItem(
+            id: 'wowmovie_${m.id}',
+            pluginId: plugin.id,
+            title: m.title,
+            originalUrl: embedUrl,
+            streamUrl: embedUrl,
+            thumbnailUrl: m.posterUrl.isNotEmpty ? m.posterUrl : m.backdropUrl,
+            description: "${m.isTv ? 'TV Series' : 'Movie'} • ${m.displayRating} ★ • ${m.year}",
+            category: m.isTv ? 'Indian Web Series' : 'Indian Movies',
+            extra: {'wowMovieItem': m.toJson()},
+          ));
+        }
+      } catch (e) {
+        debugPrint("WowMovie plugin search error: $e");
+      }
+      return items;
+    }
+
     // 1c. FrameXTV Search Engine
     if (plugin.isFrameXTV || plugin.id == 'in.stream.framextv') {
       try {
@@ -2066,6 +2201,29 @@ class PluginService {
         }
       } catch (e) {
         debugPrint("KamaBaba plugin search error: $e");
+      }
+      return items;
+    }
+
+    // 2d-1b. Desi49 Search Engine
+    if (plugin.isDesi49 || plugin.id == 'com.community.desi49') {
+      try {
+        final videos = await Desi49Service.instance.searchVideos(cleanQ, page: page);
+        for (final v in videos) {
+          items.add(PluginMediaItem(
+            id: 'desi49_${v.id}',
+            pluginId: plugin.id,
+            title: v.title,
+            originalUrl: v.url,
+            streamUrl: v.directStreamUrl.isNotEmpty ? v.directStreamUrl : v.url,
+            thumbnailUrl: v.posterUrl,
+            description: "${v.duration} • ${v.views} views",
+            category: v.categories.isNotEmpty ? v.categories.first : 'Desi49',
+            extra: {'desi49Item': v.toJson()},
+          ));
+        }
+      } catch (e) {
+        debugPrint("Desi49 plugin search error: $e");
       }
       return items;
     }

@@ -199,3 +199,202 @@ class PimpbunnyCategory {
     PimpbunnyCategory(slug: 'bunnies', title: 'Bunnies'),
   ];
 }
+
+
+/// Model for PimpBunny OnlyFans Creator / Model Profile
+class PimpbunnyCreatorItem {
+  final String id;
+  final String name;
+  final String rank;
+  final String avatarUrl;
+  final String videosCount;
+  final String viewsCount;
+  final String pageUrl;
+  final bool isVerified;
+  final String category; // 'all', 'verified', 'collab', 'male'
+
+  const PimpbunnyCreatorItem({
+    required this.id,
+    required this.name,
+    this.rank = '',
+    this.avatarUrl = '',
+    this.videosCount = '',
+    this.viewsCount = '',
+    this.pageUrl = '',
+    this.isVerified = true,
+    this.category = 'all',
+  });
+
+  /// Name stripped of emojis, Arabic/special symbols, and promotional tags for video queries
+  String get searchName {
+    var clean = name;
+    if (clean.contains('|')) {
+      clean = clean.split('|').first;
+    }
+    clean = clean.replaceAll(RegExp(r'RANKED\s+#\d+.*', caseSensitive: false), '');
+    clean = clean.replaceAll(RegExp(r'[^\w\s\-]'), ' ');
+    clean = clean.trim();
+    return clean.isNotEmpty ? clean : name.trim();
+  }
+
+  factory PimpbunnyCreatorItem.fromJson(Map<String, dynamic> json) =>
+      PimpbunnyCreatorItem(
+        id: json['id']?.toString() ?? '',
+        name: json['name']?.toString() ?? '',
+        rank: json['rank']?.toString() ?? '',
+        avatarUrl: json['avatarUrl']?.toString() ?? '',
+        videosCount: json['videosCount']?.toString() ?? '',
+        viewsCount: json['viewsCount']?.toString() ?? '',
+        pageUrl: json['pageUrl']?.toString() ?? '',
+        isVerified: json['isVerified'] == true,
+        category: json['category']?.toString() ?? 'all',
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'rank': rank,
+        'avatarUrl': avatarUrl,
+        'videosCount': videosCount,
+        'viewsCount': viewsCount,
+        'pageUrl': pageUrl,
+        'isVerified': isVerified,
+        'category': category,
+      };
+
+  /// Preloaded top verified OnlyFans creators from https://pimpbunny.com/onlyfans-creators/
+  static const List<PimpbunnyCreatorItem> defaultTopCreators = [
+    PimpbunnyCreatorItem(
+      id: 'dainty-wilder',
+      rank: '#1',
+      name: 'Dainty Wilder',
+      videosCount: '305 videos',
+      viewsCount: '20M',
+      avatarUrl: 'https://pimpbunny.com/contents/models/173/s1_Dainty Wilder-r.jpg?format=avif&quality=95',
+      pageUrl: 'https://pimpbunny.com/onlyfans-creators/dainty-wilder-exclusive-new-leaks/',
+      isVerified: true,
+      category: 'verified',
+    ),
+    PimpbunnyCreatorItem(
+      id: 'ella-alexandra',
+      rank: '#2',
+      name: 'Ella Alexandra',
+      videosCount: '117 videos',
+      viewsCount: '20M',
+      avatarUrl: 'https://pimpbunny.com/contents/models/4380/s1_Ellaalexandraxo 2.jpg?format=avif&quality=95',
+      pageUrl: 'https://pimpbunny.com/onlyfans-creators/ella-alexandra-leaked/',
+      isVerified: true,
+      category: 'verified',
+    ),
+    PimpbunnyCreatorItem(
+      id: 'malika',
+      rank: '#3',
+      name: 'Malika',
+      videosCount: '105 videos',
+      viewsCount: '18M',
+      avatarUrl: 'https://media.onlyfinder.com/cdn-cgi/image/width=400,quality=80,format=auto/9e/9e8fc53d-24e4-47f4-97f1-0d3db633d453/malikafaris-onlyfans.webp?format=avif&quality=95',
+      pageUrl: 'https://pimpbunny.com/onlyfans-creators/',
+      isVerified: true,
+      category: 'verified',
+    ),
+    PimpbunnyCreatorItem(
+      id: 'lucy-grace',
+      rank: '#4',
+      name: 'Lucy Grace',
+      videosCount: '132 videos',
+      viewsCount: '17M',
+      avatarUrl: 'https://media.onlyfinder.com/cdn-cgi/image/width=400,quality=80,format=auto/9e/9e110b8f-6e7e-492f-9629-7dc50535eee2/lucygracexoo-onlyfans.webp?format=avif&quality=95',
+      pageUrl: 'https://pimpbunny.com/onlyfans-creators/',
+      isVerified: true,
+      category: 'verified',
+    ),
+    PimpbunnyCreatorItem(
+      id: 'sophieraiin',
+      rank: '#5',
+      name: 'SophieRaiin',
+      videosCount: '105 videos',
+      viewsCount: '18M',
+      avatarUrl: 'https://pimpbunny.com/contents/models/173/s1_Dainty Wilder-r.jpg?format=avif&quality=95',
+      pageUrl: 'https://pimpbunny.com/onlyfans-creators/',
+      isVerified: true,
+      category: 'verified',
+    ),
+    PimpbunnyCreatorItem(
+      id: 'skylar-mae',
+      rank: '#6',
+      name: 'Skylar Mae',
+      videosCount: '151 videos',
+      viewsCount: '16M',
+      avatarUrl: 'https://media.onlyfinder.com/cdn-cgi/image/width=400,quality=80,format=auto/ad/adeef24f-b23d-4f57-87c3-9b5b2ed66752/skylarfreexo-onlyfans.webp?format=avif&quality=95',
+      pageUrl: 'https://pimpbunny.com/onlyfans-creators/',
+      isVerified: true,
+      category: 'verified',
+    ),
+    PimpbunnyCreatorItem(
+      id: 'amira-basheer',
+      rank: '#7',
+      name: 'Amira Basheer',
+      videosCount: '229 videos',
+      viewsCount: '16M',
+      avatarUrl: 'https://media.onlyfinder.com/cdn-cgi/image/width=400,quality=80,format=auto/41/4115b0b2-197c-4605-8e9d-8083a438cdaa/amirabasheer-onlyfans.webp?format=avif&quality=95',
+      pageUrl: 'https://pimpbunny.com/onlyfans-creators/',
+      isVerified: true,
+      category: 'verified',
+    ),
+    PimpbunnyCreatorItem(
+      id: 'caryn-beaumont',
+      rank: '#8',
+      name: 'Caryn Beaumont',
+      videosCount: '219 videos',
+      viewsCount: '16M',
+      avatarUrl: 'https://pimpbunny.com/contents/models/2528/s1_CarynBeaumont.jpg?format=avif&quality=95',
+      pageUrl: 'https://pimpbunny.com/onlyfans-creators/caryn-beaumont-exclusive-new-leaks/',
+      isVerified: true,
+      category: 'verified',
+    ),
+    PimpbunnyCreatorItem(
+      id: 'shirin',
+      rank: '#9',
+      name: 'Shirin',
+      videosCount: '259 videos',
+      viewsCount: '13M',
+      avatarUrl: 'https://media.onlyfinder.com/cdn-cgi/image/width=400,quality=80,format=auto/f6/f687b327-44d6-4a24-b083-18bf2891c05f/shirin.diary-onlyfans.webp?format=avif&quality=95',
+      pageUrl: 'https://pimpbunny.com/onlyfans-creators/',
+      isVerified: true,
+      category: 'verified',
+    ),
+    PimpbunnyCreatorItem(
+      id: 'lexy',
+      rank: '#10',
+      name: 'LEXY',
+      videosCount: '191 videos',
+      viewsCount: '12M',
+      avatarUrl: 'https://media.onlyfinder.com/cdn-cgi/image/width=400,quality=80,format=auto/a6/a6437a56-6437-4cfb-8634-2012d4e0403c/lexyy_grey-onlyfans.webp?format=avif&quality=95',
+      pageUrl: 'https://pimpbunny.com/onlyfans-creators/',
+      isVerified: true,
+      category: 'verified',
+    ),
+    PimpbunnyCreatorItem(
+      id: 'comatozze',
+      rank: '#11',
+      name: 'Comatozze',
+      videosCount: '95 videos',
+      viewsCount: '12M',
+      avatarUrl: 'https://pimpbunny.com/contents/models/6135/s1_Comatozze_Revisedver.jpg?format=avif&quality=95',
+      pageUrl: 'https://pimpbunny.com/models/comatozze/',
+      isVerified: true,
+      category: 'verified',
+    ),
+    PimpbunnyCreatorItem(
+      id: 'mika',
+      rank: '#12',
+      name: 'Mika',
+      videosCount: '97 videos',
+      viewsCount: '12M',
+      avatarUrl: 'https://media.onlyfinder.com/cdn-cgi/image/width=400,quality=80,format=auto/c6/c6b7d41f-ce83-4bfa-806e-8289afdc1f88/talia_iman-onlyfans.webp?format=avif&quality=95',
+      pageUrl: 'https://pimpbunny.com/onlyfans-creators/',
+      isVerified: true,
+      category: 'verified',
+    ),
+  ];
+}

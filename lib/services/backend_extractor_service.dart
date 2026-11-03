@@ -35,13 +35,45 @@ class BackendExtractorService {
   }
 
   /// Extract playable video stream from original URL using Go Backend (Fast domain router + Universal fallback)
-  static Future<ExtractionResult> extract(String rawUrl, {bool forceRefresh = false}) async {
-    return _extractWithEndpoint(rawUrl, path: "/api/extract", forceRefresh: forceRefresh);
+  static Future<ExtractionResult> extract(
+    String rawUrl, {
+    bool forceRefresh = false,
+    Duration? timeout,
+  }) async {
+    return _extractWithEndpoint(
+      rawUrl,
+      path: "/api/extract",
+      forceRefresh: forceRefresh,
+      requestTimeout: timeout,
+    );
   }
 
   /// Extract using Universal Engine directly (for unknown domains or when specific parser is bypassed)
-  static Future<ExtractionResult> extractUniversal(String rawUrl, {bool forceRefresh = false}) async {
-    return _extractWithEndpoint(rawUrl, path: "/api/universal", forceRefresh: forceRefresh);
+  static Future<ExtractionResult> extractUniversal(
+    String rawUrl, {
+    bool forceRefresh = false,
+    Duration? timeout,
+  }) async {
+    return _extractWithEndpoint(
+      rawUrl,
+      path: "/api/universal",
+      forceRefresh: forceRefresh,
+      requestTimeout: timeout,
+    );
+  }
+
+  /// Generates the same-host relay URL (/api/pb-stream) for a PimpBunny watch page.
+  /// PimpBunny binds its CDN `v-acctoken` to the requesting IP; streaming through
+  /// the Go same-host relay ensures the request and extraction share one IP and bypasses 403 blocks.
+  static String buildPimpBunnyRelayUrl(String pageUrl, {String? quality}) {
+    final cleanPage = pageUrl.trim();
+    final payload = <String, dynamic>{
+      'p': cleanPage,
+      if (quality != null && quality.trim().isNotEmpty) 'q': quality.trim(),
+    };
+    final jsonStr = jsonEncode(payload);
+    final b64 = base64Url.encode(utf8.encode(jsonStr)).replaceAll('=', '');
+    return '$_activeBaseUrl/api/pb-stream?u=$b64';
   }
 
   /// PimpBunny dedicated extractor + same-host relay.
@@ -52,14 +84,28 @@ class BackendExtractorService {
   /// be relayed. The server endpoint returns both:
   ///   * `playable_url` - direct CDN URL (works when the device is not blocked)
   ///   * `relay_url`    - `/api/pb-stream` URL the device can always play
-  static Future<ExtractionResult> extractPimpBunnyRelay(String rawUrl, {bool forceRefresh = false}) async {
-    return _extractWithEndpoint(rawUrl, path: "/api/pimpbunny/extract", forceRefresh: forceRefresh);
+  ///
+  /// PimpBunny's origin regularly needs 10-40s to render a watch page (and Render
+  /// cold starts add another 20-50s), so this call uses a dedicated long timeout
+  /// instead of the generic 12s budget that used to abort every cold extraction.
+  static Future<ExtractionResult> extractPimpBunnyRelay(
+    String rawUrl, {
+    bool forceRefresh = false,
+    Duration timeout = const Duration(seconds: 75),
+  }) async {
+    return _extractWithEndpoint(
+      rawUrl,
+      path: "/api/pimpbunny/extract",
+      forceRefresh: forceRefresh,
+      requestTimeout: timeout,
+    );
   }
 
   static Future<ExtractionResult> _extractWithEndpoint(
     String rawUrl, {
     required String path,
     bool forceRefresh = false,
+    Duration? requestTimeout,
   }) async {
     final cleanUrl = rawUrl.trim();
     if (cleanUrl.isEmpty) {
@@ -75,7 +121,9 @@ class BackendExtractorService {
     for (final baseUrl in candidates) {
       try {
         final isLocal = baseUrl.contains('localhost') || baseUrl.contains('10.0.2.2') || baseUrl.contains('192.168.');
-        final timeoutDuration = isLocal ? const Duration(milliseconds: 1200) : const Duration(seconds: 12);
+        final timeoutDuration = isLocal
+            ? const Duration(milliseconds: 1200)
+            : (requestTimeout ?? const Duration(seconds: 12));
 
         final endpoint = Uri.parse("$baseUrl$path").replace(queryParameters: {
           'url': cleanUrl,
@@ -96,11 +144,19 @@ class BackendExtractorService {
                 }),
               )
               .timeout(timeoutDuration);
-          if (response.statusCode != 200 || response.body.contains("Missing target URL")) {
+          // Only retry with GET when the endpoint clearly rejects POST bodies.
+          // Retrying after a timeout would double the (already long) wait for
+          // slow sites such as PimpBunny.
+          if (response.statusCode == 405 ||
+              response.statusCode == 415 ||
+              response.statusCode == 400 ||
+              response.body.contains("Missing target URL")) {
             response = await http
                 .get(endpoint, headers: {'Accept': 'application/json'})
                 .timeout(timeoutDuration);
           }
+        } on TimeoutException {
+          rethrow;
         } catch (_) {
           response = await http
               .get(endpoint, headers: {'Accept': 'application/json'})

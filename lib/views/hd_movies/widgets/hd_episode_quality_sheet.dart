@@ -1,3 +1,7 @@
+import '../../../models/link_model.dart';
+import '../../../providers/auth_provider.dart';
+import '../../../services/plugin_service.dart';
+import '../../chat/widgets/direct_media_share_sheet.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -314,6 +318,47 @@ class _HdEpisodeQualitySheetState extends State<HdEpisodeQualitySheet> {
                         ],
                       ),
                     ),
+
+                    // Share Button
+                    IconButton(
+                      icon: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: isDark ? Colors.white.withValues(alpha: 0.1) : Colors.black.withValues(alpha: 0.06),
+                        ),
+                        child: Icon(
+                          Icons.share_rounded,
+                          size: 18,
+                          color: isDark ? Colors.white70 : Colors.black87,
+                        ),
+                      ),
+                      onPressed: () {
+                        final authUser = context.read<AuthProvider>().userModel;
+                        final link = LinkModel(
+                          id: 'hd_${_currentItem.id}',
+                          userId: authUser.uid,
+                          userName: authUser.displayName,
+                          title: _currentItem.cleanTitle,
+                          description: _currentItem.description,
+                          originalUrl: _currentItem.postUrl,
+                          thumbnailUrl: _currentItem.posterUrl,
+                          category: _currentItem.category,
+                          createdAt: DateTime.now(),
+                        );
+                        DirectMediaShareSheet.showForLink(
+                          context,
+                          link,
+                          extraData: {
+                            'pluginId': PluginService.hdhub4uOfficialPlugin.id,
+                            'linkId': 'hd_${_currentItem.id}',
+                            'originalUrl': _currentItem.postUrl,
+                            'hdMediaItem': _currentItem.toJson(),
+                          },
+                        );
+                      },
+                    ),
+                    const SizedBox(width: 4),
 
                     // Close Button
                     IconButton(

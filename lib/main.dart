@@ -31,6 +31,7 @@ import 'services/media_notification_service.dart';
 import 'services/app_notification_service.dart';
 import 'services/domain_resolver_service.dart';
 import 'services/chat_theme_service.dart';
+import 'services/chat_local_storage_service.dart';
 import 'services/direct_chat_service.dart';
 import 'services/study_key_service.dart';
 import 'services/app_media_kit_video_player.dart';
@@ -60,36 +61,149 @@ class _MyHttpOverrides extends HttpOverrides {
   }
 }
 
+String? _pendingNotificationPayload;
+bool _isMainLayoutMounted = false;
+
+void setMainLayoutMounted(bool mounted) {
+  _isMainLayoutMounted = mounted;
+  if (mounted && _pendingNotificationPayload != null) {
+    final payload = _pendingNotificationPayload!;
+    _pendingNotificationPayload = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _handleNotificationPayload(payload);
+    });
+  }
+}
+
+Future<void> _navigateToDirectChat(Map<String, dynamic> data) async {
+  final connectionId = data['connectionId']?.toString() ?? data['chatId']?.toString() ?? '';
+  final senderId = data['senderId']?.toString() ?? data['targetUserId']?.toString() ?? '';
+  final senderName = data['senderName']?.toString() ?? 'Friend';
+  final senderPhoto = data['senderPhoto']?.toString() ?? '';
+
+  if (connectionId.isEmpty && senderId.isEmpty) return;
+
+  // 1. Ensure navigator is mounted (retry up to 30 times with 100ms delay = 3s max)
+  BuildContext? navContext = appNavigatorKey.currentContext;
+  for (int i = 0; i < 30; i++) {
+    if (navContext != null && appNavigatorKey.currentState != null) break;
+    await Future.delayed(const Duration(milliseconds: 100));
+    navContext = appNavigatorKey.currentContext;
+  }
+
+  final activeCtx = appNavigatorKey.currentContext;
+  if (activeCtx == null || !activeCtx.mounted || appNavigatorKey.currentState == null) {
+    debugPrint("⚠️ Cannot navigate to chat: appNavigatorKey not mounted");
+    return;
+  }
+
+  try {
+    final chatProvider = activeCtx.read<DirectChatProvider>();
+    final authProvider = activeCtx.read<AuthProvider>();
+    final myUser = authProvider.userModel;
+    final myUid = myUser.uid;
+
+    final canon = (myUid.isNotEmpty && senderId.isNotEmpty && myUid != senderId)
+        ? DirectConnectionModel.getCanonicalId(myUid, senderId)
+        : DirectConnectionModel.canonicalize(connectionId);
+
+    DirectConnectionModel? targetConn = chatProvider.getConnection(canon) ??
+        chatProvider.getConnection(connectionId);
+
+    if (targetConn == null) {
+      for (final c in chatProvider.connections) {
+        if (c.connectionId == connectionId ||
+            c.connectionId == canon ||
+            c.user1Id == senderId ||
+            c.user2Id == senderId ||
+            (myUid.isNotEmpty && senderId.isNotEmpty &&
+                DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id) == canon)) {
+          targetConn = c;
+          break;
+        }
+      }
+    }
+
+    if (targetConn == null) {
+      try {
+        final diskConns = await ChatLocalStorageService.loadLocalCachedConnections();
+        for (final c in diskConns) {
+          if (c.connectionId == connectionId ||
+              c.connectionId == canon ||
+              c.user1Id == senderId ||
+              c.user2Id == senderId) {
+            targetConn = c;
+            break;
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Synthesize valid fallback connection so chat ALWAYS opens
+    if (targetConn == null) {
+      final effectiveSenderId = senderId.isNotEmpty
+          ? senderId
+          : (connectionId.isNotEmpty ? DirectConnectionModel.extractPeerId(connectionId, myUid) : '');
+      final isUser1 = myUid.isNotEmpty && effectiveSenderId.isNotEmpty
+          ? myUid.compareTo(effectiveSenderId) < 0
+          : true;
+      final effectiveConnId = canon.isNotEmpty
+          ? canon
+          : (myUid.isNotEmpty && effectiveSenderId.isNotEmpty
+              ? DirectConnectionModel.getCanonicalId(myUid, effectiveSenderId)
+              : connectionId);
+
+      targetConn = DirectConnectionModel(
+        connectionId: effectiveConnId,
+        user1Id: isUser1 ? myUid : effectiveSenderId,
+        user1Name: isUser1 ? myUser.displayName : senderName,
+        user1Photo: isUser1 ? myUser.photoUrl : senderPhoto,
+        user2Id: isUser1 ? effectiveSenderId : myUid,
+        user2Name: isUser1 ? senderName : myUser.displayName,
+        user2Photo: isUser1 ? senderPhoto : myUser.photoUrl,
+        status: 'connected',
+        lastMessage: '',
+        lastMessageTime: DateTime.now(),
+        createdAt: DateTime.now(),
+      );
+    }
+
+    // Proactively sync pending messages from Cloudflare D1
+    unawaited(DirectChatService.instance.syncPendingMessagesFromCloud(myUid));
+    unawaited(DirectChatService.instance.syncMessagesForChat(targetConn.connectionId, myUid));
+
+    // If user is already viewing this chat, refresh it immediately
+    if (DirectChatService.instance.isCurrentlyViewingChat(targetConn.connectionId, senderId)) {
+      await chatProvider.refreshActiveMessages(targetConn.connectionId);
+      return;
+    }
+
+    // Push DirectChatScreen
+    await appNavigatorKey.currentState?.push(
+      MaterialPageRoute(
+        builder: (_) => DirectChatScreen(connection: targetConn!),
+      ),
+    );
+  } catch (e) {
+    debugPrint("_navigateToDirectChat error: $e");
+  }
+}
+
 void _handleNotificationPayload(String payload) async {
+  if (!_isMainLayoutMounted) {
+    _pendingNotificationPayload = payload;
+    return;
+  }
   try {
     final data = jsonDecode(payload) as Map<String, dynamic>;
     final type = data['type'];
 
     if (type == 'chat') {
-      final connectionId = data['connectionId'] as String?;
+      final connectionId = data['connectionId']?.toString() ?? data['chatId']?.toString();
       if (connectionId != null && connectionId.isNotEmpty) {
         unawaited(AppNotificationService.clearChatNotification(connectionId));
-        final navContext = appNavigatorKey.currentContext;
-        if (navContext != null) {
-          final chatProvider = navContext.read<DirectChatProvider>();
-          DirectConnectionModel? targetConn = chatProvider.getConnection(connectionId);
-          if (targetConn == null) {
-            try {
-              targetConn = chatProvider.connections.firstWhere(
-                (c) => c.connectionId == connectionId,
-              );
-            } catch (_) {}
-          }
-
-          if (targetConn != null) {
-            appNavigatorKey.currentState?.push(
-              MaterialPageRoute(
-                builder: (_) => DirectChatScreen(connection: targetConn!),
-              ),
-            );
-          }
-        }
       }
+      await _navigateToDirectChat(data);
     } else if (type == 'call') {
       final navContext = appNavigatorKey.currentContext;
       if (navContext != null && navContext.mounted) {
@@ -131,29 +245,7 @@ void _handleNotificationPayload(String payload) async {
         }
       }
     } else if (type == 'missed_call') {
-      final callerId = data['callerId']?.toString() ?? '';
-      final connectionId = data['chatId']?.toString() ?? data['connectionId']?.toString() ?? '';
-      final navContext = appNavigatorKey.currentContext;
-      if (navContext != null) {
-        final chatProvider = navContext.read<DirectChatProvider>();
-        DirectConnectionModel? targetConn;
-        try {
-          targetConn = chatProvider.connections.firstWhere(
-            (c) =>
-                c.connectionId == connectionId ||
-                c.user1Id == callerId ||
-                c.user2Id == callerId,
-          );
-        } catch (_) {}
-
-        if (targetConn != null) {
-          appNavigatorKey.currentState?.push(
-            MaterialPageRoute(
-              builder: (_) => DirectChatScreen(connection: targetConn!),
-            ),
-          );
-        }
-      }
+      await _navigateToDirectChat(data);
     }
   } catch (e) {
     debugPrint("handleNotificationPayload error: $e");

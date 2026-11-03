@@ -90,6 +90,7 @@ class AppNotificationService {
   static bool _isInitialized = false;
 
   static void Function(String payload)? onNotificationTapped;
+  static String? _pendingTapPayload;
 
   // ── Deduplication: Prevent double notifications from same message ID ───────
   // Keeps processed message IDs across isolates and app lifecycles (auto-cleaned after 120s)
@@ -218,6 +219,11 @@ class AppNotificationService {
   }) async {
     if (onTapped != null) {
       onNotificationTapped = onTapped;
+      if (_pendingTapPayload != null) {
+        final p = _pendingTapPayload!;
+        _pendingTapPayload = null;
+        onTapped(p);
+      }
     }
 
     if (_isInitialized) return;
@@ -348,7 +354,30 @@ class AppNotificationService {
         final initialMessage = await messaging.getInitialMessage();
         if (initialMessage != null) {
           final payload = jsonEncode(initialMessage.data);
-          onNotificationTapped?.call(payload);
+          if (onNotificationTapped != null) {
+            onNotificationTapped!(payload);
+          } else {
+            _pendingTapPayload = payload;
+          }
+        }
+
+        // Check if app opened from a terminated state local notification click
+        try {
+          final launchDetails =
+              await _notificationsPlugin.getNotificationAppLaunchDetails();
+          if (launchDetails != null && launchDetails.didNotificationLaunchApp) {
+            final payload = launchDetails.notificationResponse?.payload;
+            if (payload != null && payload.isNotEmpty) {
+              debugPrint("🚀 [App Launched from Local Notification]: payload=$payload");
+              if (onNotificationTapped != null) {
+                onNotificationTapped!(payload);
+              } else {
+                _pendingTapPayload = payload;
+              }
+            }
+          }
+        } catch (e) {
+          debugPrint("getNotificationAppLaunchDetails error: $e");
         }
 
         // Listen for token refreshes
@@ -482,11 +511,20 @@ class AppNotificationService {
         // 🚀 3. Save directly into local memory & disk so chat screen immediately renders message text
         try {
           final incomingModel = DirectChatMessageModel.fromMap(data, msgId);
-          final finalMsg = incomingModel.text.isNotEmpty
-              ? incomingModel
-              : incomingModel.copyWith(text: messageText);
+          final finalMsg = (messageText.isNotEmpty)
+              ? incomingModel.copyWith(
+                  text: messageText,
+                  chatId: connectionId.isNotEmpty ? connectionId : incomingModel.chatId,
+                  receiverId: currentUid.isNotEmpty ? currentUid : incomingModel.receiverId,
+                )
+              : incomingModel.copyWith(
+                  chatId: connectionId.isNotEmpty ? connectionId : incomingModel.chatId,
+                  receiverId: currentUid.isNotEmpty ? currentUid : incomingModel.receiverId,
+                );
           await DirectChatService.instance.handleExternalIncomingMessage(finalMsg);
-        } catch (_) {}
+        } catch (e) {
+          debugPrint("handleRemoteMessage save error: $e");
+        }
 
         // 4. Only show notification if user is NOT actively viewing this chat in foreground
         final isActivelyViewing = DirectChatService.instance.isCurrentlyViewingChat(connectionId, senderId);
@@ -688,7 +726,11 @@ class AppNotificationService {
       }
       // ── 5. REGULAR NOTIFICATION TAP ────────────────────────────────────────
       else {
-        onNotificationTapped?.call(payloadStr);
+        if (onNotificationTapped != null) {
+          onNotificationTapped!(payloadStr);
+        } else {
+          _pendingTapPayload = payloadStr;
+        }
       }
     } catch (e) {
       debugPrint("handleNotificationAction error: $e");
@@ -1071,6 +1113,7 @@ class AppNotificationService {
         'senderId': resolvedSenderId,
         'targetUserId': resolvedSenderId,
         'senderName': displayTitle,
+        'senderPhoto': senderPhoto ?? '',
         'notificationId': notificationId,
       });
 

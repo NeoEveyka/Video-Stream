@@ -20,8 +20,9 @@ var (
 	hbplayParamRe    = regexp.MustCompile(`hbplay\.pages\.dev/\?u=([A-Za-z0-9+/=]+)`)
 	r2AnyLinkRe      = regexp.MustCompile(`https?://[^\s"'<>]+\.r2\.cloudflarestorage\.com/[^\s"'<>]+`)
 	cdnDirectLinkRe  = regexp.MustCompile(`href=["'](https?://cdn\.[^"']+\.(?:mkv|mp4|webm|mov|avi)[^"']*)["']`)
-	cdnGeneralLinkRe = regexp.MustCompile(`href=["'](https?://cdn\.[^"']+)["']`)
+	cdnGeneralLinkRe = regexp.MustCompile(`href=["'](https?://cdn\.[^"']+\.(?:mkv|mp4|webm|mov|avi)[^"']*)["']`)
 	gpdlDirectLinkRe = regexp.MustCompile(`https?://gpdl\.[^\s"'<>]+`)
+	pixeldrainJsVarRe= regexp.MustCompile(`var\s+pxl\s*=\s*['"]https?://pixeldrain\.[^/]+/u/([a-zA-Z0-9]+)['"]`)
 	pixeldrainLinkRe = regexp.MustCompile(`https?://pixeldrain\.[^/]+/u/([a-zA-Z0-9]+)`)
 	directMediaHrefRe= regexp.MustCompile(`href=["'](https?://[^"']+\.(?:mkv|mp4|webm|avi|mov)[^"']*)["']`)
 	downloadBtnHrefRe= regexp.MustCompile(`(?i)<a[^>]+href=["'](https?://[^"']+)["'][^>]*>(?:[^<]*Download[^<]*)</a>`)
@@ -178,17 +179,20 @@ func (e *HubDriveExtractor) Extract(ctx context.Context, rawURL string) (*models
 			}
 		}
 
-		// Priority 4: 10Gbps High Speed Server Stream (GPDL)
+		// Priority 4: PixelDrain API direct stream (anti-DMCA bypass: check JS var pxl first)
+		// ⚡ PixelDrain natively supports HTTP 206 Range requests (instant seek & low data usage)
 		if directPlayableURL == "" {
-			if matches := gpdlDirectLinkRe.FindStringSubmatch(bodyStr); len(matches) > 0 {
-				directPlayableURL = html.UnescapeString(strings.TrimSpace(matches[0]))
+			if matches := pixeldrainJsVarRe.FindStringSubmatch(bodyStr); len(matches) > 1 {
+				directPlayableURL = fmt.Sprintf("https://pixeldrain.dev/api/file/%s", matches[1])
+			} else if matches := pixeldrainLinkRe.FindStringSubmatch(bodyStr); len(matches) > 1 {
+				directPlayableURL = fmt.Sprintf("https://pixeldrain.dev/api/file/%s", matches[1])
 			}
 		}
 
-		// Priority 5: PixelDrain API direct stream
+		// Priority 5: 10Gbps High Speed Server Stream (GPDL)
 		if directPlayableURL == "" {
-			if matches := pixeldrainLinkRe.FindStringSubmatch(bodyStr); len(matches) > 1 {
-				directPlayableURL = fmt.Sprintf("https://pixeldrain.com/api/file/%s", matches[1])
+			if matches := gpdlDirectLinkRe.FindStringSubmatch(bodyStr); len(matches) > 0 {
+				directPlayableURL = html.UnescapeString(strings.TrimSpace(matches[0]))
 			}
 		}
 
@@ -256,7 +260,7 @@ func (e *HubDriveExtractor) Extract(ctx context.Context, rawURL string) (*models
 	headers := map[string]string{
 		"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
 	}
-	if !strings.Contains(directPlayableURL, "r2.cloudflarestorage.com") && !strings.Contains(directPlayableURL, "X-Amz-Signature") {
+	if !strings.Contains(directPlayableURL, "r2.cloudflarestorage.com") && !strings.Contains(directPlayableURL, "X-Amz-Signature") && !strings.Contains(directPlayableURL, "pixeldrain") {
 		headers["Referer"] = "https://gamerxyt.com/"
 	}
 

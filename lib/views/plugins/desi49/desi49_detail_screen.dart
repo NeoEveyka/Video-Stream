@@ -1,9 +1,11 @@
+import 'package:provider/provider.dart';
+import '../../../providers/auth_provider.dart';
+import '../../chat/widgets/direct_media_share_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../models/desi49_model.dart';
 import '../../../services/desi49_service.dart';
-import '../../../services/deep_link_service.dart';
 import '../../../utils/responsive_util.dart';
 import 'desi49_category_videos_screen.dart';
 import 'widgets/desi49_video_card.dart';
@@ -722,11 +724,18 @@ class _Desi49DetailScreenState extends State<Desi49DetailScreen> {
   }
 
   void _shareVideo() {
-    DeepLinkService.shareMediaWithThumbnail(
-      title: widget.video.title,
-      url: widget.video.url,
-      thumbnailUrl: widget.video.posterUrl,
-      category: 'Desi49',
+    final authUser = context.read<AuthProvider>().userModel;
+    final link = widget.video.toLinkModel(authUser.uid, streamUrl: _detail?.streamUrl);
+    DirectMediaShareSheet.showForLink(
+      context,
+      link,
+      extraData: {
+        'pluginId': Desi49Service.pluginId,
+        'linkId': 'desi49_${widget.video.id}',
+        'originalUrl': widget.video.url,
+        if (_detail?.streamUrl != null && _detail!.streamUrl.isNotEmpty)
+          'extractedMp4Url': _detail!.streamUrl,
+      },
     );
   }
 }

@@ -162,6 +162,9 @@ class DirectChatService {
       if (myUid.isNotEmpty) {
         unawaited(broadcastPresence(myUid, _isAppInForeground));
       }
+      if (!_connectionsStreamController.isClosed) {
+        _connectionsStreamController.add(List.of(_connectionsCache));
+      }
     };
 
     // Listen to real-time incoming messages from Go Server
@@ -679,6 +682,79 @@ class DirectChatService {
     });
   }
 
+  /// Safely resolve current user's UID across memory, auth provider, SharedPreferences, or guest state
+  Future<String> _getMyUid() async {
+    String myUid = _relay.currentUser?.uid ?? '';
+    if (myUid.isNotEmpty) return myUid;
+
+
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final rawUser = sp.getString('cf_auth_user_data');
+      if (rawUser != null && rawUser.isNotEmpty) {
+        final data = jsonDecode(rawUser) as Map<String, dynamic>;
+        myUid = data['uid']?.toString() ?? '';
+        if (_relay.currentUser == null && myUid.isNotEmpty) {
+          final user = UserModel.fromMap(data);
+          _relay.updateCurrentUser(user);
+        }
+        if (myUid.isNotEmpty) return myUid;
+      }
+      final guestUid = sp.getString('auth_guest_device_uid') ??
+          sp.getString('auth_guest_uid') ??
+          '';
+      if (guestUid.isNotEmpty) return guestUid;
+    } catch (_) {}
+
+    return '';
+  }
+
+  /// ☁️ Sync all messages for a specific chat from Cloudflare D1
+  Future<void> syncMessagesForChat(String connectionId, [String? userId]) async {
+    final canon = DirectConnectionModel.canonicalize(connectionId);
+    if (canon.isEmpty) return;
+    final myUid = userId ?? await _getMyUid();
+    try {
+      final rawList = await CloudflareDbService.instance.fetchDirectMessagesCloud(
+        chatId: canon,
+        userId: myUid,
+        limit: 100,
+      );
+      if (rawList.isEmpty) return;
+      for (final raw in rawList) {
+        final normalized = Map<String, dynamic>.from(raw);
+        if (normalized['text'] == null || normalized['text'].toString().isEmpty) {
+          normalized['text'] = normalized['content'] ??
+              normalized['message'] ??
+              normalized['encrypted_text'] ??
+              normalized['encryptedText'] ??
+              '';
+        }
+        if (normalized['timestamp'] == null) {
+          normalized['timestamp'] = normalized['createdAt'] ??
+              normalized['created_at'] ??
+              normalized['sent_at'] ??
+              normalized['sentAt'] ??
+              DateTime.now().millisecondsSinceEpoch;
+        }
+        if (normalized['chatId'] == null || normalized['chatId'].toString().isEmpty) {
+          normalized['chatId'] = canon;
+        }
+        if (normalized['receiverId'] == null || normalized['receiverId'].toString().isEmpty) {
+          normalized['receiverId'] = normalized['recipient_id'] ??
+              normalized['receiver_id'] ??
+              normalized['recipientId'] ??
+              myUid;
+        }
+        final msgId = normalized['id']?.toString() ?? '';
+        final msg = DirectChatMessageModel.fromMap(normalized, msgId);
+        await _handleIncomingMessage(msg, isOfflineSync: true);
+      }
+    } catch (e) {
+      debugPrint("syncMessagesForChat error: $e");
+    }
+  }
+
   /// Public method to process incoming message from FCM / Background notifications
   Future<void> handleExternalIncomingMessage(DirectChatMessageModel msg) =>
       _handleIncomingMessage(msg, isOfflineSync: true);
@@ -689,15 +765,23 @@ class DirectChatService {
   }) async {
     final rawChatId = msg.chatId;
     var chatId = msg.chatId;
-    final myUid = _relay.currentUser?.uid ?? '';
+    String myUid = await _getMyUid();
+    if (myUid.isEmpty && msg.receiverId.isNotEmpty) {
+      myUid = msg.receiverId;
+    }
+
     if (myUid.isEmpty) {
-      debugPrint("🚫 Ignored incoming message: No authenticated user in GoRelay.");
+      debugPrint("🚫 Ignored incoming message: No authenticated user could be resolved.");
       return;
     }
 
     if (msg.receiverId.isNotEmpty && msg.receiverId != myUid) {
       debugPrint("🚫 Ignored incoming message: Targeted to ${msg.receiverId} but active user is $myUid.");
       return;
+    }
+
+    if (msg.receiverId.isEmpty && msg.senderId != myUid) {
+      msg = msg.copyWith(receiverId: myUid);
     }
 
     final isFromOther = msg.senderId != myUid;
@@ -707,6 +791,9 @@ class DirectChatService {
       chatId = DirectConnectionModel.getCanonicalId(msg.senderId, msg.receiverId);
     } else if (chatId.isNotEmpty) {
       chatId = DirectConnectionModel.canonicalize(chatId);
+    }
+    if (chatId.isEmpty && msg.senderId.isNotEmpty) {
+      chatId = DirectConnectionModel.getCanonicalId(msg.senderId, myUid);
     }
 
     // If sender is blocked by current user, ignore/drop message completely
@@ -760,15 +847,15 @@ class DirectChatService {
       }
 
       // 3. Save permanently to local phone storage in background
-      unawaited(ChatLocalStorageService.cacheMessagesLocally(
+      await ChatLocalStorageService.cacheMessagesLocally(
         chatId: chatId,
         messages: currentList,
-      ));
+      );
       if (rawChatId.isNotEmpty && rawChatId != chatId) {
-        unawaited(ChatLocalStorageService.cacheMessagesLocally(
+        await ChatLocalStorageService.cacheMessagesLocally(
           chatId: rawChatId,
           messages: currentList,
-        ));
+        );
       }
     } else {
       // If message already existed but was deleted by sender while peer was offline/syncing
@@ -797,10 +884,22 @@ class DirectChatService {
           _chatMemoryCache[rawChatId] = currentList;
           _getChatController(rawChatId).add(List.of(currentList));
         }
-        unawaited(ChatLocalStorageService.cacheMessagesLocally(
+        await ChatLocalStorageService.cacheMessagesLocally(
           chatId: chatId,
           messages: currentList,
-        ));
+        );
+      } else if (displayMsg.status.index > currentList[existingIdx].status.index) {
+        currentList[existingIdx] = currentList[existingIdx].copyWith(
+          status: displayMsg.status,
+          deliveredAt: displayMsg.deliveredAt ?? currentList[existingIdx].deliveredAt,
+          readAt: displayMsg.readAt ?? currentList[existingIdx].readAt,
+        );
+        _chatMemoryCache[chatId] = currentList;
+        _getChatController(chatId).add(List.of(currentList));
+        await ChatLocalStorageService.cacheMessagesLocally(
+          chatId: chatId,
+          messages: currentList,
+        );
       }
     }
 

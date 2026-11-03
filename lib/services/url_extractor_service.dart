@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:encrypt/encrypt.dart' as enc;
@@ -16,6 +17,8 @@ import 'kamababa_service.dart';
 import 'xhamster_service.dart';
 import '../models/xhamster_model.dart';
 import 'framextv_stream_extractor.dart';
+import 'wowmovie_service.dart';
+import '../models/wowmovie_model.dart';
 import '../utils/constants.dart';
 
 export 'backend_extractor_service.dart';
@@ -844,6 +847,45 @@ class UrlExtractorService {
       }
     }
 
+    // 1f. WowMovie Backend Engine Fast-Path
+    if (clean.contains('wowmovie.in') ||
+        clean.contains('wowmovie.online') ||
+        clean.contains('ultrashow.club') ||
+        clean.contains('nxsha.space') ||
+        clean.contains('modiplay.xyz') ||
+        clean.contains('vidout.pages.dev') ||
+        clean.contains('fmov.my') ||
+        clean.contains('bingr.one') ||
+        clean.contains('vidbolt.xyz') ||
+        clean.contains('vidrift.net') ||
+        clean.startsWith('wowmovie_')) {
+      try {
+        final tmdbMatch = RegExp(r'(?:[?&](?:tmdb_id|id|tmdb)=|/(?:movie|tv|embed/movie|embed/tv)/|wowmovie_)(\d+)').firstMatch(clean);
+        if (tmdbMatch != null) {
+          final tmdbId = int.tryParse(tmdbMatch.group(1)!);
+          if (tmdbId != null && tmdbId > 0) {
+            bool isTv = clean.toLowerCase().contains('/tv/') ||
+                clean.toLowerCase().contains('type=series') ||
+                clean.toLowerCase().contains('type=tv');
+            int season = 1;
+            int episode = 1;
+            final sMatch = RegExp(r'(?:[?&](?:season|s)=|/tv/\d+/)([0-9]+)').firstMatch(clean);
+            if (sMatch != null) season = int.tryParse(sMatch.group(1)!) ?? 1;
+            final epMatch = RegExp(r'(?:[?&](?:episode|ep|e)=|/tv/\d+/\d+/)([0-9]+)').firstMatch(clean);
+            if (epMatch != null) episode = int.tryParse(epMatch.group(1)!) ?? 1;
+
+            final item = WowMovieItem(id: tmdbId, title: isTv ? 'WowMovie Series' : 'WowMovie Movie', mediaType: isTv ? 'tv' : 'movie');
+            final streamRes = await WowMovieService.instance.resolveStream(item: item, season: season, episode: episode);
+            if (streamRes.success && (streamRes.extractedMp4Url?.isNotEmpty ?? false)) {
+              return streamRes;
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint("WowMovie Fast-Path error in UrlExtractorService: $e");
+      }
+    }
+
     // 2. YouTube Fast-Path (with real title/channel via oEmbed)
     final ytThumb = getYouTubeThumbnail(clean);
     if (clean.contains('youtube.com') || clean.contains('youtu.be')) {
@@ -1019,32 +1061,20 @@ class UrlExtractorService {
       }
     }
 
-    // 3b-3. PimpBunny: server-side extract + same-host relay first.
+    // 3b-3. PimpBunny: Go server extract + same-host relay, raced against the
+    // device-side scrape.
     // PimpBunny's `v-acctoken` is bound to the IP that fetched the watch page, so
-    // the only reliable path is "same host extracts AND streams". The relay is
-    // returned alongside the direct URL; the player prefers direct and falls
-    // back to the relay only when direct playback fails.
+    // the only reliable fallback is "same host extracts AND streams" (the relay).
+    // The watch page itself is also slow (10-40s cold), so both strategies run
+    // in parallel and the first playable answer wins instead of waiting for the
+    // Go server to time out before trying the device scrape.
     if (isPimpbunnyUrl(clean)) {
-      try {
-        final pbRelay = await BackendExtractorService.extractPimpBunnyRelay(
-          clean,
-          forceRefresh: forceRefresh,
-        ).timeout(const Duration(seconds: 15));
-        if (pbRelay.success &&
-            ((pbRelay.extractedMp4Url?.isNotEmpty ?? false) || pbRelay.hasRelayStream)) {
-          return _sanitizeExtractionResult(pbRelay);
-        }
-      } catch (e) {
-        debugPrint("Go PimpBunny relay extraction failed, falling back to client: $e");
-      }
-
-      try {
-        final pbResult = await _extractPimpBunny(clean);
-        if (pbResult != null && pbResult.success) {
-          return pbResult;
-        }
-      } catch (e) {
-        debugPrint("Client-side PimpBunny extraction failed: $e");
+      final raced = await _racePimpbunnyExtractions(
+        clean,
+        forceRefresh: forceRefresh,
+      );
+      if (raced != null && raced.success) {
+        return _sanitizeExtractionResult(raced);
       }
     }
 
@@ -1072,12 +1102,35 @@ class UrlExtractorService {
       }
     }
 
+    // 3d-2. PixelDrain Fast-Path (Direct video or landing page)
+    if (isPixeldrainUrl(clean)) {
+      try {
+        final pxlResult = await _extractPixeldrainDirect(clean);
+        if (pxlResult != null && pxlResult.success) {
+          return pxlResult;
+        }
+      } catch (e) {
+        debugPrint("PixelDrain direct extraction note: $e");
+      }
+    }
+
     // 3e. HubDrive / HubCloud / GDFlix / Gamerxyt Fast-Path (Go backend fast extractor + client-side fallback)
     if (isHubDriveUrl(clean)) {
       try {
         final backendResult = await BackendExtractorService.extract(clean, forceRefresh: forceRefresh).timeout(const Duration(seconds: 15));
-        if (backendResult.success) {
+        final playUrl = backendResult.extractedMp4Url?.toLowerCase() ?? '';
+        final isBogusMedia = playUrl.isEmpty ||
+            playUrl.endsWith('.css') ||
+            playUrl.endsWith('.js') ||
+            playUrl.endsWith('.png') ||
+            playUrl.endsWith('.jpg') ||
+            playUrl.contains('jsdelivr.net') ||
+            playUrl.contains('bootstrap');
+        if (backendResult.success && !isBogusMedia) {
           return _sanitizeExtractionResult(backendResult);
+        }
+        if (isBogusMedia) {
+          debugPrint("Go backend returned non-media URL ($playUrl), falling back to client-side HubDrive extractor.");
         }
       } catch (e) {
         debugPrint("Go backend HubDrive extraction failed, falling back to client: $e");
@@ -1462,6 +1515,83 @@ class UrlExtractorService {
     return lower.contains('pimpbunny.com') || lower.contains('pimpbunny');
   }
 
+  /// Races the Go server extraction (direct URL + same-host relay) against the
+  /// device-side watch-page scrape. Whichever produces a playable URL first wins,
+  /// so a slow/cold Go backend can never block playback and a device-side scrape
+  /// that fails (ISP block, Cloudflare challenge, ...) can never disable it.
+  static Future<ExtractionResult?> _racePimpbunnyExtractions(
+    String url, {
+    bool forceRefresh = false,
+  }) async {
+    final completer = Completer<ExtractionResult?>();
+    var pending = 2;
+
+    void finish(ExtractionResult? result) {
+      if (completer.isCompleted) return;
+      if (result != null &&
+          result.success &&
+          (result.hasDirectStream || result.hasRelayStream)) {
+        completer.complete(result);
+        return;
+      }
+      pending--;
+      if (pending <= 0) completer.complete(null);
+    }
+
+    BackendExtractorService.extractPimpBunnyRelay(
+      url,
+      forceRefresh: forceRefresh,
+    ).then((res) => finish(_preferPimpbunnyRelay(res))).catchError((Object e) {
+      debugPrint("Go PimpBunny relay extraction failed: $e");
+      finish(null);
+      return null;
+    });
+
+    _extractPimpBunny(url).then((res) => finish(res)).catchError((Object e) {
+      debugPrint("Client-side PimpBunny extraction failed: $e");
+      finish(null);
+      return null;
+    });
+
+    return completer.future.timeout(
+      const Duration(seconds: 80),
+      onTimeout: () => null,
+    );
+  }
+
+  /// PimpBunny CDN tokens are IP-bound: a URL minted by the Go server is almost
+  /// always rejected (HTTP 403) when the device requests it. When the server
+  /// supplies a same-host relay, play the relay instead of the dead direct URL
+  /// and use the relay quality map so the quality picker works too.
+  static ExtractionResult _preferPimpbunnyRelay(ExtractionResult res) {
+    if (!res.success) return res;
+    final relay = res.relayUrl;
+    if (relay == null || relay.isEmpty) return res;
+
+    final relayQualities = res.relayQualities;
+    final qualities = <String, String>{};
+    if (relayQualities != null && relayQualities.isNotEmpty) {
+      qualities.addAll(relayQualities);
+    } else {
+      qualities['HD (Relay)'] = relay;
+    }
+
+    return ExtractionResult(
+      success: true,
+      extractedMp4Url: relay,
+      qualities: qualities,
+      title: res.title,
+      thumbnailUrl: res.thumbnailUrl,
+      category: res.category,
+      duration: res.duration,
+      headers: res.headers,
+      needsProxy: false,
+      relayUrl: relay,
+      relayQualities: relayQualities,
+      message: res.message,
+    );
+  }
+
   /// Client-side high-performance extractor for PimpBunny videos
   static Future<ExtractionResult?> _extractPimpBunny(String rawUrl) async {
     try {
@@ -1474,21 +1604,27 @@ class UrlExtractorService {
 
       String? html;
 
-      // 1. Direct fetch (sub-second high-speed client-side extraction)
-      try {
-        final res = await http.get(Uri.parse(clean), headers: {
-          'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'en-US,en;q=0.9',
-          'Referer': siteReferer,
-        }).timeout(const Duration(seconds: 15));
+      // 1. Direct fetch (sub-second high-speed client-side extraction).
+      //    PimpBunny's watch pages are intermittently slow (up to ~40s), so the
+      //    download is attempted twice before falling back to the relay.
+      for (var attempt = 0; attempt < 2 && html == null; attempt++) {
+        try {
+          final res = await http.get(Uri.parse(clean), headers: {
+            'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'en-US,en;q=0.9',
+            'Referer': siteReferer,
+          }).timeout(const Duration(seconds: 30));
 
-        if (res.statusCode == 200 && res.body.isNotEmpty && res.body.contains('video_url')) {
-          html = res.body;
+          if (res.statusCode == 200 &&
+              res.body.isNotEmpty &&
+              res.body.contains('video_url')) {
+            html = res.body;
+          }
+        } catch (e) {
+          debugPrint("Direct PimpBunny fetch note (attempt ${attempt + 1}): $e");
         }
-      } catch (e) {
-        debugPrint("Direct PimpBunny fetch note: $e");
       }
 
       // 2. NOTE: deliberately no Cloudflare Worker / server-side HTML fallback here.
@@ -1634,14 +1770,31 @@ class UrlExtractorService {
         }
       }
 
+      // Direct CDN URLs return 403 on client playback.
+      // Use the Go same-host relay (/api/pb-stream) which is the working playback mechanism.
+      final relayQualities = <String, String>{};
+      for (final qKey in qualities.keys) {
+        relayQualities[qKey] = BackendExtractorService.buildPimpBunnyRelayUrl(rawUrl, quality: qKey);
+      }
+      final String bestQualityLabel = qualities.containsKey('1080p')
+          ? '1080p'
+          : qualities.containsKey('720p')
+              ? '720p'
+              : (qualities.isNotEmpty ? qualities.keys.first : '1080p');
+
+      final String relayPrimary = BackendExtractorService.buildPimpBunnyRelayUrl(
+        rawUrl,
+        quality: bestQualityLabel,
+      );
+
       return ExtractionResult(
         success: true,
-        extractedMp4Url: primaryStream,
+        extractedMp4Url: relayPrimary,
         title: title,
         thumbnailUrl: thumb,
         category: '18+ / Adult',
         duration: duration,
-        qualities: qualities,
+        qualities: relayQualities.isNotEmpty ? relayQualities : qualities,
         headers: {
           'Referer': siteReferer,
           'Origin': 'https://$host',
@@ -1649,6 +1802,8 @@ class UrlExtractorService {
               'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
         },
         needsProxy: false,
+        relayUrl: relayPrimary,
+        relayQualities: relayQualities,
         message: 'PimpBunny video extracted successfully 🚀',
       );
     } catch (e) {
@@ -2112,7 +2267,117 @@ class UrlExtractorService {
         lower.contains('hubcloud') ||
         lower.contains('drivehub') ||
         lower.contains('gdflix') ||
-        lower.contains('gamerxyt');
+        lower.contains('gamerxyt') ||
+        lower.contains('cryptonewz.online') ||
+        lower.contains('pixel.hubcloud') ||
+        (lower.contains('googleusercontent.com') && lower.contains('video-downloads'));
+  }
+
+  /// Checks if URL is a PixelDrain link (landing page or direct file)
+  static bool isPixeldrainUrl(String url) {
+    final lower = url.toLowerCase();
+    return lower.contains('pixeldrain.dev') || lower.contains('pixeldrain.com');
+  }
+
+  /// Resolves HubCloud 10Gbps redirect chain (pixel.hubcloud -> workers.dev -> cryptonewz -> Google CDN video link)
+  static Future<String?> _resolve10GbpsRedirect(String initialUrl, {String? referer}) async {
+    String curr = initialUrl;
+    final client = http.Client();
+    try {
+      for (int i = 0; i < 6; i++) {
+        final uri = Uri.parse(curr);
+        if (uri.queryParameters.containsKey('link')) {
+          final link = uri.queryParameters['link'];
+          if (link != null && (link.contains('googleusercontent.com') || link.startsWith('http'))) {
+            return link;
+          }
+        }
+
+        final req = http.Request('GET', uri)
+          ..followRedirects = false
+          ..headers.addAll({
+            'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          });
+        if (referer != null) {
+          req.headers['Referer'] = referer;
+        }
+
+        final streamed = await client.send(req).timeout(const Duration(seconds: 8));
+        final location = streamed.headers['location'];
+        if (location != null && location.isNotEmpty) {
+          final nextUri = uri.resolve(location);
+          if (nextUri.queryParameters.containsKey('link')) {
+            final link = nextUri.queryParameters['link'];
+            if (link != null && (link.contains('googleusercontent.com') || link.startsWith('http'))) {
+              return link;
+            }
+          }
+          curr = nextUri.toString();
+          referer = uri.toString();
+          continue;
+        }
+
+        if (streamed.statusCode == 200) {
+          final body = await streamed.stream.bytesToString();
+          final linkMatch = RegExp(r"""(?:link|href)\s*=\s*['"](https?://[^'"]*googleusercontent\.com/[^'"]+)['"]""").firstMatch(body);
+          if (linkMatch != null && linkMatch.group(1) != null) {
+            return linkMatch.group(1);
+          }
+        }
+        break;
+      }
+    } catch (e) {
+      debugPrint("Error resolving 10Gbps redirect: $e");
+    } finally {
+      client.close();
+    }
+    return null;
+  }
+
+  /// Direct high-speed extractor for PixelDrain links (pixeldrain.dev / pixeldrain.com)
+  static Future<ExtractionResult?> _extractPixeldrainDirect(String rawUrl) async {
+    try {
+      final clean = cleanUrl(rawUrl);
+      final idMatch = RegExp(r"""(?:/u/|/file/|/api/file/)([a-zA-Z0-9]+)""").firstMatch(clean);
+      if (idMatch == null || idMatch.group(1) == null) return null;
+      final fileId = idMatch.group(1)!;
+
+      final infoUrl = 'https://pixeldrain.dev/api/file/$fileId/info';
+      final resp = await http.get(Uri.parse(infoUrl), headers: {
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      }).timeout(const Duration(seconds: 8));
+
+      String fileName = 'PixelDrain Video';
+      if (resp.statusCode == 200 && resp.body.isNotEmpty) {
+        final data = jsonDecode(resp.body);
+        if (data is Map && data['name'] != null) {
+          fileName = data['name'].toString();
+        }
+      }
+
+      final directStreamUrl = 'https://pixeldrain.dev/api/file/$fileId';
+      return ExtractionResult(
+        success: true,
+        extractedMp4Url: directStreamUrl,
+        title: fileName,
+        thumbnailUrl: 'https://pixeldrain.dev/api/file/$fileId/thumbnail',
+        category: 'Movies',
+        qualities: {
+          'PixelDrain Direct': directStreamUrl,
+        },
+        headers: {
+          'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Accept': 'video/x-matroska,video/webm,video/mp4,video/*;q=0.9,*/*;q=0.8',
+        },
+        message: 'PixelDrain video stream extracted successfully 🚀',
+      );
+    } catch (e) {
+      debugPrint("PixelDrain direct extraction error: $e");
+      return null;
+    }
   }
 
   /// Client-side fast-path resolver for HubDrive / HubCloud / DriveHub / GDFlix / Gamerxyt video hosting networks
@@ -2126,6 +2391,42 @@ class UrlExtractorService {
         'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
       };
 
+      // Stage 0: Direct 10Gbps Google CDN link or HubCloud redirect
+      if (currentUrl.contains('link=http')) {
+        final uri = Uri.tryParse(currentUrl);
+        final linkParam = uri?.queryParameters['link'];
+        if (linkParam != null && linkParam.startsWith('http')) {
+          return ExtractionResult(
+            success: true,
+            extractedMp4Url: linkParam,
+            title: extractedTitle.isNotEmpty ? extractedTitle : "HubCloud 10Gbps Video",
+            category: "Movies",
+            qualities: {'10Gbps High-Speed (Google CDN)': linkParam},
+            headers: {
+              'User-Agent':
+                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            },
+            message: "HubCloud 10Gbps stream extracted successfully!",
+          );
+        }
+      }
+      if (currentUrl.contains('pixel.hubcloud') || (currentUrl.contains('pixel.') && currentUrl.contains('/?id='))) {
+        final gUrl = await _resolve10GbpsRedirect(currentUrl);
+        if (gUrl != null && gUrl.isNotEmpty) {
+          return ExtractionResult(
+            success: true,
+            extractedMp4Url: gUrl,
+            title: extractedTitle.isNotEmpty ? extractedTitle : "HubCloud 10Gbps Video",
+            category: "Movies",
+            qualities: {'10Gbps High-Speed (Google CDN)': gUrl},
+            headers: {
+              'User-Agent':
+                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            },
+            message: "HubCloud 10Gbps stream extracted successfully!",
+          );
+        }
+      }
       // Stage 1: HubDrive File Page (e.g. hubdrive.pics/file/3104762054)
       if (currentUrl.contains('hubdrive') && currentUrl.contains('/file/')) {
         final resp = await http.get(Uri.parse(currentUrl), headers: defaultHeaders).timeout(const Duration(seconds: 15));
@@ -2159,6 +2460,11 @@ class UrlExtractorService {
             final h5Match = RegExp(r'<h5[^>]*>([^<]+)</h5>', caseSensitive: false).firstMatch(html);
             if (h5Match != null && h5Match.group(1) != null) {
               extractedTitle = h5Match.group(1)!.trim();
+            } else {
+              final titleMatch = RegExp(r'<title>(.*?)</title>', caseSensitive: false).firstMatch(html);
+              if (titleMatch != null && titleMatch.group(1) != null) {
+                extractedTitle = titleMatch.group(1)!.trim().replaceAll(RegExp(r'\s*-\s*HubCloud.*', caseSensitive: false), '');
+              }
             }
           }
 
@@ -2222,12 +2528,53 @@ class UrlExtractorService {
             directStreamUrl ??= gpdlUrl;
           }
 
-          // 5. PixelDrain Stream
-          final pixelMatch = RegExp(r"""https?://pixeldrain\.(?:dev|com)/u/([a-zA-Z0-9]+)""").firstMatch(html);
-          if (pixelMatch != null && pixelMatch.group(1) != null) {
-            final pdUrl = 'https://pixeldrain.com/api/file/${pixelMatch.group(1)}';
-            qualities['PixelDrain Direct'] = pdUrl;
-            directStreamUrl ??= pdUrl;
+          // 4b. HubCloud 10Gbps Server (Server : 10Gbps from pixel.hubcloud.* / workers.dev / cryptonewz)
+          String? directGoogleUrl;
+          final hub10gbpsMatch = RegExp(r"""href=["'](https?://(?:pixel\.[^"'/]+|[^"'/]*workers\.dev|cryptonewz\.online)/[^"']+)["']""", caseSensitive: false).firstMatch(html) ??
+              RegExp(r"""href=["'](https?://[^"']+)["'][^>]*>(?:(?!</a>)[\s\S])*?10Gbps""", caseSensitive: false).firstMatch(html);
+          if (hub10gbpsMatch != null && hub10gbpsMatch.group(1) != null) {
+            final tenGbpsRawUrl = hub10gbpsMatch.group(1)!.replaceAll('&amp;', '&');
+            try {
+              directGoogleUrl = await _resolve10GbpsRedirect(tenGbpsRawUrl, referer: currentUrl);
+              if (directGoogleUrl != null && directGoogleUrl.isNotEmpty) {
+                qualities['10Gbps Server (Google CDN)'] = directGoogleUrl;
+              }
+            } catch (e) {
+              debugPrint("10Gbps redirect resolution note: $e");
+            }
+          }
+
+          // 5. PixelDrain Stream (Anti-bot Honey-pot bypass: check JS 'var pxl = ...' first, then HTML)
+          // ⚡ PRIORITY 1 FOR STREAMING: PixelDrain natively supports HTTP 206 Range requests!
+          // When skipping/seeking, MPV jumps instantly without downloading intermediate gigabytes.
+          String? pixelId;
+          String pixelDomain = 'pixeldrain.dev'; // Use .dev because .com is ISP-blocked in India
+          final jsPxlMatch = RegExp(r"""var\s+pxl\s*=\s*['"]https?://pixeldrain\.([a-zA-Z0-9.-]+)/u/([a-zA-Z0-9]+)['"]""", caseSensitive: false).firstMatch(html);
+          if (jsPxlMatch != null && jsPxlMatch.group(2) != null) {
+            pixelDomain = jsPxlMatch.group(1) ?? 'pixeldrain.dev';
+            pixelId = jsPxlMatch.group(2);
+          } else {
+            final pixelMatch = RegExp(r"""https?://pixeldrain\.([a-zA-Z0-9.-]+)/u/([a-zA-Z0-9]+)""").firstMatch(html);
+            if (pixelMatch != null && pixelMatch.group(2) != null) {
+              pixelDomain = pixelMatch.group(1) ?? 'pixeldrain.dev';
+              pixelId = pixelMatch.group(2);
+            }
+          }
+          if (pixelDomain.toLowerCase() == 'pixeldrain.com') {
+            pixelDomain = 'pixeldrain.dev';
+          }
+          if (pixelId != null && pixelId.isNotEmpty) {
+            final pdUrl = 'https://$pixelDomain/api/file/$pixelId';
+            qualities['PixelDrain (Instant Seek & Low Data)'] = pdUrl;
+            // Set as primary stream so seeking is instant and doesn't download the entire file
+            directStreamUrl = pdUrl;
+          }
+
+          // Fallback to Google 10Gbps only if PixelDrain is not available
+          if (directStreamUrl == null || directStreamUrl.isEmpty) {
+            if (directGoogleUrl != null && directGoogleUrl.isNotEmpty) {
+              directStreamUrl = directGoogleUrl;
+            }
           }
 
           // 6. Direct CDN stream fallback (e.g. .mkv / .mp4)

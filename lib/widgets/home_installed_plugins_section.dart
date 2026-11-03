@@ -12,6 +12,7 @@ import '../utils/constants.dart';
 import '../views/hd_movies/hd_movies_screen.dart';
 import '../views/live_tv/live_tv_screen.dart';
 import '../views/plugins/framextv/framextv_explorer_screen.dart';
+import '../views/plugins/wowmovie/wowmovie_explorer_screen.dart';
 import '../views/plugins/gaiaflix/gaiaflix_explorer_screen.dart';
 import '../views/plugins/hotpic/hotpic_explorer_screen.dart';
 import '../views/plugins/kamababa/kamababa_explorer_screen.dart';
@@ -126,10 +127,11 @@ class HomeInstalledPluginsSection extends StatelessWidget {
       );
     }
 
-    // Sort to place HDHub 4u and FrameXTV as first two default cards
+
+    // Sort to place HDHub 4u, FrameXTV, and WowMovie as top default cards
     list.sort((a, b) {
-      final aCore = a.isHdhub ? 0 : (a.isFrameXTV ? 1 : 2);
-      final bCore = b.isHdhub ? 0 : (b.isFrameXTV ? 1 : 2);
+      final aCore = a.isHdhub ? 0 : (a.isFrameXTV ? 1 : (a.isWowMovie ? 2 : 3));
+      final bCore = b.isHdhub ? 0 : (b.isFrameXTV ? 1 : (b.isWowMovie ? 2 : 3));
       if (aCore != bCore) return aCore.compareTo(bCore);
       return a.name.compareTo(b.name);
     });
@@ -392,6 +394,8 @@ class HomeInstalledPluginsSection extends StatelessWidget {
       destination = const HdMoviesScreen();
     } else if (plugin.isFrameXTV) {
       destination = const FrameXTVExplorerScreen();
+    } else if (plugin.isWowMovie) {
+      destination = const WowMovieExplorerScreen();
     } else if (plugin.isVegaMovies) {
       destination = const VegaMoviesExplorerScreen();
     } else if (plugin.isGaiaFlix) {
@@ -713,6 +717,17 @@ class _InstalledPluginCard extends StatelessWidget {
         isDefault: true,
         badgeGradient: const [Color(0xFF6366F1), Color(0xFF38BDF8)],
         badgeLabel: "DEFAULT",
+      );
+    } else if (plugin.isWowMovie) {
+      return _PluginStyleInfo(
+        title: "WowMovie",
+        category: "Movies & Series",
+        subtitle: "Bollywood & Hollywood",
+        accentColor: const Color(0xFFE50914),
+        iconData: Icons.movie_filter_rounded,
+        isDefault: true,
+        badgeGradient: const [Color(0xFFE50914), Color(0xFFFF5252)],
+        badgeLabel: "OFFICIAL",
       );
     } else if (plugin.isVegaMovies) {
       return _PluginStyleInfo(

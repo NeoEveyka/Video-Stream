@@ -37,6 +37,7 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
   String _lastSearchQuery = '';
   bool _isSearchVisible = false;
   bool _isVideoFolderMode = true;
+  double _refreshTurns = 0.0;
 
   final List<String> _categories = [
     'All Albums',
@@ -291,210 +292,223 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
           ),
         ),
         child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                child: Row(
-                  children: [
-                    // Back button in frosted glass circle
-                    AnimatedPressable(
-                      scaleFactor: 0.92,
-                      onTap: () {
-                        if (Navigator.of(context).canPop()) {
-                          Navigator.of(context).pop();
-                        }
-                      },
-                      child: Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? Colors.white.withValues(alpha: 0.06)
-                              : Colors.black.withValues(alpha: 0.04),
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: isDark
-                                ? Colors.white.withValues(alpha: 0.12)
-                                : AppColors.glassBorder,
-                            width: 1,
-                          ),
-                        ),
-                        child: Icon(
-                          Icons.arrow_back_rounded,
-                          color: AppColors.textPrimary,
-                          size: 20,
-                        ),
-                      ),
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Row(
+              children: [
+                // HotPic Fire Brand Badge with Radiant Glow
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFFF1744), Color(0xFFFF5252)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
                     ),
-                    const SizedBox(width: 10),
-
-                    // HotPic Fire Brand Badge with Radiant Glow & Omnidirectional Side Shadow
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFFFF1744), Color(0xFFFF5252)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.35),
-                          width: 1.2,
-                        ),
-                        boxShadow: [
-                          // 1. Omnidirectional Radiant Side Glow (Visible around all sides)
-                          BoxShadow(
-                            color: const Color(0xFFFF1744).withValues(alpha: 0.55),
-                            blurRadius: 14,
-                            spreadRadius: 1.5,
-                          ),
-                          // 2. Wide Soft Ambient Aura
-                          BoxShadow(
-                            color: const Color(0xFFFF5252).withValues(alpha: 0.32),
-                            blurRadius: 22,
-                            spreadRadius: 0.5,
-                          ),
-                          // 3. Crisp Grounding Shadow
-                          BoxShadow(
-                            color: isDark
-                                ? Colors.black.withValues(alpha: 0.40)
-                                : const Color(0xFFFF1744).withValues(alpha: 0.22),
-                            blurRadius: 8,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: const Center(
-                        child: Icon(
-                          Icons.local_fire_department_rounded,
-                          color: Colors.white,
-                          size: 20,
-                        ),
-                      ),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.35),
+                      width: 1.2,
                     ),
-                    const SizedBox(width: 10),
+                    boxShadow: [
+                      // 1. Omnidirectional Radiant Side Glow
+                      BoxShadow(
+                        color: const Color(0xFFFF1744).withValues(alpha: 0.50),
+                        blurRadius: 14,
+                        spreadRadius: 1.2,
+                      ),
+                      // 2. Wide Soft Ambient Aura
+                      BoxShadow(
+                        color: const Color(0xFFFF5252).withValues(alpha: 0.28),
+                        blurRadius: 20,
+                        spreadRadius: 0.5,
+                      ),
+                      // 3. Crisp Grounding Shadow
+                      BoxShadow(
+                        color: isDark
+                            ? Colors.black.withValues(alpha: 0.40)
+                            : const Color(0xFFFF1744).withValues(alpha: 0.20),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: const Center(
+                    child: Icon(
+                      Icons.local_fire_department_rounded,
+                      color: Colors.white,
+                      size: 21,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 11),
 
-                    // Title & Live Status
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
+                // Title & Live Status
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        "HotPic Explorer",
+                        style: TextStyle(
+                          color: isDark ? Colors.white : AppColors.textPrimary,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 17,
+                          letterSpacing: -0.4,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
                         children: [
-                          Text(
-                            "HotPic Explorer",
-                            style: TextStyle(
-                              color: AppColors.textPrimary,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 17,
-                              letterSpacing: -0.4,
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: const Color(0xFF10B981),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF10B981).withValues(alpha: 0.6),
+                                  blurRadius: 4,
+                                ),
+                              ],
                             ),
                           ),
-                          const SizedBox(height: 1.5),
-                          Row(
-                            children: [
-                              Container(
-                                width: 6,
-                                height: 6,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: const Color(0xFF10B981),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: const Color(0xFF10B981).withValues(alpha: 0.6),
-                                      blurRadius: 4,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 5),
-                              const Text(
-                                "Live Catalog & Streams",
-                                style: TextStyle(
-                                  color: Color(0xFF10B981),
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.2,
-                                ),
-                              ),
-                            ],
+                          const SizedBox(width: 5),
+                          const Text(
+                            "Live Catalog & Streams",
+                            style: TextStyle(
+                              color: Color(0xFF10B981),
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.2,
+                            ),
                           ),
                         ],
                       ),
-                    ),
+                    ],
+                  ),
+                ),
 
-                    // Search Button in frosted glass container
-                    AnimatedPressable(
-                      scaleFactor: 0.92,
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        setState(() => _isSearchVisible = !_isSearchVisible);
-                      },
-                      child: Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: _isSearchVisible
-                              ? const Color(0xFFFF1744).withValues(alpha: 0.16)
-                              : (isDark
-                                  ? Colors.white.withValues(alpha: 0.06)
-                                  : Colors.black.withValues(alpha: 0.04)),
-                          borderRadius: BorderRadius.circular(11),
-                          border: Border.all(
-                            color: _isSearchVisible
-                                ? const Color(0xFFFF1744).withValues(alpha: 0.5)
-                                : (isDark
-                                    ? Colors.white.withValues(alpha: 0.12)
-                                    : AppColors.glassBorder),
-                            width: 1,
-                          ),
-                        ),
+                // ── Structured Actions Row (Search & Refresh) ──
+                // 1. Search Action Button
+                AnimatedPressable(
+                  scaleFactor: 0.90,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() => _isSearchVisible = !_isSearchVisible);
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: _isSearchVisible
+                          ? const Color(0xFFFF1744).withValues(alpha: 0.18)
+                          : (isDark
+                              ? Colors.white.withValues(alpha: 0.06)
+                              : Colors.black.withValues(alpha: 0.04)),
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(
+                        color: _isSearchVisible
+                            ? const Color(0xFFFF1744).withValues(alpha: 0.6)
+                            : (isDark
+                                ? Colors.white.withValues(alpha: 0.12)
+                                : AppColors.glassBorder),
+                        width: 1.0,
+                      ),
+                      boxShadow: _isSearchVisible
+                          ? [
+                              BoxShadow(
+                                color: const Color(0xFFFF1744).withValues(alpha: 0.35),
+                                blurRadius: 8,
+                              ),
+                            ]
+                          : null,
+                    ),
+                    child: Center(
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 200),
+                        transitionBuilder: (child, anim) =>
+                            ScaleTransition(scale: anim, child: child),
                         child: Icon(
-                          _isSearchVisible ? Icons.search_off_rounded : Icons.search_rounded,
+                          _isSearchVisible
+                              ? Icons.close_rounded
+                              : Icons.search_rounded,
+                          key: ValueKey<bool>(_isSearchVisible),
                           size: 19,
                           color: _isSearchVisible
                               ? const Color(0xFFFF1744)
-                              : AppColors.textPrimary,
+                              : (isDark ? Colors.white : AppColors.textPrimary),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                  ),
+                ),
+                const SizedBox(width: 8),
 
-                    // Refresh Button in frosted glass container
-                    AnimatedPressable(
-                      scaleFactor: 0.92,
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        _fetchAlbums(refresh: true);
-                      },
-                      child: Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: isDark
+                // 2. Refresh Action Button with Smooth Animated Rotation
+                AnimatedPressable(
+                  scaleFactor: 0.90,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() {
+                      _refreshTurns += 1.0;
+                    });
+                    _fetchAlbums(refresh: true);
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: _isLoading
+                          ? const Color(0xFFFF1744).withValues(alpha: 0.12)
+                          : (isDark
                               ? Colors.white.withValues(alpha: 0.06)
-                              : Colors.black.withValues(alpha: 0.04),
-                          borderRadius: BorderRadius.circular(11),
-                          border: Border.all(
-                            color: isDark
+                              : Colors.black.withValues(alpha: 0.04)),
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(
+                        color: _isLoading
+                            ? const Color(0xFFFF1744).withValues(alpha: 0.45)
+                            : (isDark
                                 ? Colors.white.withValues(alpha: 0.12)
-                                : AppColors.glassBorder,
-                            width: 1,
-                          ),
-                        ),
+                                : AppColors.glassBorder),
+                        width: 1.0,
+                      ),
+                      boxShadow: _isLoading
+                          ? [
+                              BoxShadow(
+                                color: const Color(0xFFFF1744).withValues(alpha: 0.25),
+                                blurRadius: 6,
+                              ),
+                            ]
+                          : null,
+                    ),
+                    child: Center(
+                      child: AnimatedRotation(
+                        turns: _refreshTurns,
+                        duration: const Duration(milliseconds: 650),
+                        curve: Curves.easeOutCubic,
                         child: Icon(
                           Icons.refresh_rounded,
                           size: 19,
-                          color: AppColors.textPrimary,
+                          color: _isLoading
+                              ? const Color(0xFFFF1744)
+                              : (isDark ? Colors.white : AppColors.textPrimary),
                         ),
                       ),
                     ),
-                  ],
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
+        ),
+      ),
     );
   }
 
@@ -1250,7 +1264,9 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
   }
 
   Widget _buildUserFolderCard(HotPicUserFolder folder, bool isDark) {
-    return GestureDetector(
+    return AnimatedPressable(
+      scaleFactor: 0.96,
+      borderRadius: BorderRadius.circular(16),
       onTap: () => _openUserFolder(
         folder.username,
         initialCoverUrl: folder.coverUrl,
@@ -1466,7 +1482,9 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
   }
 
   Widget _buildAlbumCard(HotPicAlbumItem album, bool isDark) {
-    return GestureDetector(
+    return AnimatedPressable(
+      scaleFactor: 0.96,
+      borderRadius: BorderRadius.circular(16),
       onTap: () => _openAlbum(album),
       onLongPress: () => _openAlbumDetail(album),
       child: Container(

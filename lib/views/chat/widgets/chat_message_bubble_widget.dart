@@ -20,13 +20,16 @@ import '../../../models/link_model.dart';
 import '../../../models/album_model.dart';
 import '../../../models/channel_model.dart';
 import '../../../widgets/fast_network_image.dart';
-import '../../player/video_player_screen.dart';
+import '../../../services/plugin_playback_helper.dart';
+import '../../../services/plugin_service.dart';
+import '../../player/image_viewer_screen.dart';
 import '../../albums/album_detail_screen.dart';
 import '../../live_tv/live_tv_player_screen.dart';
 import '../../../providers/album_provider.dart';
 import '../../../providers/direct_call_provider.dart';
 import '../sub_screens/direct_call_screen.dart';
 import 'chat_message_info_sheet.dart';
+import 'direct_media_share_sheet.dart';
 import '../../../providers/direct_chat_provider.dart';
 
 class ChatMessageBubbleWidget extends StatefulWidget {
@@ -129,6 +132,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     final isSticker = message.isSticker;
     final isMediaMessage = (message.type == DirectMessageType.image && !isSticker) ||
         message.type == DirectMessageType.video ||
+        message.type == DirectMessageType.linkShare ||
         _isAlbum;
     final timeStr = DateFormat('h:mm a').format(message.timestamp);
 
@@ -467,7 +471,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
           _buildWatchPartyInviteContent(context)
         // 7. Link Share
         else if (message.type == DirectMessageType.linkShare)
-          _buildLinkShareContent(context)
+          _buildLinkShareContent(context, timeStr)
         // 8. Call Log
         else if (message.type == DirectMessageType.callLog)
           _buildCallLogContent(context)
@@ -1759,7 +1763,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     );
   }
 
-  Widget _buildLinkShareContent(BuildContext context) {
+  Widget _buildLinkShareContent(BuildContext context, String timeStr) {
     final message = widget.message;
     final extra = message.extraData ?? {};
     final shareType = extra['shareType']?.toString().toLowerCase() ?? 'video';
@@ -1786,6 +1790,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         price: price,
         itemCount: itemCount,
         extra: extra,
+        timeStr: timeStr,
       );
     } else if (shareType == 'livetv') {
       return _buildLiveTvShareCard(
@@ -1796,6 +1801,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         quality: quality,
         caption: caption,
         extra: extra,
+        timeStr: timeStr,
       );
     } else {
       // Default: Video / Movie / Extracted Link / Image
@@ -1810,11 +1816,12 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         streamUrl: streamUrl,
         isImage: shareType == 'image',
         extra: extra,
+        timeStr: timeStr,
       );
     }
   }
 
-  /// 🎬 Rich Video / Movie Share Card
+  /// 🎬 Structured Rich Video / Movie Share Card
   Widget _buildVideoShareCard(
     BuildContext context, {
     required String title,
@@ -1826,244 +1833,461 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     required String streamUrl,
     required bool isImage,
     required Map<String, dynamic> extra,
+    required String timeStr,
   }) {
-    final subtitle = extra['subtitle']?.toString() ?? '';
+    final isMe = widget.isMe;
+    final currentTheme = ChatThemeService.instance.currentTheme;
 
-    final card = Container(
-      constraints: const BoxConstraints(maxWidth: 275),
-      decoration: BoxDecoration(
-        color: Colors.black,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.18),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
+    // Clean title (strip leading symbols or extra spaces)
+    final rawTitle = title.replaceFirst(RegExp(r'^[🔗🎬📁📺🖼️]\s*'), '').trim();
+    final cleanTitle = rawTitle.isNotEmpty
+        ? rawTitle
+        : (isImage ? "Shared Photo" : "Shared Video");
+
+    // Caption extraction (from extra or message text newline)
+    String effectiveCaption = caption.trim();
+    if (effectiveCaption.isEmpty && widget.message.text.contains('\n')) {
+      effectiveCaption = widget.message.text.substring(widget.message.text.indexOf('\n') + 1).trim();
+    }
+
+    final subtitle = extra['subtitle']?.toString() ?? extra['userName']?.toString() ?? '';
+    final category = extra['category']?.toString().toUpperCase() ?? (isImage ? 'PHOTO' : 'MOVIE');
+
+    // Smart quality label (single clean badge, never duplicated)
+    String effectiveQuality = quality.trim().toUpperCase();
+    if (effectiveQuality.isEmpty) {
+      if (cleanTitle.toUpperCase().contains('4K')) {
+        effectiveQuality = '4K';
+      } else if (cleanTitle.toUpperCase().contains('1080')) {
+        effectiveQuality = '1080P';
+      } else if (cleanTitle.toUpperCase().contains('720')) {
+        effectiveQuality = '720P';
+      } else if (!isImage) {
+        effectiveQuality = 'HD';
+      }
+    }
+
+    // Clean duration - avoid dummy or broken strings
+    final bool hasValidDuration = duration.isNotEmpty &&
+        duration != 'HD • 45 min left' &&
+        duration.toLowerCase() != 'null' &&
+        duration != '0:00';
+    final cleanDuration = hasValidDuration ? duration.trim() : '';
+
+    final rawStream = streamUrl.isNotEmpty
+        ? streamUrl
+        : (extra['extractedMp4Url']?.toString() ?? '');
+    // Only treat as direct extracted stream if it's NOT an HTML webpage
+    final bool isDirectMedia = rawStream.isNotEmpty &&
+        (rawStream.contains('.mp4') ||
+         rawStream.contains('.m3u8') ||
+         rawStream.contains('.mkv') ||
+         rawStream.contains('r2.cloudflarestorage.com') ||
+         rawStream.contains('/api/pb-stream') ||
+         rawStream.contains('googlevideo.com') ||
+         rawStream.contains('workers.dev') ||
+         rawStream.contains('.webm') ||
+         rawStream.contains('surify.online/proxy'));
+
+    final linkModel = LinkModel(
+      id: extra['linkId']?.toString() ?? 'temp_msg_${widget.message.id}',
+      userId: '',
+      userName: extra['userName']?.toString() ?? (subtitle.isNotEmpty ? subtitle : 'CNEVOZ'),
+      title: cleanTitle,
+      originalUrl: extra['originalUrl']?.toString() ?? url,
+      extractedMp4Url: isDirectMedia ? rawStream : null,
+      thumbnailUrl: thumbnailUrl,
+      duration: hasValidDuration ? cleanDuration : null,
+      createdAt: DateTime.now(),
+      isImage: isImage,
+    );
+
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final cardWidth = screenWidth < 500
+        ? (screenWidth * 0.78).clamp(275.0, 330.0)
+        : 340.0;
+
+    void openPlayback() {
+      if (isImage) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ImageViewerScreen(
+              imageUrl: linkModel.thumbnailUrl.isNotEmpty
+                  ? linkModel.thumbnailUrl
+                  : (linkModel.extractedMp4Url ?? linkModel.originalUrl),
+              title: linkModel.title,
+              originalUrl: linkModel.originalUrl,
+            ),
           ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          onTap: () {
-            final linkModel = LinkModel(
-              id: extra['linkId']?.toString() ?? 'temp_msg_${widget.message.id}',
-              userId: '',
-              userName: 'CNEVOZ',
-              title: title,
-              originalUrl: extra['originalUrl']?.toString() ?? url,
-              extractedMp4Url: streamUrl.isNotEmpty
-                  ? streamUrl
-                  : (extra['extractedMp4Url']?.toString() ?? (url.isNotEmpty ? url : null)),
-              thumbnailUrl: thumbnailUrl,
-              duration: duration.isNotEmpty ? duration : null,
-              createdAt: DateTime.now(),
-              isImage: isImage,
-            );
+        );
+      } else {
+        PluginPlaybackHelper.playSharedMedia(
+          context,
+          link: linkModel,
+          extra: extra,
+        );
+      }
+    }
 
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => VideoPlayerScreen(link: linkModel, isTempPlayback: true),
-              ),
-            );
-          },
-          child: Stack(
-            children: [
-              AspectRatio(
-                aspectRatio: 16 / 9,
-                child: Container(
-                  color: const Color(0xFF1E212B),
-                  child: thumbnailUrl.isNotEmpty
-                      ? FastNetworkImage(
-                          imageUrl: thumbnailUrl,
-                          fit: BoxFit.cover,
-                          memCacheWidth: 600,
-                        )
-                      : Center(
-                          child: Icon(
-                            isImage ? Icons.image_rounded : Icons.movie_creation_rounded,
-                            color: const Color(0xFF2AABEE),
-                            size: 42,
+    return SizedBox(
+      width: cardWidth,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // 1. Cinematic 16:9 Thumbnail Header with Play Button & Badges
+          InkWell(
+            onTap: openPlayback,
+            child: AspectRatio(
+              aspectRatio: 16 / 9,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Base image / placeholder
+                  Container(
+                    color: const Color(0xFF141923),
+                    child: thumbnailUrl.isNotEmpty
+                        ? FastNetworkImage(
+                            imageUrl: thumbnailUrl,
+                            fit: BoxFit.cover,
+                            memCacheWidth: 600,
+                          )
+                        : Container(
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                            ),
+                            child: Center(
+                              child: Icon(
+                                isImage ? Icons.image_rounded : Icons.movie_filter_rounded,
+                                color: currentTheme.accentColor.withValues(alpha: 0.8),
+                                size: 42,
+                              ),
+                            ),
                           ),
-                        ),
-                ),
-              ),
-              // Dark Vignette Gradient
-              Positioned.fill(
-                child: Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        Colors.black.withValues(alpha: 0.25),
-                        Colors.transparent,
-                        Colors.black.withValues(alpha: 0.85),
-                      ],
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      stops: const [0.0, 0.45, 1.0],
-                    ),
                   ),
-                ),
-              ),
-              // Top Right "HD" Badge
-              Positioned(
-                top: 8,
-                right: 8,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.65),
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: Colors.white24, width: 0.6),
-                  ),
-                  child: const Text(
-                    "HD",
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                ),
-              ),
-              // Center Play Button Circle
-              if (!isImage)
-                Positioned.fill(
-                  child: Center(
-                    child: Container(
-                      width: 44,
-                      height: 44,
+
+                  // Cinematic Top & Bottom Vignette Gradients
+                  Positioned.fill(
+                    child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.55),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white.withValues(alpha: 0.8), width: 1.5),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.4),
-                            blurRadius: 10,
-                          ),
-                        ],
-                      ),
-                      child: const Center(
-                        child: Icon(
-                          Icons.play_arrow_rounded,
-                          color: Colors.white,
-                          size: 26,
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.black.withValues(alpha: 0.55),
+                            Colors.transparent,
+                            Colors.black.withValues(alpha: 0.65),
+                          ],
+                          stops: const [0.0, 0.45, 1.0],
                         ),
                       ),
                     ),
                   ),
-                ),
-              // Bottom Overlay: Title & Subtitle + HD badge
-              Positioned(
-                bottom: 8,
-                left: 10,
-                right: 10,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                        letterSpacing: -0.2,
-                        shadows: [
-                          Shadow(color: Colors.black87, blurRadius: 4),
-                        ],
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 2),
-                    Row(
+
+                  // Top Badges Row
+                  Positioned(
+                    top: 8,
+                    left: 8,
+                    right: 8,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          subtitle.isNotEmpty
-                              ? subtitle
-                              : (duration.isNotEmpty ? duration : "HD • 45 min left"),
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.9),
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
+                        // Media Type Pill (e.g. MOVIE / VIDEO / PHOTO)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.65),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.2),
+                              width: 0.7,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                isImage ? Icons.image_rounded : Icons.movie_creation_rounded,
+                                color: currentTheme.accentColor,
+                                size: 11,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                category,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(width: 5),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.25),
-                            borderRadius: BorderRadius.circular(3),
+
+                        // Quality Badge (e.g. 4K / HD)
+                        if (!isImage && effectiveQuality.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                            decoration: BoxDecoration(
+                              color: effectiveQuality == '4K'
+                                  ? const Color(0xFFFFB800)
+                                  : Colors.black.withValues(alpha: 0.65),
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(
+                                color: effectiveQuality == '4K'
+                                    ? Colors.amberAccent
+                                    : Colors.white.withValues(alpha: 0.22),
+                                width: 0.7,
+                              ),
+                            ),
+                            child: Text(
+                              effectiveQuality,
+                              style: TextStyle(
+                                color: effectiveQuality == '4K' ? Colors.black : Colors.white,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.4,
+                              ),
+                            ),
                           ),
-                          child: const Text(
-                            "HD",
-                            style: TextStyle(
+                      ],
+                    ),
+                  ),
+
+                  // Center Play Button
+                  if (!isImage)
+                    Center(
+                      child: Container(
+                        width: 46,
+                        height: 46,
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.52),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.85),
+                            width: 1.5,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.45),
+                              blurRadius: 12,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: const Center(
+                          child: Icon(
+                            Icons.play_arrow_rounded,
+                            color: Colors.white,
+                            size: 28,
+                          ),
+                        ),
+                      ),
+                    ),
+
+                  // Bottom Right: Duration Pill
+                  if (hasValidDuration)
+                    Positioned(
+                      bottom: 8,
+                      right: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.75),
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.18),
+                            width: 0.6,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.access_time_rounded,
                               color: Colors.white,
-                              fontSize: 8.5,
-                              fontWeight: FontWeight.bold,
+                              size: 10,
+                            ),
+                            const SizedBox(width: 3.5),
+                            Text(
+                              cleanDuration,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+
+          // 2. Structured Metadata & Content Section
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Video / Movie Title
+                InkWell(
+                  onTap: openPlayback,
+                  child: Text(
+                    cleanTitle,
+                    style: TextStyle(
+                      color: isMe ? currentTheme.bubbleTextMe : currentTheme.bubbleTextOther,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                      height: 1.25,
+                      letterSpacing: -0.1,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+
+                // Optional Caption (if any)
+                if (effectiveCaption.isNotEmpty) ...[
+                  const SizedBox(height: 5),
+                  Text(
+                    effectiveCaption,
+                    style: TextStyle(
+                      color: (isMe ? currentTheme.bubbleTextMe : currentTheme.bubbleTextOther)
+                          .withValues(alpha: 0.88),
+                      fontSize: 12.5,
+                      height: 1.25,
+                    ),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+
+                // Subtitle / Stream Provider Info
+                const SizedBox(height: 5),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.stream_rounded,
+                      size: 12,
+                      color: currentTheme.accentColor,
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        subtitle.isNotEmpty
+                            ? subtitle
+                            : (extra['userName']?.toString() ?? "Direct Stream"),
+                        style: TextStyle(
+                          color: (isMe ? currentTheme.bubbleTextMe : currentTheme.bubbleTextOther)
+                              .withValues(alpha: 0.65),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 8),
+                Divider(
+                  height: 1,
+                  thickness: 0.5,
+                  color: (isMe ? currentTheme.bubbleTextMe : currentTheme.bubbleTextOther)
+                      .withValues(alpha: 0.14),
+                ),
+                const SizedBox(height: 6),
+
+                // Bottom Action & Timestamp Row
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    // Action Buttons Row: "Watch Now" Pill & Share Icon
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        InkWell(
+                          onTap: openPlayback,
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                            decoration: BoxDecoration(
+                              color: currentTheme.accentColor.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: currentTheme.accentColor.withValues(alpha: 0.35),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.play_arrow_rounded,
+                                  size: 14,
+                                  color: currentTheme.accentColor,
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  isImage ? "View" : "Watch Now",
+                                  style: TextStyle(
+                                    color: isMe ? currentTheme.bubbleTextMe : currentTheme.bubbleTextOther,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        // Quick Forward / Share
+                        InkWell(
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            DirectMediaShareSheet.showForLink(context, linkModel);
+                          },
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: (isMe ? currentTheme.bubbleTextMe : currentTheme.bubbleTextOther)
+                                  .withValues(alpha: 0.08),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.share_outlined,
+                              size: 13,
+                              color: (isMe ? currentTheme.bubbleTextMe : currentTheme.bubbleTextOther)
+                                  .withValues(alpha: 0.7),
                             ),
                           ),
                         ),
                       ],
                     ),
+
+                    // Timestamp and Delivery Status
+                    _buildTimestampAndStatus(isMe, timeStr),
                   ],
                 ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        card,
-        const SizedBox(width: 10),
-        Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            shape: BoxShape.circle,
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.12),
-                blurRadius: 6,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(18),
-              onTap: () {
-                HapticFeedback.selectionClick();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text("Video forwarded"),
-                    duration: Duration(seconds: 1),
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              },
-              child: const Center(
-                child: Icon(
-                  Icons.redo_rounded,
-                  color: Color(0xFF1F2937),
-                  size: 20,
-                ),
-              ),
+              ],
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -2077,6 +2301,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     required double? price,
     required int? itemCount,
     required Map<String, dynamic> extra,
+    required String timeStr,
   }) {
     return Container(
       constraints: const BoxConstraints(maxWidth: 320),
@@ -2257,6 +2482,13 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                   ),
                 ),
               ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+              child: Align(
+                alignment: Alignment.bottomRight,
+                child: _buildTimestampAndStatus(widget.isMe, timeStr),
+              ),
+            ),
           ],
         ),
       ),
@@ -2272,6 +2504,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     required String quality,
     required String caption,
     required Map<String, dynamic> extra,
+    required String timeStr,
   }) {
     return Container(
       constraints: const BoxConstraints(maxWidth: 320),
@@ -2293,7 +2526,13 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             InkWell(
-              onTap: () {
+              onTap: () async {
+                final canPlay = await PluginPlaybackHelper.checkAndPromptPluginInstallation(
+                  context,
+                  PluginService.livetvOfficialPlugin,
+                );
+                if (!canPlay || !context.mounted) return;
+
                 final channel = ChannelModel(
                   name: channelName,
                   logoUrl: logoUrl,
@@ -2419,6 +2658,13 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                   ),
                 ),
               ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+              child: Align(
+                alignment: Alignment.bottomRight,
+                child: _buildTimestampAndStatus(widget.isMe, timeStr),
+              ),
+            ),
           ],
         ),
       ),

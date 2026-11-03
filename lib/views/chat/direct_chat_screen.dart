@@ -49,6 +49,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     with WidgetsBindingObserver {
   final TextEditingController _textController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
+  final FocusNode _inputFocusNode = FocusNode();
   final ValueNotifier<bool> _showScrollToBottomBtn = ValueNotifier<bool>(false);
   bool _showEmojiPicker = false;
 
@@ -74,7 +75,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     int contentHash = 0;
     for (int k = 0; k < messages.length; k++) {
       final m = messages[k];
-      contentHash ^= m.id.hashCode ^ (m.status.index << 2) ^ m.reactions.length;
+      contentHash ^= m.id.hashCode ^ (m.status.index << 2) ^ m.reactions.length ^ m.text.hashCode ^ (m.isDeleted ? 1 : 0);
     }
     final currentHash = Object.hash(messages.length, contentHash);
     if (_lastMessagesHash == currentHash && _cachedReversedGroups.isNotEmpty) {
@@ -177,6 +178,10 @@ class _DirectChatScreenState extends State<DirectChatScreen>
         DirectChatService.instance.probePeerPresence(peerId);
       }
       DirectChatService.instance.syncPendingMessageStatuses(specificChatId: canonicalConnId);
+      if (myUid.isNotEmpty) {
+        unawaited(DirectChatService.instance.syncPendingMessagesFromCloud(myUid));
+        unawaited(DirectChatService.instance.syncMessagesForChat(canonicalConnId, myUid));
+      }
 
       // Periodically probe peer presence, refresh last-seen time, and sync delivery status in real-time
       _presenceProbeTimer?.cancel();
@@ -287,6 +292,23 @@ class _DirectChatScreenState extends State<DirectChatScreen>
   }
 
   @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    final bottomInset =
+        WidgetsBinding.instance.platformDispatcher.views.first.viewInsets.bottom;
+    if (bottomInset > 50) {
+      if (_showEmojiPicker) {
+        setState(() {
+          _showEmojiPicker = false;
+        });
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scrollToBottom(smooth: true);
+      });
+    }
+  }
+
+  @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.removeListener(_onScroll);
@@ -297,6 +319,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     _textController.dispose();
     _scrollController.dispose();
     _searchController.dispose();
+    _inputFocusNode.dispose();
     super.dispose();
   }
 
@@ -383,16 +406,72 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     }
   }
 
-  void _scrollToBottom() {
+  void _scrollToBottom({bool smooth = true}) {
     if (_scrollController.hasClients) {
-      _scrollController.animateTo(
-        0.0,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOutCubic,
-      );
+      if (smooth) {
+        _scrollController.animateTo(
+          0.0,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+        );
+      } else {
+        _scrollController.jumpTo(0.0);
+      }
     }
     _chatProvider?.setViewingLatestMessages(true, widget.connection.connectionId);
     _chatProvider?.markConversationAsRead(widget.connection.connectionId);
+  }
+
+  void _openEmojiPicker() async {
+    final isKeyboardOpen =
+        MediaQuery.viewInsetsOf(context).bottom > 50;
+
+    _inputFocusNode.unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
+    SystemChannels.textInput.invokeMethod('TextInput.hide');
+
+    if (isKeyboardOpen) {
+      await Future.delayed(const Duration(milliseconds: 230));
+      if (!mounted) return;
+    }
+
+    setState(() {
+      _showEmojiPicker = true;
+    });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _scrollToBottom(smooth: true);
+    });
+
+    Future.delayed(const Duration(milliseconds: 240), () {
+      if (!mounted) return;
+      _scrollToBottom(smooth: true);
+    });
+  }
+
+  void _closeEmojiPicker({bool requestKeyboardFocus = false}) {
+    if (!_showEmojiPicker) {
+      if (requestKeyboardFocus) {
+        _inputFocusNode.requestFocus();
+      }
+      return;
+    }
+
+    setState(() {
+      _showEmojiPicker = false;
+    });
+
+    if (requestKeyboardFocus) {
+      Future.delayed(const Duration(milliseconds: 60), () {
+        if (mounted) _inputFocusNode.requestFocus();
+      });
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _scrollToBottom(smooth: true);
+    });
   }
 
   void _handleSendText(String otherUid, String text) {
@@ -1533,6 +1612,10 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     final chatProvider = context.watch<DirectChatProvider>();
     var messages = chatProvider.activeMessages;
 
+    final bool isKeyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 50;
+    final bool shouldShowEmoji = _showEmojiPicker && !isKeyboardVisible;
+
+
     final initialOtherUid = widget.connection.getOtherUserId(myUid);
     final canonicalConnId = (myUid.isNotEmpty && initialOtherUid.isNotEmpty && myUid != initialOtherUid)
         ? DirectConnectionModel.getCanonicalId(myUid, initialOtherUid)
@@ -1548,6 +1631,20 @@ class _DirectChatScreenState extends State<DirectChatScreen>
               (initialOtherUid.isNotEmpty && (c.user1Id == initialOtherUid || c.user2Id == initialOtherUid)),
           orElse: () => widget.connection,
         );
+
+    // Systematic structured dimensions to guarantee the last message is NEVER hidden or clipped
+    final double bottomSafeArea = MediaQuery.paddingOf(context).bottom;
+    final double inputBarBaseHeight = (chatProvider.replyingToMessage != null ? 134.0 : 82.0);
+    final double disappearingBannerHeight = (currentConn.hasDisappearingMessages ? 42.0 : 0.0);
+    final double emojiPanelHeight = (shouldShowEmoji ? 310.0 : 0.0);
+    const double extraBreathingRoom = 14.0;
+
+    final double totalBottomPadding = inputBarBaseHeight +
+        disappearingBannerHeight +
+        emojiPanelHeight +
+        bottomSafeArea +
+        extraBreathingRoom;
+
     final otherUid = currentConn.getOtherUserId(myUid);
     final otherName = currentConn.getOtherUserName(myUid);
     final otherPhoto = currentConn.getOtherUserPhoto(myUid);
@@ -1563,10 +1660,12 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     }
 
     return PopScope(
-      canPop: true,
+      canPop: !shouldShowEmoji,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) {
           _cleanupChatSession();
+        } else if (_showEmojiPicker) {
+          _closeEmojiPicker();
         }
       },
       child: AnimatedBuilder(
@@ -1595,10 +1694,9 @@ class _DirectChatScreenState extends State<DirectChatScreen>
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onTap: () {
-                  if (_showEmojiPicker) {
-                    setState(() => _showEmojiPicker = false);
-                  }
-                  FocusScope.of(context).unfocus();
+                  _closeEmojiPicker();
+                  FocusManager.instance.primaryFocus?.unfocus();
+                  SystemChannels.textInput.invokeMethod('TextInput.hide');
                 },
                 child: messages.isEmpty
                     ? _buildEmptyChatState(otherName)
@@ -1620,10 +1718,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                             addAutomaticKeepAlives: false,
                             padding: EdgeInsets.only(
                               top: MediaQuery.paddingOf(context).top + 62,
-                              bottom: (chatProvider.replyingToMessage != null ? 124 : 76) +
-                                  MediaQuery.paddingOf(context).bottom +
-                                  (_showEmojiPicker ? 260 : 0) +
-                                  (currentConn.hasDisappearingMessages ? 30 : 0),
+                              bottom: totalBottomPadding,
                               left: 12,
                               right: 12,
                             ),
@@ -1820,19 +1915,20 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                         children: [
                           ChatInputBarWidget(
                             controller: _textController,
+                            focusNode: _inputFocusNode,
                             replyMessage: chatProvider.replyingToMessage,
                             onCancelReply: () => chatProvider.clearReplyingTo(),
                             onTapReply: chatProvider.replyingToMessage != null
                                 ? () => _scrollToAndHighlightMessage(
                                     chatProvider.replyingToMessage!.id)
                                 : null,
-                            isEmojiPickerOpen: _showEmojiPicker,
+                            isEmojiPickerOpen: shouldShowEmoji,
+                            onCloseEmojiPicker: () => _closeEmojiPicker(),
                             onToggleEmojiPicker: () {
                               if (_showEmojiPicker) {
-                                setState(() => _showEmojiPicker = false);
+                                _closeEmojiPicker(requestKeyboardFocus: true);
                               } else {
-                                FocusScope.of(context).unfocus();
-                                setState(() => _showEmojiPicker = true);
+                                _openEmojiPicker();
                               }
                             },
                             onWatchTogether: () => _showWatchTogetherSheet(
@@ -1938,35 +2034,40 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                               );
                             },
                           ),
-                          if (_showEmojiPicker)
-                            ChatEmojiPickerPanel(
-                              controller: _textController,
-                              onStickerSelected: (sticker) {
-                                HapticFeedback.lightImpact();
-                                chatProvider.sendStickerMedia(
-                                  connectionId: currentConn.connectionId,
-                                  receiverId: otherUid,
-                                  stickerUrl: sticker.url,
-                                  stickerName: sticker.name,
-                                  isAnimated: sticker.isAnimated,
-                                );
-                                Future.delayed(
-                                    const Duration(milliseconds: 100),
-                                    _scrollToBottom);
-                              },
-                              onGifSelected: (gif) {
-                                HapticFeedback.lightImpact();
-                                chatProvider.sendGifMedia(
-                                  connectionId: currentConn.connectionId,
-                                  receiverId: otherUid,
-                                  gifUrl: gif.url,
-                                  gifTitle: gif.title,
-                                );
-                                Future.delayed(
-                                    const Duration(milliseconds: 100),
-                                    _scrollToBottom);
-                              },
-                            ),
+                          AnimatedSize(
+                            duration: const Duration(milliseconds: 220),
+                            curve: Curves.easeOutCubic,
+                            child: shouldShowEmoji
+                                ? ChatEmojiPickerPanel(
+                                    controller: _textController,
+                                    onStickerSelected: (sticker) {
+                                      HapticFeedback.lightImpact();
+                                      chatProvider.sendStickerMedia(
+                                        connectionId: currentConn.connectionId,
+                                        receiverId: otherUid,
+                                        stickerUrl: sticker.url,
+                                        stickerName: sticker.name,
+                                        isAnimated: sticker.isAnimated,
+                                      );
+                                      Future.delayed(
+                                          const Duration(milliseconds: 100),
+                                          _scrollToBottom);
+                                    },
+                                    onGifSelected: (gif) {
+                                      HapticFeedback.lightImpact();
+                                      chatProvider.sendGifMedia(
+                                        connectionId: currentConn.connectionId,
+                                        receiverId: otherUid,
+                                        gifUrl: gif.url,
+                                        gifTitle: gif.title,
+                                      );
+                                      Future.delayed(
+                                          const Duration(milliseconds: 100),
+                                          _scrollToBottom);
+                                    },
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
                         ],
                       ),
                   ],
@@ -1977,11 +2078,12 @@ class _DirectChatScreenState extends State<DirectChatScreen>
             // 4. Floating Scroll-To-Bottom (Recent Chats) Button
             Positioned(
               right: 16,
-              bottom: (currentConn.isPending ? 100.0 : 75.0) +
-                  (chatProvider.replyingToMessage != null ? 48.0 : 0.0) +
-                  (currentConn.hasDisappearingMessages ? 30.0 : 0.0) +
-                  (_showEmojiPicker ? 260.0 : 0.0) +
-                  MediaQuery.paddingOf(context).bottom,
+              bottom: (currentConn.isPending ? 104.0 : 80.0) +
+                  (chatProvider.replyingToMessage != null ? 52.0 : 0.0) +
+                  (currentConn.hasDisappearingMessages ? 42.0 : 0.0) +
+                  (shouldShowEmoji ? 310.0 : 0.0) +
+                  bottomSafeArea +
+                  8.0,
               child: ValueListenableBuilder<bool>(
                 valueListenable: _showScrollToBottomBtn,
                 builder: (context, show, child) {

@@ -1,3 +1,6 @@
+import 'package:provider/provider.dart';
+import '../../../providers/auth_provider.dart';
+import '../../chat/widgets/direct_media_share_sheet.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -5,7 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../models/pimpbunny_model.dart';
 import '../../../services/pimpbunny_service.dart';
-import '../../../services/deep_link_service.dart';
+import 'pimpbunny_explorer_screen.dart';
 import 'widgets/pimpbunny_video_card.dart';
 
 /// Fixed-layout metrics used across the whole screen.
@@ -21,11 +24,7 @@ class _Metrics {
   static const double cardRadius = 16;
   static const double cardPadding = 14;
 
-  static const double buttonHeight = 50;
   static const double pillHeight = 26;
-  static const double qualityTileHeight = 46;
-  static const double tagTileHeight = 38;
-  static const double tileGap = 8;
   static const double gridGap = 12;
 
   static const double heroRadius = 18;
@@ -53,6 +52,7 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
   PimpbunnyVideoDetail? _detail;
   bool _isLoading = true;
   bool _isSaving = false;
+  bool _isTagsExpanded = false;
 
   static const Color brandPrimary = Color(0xFFFF1B79); // Vibrant PimpBunny Pink
   static const Color brandAccent = Color(0xFFFF4081);
@@ -87,11 +87,46 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
   }
 
   void _shareVideo() {
-    DeepLinkService.shareMediaWithThumbnail(
-      title: widget.video.title,
-      url: widget.video.url,
-      thumbnailUrl: widget.video.posterUrl,
-      category: '18+ Adult',
+    final authUser = context.read<AuthProvider>().userModel;
+    final link = widget.video.toLinkModel(authUser.uid, streamUrl: _detail?.streamUrl);
+    DirectMediaShareSheet.showForLink(
+      context,
+      link,
+      extraData: {
+        'pluginId': PimpbunnyService.pluginId,
+        'linkId': 'pimpbunny_${widget.video.id}',
+        'originalUrl': widget.video.url,
+        if (_detail?.streamUrl != null && _detail!.streamUrl.isNotEmpty)
+          'extractedMp4Url': _detail!.streamUrl,
+      },
+    );
+  }
+
+  void _openUploader(String uploader) {
+    if (uploader.trim().isEmpty) return;
+    HapticFeedback.lightImpact();
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PimpbunnyExplorerScreen(
+          initialSearchQuery: uploader.trim(),
+          titleOverride: uploader.trim(),
+        ),
+      ),
+    );
+  }
+
+  void _openCategoryOrTag(String tag) {
+    if (tag.trim().isEmpty) return;
+    HapticFeedback.lightImpact();
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PimpbunnyExplorerScreen(
+          initialSearchQuery: tag.trim(),
+          titleOverride: tag.trim(),
+        ),
+      ),
     );
   }
 
@@ -409,11 +444,13 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
             children: [
               if (uploader.isNotEmpty)
                 _MetaPill(
-                  icon: Icons.person_pin_rounded,
+                  icon: Icons.person_rounded,
                   label: uploader,
                   accent: brandPrimary,
                   isDark: isDark,
-                  maxWidth: 190,
+                  maxWidth: 220,
+                  onTap: () => _openUploader(uploader),
+                  showChevron: true,
                 ),
               if (views.isNotEmpty)
                 _MetaPill(
@@ -439,36 +476,39 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
   // ── 3. Actions ─────────────────────────────────────────────────────────────
 
   Widget _buildActionButtons(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return SizedBox(
-      height: _Metrics.buttonHeight,
+      height: 48,
       child: Row(
         children: [
+          // 1. Watch Now
           Expanded(
+            flex: 3,
             child: ElevatedButton(
               onPressed: () => _playVideo(context),
               style: ElevatedButton.styleFrom(
                 backgroundColor: brandPrimary,
                 foregroundColor: Colors.white,
-                elevation: 6,
+                elevation: 4,
                 shadowColor: brandPrimary.withValues(alpha: 0.4),
-                padding: EdgeInsets.zero,
-                minimumSize: const Size.fromHeight(_Metrics.buttonHeight),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
               child: const Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Icon(Icons.play_arrow_rounded, size: 22),
-                  SizedBox(width: 6),
+                  SizedBox(width: 4),
                   Flexible(
                     child: Text(
                       "Watch Now",
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 14.5,
+                        fontSize: 14,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -0.1,
                       ),
@@ -478,22 +518,24 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
               ),
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
+
+          // 2. Save
           Expanded(
+            flex: 2,
             child: OutlinedButton(
               onPressed: _isSaving ? null : () => _saveToLibrary(context),
               style: OutlinedButton.styleFrom(
                 foregroundColor: brandPrimary,
                 disabledForegroundColor: brandPrimary.withValues(alpha: 0.5),
                 side: BorderSide(
-                  color: brandPrimary.withValues(alpha: 0.85),
-                  width: 1.4,
+                  color: brandPrimary.withValues(alpha: 0.75),
+                  width: 1.2,
                 ),
-                backgroundColor: brandPrimary.withValues(alpha: 0.06),
-                padding: EdgeInsets.zero,
-                minimumSize: const Size.fromHeight(_Metrics.buttonHeight),
+                backgroundColor: brandPrimary.withValues(alpha: 0.08),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
               child: Row(
@@ -501,23 +543,65 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
                 children: [
                   if (_isSaving)
                     const SizedBox(
-                      width: 18,
-                      height: 18,
+                      width: 15,
+                      height: 15,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
                         color: brandPrimary,
                       ),
                     )
                   else
-                    const Icon(Icons.bookmark_add_outlined, size: 20),
-                  const SizedBox(width: 6),
+                    const Icon(Icons.bookmark_add_outlined, size: 18),
+                  const SizedBox(width: 4),
                   Flexible(
                     child: Text(
                       _isSaving ? "Saving..." : "Save",
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 14.5,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.1,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+
+          // 3. Share
+          Expanded(
+            flex: 2,
+            child: OutlinedButton(
+              onPressed: _shareVideo,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: isDark ? Colors.white70 : const Color(0xFF374151),
+                side: BorderSide(
+                  color: isDark ? Colors.white24 : Colors.black12,
+                  width: 1.2,
+                ),
+                backgroundColor: isDark
+                    ? Colors.white.withValues(alpha: 0.04)
+                    : Colors.black.withValues(alpha: 0.03),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.share_rounded, size: 17),
+                  SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      "Share",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.1,
                       ),
@@ -532,7 +616,7 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
     );
   }
 
-  // ── 4. Qualities ───────────────────────────────────────────────────────────
+  // ── 4. Qualities (Single structured line, compact) ─────────────────────────
 
   Widget _buildQualitiesSection(bool isDark) {
     final entries = _detail!.qualities.entries.toList(growable: false);
@@ -548,43 +632,68 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
             trailing: '${entries.length}',
             isDark: isDark,
           ),
-          const SizedBox(height: 12),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final columns = constraints.maxWidth >= 560
-                  ? 4
-                  : (constraints.maxWidth >= 300 ? 3 : 2);
-              final tileWidth =
-                  (constraints.maxWidth - _Metrics.tileGap * (columns - 1)) /
-                  columns;
-
-              return Wrap(
-                spacing: _Metrics.tileGap,
-                runSpacing: _Metrics.tileGap,
-                children: entries.map((entry) {
-                  final isHighlighted = _isHighQuality(entry.key);
-                  return SizedBox(
-                    width: tileWidth,
-                    height: _Metrics.qualityTileHeight,
-                    child: _QualityTile(
-                      label: entry.key,
-                      isHighlighted: isHighlighted,
-                      isDark: isDark,
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        PimpbunnyService.instance.playVideo(
-                          context,
-                          video: _detail!.video,
-                          chosenQuality: entry.key,
-                          playlist: widget.playlist,
-                        );
-                      },
-                    ),
-                  );
-                }).toList(),
-              );
-            },
-          ),
+          const SizedBox(height: 10),
+          // Single compact line for qualities
+          entries.length <= 4
+              ? Row(
+                  children: entries.map((entry) {
+                    final isHighlighted = _isHighQuality(entry.key);
+                    return Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        child: SizedBox(
+                          height: 34,
+                          child: _QualityTile(
+                            label: entry.key,
+                            isHighlighted: isHighlighted,
+                            isDark: isDark,
+                            onTap: () {
+                              HapticFeedback.lightImpact();
+                              PimpbunnyService.instance.playVideo(
+                                context,
+                                video: _detail!.video,
+                                chosenQuality: entry.key,
+                                playlist: widget.playlist,
+                                playlistIndex: widget.playlistIndex,
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                )
+              : SizedBox(
+                  height: 34,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    itemCount: entries.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 6),
+                    itemBuilder: (context, idx) {
+                      final entry = entries[idx];
+                      final isHighlighted = _isHighQuality(entry.key);
+                      return SizedBox(
+                        width: 78,
+                        child: _QualityTile(
+                          label: entry.key,
+                          isHighlighted: isHighlighted,
+                          isDark: isDark,
+                          onTap: () {
+                            HapticFeedback.lightImpact();
+                            PimpbunnyService.instance.playVideo(
+                              context,
+                              video: _detail!.video,
+                              chosenQuality: entry.key,
+                              playlist: widget.playlist,
+                              playlistIndex: widget.playlistIndex,
+                            );
+                          },
+                        ),
+                      );
+                    },
+                  ),
+                ),
         ],
       ),
     );
@@ -625,13 +734,15 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
     );
   }
 
-  // ── 6. Categories & tags ───────────────────────────────────────────────────
+  // ── 6. Categories & tags (Max 3 lines with smooth View More / View Less) ───
 
   Widget _buildTagsSection(bool isDark) {
     final chips = <String>{
       ..._detail!.categories,
       ..._detail!.tags,
     }.toList(growable: false);
+
+    final bool hasMoreTags = chips.length > 8;
 
     return _SectionCard(
       isDark: isDark,
@@ -644,56 +755,132 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
             trailing: '${chips.length}',
             isDark: isDark,
           ),
-          const SizedBox(height: 12),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final columns = constraints.maxWidth >= 600
-                  ? 4
-                  : (constraints.maxWidth >= 420 ? 3 : 2);
-              final tileWidth =
-                  (constraints.maxWidth - _Metrics.tileGap * (columns - 1)) /
-                  columns;
+          const SizedBox(height: 10),
+          Stack(
+            children: [
+              AnimatedSize(
+                duration: const Duration(milliseconds: 250),
+                curve: Curves.easeInOut,
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: _isTagsExpanded || !hasMoreTags ? double.infinity : 106,
+                  ),
+                  child: ClipRect(
+                    child: Wrap(
+                      spacing: 7,
+                      runSpacing: 7,
+                      children: chips.map((tag) {
+                        return Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: () => _openCategoryOrTag(tag),
+                            borderRadius: BorderRadius.circular(16),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? Colors.white.withValues(alpha: 0.05)
+                                    : const Color(0xFFF3F4F8),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: isDark ? Colors.white12 : Colors.black12,
+                                  width: 0.7,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.sell_outlined,
+                                    size: 11,
+                                    color: brandPrimary.withValues(alpha: 0.85),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    tag,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: isDark
+                                          ? Colors.white.withValues(alpha: 0.85)
+                                          : const Color(0xFF374151),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ),
+              ),
 
-              return Wrap(
-                spacing: _Metrics.tileGap,
-                runSpacing: _Metrics.tileGap,
-                children: chips
-                    .map(
-                      (tag) => SizedBox(
-                        width: tileWidth,
-                        height: _Metrics.tagTileHeight,
-                        child: Container(
-                          alignment: Alignment.center,
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? Colors.white.withValues(alpha: 0.04)
-                                : const Color(0xFFF3F4F8),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: isDark ? Colors.white12 : Colors.black12,
-                            ),
-                          ),
-                          child: Text(
-                            tag,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: isDark
-                                  ? Colors.white70
-                                  : const Color(0xFF374151),
-                            ),
-                          ),
+              // Gradient fade scrim at bottom edge when collapsed
+              if (!_isTagsExpanded && hasMoreTags)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: 32,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            (isDark ? cardDark : Colors.white).withValues(alpha: 0.0),
+                            isDark ? cardDark : Colors.white,
+                          ],
                         ),
                       ),
-                    )
-                    .toList(),
-              );
-            },
+                    ),
+                  ),
+                ),
+            ],
           ),
+
+          // Systematic View More / View Less Toggle Button
+          if (hasMoreTags) ...[
+            const SizedBox(height: 6),
+            InkWell(
+              onTap: () {
+                HapticFeedback.lightImpact();
+                setState(() => _isTagsExpanded = !_isTagsExpanded);
+              },
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      _isTagsExpanded
+                          ? "View Less"
+                          : "View More (${chips.length} tags)",
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: brandPrimary,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(
+                      _isTagsExpanded
+                          ? Icons.keyboard_arrow_up_rounded
+                          : Icons.keyboard_arrow_down_rounded,
+                      size: 16,
+                      color: brandPrimary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -723,7 +910,7 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
             final itemWidth =
                 (constraints.maxWidth - _Metrics.gridGap * (columns - 1)) /
                 columns;
-            final itemExtent = itemWidth * 9 / 16 + 108;
+            final itemExtent = itemWidth * 9 / 16 + 120;
 
             return GridView.builder(
               shrinkWrap: true,
@@ -759,6 +946,7 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
       context,
       video: _detail?.video ?? widget.video,
       playlist: widget.playlist ?? _detail?.relatedVideos,
+      playlistIndex: widget.playlistIndex,
     );
   }
 
@@ -875,6 +1063,8 @@ class _MetaPill extends StatelessWidget {
   final bool isDark;
   final Color? accent;
   final double maxWidth;
+  final VoidCallback? onTap;
+  final bool showChevron;
 
   const _MetaPill({
     required this.icon,
@@ -882,15 +1072,17 @@ class _MetaPill extends StatelessWidget {
     required this.isDark,
     required this.maxWidth,
     this.accent,
+    this.onTap,
+    this.showChevron = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final color = accent ?? (isDark ? Colors.white70 : const Color(0xFF4B5563));
 
-    return Container(
+    final pill = Container(
       constraints: const BoxConstraints(minHeight: _Metrics.pillHeight),
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      padding: EdgeInsets.symmetric(horizontal: showChevron ? 10 : 9, vertical: 4),
       decoration: BoxDecoration(
         color: accent != null
             ? accent!.withValues(alpha: 0.12)
@@ -922,9 +1114,26 @@ class _MetaPill extends StatelessWidget {
               ),
             ),
           ),
+          if (showChevron) ...[
+            const SizedBox(width: 4),
+            Icon(Icons.arrow_forward_ios_rounded, size: 8.5, color: color),
+          ],
         ],
       ),
     );
+
+    if (onTap != null) {
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: pill,
+        ),
+      );
+    }
+
+    return pill;
   }
 }
 
@@ -958,36 +1167,36 @@ class _QualityTile extends StatelessWidget {
               : (isDark
                     ? Colors.white.withValues(alpha: 0.04)
                     : const Color(0xFFF3F4F8)),
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(8),
           border: Border.all(
             color: isHighlighted
                 ? primary.withValues(alpha: 0.55)
                 : (isDark ? Colors.white24 : Colors.black12),
-            width: isHighlighted ? 1.2 : 1,
+            width: isHighlighted ? 1.1 : 0.8,
           ),
         ),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(8),
           child: Center(
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
                   Icons.play_circle_fill_rounded,
-                  size: 15,
+                  size: 13,
                   color: isHighlighted
                       ? primary
                       : (isDark ? Colors.white60 : Colors.black45),
                 ),
-                const SizedBox(width: 5),
+                const SizedBox(width: 4),
                 Flexible(
                   child: Text(
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w700,
                       color: foreground,
                     ),

@@ -11,6 +11,7 @@ import '../../../services/framextv_stream_extractor.dart';
 import '../../../services/watch_history_service.dart';
 import '../../../utils/constants.dart';
 import '../../player/video_player_screen.dart';
+import '../../chat/widgets/direct_media_share_sheet.dart';
 
 /// Rich Detail & Episode Screen for FrameXTV Movies and TV Series
 /// Structured with:
@@ -361,19 +362,26 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
     );
   }
 
-  void _copyEmbedLink() {
+  void _shareMedia() {
+    final authUser = context.read<AuthProvider>().userModel;
     final embedUrl = _item.isMovie
         ? 'https://framextv.cc/embed/movie/${_item.id}'
         : 'https://framextv.cc/embed/tv/${_item.id}/$_selectedSeason/1';
-
-    Clipboard.setData(ClipboardData(text: embedUrl));
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text("Stream Link copied to clipboard!"),
-        backgroundColor: Color(0xFF6366F1),
-        behavior: SnackBarBehavior.floating,
-      ),
+    final link = _item.toLinkModel(userId: authUser.uid);
+    DirectMediaShareSheet.showForLink(
+      context,
+      link.copyWith(originalUrl: embedUrl),
+      extraData: {
+        'pluginId': FrameXTVService.pluginId,
+        'linkId': 'framextv_${_item.id}',
+        'originalUrl': embedUrl,
+        'frameXTVItem': _item.toJson(),
+      },
     );
+  }
+
+  void _copyEmbedLink() {
+    _shareMedia();
   }
 
   @override

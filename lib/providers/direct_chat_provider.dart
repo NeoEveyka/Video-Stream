@@ -18,8 +18,16 @@ import '../services/image_compression_service.dart';
 import '../services/media_compressor_service.dart';
 import '../services/video_thumbnail_service.dart';
 import '../services/app_notification_service.dart';
+import '../services/chat_privacy_service.dart';
 
 class DirectChatProvider extends ChangeNotifier {
+  DirectChatProvider() {
+    ChatPrivacyService.instance.addListener(_onPrivacySettingChanged);
+  }
+
+  void _onPrivacySettingChanged() {
+    notifyListeners();
+  }
   final DirectChatService _chatService = DirectChatService.instance;
   final ImagePicker _picker = ImagePicker();
 
@@ -420,6 +428,15 @@ class DirectChatProvider extends ChangeNotifier {
       merged.sort((a, b) => a.timestamp.compareTo(b.timestamp));
       _activeMessages = merged;
       notifyListeners();
+    }
+
+    // 1.5. Proactively sync pending messages from Cloudflare D1 so message box is always up to date
+    if (_currentUser != null && _currentUser!.uid.isNotEmpty) {
+      unawaited(_chatService.syncPendingMessagesFromCloud(_currentUser!.uid));
+      unawaited(_chatService.syncMessagesForChat(canonicalConnId, _currentUser!.uid));
+      if (connectionId != canonicalConnId) {
+        unawaited(_chatService.syncMessagesForChat(connectionId, _currentUser!.uid));
+      }
     }
 
     // 2. Stream Real-Time Messages from Local Storage with E2EE Decryption
@@ -1876,6 +1893,7 @@ class DirectChatProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    ChatPrivacyService.instance.removeListener(_onPrivacySettingChanged);
     _connectionsSubscription?.cancel();
     _messagesSubscription?.cancel();
     super.dispose();

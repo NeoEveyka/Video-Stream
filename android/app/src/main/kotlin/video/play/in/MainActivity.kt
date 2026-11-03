@@ -805,20 +805,33 @@ class MainActivity : FlutterFragmentActivity() {
         val targetAlias = iconAliases[targetKey] ?: iconAliases["default"] ?: return false
         val pm = applicationContext.packageManager
 
+        // 1. Enable target component first so there is always at least one active launcher icon
+        val targetComponent = android.content.ComponentName(packageName, targetAlias)
+        try {
+            pm.setComponentEnabledSetting(
+                targetComponent,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP
+            )
+        } catch (e: Exception) {
+            android.util.Log.e("MainActivity", "Failed enabling $targetAlias", e)
+            return false
+        }
+
+        // 2. Disable all other components
         for ((_, alias) in iconAliases) {
-            val component = android.content.ComponentName(packageName, alias)
-            val newState = if (alias == targetAlias) {
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            } else {
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            if (alias != targetAlias) {
+                val component = android.content.ComponentName(packageName, alias)
+                try {
+                    pm.setComponentEnabledSetting(
+                        component,
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                        PackageManager.DONT_KILL_APP
+                    )
+                } catch (e: Exception) {
+                    android.util.Log.e("MainActivity", "Failed disabling $alias", e)
+                }
             }
-            try {
-                pm.setComponentEnabledSetting(
-                    component,
-                    newState,
-                    PackageManager.DONT_KILL_APP
-                )
-            } catch (_: Exception) {}
         }
         return true
     }

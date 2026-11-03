@@ -22,7 +22,7 @@ class FrameXTVInAppPlayerScreen extends StatefulWidget {
     this.episode,
     this.episodeTitle,
     this.episodes,
-    this.initialServer = 3, // Default to Titan VII (direct 1080p MP4)
+    this.initialServer = 2, // Default to Bowler XVIII (verified title, multi-lang FHD)
   });
 
   @override

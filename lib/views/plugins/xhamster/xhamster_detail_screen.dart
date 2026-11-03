@@ -1,9 +1,11 @@
+import 'package:provider/provider.dart';
+import '../../../providers/auth_provider.dart';
+import '../../chat/widgets/direct_media_share_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../models/xhamster_model.dart';
 import '../../../services/xhamster_service.dart';
-import '../../../services/deep_link_service.dart';
 import '../../../utils/constants.dart';
 import 'xhamster_category_videos_screen.dart';
 import 'widgets/xhamster_video_card.dart';
@@ -58,11 +60,16 @@ class _XHamsterDetailScreenState extends State<XHamsterDetailScreen> {
   }
 
   void _shareVideo() {
-    DeepLinkService.shareMediaWithThumbnail(
-      title: widget.video.title,
-      url: widget.video.url,
-      thumbnailUrl: widget.video.posterUrl,
-      category: '18+ Adult',
+    final authUser = context.read<AuthProvider>().userModel;
+    final link = widget.video.toLinkModel(authUser.uid);
+    DirectMediaShareSheet.showForLink(
+      context,
+      link,
+      extraData: {
+        'pluginId': XHamsterService.pluginId,
+        'linkId': 'xhamster_${widget.video.id}',
+        'originalUrl': widget.video.url,
+      },
     );
   }
 

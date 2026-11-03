@@ -118,6 +118,7 @@ class PluginModel {
   bool get isHdhub => id == 'in.stream.hdhub4u' || id.contains('hdhub');
   bool get isArchiveOrg => id == 'org.community.archiveorg' || id.contains('archive');
   bool get isDailyMotion => id == 'com.community.dailymotion' || id.contains('dailymotion');
+  bool get isWowMovie => id == 'in.stream.wowmovie' || id.contains('wowmovie');
 
   /// Indicates if this plugin serves 18+ / Adult NSFW content
   bool get is18Plus =>
@@ -138,6 +139,7 @@ class PluginModel {
       isVegaMovies ||
       isGaiaFlix ||
       isFrameXTV ||
+      isWowMovie ||
       isHdhub;
 
   /// High-level unified category group for tabs and section displays
@@ -167,6 +169,7 @@ class PluginModel {
     if (isPWStudy) return 'PW Study';
     if (isArchiveOrg) return 'Archive.org';
     if (isDailyMotion) return 'Dailymotion';
+    if (isWowMovie) return 'WowMovie';
     final parts = name.split(RegExp(r'[\s\(\-\&]'));
     if (parts.isNotEmpty && parts.first.length >= 3) {
       return parts.first;

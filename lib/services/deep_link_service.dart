@@ -13,10 +13,10 @@ import '../models/link_model.dart';
 import '../providers/auth_provider.dart';
 import '../utils/constants.dart';
 import '../utils/string_utils.dart';
-import '../views/player/video_player_screen.dart';
 import '../views/watch_party/watch_party_room_screen.dart';
 import '../providers/watch_party_provider.dart';
 import 'recent_stream_service.dart';
+import 'plugin_playback_helper.dart';
 
 class DeepLinkService {
   static final AppLinks _appLinks = AppLinks();
@@ -352,6 +352,7 @@ class DeepLinkService {
       String? roomCode = uri.queryParameters['code'] ??
           uri.queryParameters['room'] ??
           uri.queryParameters['roomCode'];
+      String? linkId = uri.queryParameters['id'] ?? uri.queryParameters['linkId'];
 
       // If we have a shortId and no direct url, fetch metadata from backend API
       if (shortId != null && shortId.isNotEmpty && (url == null || url.isEmpty)) {
@@ -394,6 +395,7 @@ class DeepLinkService {
               thumb = share['thumbnailUrl']?.toString() ?? thumb;
               category = share['category']?.toString() ?? category;
               roomCode = share['roomCode']?.toString();
+              linkId = share['linkId']?.toString() ?? linkId;
             }
           }
         } catch (e) {
@@ -414,6 +416,7 @@ class DeepLinkService {
         thumb: thumb,
         category: category,
         roomCode: roomCode,
+        linkId: linkId,
       );
     } catch (e) {
       debugPrint("DeepLinkService handleUri error: $e");
@@ -426,6 +429,7 @@ class DeepLinkService {
     required String thumb,
     required String category,
     required String? roomCode,
+    String? linkId,
   }) {
     final navContext = appNavigatorKey.currentContext;
     if (navContext == null) return;
@@ -439,8 +443,32 @@ class DeepLinkService {
     // Route 2: Video Stream Direct Playback
     if (url != null && url.isNotEmpty) {
       final authUser = navContext.read<AuthProvider>().userModel;
+      final effectiveId = (linkId != null && linkId.isNotEmpty)
+          ? linkId
+          : 'shared_${DateTime.now().millisecondsSinceEpoch}';
+
+      final detectedPlugin = PluginPlaybackHelper.detectPlugin(
+        url: url,
+        linkId: effectiveId,
+        category: category,
+        title: cleanTitle,
+      );
+
+      String finalId = effectiveId;
+      if (detectedPlugin != null) {
+        if (detectedPlugin.isHdhub && !finalId.startsWith('hd_')) finalId = 'hd_$finalId';
+        else if (detectedPlugin.isFrameXTV && !finalId.startsWith('framextv_')) finalId = 'framextv_$finalId';
+        else if (detectedPlugin.isWowMovie && !finalId.startsWith('wowmovie_')) finalId = 'wowmovie_$finalId';
+        else if (detectedPlugin.isVegaMovies && !finalId.startsWith('vm_')) finalId = 'vm_$finalId';
+        else if (detectedPlugin.isDesi49 && !finalId.startsWith('desi49_')) finalId = 'desi49_$finalId';
+        else if (detectedPlugin.isKamaBaba && !finalId.startsWith('kb_')) finalId = 'kb_$finalId';
+        else if (detectedPlugin.isPimpbunny && !finalId.startsWith('pimpbunny_')) finalId = 'pimpbunny_$finalId';
+        else if (detectedPlugin.isPornhub && !finalId.startsWith('pornhub_')) finalId = 'pornhub_$finalId';
+        else if (detectedPlugin.isXHamster && !finalId.startsWith('xhamster_')) finalId = 'xhamster_$finalId';
+      }
+
       final linkModel = LinkModel(
-        id: 'shared_${DateTime.now().millisecondsSinceEpoch}',
+        id: finalId,
         userId: authUser.uid.isNotEmpty ? authUser.uid : 'guest',
         userName: authUser.displayName.isNotEmpty ? authUser.displayName : 'Shared User',
         userAvatar: authUser.photoUrl,
@@ -463,9 +491,10 @@ class DeepLinkService {
         ),
       );
 
-      // Open video player directly!
-      appNavigatorKey.currentState?.push(
-        VideoPlayerScreen.route(link: linkModel, isTempPlayback: true),
+      // Open video player through plugin handler!
+      PluginPlaybackHelper.playSharedMedia(
+        navContext,
+        link: linkModel,
       );
 
       ScaffoldMessenger.of(navContext).showSnackBar(

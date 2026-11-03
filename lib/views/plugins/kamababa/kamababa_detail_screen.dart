@@ -1,9 +1,11 @@
+import 'package:provider/provider.dart';
+import '../../../providers/auth_provider.dart';
+import '../../chat/widgets/direct_media_share_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../models/kamababa_model.dart';
 import '../../../services/kamababa_service.dart';
-import '../../../services/deep_link_service.dart';
 import '../../../utils/constants.dart';
 import '../../../utils/responsive_util.dart';
 import 'kamababa_category_videos_screen.dart';
@@ -733,11 +735,18 @@ class _KamaBabaDetailScreenState extends State<KamaBabaDetailScreen> {
   }
 
   void _shareVideo() {
-    DeepLinkService.shareMediaWithThumbnail(
-      title: widget.video.title,
-      url: widget.video.url,
-      thumbnailUrl: widget.video.posterUrl,
-      category: 'KamaBaba',
+    final authUser = context.read<AuthProvider>().userModel;
+    final link = widget.video.toLinkModel(authUser.uid, streamUrl: _detail?.streamUrl);
+    DirectMediaShareSheet.showForLink(
+      context,
+      link,
+      extraData: {
+        'pluginId': KamaBabaService.pluginId,
+        'linkId': 'kb_${widget.video.id}',
+        'originalUrl': widget.video.url,
+        if (_detail?.streamUrl != null && _detail!.streamUrl.isNotEmpty)
+          'extractedMp4Url': _detail!.streamUrl,
+      },
     );
   }
 }

@@ -17,6 +17,8 @@ class ChatInputBarWidget extends StatefulWidget {
   final VoidCallback onPickCameraImage;
   final VoidCallback onPickVideo;
   final Function(bool isTyping) onTypingChanged;
+  final FocusNode? focusNode;
+  final VoidCallback? onCloseEmojiPicker;
   final bool isEmojiPickerOpen;
   final VoidCallback? onToggleEmojiPicker;
   final VoidCallback? onWatchTogether;
@@ -35,6 +37,8 @@ class ChatInputBarWidget extends StatefulWidget {
     required this.onPickCameraImage,
     required this.onPickVideo,
     required this.onTypingChanged,
+    this.focusNode,
+    this.onCloseEmojiPicker,
     this.isEmojiPickerOpen = false,
     this.onToggleEmojiPicker,
     this.onWatchTogether,
@@ -100,7 +104,7 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
     widget.controller.addListener(_handleTextChange);
 
     // Desktop/Physical Keyboard: Enter to Send, Shift+Enter for Newline
-    _inputFocusNode = FocusNode(onKeyEvent: (node, event) {
+    _inputFocusNode = widget.focusNode ?? FocusNode(onKeyEvent: (node, event) {
       if (event is KeyDownEvent &&
           (event.logicalKey == LogicalKeyboardKey.enter ||
               event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
@@ -129,6 +133,11 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
         }
       }
       return KeyEventResult.ignored;
+    });
+    _inputFocusNode.addListener(() {
+      if (_inputFocusNode.hasFocus) {
+        widget.onCloseEmojiPicker?.call();
+      }
     });
 
     // Blinking live red dot (started on record)
@@ -197,7 +206,9 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
   @override
   void dispose() {
     widget.controller.removeListener(_handleTextChange);
-    _inputFocusNode.dispose();
+    if (widget.focusNode == null) {
+      _inputFocusNode.dispose();
+    }
     _typingDebounceTimer?.cancel();
     _recordTimer?.cancel();
     _pulseController.dispose();
@@ -817,6 +828,9 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
                             child: TextField(
                               controller: widget.controller,
                               focusNode: _inputFocusNode,
+                              onTap: () {
+                                widget.onCloseEmojiPicker?.call();
+                              },
                               maxLines: 4,
                               minLines: 1,
                               textCapitalization: TextCapitalization.sentences,

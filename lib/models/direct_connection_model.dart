@@ -1,3 +1,5 @@
+import '../services/chat_privacy_service.dart';
+
 class DirectConnectionModel {
   final String connectionId; // Format: min(uidA, uidB)_max(uidA, uidB)
   final String user1Id;
@@ -191,23 +193,41 @@ class DirectConnectionModel {
   }
 
   bool isOtherUserOnline(String myId) {
+    // 🛡️ Reciprocal Privacy (WhatsApp policy): If the current user has turned off their own
+    // Live Online Status, they are not allowed to see any other user's online status either.
+    if (ChatPrivacyService.instance.hideOnlineStatus) {
+      return false;
+    }
     if (myId == user1Id) return user2Online;
     if (myId == user2Id) return user1Online;
     return false;
   }
 
   DateTime? getOtherUserLastSeen(String myId) {
+    // 🛡️ Reciprocal Privacy (WhatsApp policy): If the current user has turned off their own
+    // Last Seen, they are not allowed to see any other user's last seen timestamp either.
+    if (ChatPrivacyService.instance.hideLastSeen) {
+      return null;
+    }
     if (myId == user1Id) return user2LastSeen;
     if (myId == user2Id) return user1LastSeen;
     return null;
   }
 
   String getFormattedLastSeen(String myId) {
-    if (isOtherUserOnline(myId)) {
+    // 🛡️ Reciprocal Privacy check:
+    final hideOnline = ChatPrivacyService.instance.hideOnlineStatus;
+    if (!hideOnline && isOtherUserOnline(myId)) {
       return "Online";
     }
+
+    final hideLastSeen = ChatPrivacyService.instance.hideLastSeen;
+    if (hideLastSeen) {
+      return "";
+    }
+
     final dt = getOtherUserLastSeen(myId);
-    if (dt == null) return "Offline";
+    if (dt == null) return "";
 
     final now = DateTime.now();
     final difference = now.difference(dt);

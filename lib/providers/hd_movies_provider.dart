@@ -20,6 +20,7 @@ class HdMoviesProvider extends ChangeNotifier {
   String? _resolvingTitle;
   String? _resolvingQuality;
   int _currentPage = 1;
+  int _searchRequestId = 0;
 
   List<HdMediaItem> get catalog => _catalog;
   List<HdMediaItem> get trending => _trending;
@@ -57,8 +58,8 @@ class HdMoviesProvider extends ChangeNotifier {
   }
 
   /// Initial catalog & trending load
-  Future<void> loadCatalog({bool refresh = false}) async {
-    if (_isLoading) return;
+  Future<void> loadCatalog({bool refresh = false, int? requestId}) async {
+    if (_isLoading && !refresh) return;
     if (refresh) {
       _currentPage = 1;
       _hasMore = true;
@@ -74,6 +75,11 @@ class HdMoviesProvider extends ChangeNotifier {
         page: _currentPage,
       );
 
+      // Stale response check: discard if newer search/category was triggered
+      if (requestId != null && requestId != _searchRequestId) {
+        return;
+      }
+
       _catalog = items;
       _hasMore = items.length >= 8;
 
@@ -84,8 +90,10 @@ class HdMoviesProvider extends ChangeNotifier {
     } catch (e) {
       debugPrint("HdMoviesProvider loadCatalog error: $e");
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (requestId == null || requestId == _searchRequestId) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -149,20 +157,26 @@ class HdMoviesProvider extends ChangeNotifier {
 
   /// Switch category filter
   void setCategory(String category) {
-    if (_selectedCategory == category) return;
+    if (_selectedCategory == category && _searchQuery.isEmpty) return;
     _selectedCategory = category;
     _searchQuery = '';
     _currentPage = 1;
     _hasMore = true;
-    loadCatalog(refresh: true);
+    _catalog = [];
+    _searchRequestId++;
+    loadCatalog(refresh: true, requestId: _searchRequestId);
   }
 
   /// Search movies and web series
   void search(String query) {
-    _searchQuery = query;
+    final clean = query.trim();
+    if (_searchQuery == clean && _catalog.isNotEmpty) return;
+    _searchQuery = clean;
     _currentPage = 1;
     _hasMore = true;
-    loadCatalog(refresh: true);
+    _catalog = [];
+    _searchRequestId++;
+    loadCatalog(refresh: true, requestId: _searchRequestId);
   }
 
   /// Fetch full details with real episodes & quality options

@@ -3884,6 +3884,30 @@ export default {
       }
     }
 
+    // =========================================================================
+    // 🗑️ WHATSAPP-STYLE EPHEMERAL STORE-AND-FORWARD AUTO-DELETE ENGINE
+    // =========================================================================
+    // Automatically cleans up delivered/read/expired chat messages from Cloudflare D1
+    // Zero permanent chat storage on server; all history lives on users' local phones.
+    async function sweepDeliveredChatMessages(db) {
+      if (!db) return;
+      try {
+        const now = Date.now();
+        const fifteenMinAgo = now - 15 * 60 * 1000; // Read messages pruned after 15m (ample time for sender receipt)
+        const oneDayAgo = now - 24 * 60 * 60 * 1000; // Delivered messages pruned after 24h
+        const fourteenDaysAgo = now - 14 * 24 * 60 * 60 * 1000; // Undelivered stale messages dropped after 14d
+        await db.prepare(
+          `DELETE FROM direct_messages WHERE 
+           (status = 'read' AND timestamp <= ?) OR 
+           (is_delivered = 1 AND timestamp <= ?) OR 
+           (timestamp <= ?) OR 
+           (expires_at IS NOT NULL AND expires_at <= ?)`
+        ).bind(fifteenMinAgo, oneDayAgo, fourteenDaysAgo, now).run();
+      } catch (err) {
+        // Silent catch to prevent request interruption
+      }
+    }
+
     // POST /api/chat/send-message (Persist in D1 & Dispatch FCM Push Notification)
     if (url.pathname === "/api/chat/send-message" && method === "POST") {
       try {
@@ -4030,9 +4054,9 @@ export default {
 
         if (env?.DB) {
           const now = Date.now();
-          // Purge expired disappearing messages asynchronously
+          // WhatsApp Auto-Delete: Trigger background purge of read, delivered, and expired messages
           try {
-            await env.DB.prepare("DELETE FROM direct_messages WHERE expires_at IS NOT NULL AND expires_at <= ?").bind(now).run();
+            await sweepDeliveredChatMessages(env.DB);
           } catch (_) {}
 
           let rows = [];
@@ -4160,13 +4184,13 @@ export default {
             };
           });
 
-          // Mark retrieved messages as delivered
+          // WhatsApp Auto-Delete: Mark retrieved messages as delivered and immediately wipe private payload (text/media)
           if (messages.length > 0) {
             const ids = messages.map((m) => m.id);
             for (const id of ids) {
-              await env.DB.prepare("UPDATE direct_messages SET is_delivered = 1, status = 'delivered' WHERE id = ?")
-                .bind(id)
-                .run();
+              await env.DB.prepare(
+                "UPDATE direct_messages SET is_delivered = 1, status = 'delivered', text = '', media_url = NULL, reply_to_text = NULL, extra_data = NULL WHERE id = ?"
+              ).bind(id).run();
             }
           }
 
@@ -4179,16 +4203,16 @@ export default {
       }
     }
 
-    // POST /api/chat/mark-delivered
+    // POST /api/chat/mark-delivered (WhatsApp Auto-Delete: Wipe content on delivery acknowledgment)
     if (url.pathname === "/api/chat/mark-delivered" && method === "POST") {
       try {
         const body = await parseRequestBody(request);
         const { messageIds } = body;
         if (Array.isArray(messageIds) && env?.DB) {
           for (const id of messageIds) {
-            await env.DB.prepare("UPDATE direct_messages SET is_delivered = 1, status = 'delivered' WHERE id = ?")
-              .bind(id)
-              .run();
+            await env.DB.prepare(
+              "UPDATE direct_messages SET is_delivered = 1, status = 'delivered', text = '', media_url = NULL, reply_to_text = NULL, extra_data = NULL WHERE id = ?"
+            ).bind(id).run();
           }
         }
         return jsonResponse({ success: true });
@@ -4197,21 +4221,21 @@ export default {
       }
     }
 
-    // POST /api/chat/mark-read (Turns message into double green tick)
+    // POST /api/chat/mark-read (WhatsApp Auto-Delete: Wipe content & mark read)
     if (url.pathname === "/api/chat/mark-read" && method === "POST") {
       try {
         const body = await parseRequestBody(request);
         const { messageIds, chatId, readBy } = body;
         if (Array.isArray(messageIds) && messageIds.length > 0 && env?.DB) {
           for (const id of messageIds) {
-            await env.DB.prepare("UPDATE direct_messages SET is_delivered = 1, status = 'read' WHERE id = ?")
-              .bind(id)
-              .run();
+            await env.DB.prepare(
+              "UPDATE direct_messages SET is_delivered = 1, status = 'read', text = '', media_url = NULL, reply_to_text = NULL, extra_data = NULL WHERE id = ?"
+            ).bind(id).run();
           }
         } else if (chatId && readBy && env?.DB) {
-          await env.DB.prepare("UPDATE direct_messages SET is_delivered = 1, status = 'read' WHERE (chat_id = ? OR connection_id = ?) AND sender_id != ?")
-            .bind(chatId, chatId, readBy)
-            .run();
+          await env.DB.prepare(
+            "UPDATE direct_messages SET is_delivered = 1, status = 'read', text = '', media_url = NULL, reply_to_text = NULL, extra_data = NULL WHERE (chat_id = ? OR connection_id = ?) AND sender_id != ?"
+          ).bind(chatId, chatId, readBy).run();
         }
         return jsonResponse({ success: true });
       } catch (e) {
@@ -4235,6 +4259,7 @@ export default {
             const placeholders = chunk.map(() => "?").join(",");
             const query = `SELECT id, status, is_delivered, text, extra_data FROM direct_messages WHERE id IN (${placeholders})`;
             const res = await env.DB.prepare(query).bind(...chunk).all();
+            const readCompletedIds = [];
             for (const row of res.results || []) {
               let isDel = false;
               if (row.text === "🚫 This message was deleted" || row.status === "deleted") {
@@ -4251,6 +4276,19 @@ export default {
                 isDelivered: row.is_delivered === 1,
                 isDeleted: isDel,
               };
+
+              // WhatsApp Auto-Delete: Sender has requested status and recipient already read it (or delivered > 1h ago).
+              // Purge immediately from Cloudflare D1!
+              if (row.status === "read" || (row.is_delivered === 1 && (Date.now() - row.timestamp > 3600000))) {
+                readCompletedIds.push(row.id);
+              }
+            }
+
+            if (readCompletedIds.length > 0) {
+              const delPlaceholders = readCompletedIds.map(() => "?").join(",");
+              try {
+                await env.DB.prepare(`DELETE FROM direct_messages WHERE id IN (${delPlaceholders})`).bind(...readCompletedIds).run();
+              } catch (_) {}
             }
           }
         }

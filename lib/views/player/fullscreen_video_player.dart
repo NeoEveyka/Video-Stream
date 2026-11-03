@@ -9,10 +9,12 @@ import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../services/playback_settings_service.dart';
+import '../../services/app_media_kit_video_player.dart';
 import '../../utils/string_utils.dart';
 
 enum FullScreenOrientationMode {
   sensor,
+  landscape,
   landscapeLeft,
   landscapeRight,
   portrait,
@@ -69,10 +71,31 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     if (widget.controller.value.isInitialized && widget.controller.value.duration > Duration.zero) {
       return widget.controller.value.duration;
     }
+    final liveDur = AppMediaKitVideoPlayer.getLiveDuration(widget.controller);
+    if (liveDur != null && liveDur > Duration.zero) {
+      return liveDur;
+    }
     if (widget.fallbackDuration != null && widget.fallbackDuration! > Duration.zero) {
       return widget.fallbackDuration!;
     }
     return Duration.zero;
+  }
+
+  void _safeSeekTo(Duration target, [Duration? knownDuration]) {
+    final controller = widget.controller;
+    if (!controller.value.isInitialized) return;
+    final dur = (knownDuration != null && knownDuration > Duration.zero)
+        ? knownDuration
+        : _effectiveDuration;
+    if (dur > Duration.zero && controller.value.duration <= Duration.zero) {
+      try {
+        controller.value = controller.value.copyWith(duration: dur);
+      } catch (_) {}
+    }
+    AppMediaKitVideoPlayer.seek(controller, target);
+    try {
+      controller.seekTo(target);
+    } catch (_) {}
   }
 
   static const MethodChannel _platformChannel =
@@ -156,6 +179,8 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     }
   }
 
+  bool _userOverrodeOrientation = false;
+
   void _applyOrientation(FullScreenOrientationMode mode) {
     _orientationMode = mode;
     if (_isDesktop) return; // Desktop window size is managed by OS windowing
@@ -166,6 +191,12 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
           DeviceOrientation.landscapeRight,
           DeviceOrientation.portraitUp,
           DeviceOrientation.portraitDown,
+        ]);
+        break;
+      case FullScreenOrientationMode.landscape:
+        SystemChrome.setPreferredOrientations([
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
         ]);
         break;
       case FullScreenOrientationMode.landscapeLeft:
@@ -262,13 +293,14 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     if (_isLocked) return;
     final val = widget.controller.value;
     if (!val.isInitialized) return;
-    final pos = val.position;
-    final dur = val.duration;
+    final livePos = AppMediaKitVideoPlayer.getLivePosition(widget.controller);
+    final pos = (livePos != null && livePos > Duration.zero) ? livePos : val.position;
+    final dur = _effectiveDuration;
     final target = pos + Duration(seconds: seconds);
     final clamped = target < Duration.zero
         ? Duration.zero
         : (dur > Duration.zero && target > dur ? dur : target);
-    widget.controller.seekTo(clamped);
+    _safeSeekTo(clamped, dur);
 
     _doubleTapTimer?.cancel();
     if (seconds < 0) {
@@ -479,22 +511,49 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     }
   }
 
+  void _onVideoControllerOrientationCheck() {
+    if (_userOverrodeOrientation || _isDesktop || !widget.controller.value.isInitialized) return;
+    final val = widget.controller.value;
+    bool? isPort;
+    if (val.size.width > 0 && val.size.height > 0) {
+      isPort = val.size.height > val.size.width;
+    } else if (val.aspectRatio > 0) {
+      isPort = val.aspectRatio < 0.98;
+    }
+    if (isPort != null) {
+      final desired = isPort
+          ? FullScreenOrientationMode.portrait
+          : FullScreenOrientationMode.landscape;
+      if (_orientationMode != desired &&
+          _orientationMode != FullScreenOrientationMode.sensor &&
+          _orientationMode != FullScreenOrientationMode.landscapeLeft &&
+          _orientationMode != FullScreenOrientationMode.landscapeRight) {
+        _applyOrientation(desired);
+        if (mounted) setState(() {});
+      }
+    }
+  }
+
   void _cycleOrientationMode() {
     if (_isLocked) return;
+    _userOverrodeOrientation = true;
     HapticFeedback.selectionClick();
     setState(() {
-      if (_orientationMode == FullScreenOrientationMode.sensor) {
+      if (_orientationMode == FullScreenOrientationMode.landscape) {
+        _applyOrientation(FullScreenOrientationMode.portrait);
+        _showToast("Orientation: Portrait", Icons.stay_current_portrait_rounded);
+      } else if (_orientationMode == FullScreenOrientationMode.portrait) {
+        _applyOrientation(FullScreenOrientationMode.sensor);
+        _showToast("Orientation: Auto-Rotate (Sensor)", Icons.screen_rotation_rounded);
+      } else if (_orientationMode == FullScreenOrientationMode.sensor) {
         _applyOrientation(FullScreenOrientationMode.landscapeLeft);
         _showToast("Orientation: Landscape (Left)", Icons.rotate_left_rounded);
       } else if (_orientationMode == FullScreenOrientationMode.landscapeLeft) {
         _applyOrientation(FullScreenOrientationMode.landscapeRight);
         _showToast("Orientation: Landscape (Right)", Icons.rotate_right_rounded);
-      } else if (_orientationMode == FullScreenOrientationMode.landscapeRight) {
-        _applyOrientation(FullScreenOrientationMode.portrait);
-        _showToast("Orientation: Portrait", Icons.stay_current_portrait_rounded);
       } else {
-        _applyOrientation(FullScreenOrientationMode.sensor);
-        _showToast("Orientation: Auto-Rotate (Sensor)", Icons.screen_rotation_rounded);
+        _applyOrientation(FullScreenOrientationMode.landscape);
+        _showToast("Orientation: Landscape (Auto)", Icons.landscape_rounded);
       }
     });
   }
@@ -509,17 +568,19 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     _doubleTapTimer?.cancel();
 
     if (dx < (screenWidth * 0.42)) {
-      final pos = val.position;
+      final livePos = AppMediaKitVideoPlayer.getLivePosition(widget.controller);
+      final pos = (livePos != null && livePos > Duration.zero) ? livePos : val.position;
       final target = pos - const Duration(seconds: 10);
-      widget.controller.seekTo(target < Duration.zero ? Duration.zero : target);
+      _safeSeekTo(target < Duration.zero ? Duration.zero : target, _effectiveDuration);
 
       setState(() {
         _showDoubleTapLeft = true;
         _showDoubleTapRight = false;
       });
     } else if (dx > (screenWidth * 0.58)) {
-      final pos = val.position;
-      final duration = val.duration > Duration.zero ? val.duration : _effectiveDuration;
+      final livePos = AppMediaKitVideoPlayer.getLivePosition(widget.controller);
+      final pos = (livePos != null && livePos > Duration.zero) ? livePos : val.position;
+      final duration = _effectiveDuration;
       final target = pos + const Duration(seconds: 10);
       final clamped = duration > Duration.zero
           ? (target >= duration
@@ -528,7 +589,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                   : duration)
               : target)
           : target;
-      widget.controller.seekTo(clamped);
+      _safeSeekTo(clamped, duration);
 
       setState(() {
         _showDoubleTapRight = true;
@@ -589,10 +650,10 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
 
       _orientationMode = widget.isPortrait
           ? FullScreenOrientationMode.portrait
-          : FullScreenOrientationMode.landscapeLeft;
+          : FullScreenOrientationMode.landscape;
       _applyOrientation(_orientationMode);
     } else {
-      _orientationMode = FullScreenOrientationMode.landscapeLeft;
+      _orientationMode = FullScreenOrientationMode.landscape;
     }
 
     // Apply persisted preferred playback speed
@@ -602,6 +663,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     }
 
     widget.controller.addListener(_checkFullscreenVideoCompletion);
+    widget.controller.addListener(_onVideoControllerOrientationCheck);
 
     // Defer platform channel calls to next frame so transition is butter smooth
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -709,6 +771,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
   void dispose() {
     try {
       widget.controller.removeListener(_checkFullscreenVideoCompletion);
+      widget.controller.removeListener(_onVideoControllerOrientationCheck);
       widget.controller.removeListener(_onControllerInitCheck);
     } catch (_) {}
     _focusNode.dispose();
@@ -908,7 +971,9 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
 
     final secondsDelta = (_dragAccumulator / 70.0 * 10).round();
     if (secondsDelta != 0) {
-      final newPos = val.position + Duration(seconds: secondsDelta);
+      final livePos = AppMediaKitVideoPlayer.getLivePosition(widget.controller);
+      final currentPos = (livePos != null && livePos > Duration.zero) ? livePos : val.position;
+      final newPos = currentPos + Duration(seconds: secondsDelta);
       final clampedPos = newPos < Duration.zero
           ? Duration.zero
           : (duration > Duration.zero && newPos >= duration
@@ -917,7 +982,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                   : duration)
               : newPos);
 
-      widget.controller.seekTo(clampedPos);
+      _safeSeekTo(clampedPos, duration);
     }
 
     _swipeHUDTimer?.cancel();
@@ -2364,11 +2429,13 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                                         Icon(
                                           _orientationMode == FullScreenOrientationMode.sensor
                                               ? Icons.screen_rotation_rounded
-                                              : (_orientationMode == FullScreenOrientationMode.landscapeLeft
-                                                  ? Icons.rotate_left_rounded
-                                                  : (_orientationMode == FullScreenOrientationMode.landscapeRight
-                                                      ? Icons.rotate_right_rounded
-                                                      : Icons.stay_current_portrait_rounded)),
+                                              : (_orientationMode == FullScreenOrientationMode.portrait
+                                                  ? Icons.stay_current_portrait_rounded
+                                                  : (_orientationMode == FullScreenOrientationMode.landscapeLeft
+                                                      ? Icons.rotate_left_rounded
+                                                      : (_orientationMode == FullScreenOrientationMode.landscapeRight
+                                                          ? Icons.rotate_right_rounded
+                                                          : Icons.landscape_rounded))),
                                           color: Colors.white,
                                           size: 14,
                                         ),
@@ -2376,11 +2443,13 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                                         Text(
                                           _orientationMode == FullScreenOrientationMode.sensor
                                               ? "AUTO ROTATE"
-                                              : (_orientationMode == FullScreenOrientationMode.landscapeLeft
-                                                  ? "ROTATE LEFT"
-                                                  : (_orientationMode == FullScreenOrientationMode.landscapeRight
-                                                      ? "ROTATE RIGHT"
-                                                      : "PORTRAIT")),
+                                              : (_orientationMode == FullScreenOrientationMode.portrait
+                                                  ? "PORTRAIT"
+                                                  : (_orientationMode == FullScreenOrientationMode.landscapeLeft
+                                                      ? "ROTATE LEFT"
+                                                      : (_orientationMode == FullScreenOrientationMode.landscapeRight
+                                                          ? "ROTATE RIGHT"
+                                                          : "LANDSCAPE"))),
                                           style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.bold),
                                         ),
                                       ],
@@ -2492,9 +2561,10 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                               icon: const Icon(Icons.replay_10_rounded, color: Colors.white, size: 40),
                               onPressed: () {
                                 if (!value.isInitialized) return;
-                                final currentPos = value.position;
+                                final livePos = AppMediaKitVideoPlayer.getLivePosition(widget.controller);
+                                final currentPos = (livePos != null && livePos > Duration.zero) ? livePos : value.position;
                                 final target = currentPos - const Duration(seconds: 10);
-                                widget.controller.seekTo(target < Duration.zero ? Duration.zero : target);
+                                _safeSeekTo(target < Duration.zero ? Duration.zero : target, _effectiveDuration);
                               },
                             ),
                             const SizedBox(width: 32),
@@ -2525,8 +2595,9 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                               icon: const Icon(Icons.forward_10_rounded, color: Colors.white, size: 40),
                               onPressed: () {
                                 if (!value.isInitialized) return;
-                                final currentPos = value.position;
-                                final duration = value.duration;
+                                final livePos = AppMediaKitVideoPlayer.getLivePosition(widget.controller);
+                                final currentPos = (livePos != null && livePos > Duration.zero) ? livePos : value.position;
+                                final duration = _effectiveDuration;
                                 final target = currentPos + const Duration(seconds: 10);
                                 final clamped = duration > Duration.zero
                                     ? (target >= duration
@@ -2535,7 +2606,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                                             : duration)
                                         : target)
                                     : target;
-                                widget.controller.seekTo(clamped);
+                                _safeSeekTo(clamped, duration);
                               },
                             ),
                             if (widget.hasNext) ...[
@@ -2668,7 +2739,8 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                                     });
                                   },
                                   onChangeEnd: (val) {
-                                    widget.controller.seekTo(Duration(milliseconds: val.toInt()));
+                                    final target = Duration(milliseconds: val.toInt());
+                                    _safeSeekTo(target, _effectiveDuration);
                                     _safeSetState(() {
                                       _isScrubbing = false;
                                     });

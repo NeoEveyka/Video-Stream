@@ -57,6 +57,7 @@ import '../../models/plugin_model.dart';
 import '../../services/plugin_service.dart';
 import '../../widgets/plugin_feed_card.dart';
 import '../../widgets/home_installed_plugins_section.dart';
+import 'widgets/home_plugin_search_view.dart';
 import 'history_screen.dart';
 import 'dart:math';
 
@@ -121,9 +122,6 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
   // Avoids recomputing expensive feedEntries (filtering, sorting, plugin
   // interleaving) on every rebuild when inputs haven't changed.
   List<_FeedEntry>? _cachedFeedEntries;
-  int _cachePublicLinksVersion = 0;
-  int _cacheAlbumsVersion = 0;
-  int _cachePluginItemsVersion = 0;
   int _cacheSearchVersion = 0;
   int _cacheCategoryVersion = 0;
   int _cacheFilterVersion = 0;
@@ -131,9 +129,6 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
   int _cacheHistoryVersion = 0;
 
   void _bumpCacheVersion() {
-    _cachePublicLinksVersion++;
-    _cacheAlbumsVersion++;
-    _cachePluginItemsVersion++;
     _cacheSearchVersion++;
     _cacheCategoryVersion++;
     _cacheFilterVersion++;
@@ -150,10 +145,12 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
     WatchHistoryService.onHistoryChanged.addListener(_onWatchHistoryChanged);
     // Subscribe to pinned public feed IDs from database
     _pinnedSub = _dbService.getPinnedPublicFeedItemIdsStream().listen((ids) {
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _pinnedFeedIds = ids;
         _bumpCacheVersion();
       });
+      }
     });
     // Pre-load HDHub movies so trending is ready immediately & fetch active plugins
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1087,7 +1084,28 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                     const SliverToBoxAdapter(child: SizedBox(height: 6)),
                   ],
 
-                  // ── All Links / Search Results Section Header ────────────────────────
+                  // ── Search Mode: Federated Multi-Plugin Systematic Search View ────────
+                  if (isSearchActive) ...[
+                    SliverToBoxAdapter(
+                      child: HomePluginSearchView(
+                        searchQuery: _searchController.text.trim().isNotEmpty
+                            ? _searchController.text.trim()
+                            : linkProvider.searchQuery.trim(),
+                        publicLinks: publicLinks,
+                        publicAlbums: filteredPublicAlbums,
+                        onOpenLink: (link) => _openPlayer(context, link),
+                        onClearSearch: () {
+                          FocusScope.of(context).unfocus();
+                          setState(() {
+                            _isSearching = false;
+                            _searchController.clear();
+                          });
+                          linkProvider.setSearchQuery("");
+                        },
+                      ),
+                    ),
+                  ] else ...[
+                    // ── All Links / Search Results Section Header ────────────────────────
                   SliverToBoxAdapter(
                     child: _SectionHeader(
                       icon: isSearchActive
@@ -1526,6 +1544,8 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                         ),
                       ),
                     ),
+
+                  ],
 
                   const SliverToBoxAdapter(child: SizedBox(height: 80)),
                 ],

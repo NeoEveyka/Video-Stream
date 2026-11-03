@@ -40,7 +40,12 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget>
     );
 
     _textController.addListener(_onTextChanged);
+    _focusNode.addListener(_onFocusChanged);
     _scrollToBottom();
+  }
+
+  void _onFocusChanged() {
+    if (mounted) setState(() {});
   }
 
   void _onTextChanged() {
@@ -74,6 +79,7 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget>
   @override
   void dispose() {
     _textController.removeListener(_onTextChanged);
+    _focusNode.removeListener(_onFocusChanged);
     _focusNode.dispose();
     _textController.dispose();
     _scrollController.dispose();
@@ -294,246 +300,230 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget>
                       ),
               ),
 
-              // 3. Quick Emoji Reactions Bar
-              if (!isCompact)
-                Container(
-                  padding: const EdgeInsets.fromLTRB(10, 4, 10, 2),
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    physics: const BouncingScrollPhysics(),
-                    child: Row(
-                      children: _quickEmojis.map((emoji) {
-                        return Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: InkWell(
-                            onTap: () {
-                              HapticFeedback.lightImpact();
-                              widget.provider.sendEmojiReaction(emoji);
-                            },
-                            borderRadius: BorderRadius.circular(16),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: ThemeProvider.isCurrentLight
-                                    ? const Color(0xFFF1F5F9)
-                                    : const Color(0xFF191D2B),
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(
-                                  color: ThemeProvider.isCurrentLight
-                                      ? Colors.black.withValues(alpha: 0.05)
-                                      : Colors.white.withValues(alpha: 0.07),
-                                ),
-                              ),
-                              child: Text(
-                                emoji,
-                                style: const TextStyle(fontSize: 15),
-                              ),
-                            ),
-                          ),
-                        );
-                      }).toList(),
+              // 3. Modern Systematic Bottom Action Area
+              Container(
+                decoration: BoxDecoration(
+                  color: ThemeProvider.isCurrentLight
+                      ? const Color(0xFFF8FAFC)
+                      : const Color(0xFF131622),
+                  border: Border(
+                    top: BorderSide(
+                      color: ThemeProvider.isCurrentLight
+                          ? Colors.black.withValues(alpha: 0.05)
+                          : Colors.white.withValues(alpha: 0.06),
+                      width: 1,
                     ),
                   ),
                 ),
-
-              // 4. Modern Typebox & Push-To-Talk Strip
-              Padding(
-                padding: EdgeInsets.fromLTRB(10, 4, 10, isCompact ? 6 : 9),
-                child: Row(
+                padding: EdgeInsets.fromLTRB(
+                  10,
+                  isCompact ? 4 : 6,
+                  10,
+                  isCompact ? 6 : 10,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Text Input Bar / Live Transmitting HUD
-                    Expanded(
-                      child: Container(
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color: isTalking
-                              ? AppColors.success.withValues(alpha: 0.12)
-                              : (ThemeProvider.isCurrentLight
-                                  ? const Color(0xFFF1F5F9)
-                                  : const Color(0xFF171A27)),
-                          borderRadius: BorderRadius.circular(22),
-                          border: Border.all(
-                            color: isTalking
-                                ? AppColors.success
-                                : (ThemeProvider.isCurrentLight
-                                    ? Colors.black.withValues(alpha: 0.08)
-                                    : Colors.white.withValues(alpha: 0.09)),
-                            width: isTalking ? 1.4 : 0.9,
-                          ),
-                        ),
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        alignment: Alignment.centerLeft,
-                        child: isTalking
-                            ? Row(
-                                children: [
-                                  AnimatedBuilder(
-                                    animation: _pulseController,
-                                    builder: (context, child) {
-                                      return Container(
-                                        width: 9,
-                                        height: 9,
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          color: AppColors.success.withValues(
-                                            alpha: 0.4 + (_pulseController.value * 0.6),
-                                          ),
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: AppColors.success.withValues(alpha: 0.5),
-                                              blurRadius: 6,
-                                            ),
-                                          ],
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                  const SizedBox(width: 9),
-                                  Expanded(
-                                    child: Text(
-                                      "Transmitting voice • Release to mute",
-                                      style: TextStyle(
-                                        color: AppColors.success,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.bold,
+                    // Quick Emoji Reactions Bar
+                    if (!isCompact)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          physics: const BouncingScrollPhysics(),
+                          child: Row(
+                            children: _quickEmojis.map((emoji) {
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: InkWell(
+                                  onTap: () {
+                                    HapticFeedback.lightImpact();
+                                    widget.provider.sendEmojiReaction(emoji);
+                                  },
+                                  borderRadius: BorderRadius.circular(16),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 9, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: ThemeProvider.isCurrentLight
+                                          ? const Color(0xFFEDF2F7)
+                                          : const Color(0xFF1A1D2B),
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(
+                                        color: ThemeProvider.isCurrentLight
+                                            ? Colors.black.withValues(alpha: 0.05)
+                                            : Colors.white.withValues(alpha: 0.07),
                                       ),
-                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    child: Text(
+                                      emoji,
+                                      style: const TextStyle(fontSize: 15),
                                     ),
                                   ),
-                                ],
-                              )
-                            : TextField(
-                                focusNode: _focusNode,
-                                controller: _textController,
-                                style: TextStyle(
-                                  color: AppColors.textPrimary,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500,
                                 ),
-                                textInputAction: TextInputAction.send,
-                                decoration: InputDecoration(
-                                  hintText: 'Type a message...',
-                                  hintStyle: TextStyle(
-                                    color: AppColors.textMuted,
-                                    fontSize: 12.5,
-                                  ),
-                                  border: InputBorder.none,
-                                  isDense: true,
-                                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                                ),
-                                onSubmitted: (_) => _handleSend(),
+                              );
+                            }).toList(),
+                          ),
+                        ),
+                      ),
+
+                    // Modern Structured Input Box + Morphing Mic/Send Action Button
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        // Typing Box Container
+                        Expanded(
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: isTalking
+                                  ? AppColors.success.withValues(alpha: 0.12)
+                                  : (ThemeProvider.isCurrentLight
+                                      ? const Color(0xFFFFFFFF)
+                                      : const Color(0xFF181C2A)),
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(
+                                color: isTalking
+                                    ? AppColors.success
+                                    : (_focusNode.hasFocus
+                                        ? AppColors.primary.withValues(alpha: 0.6)
+                                        : (ThemeProvider.isCurrentLight
+                                            ? Colors.black.withValues(alpha: 0.09)
+                                            : Colors.white.withValues(alpha: 0.1))),
+                                width: (isTalking || _focusNode.hasFocus) ? 1.4 : 1.0,
                               ),
-                      ),
-                    ),
-                    const SizedBox(width: 7),
-
-                    // Push-To-Talk Mic Button (Hold to Speak, Release to Mute)
-                    Listener(
-                      onPointerDown: (_) {
-                        HapticFeedback.mediumImpact();
-                        widget.provider.setPushToTalkActive(true);
-                      },
-                      onPointerUp: (_) {
-                        HapticFeedback.lightImpact();
-                        widget.provider.setPushToTalkActive(false);
-                      },
-                      onPointerCancel: (_) {
-                        widget.provider.setPushToTalkActive(false);
-                      },
-                      child: GestureDetector(
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text("🎙️ Hold to talk (Bolne ke liye dabaye rakhein)"),
-                              duration: Duration(milliseconds: 1400),
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                        },
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          width: 42,
-                          height: 42,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: isTalking
-                                ? const LinearGradient(
-                                    colors: [Color(0xFF10B981), Color(0xFF059669)],
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                  )
-                                : null,
-                            color: isTalking
-                                ? null
-                                : (ThemeProvider.isCurrentLight
-                                    ? const Color(0xFFF1F5F9)
-                                    : const Color(0xFF171A27)),
-                            border: Border.all(
-                              color: isTalking ? AppColors.success : Colors.white.withValues(alpha: 0.1),
-                              width: isTalking ? 1.6 : 0.9,
-                            ),
-                            boxShadow: isTalking
-                                ? [
-                                    BoxShadow(
-                                      color: AppColors.success.withValues(alpha: 0.45),
-                                      blurRadius: 10,
-                                      spreadRadius: 1.5,
-                                    ),
-                                  ]
-                                : null,
-                          ),
-                          child: Icon(
-                            isTalking ? Icons.mic_rounded : Icons.mic_off_rounded,
-                            color: isTalking ? Colors.white : AppColors.textSecondary,
-                            size: 19,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 7),
-
-                    // Send Button
-                    InkWell(
-                      onTap: _handleSend,
-                      borderRadius: BorderRadius.circular(22),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: _hasText
-                              ? AppColors.primaryGradient
-                              : null,
-                          color: _hasText
-                              ? null
-                              : (ThemeProvider.isCurrentLight
-                                  ? const Color(0xFFE2E8F0)
-                                  : const Color(0xFF171A27)),
-                          border: Border.all(
-                            color: _hasText
-                                ? Colors.transparent
-                                : (ThemeProvider.isCurrentLight
-                                    ? Colors.black.withValues(alpha: 0.05)
-                                    : Colors.white.withValues(alpha: 0.08)),
-                          ),
-                          boxShadow: _hasText
-                              ? [
+                              boxShadow: [
+                                if (isTalking)
                                   BoxShadow(
-                                    color: AppColors.primary.withValues(alpha: 0.38),
+                                    color: AppColors.success.withValues(alpha: 0.25),
                                     blurRadius: 8,
-                                    offset: const Offset(0, 2),
+                                    spreadRadius: 1,
+                                  )
+                                else if (_focusNode.hasFocus)
+                                  BoxShadow(
+                                    color: AppColors.primary.withValues(alpha: 0.15),
+                                    blurRadius: 6,
                                   ),
-                                ]
-                              : null,
+                              ],
+                            ),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            alignment: Alignment.centerLeft,
+                            child: isTalking
+                                ? Row(
+                                    children: [
+                                      AnimatedBuilder(
+                                        animation: _pulseController,
+                                        builder: (context, child) {
+                                          return Container(
+                                            width: 9,
+                                            height: 9,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: AppColors.success.withValues(
+                                                alpha: 0.4 +
+                                                    (_pulseController.value * 0.6),
+                                              ),
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: AppColors.success
+                                                      .withValues(alpha: 0.5),
+                                                  blurRadius: 6,
+                                                ),
+                                              ],
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                      const SizedBox(width: 9),
+                                      Expanded(
+                                        child: Text(
+                                          "Transmitting voice • Release to mute",
+                                          style: TextStyle(
+                                            color: AppColors.success,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : Row(
+                                    children: [
+                                      Icon(
+                                        Icons.chat_bubble_outline_rounded,
+                                        size: 16,
+                                        color: _focusNode.hasFocus
+                                            ? AppColors.primary
+                                            : AppColors.textMuted,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: TextField(
+                                          focusNode: _focusNode,
+                                          controller: _textController,
+                                          style: TextStyle(
+                                            color: AppColors.textPrimary,
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                          textInputAction: TextInputAction.send,
+                                          decoration: InputDecoration(
+                                            hintText: 'Type a message...',
+                                            hintStyle: TextStyle(
+                                              color: AppColors.textMuted,
+                                              fontSize: 12.5,
+                                            ),
+                                            border: InputBorder.none,
+                                            isDense: true,
+                                            contentPadding:
+                                                const EdgeInsets.symmetric(
+                                                    vertical: 10),
+                                          ),
+                                          onSubmitted: (_) => _handleSend(),
+                                        ),
+                                      ),
+                                      if (_hasText)
+                                        GestureDetector(
+                                          onTap: () {
+                                            _textController.clear();
+                                          },
+                                          child: Padding(
+                                            padding: const EdgeInsets.only(
+                                                left: 4, right: 2),
+                                            child: Icon(
+                                              Icons.close_rounded,
+                                              size: 17,
+                                              color: AppColors.textMuted,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                          ),
                         ),
-                        child: Icon(
-                          Icons.send_rounded,
-                          color: _hasText ? Colors.white : AppColors.textMuted,
-                          size: 17,
+                        const SizedBox(width: 8),
+
+                        // Action Button (Mic converts to Send on typing at the same position)
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 220),
+                          switchInCurve: Curves.easeOutBack,
+                          switchOutCurve: Curves.easeIn,
+                          transitionBuilder: (child, animation) {
+                            return ScaleTransition(
+                              scale: animation,
+                              child: FadeTransition(
+                                opacity: animation,
+                                child: child,
+                              ),
+                            );
+                          },
+                          child: _hasText
+                              ? _buildSendButton()
+                              : _buildMicButton(isTalking: isTalking),
                         ),
-                      ),
+                      ],
                     ),
                   ],
                 ),
@@ -542,6 +532,122 @@ class _WatchPartyChatWidgetState extends State<WatchPartyChatWidget>
           ),
         );
       },
+    );
+  }
+
+  Widget _buildMicButton({required bool isTalking}) {
+    return Listener(
+      key: const ValueKey('mic_action_button'),
+      onPointerDown: (_) {
+        HapticFeedback.mediumImpact();
+        widget.provider.setPushToTalkActive(true);
+      },
+      onPointerUp: (_) {
+        HapticFeedback.lightImpact();
+        widget.provider.setPushToTalkActive(false);
+      },
+      onPointerCancel: (_) {
+        widget.provider.setPushToTalkActive(false);
+      },
+      child: GestureDetector(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text("🎙️ Hold to talk (Press & hold to speak)"),
+              duration: Duration(milliseconds: 1400),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: isTalking
+                ? const LinearGradient(
+                    colors: [Color(0xFF10B981), Color(0xFF059669)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  )
+                : null,
+            color: isTalking
+                ? null
+                : (ThemeProvider.isCurrentLight
+                    ? const Color(0xFFF1F5F9)
+                    : const Color(0xFF1E2235)),
+            border: Border.all(
+              color: isTalking
+                  ? AppColors.success
+                  : (ThemeProvider.isCurrentLight
+                      ? Colors.black.withValues(alpha: 0.08)
+                      : Colors.white.withValues(alpha: 0.1)),
+              width: isTalking ? 1.6 : 1,
+            ),
+            boxShadow: isTalking
+                ? [
+                    BoxShadow(
+                      color: AppColors.success.withValues(alpha: 0.5),
+                      blurRadius: 10,
+                      spreadRadius: 2,
+                    ),
+                  ]
+                : [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.12),
+                      blurRadius: 4,
+                      offset: const Offset(0, 1),
+                    ),
+                  ],
+          ),
+          child: Icon(
+            Icons.mic_rounded,
+            color: isTalking
+                ? Colors.white
+                : (ThemeProvider.isCurrentLight
+                    ? AppColors.textPrimary
+                    : Colors.white70),
+            size: 21,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSendButton() {
+    return Material(
+      key: const ValueKey('send_action_button'),
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () {
+          HapticFeedback.mediumImpact();
+          _handleSend();
+        },
+        borderRadius: BorderRadius.circular(22),
+        child: Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: AppColors.primaryGradient,
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.primary.withValues(alpha: 0.45),
+                blurRadius: 10,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: const Icon(
+            Icons.send_rounded,
+            color: Colors.white,
+            size: 19,
+          ),
+        ),
+      ),
     );
   }
 

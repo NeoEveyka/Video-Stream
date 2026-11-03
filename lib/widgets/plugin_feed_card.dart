@@ -42,6 +42,7 @@ class PluginFeedCard extends StatefulWidget {
   final PluginMediaItem item;
   final PluginModel? plugin;
   final bool inGrid;
+  final bool showPluginBadge;
   final VoidCallback? onTap;
 
   const PluginFeedCard({
@@ -49,6 +50,7 @@ class PluginFeedCard extends StatefulWidget {
     required this.item,
     this.plugin,
     this.inGrid = false,
+    this.showPluginBadge = true,
     this.onTap,
   });
 
@@ -369,7 +371,17 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
     HapticFeedback.selectionClick();
     final authUser = context.read<AuthProvider>().userModel;
     final link = item.toLinkModel(authUser.uid);
-    DirectMediaShareSheet.showForLink(context, link);
+    DirectMediaShareSheet.showForLink(
+      context,
+      link,
+      extraData: {
+        'pluginId': item.pluginId,
+        'linkId': item.id,
+        'originalUrl': item.originalUrl,
+        if (item.hasStream) 'extractedMp4Url': item.streamUrl,
+        ...item.extra,
+      },
+    );
   }
 
   @override
@@ -394,32 +406,32 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
       child: AnimatedPressable(
         scaleFactor: 0.97,
         onTap: () => _handleTap(context),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(inGrid ? 12 : 16),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           margin: EdgeInsets.only(bottom: inGrid ? 0 : 16),
           decoration: BoxDecoration(
             color: theme.cardBgColor,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(inGrid ? 12 : 16),
             border: Border.all(
               color: _isHovered
                   ? accent.withValues(alpha: 0.85)
-                  : theme.glassBorderColor.withValues(alpha: 0.55),
-              width: _isHovered ? 1.4 : 1.0,
+                  : theme.glassBorderColor.withValues(alpha: 0.45),
+              width: _isHovered ? 1.2 : 0.9,
             ),
             boxShadow: [
               if (_isHovered)
                 BoxShadow(
-                  color: accent.withValues(alpha: 0.28),
-                  blurRadius: 18,
+                  color: accent.withValues(alpha: 0.22),
+                  blurRadius: 12,
                   spreadRadius: 1,
-                  offset: const Offset(0, 4),
+                  offset: const Offset(0, 3),
                 )
               else
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.35),
-                  blurRadius: 10,
-                  offset: const Offset(0, 3),
+                  color: Colors.black.withValues(alpha: 0.25),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
                 ),
             ],
           ),
@@ -445,7 +457,7 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
     );
   }
 
-  // ── Grid Layout (Desktop & Tablets) ─────────────────────────────────────────
+  // ── Grid Layout (Desktop & Tablets & Mobile Search Grid) ─────────────────────
   Widget _buildGridContent(
     BuildContext context,
     ThemeProvider theme,
@@ -456,7 +468,7 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 1. Thumbnail Area with Badges
+        // 1. Fixed Poster Thumbnail Area with Badges
         Expanded(
           child: Stack(
             fit: StackFit.expand,
@@ -470,25 +482,30 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
           ),
         ),
 
-        // 2. Information & Actions Footer
+        // 2. Structured Information & Actions Footer with Fixed Height
         Padding(
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+          padding: const EdgeInsets.fromLTRB(8, 7, 8, 7),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                item.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: AppColors.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  height: 1.25,
+              // Fixed-height 2-line title container ensures all cards align horizontally
+              SizedBox(
+                height: 32,
+                child: Text(
+                  item.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    height: 1.25,
+                    letterSpacing: -0.1,
+                  ),
                 ),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 5),
               Row(
                 children: [
                   Expanded(
@@ -502,13 +519,13 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: AppColors.textSecondary,
-                        fontSize: 11,
+                        fontSize: 10.5,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
                   ),
                   const SizedBox(width: 4),
-                  _buildQuickActionButtons(context, accent),
+                  _buildQuickActionButtons(context, accent, compact: true),
                 ],
               ),
             ],
@@ -628,17 +645,38 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
   Widget _buildImage(String imageUrl, bool isLiveTv) {
     if (imageUrl.isEmpty) {
       return Container(
-        color: const Color(0xFF1E293B),
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Color(0xFF1E2538), Color(0xFF111625)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+        ),
         child: Center(
-          child: Icon(_pluginIcon, size: 40, color: Colors.white24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(_pluginIcon, size: 28, color: Colors.white24),
+              const SizedBox(height: 4),
+              Text(
+                "NO POSTER",
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.3),
+                  fontSize: 8.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.6,
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }
     return FastNetworkImage(
       imageUrl: imageUrl,
-      fit: BoxFit.contain,
-      showFullWithBlur: true,
-      memCacheWidth: 400,
+      fit: BoxFit.cover,
+      showFullWithBlur: false,
+      memCacheWidth: 360,
     );
   }
 
@@ -648,9 +686,9 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: [
-              Colors.black.withValues(alpha: 0.55),
+              Colors.black.withValues(alpha: 0.50),
               Colors.transparent,
-              Colors.black.withValues(alpha: 0.7),
+              Colors.black.withValues(alpha: 0.70),
             ],
             stops: const [0.0, 0.45, 1.0],
             begin: Alignment.topCenter,
@@ -668,10 +706,12 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
         item.category.toLowerCase().contains('18+') ||
         item.category.toLowerCase().contains('adult');
 
+    final bool showPlugin = widget.showPluginBadge;
+
     return Positioned(
-      top: 8,
-      left: 8,
-      right: 8,
+      top: 6,
+      left: 6,
+      right: 6,
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
@@ -680,68 +720,56 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Flexible(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.75),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: accent.withValues(alpha: 0.8),
-                        width: 1.1,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: accent.withValues(alpha: 0.35),
-                          blurRadius: 6,
+                if (showPlugin)
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2.5),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.8),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: accent.withValues(alpha: 0.75),
+                          width: 0.8,
                         ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(_pluginIcon, color: accent, size: 12),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            _pluginDisplayName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.3,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(_pluginIcon, color: accent, size: 10),
+                          const SizedBox(width: 3),
+                          Flexible(
+                            child: Text(
+                              _pluginDisplayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
                 if (is18Plus) ...[
-                  const SizedBox(width: 5),
+                  if (showPlugin) const SizedBox(width: 4),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
                         colors: [Color(0xFFFF1744), Color(0xFFFF5252)],
                       ),
-                      borderRadius: BorderRadius.circular(6),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFFFF1744).withValues(alpha: 0.5),
-                          blurRadius: 4,
-                        ),
-                      ],
+                      borderRadius: BorderRadius.circular(5),
                     ),
                     child: const Text(
                       "18+",
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: 9,
+                        fontSize: 8.5,
                         fontWeight: FontWeight.w900,
-                        letterSpacing: 0.5,
+                        letterSpacing: 0.4,
                       ),
                     ),
                   ),
@@ -749,17 +777,17 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
               ],
             ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 4),
           // Category Tag Badge
           if (item.category.isNotEmpty &&
               item.category != 'All' &&
               !item.category.toLowerCase().contains('18+'))
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3.5),
+              padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2.5),
               decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.65),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Colors.white24, width: 0.8),
+                color: Colors.black.withValues(alpha: 0.75),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: Colors.white24, width: 0.6),
               ),
               child: Text(
                 item.category,
@@ -767,7 +795,7 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: Colors.white70,
-                  fontSize: 10,
+                  fontSize: 9,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -780,32 +808,32 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
   Widget _buildBottomBadge(Color accent, bool isLiveTv) {
     if (isLiveTv) {
       return Positioned(
-        bottom: 8,
-        right: 8,
+        bottom: 6,
+        right: 6,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+          padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2.5),
           decoration: BoxDecoration(
             color: const Color(0xFFEF4444),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(6),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFFEF4444).withValues(alpha: 0.5),
-                blurRadius: 8,
+                color: const Color(0xFFEF4444).withValues(alpha: 0.4),
+                blurRadius: 6,
               ),
             ],
           ),
           child: const Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.circle, color: Colors.white, size: 7),
-              SizedBox(width: 4),
+              Icon(Icons.circle, color: Colors.white, size: 6),
+              SizedBox(width: 3),
               Text(
                 "LIVE",
                 style: TextStyle(
                   color: Colors.white,
-                  fontSize: 10,
+                  fontSize: 8.5,
                   fontWeight: FontWeight.w800,
-                  letterSpacing: 0.5,
+                  letterSpacing: 0.4,
                 ),
               ),
             ],
@@ -816,20 +844,20 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
 
     if (item.duration.isNotEmpty) {
       return Positioned(
-        bottom: 8,
-        right: 8,
+        bottom: 6,
+        right: 6,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
           decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.8),
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: Colors.white24, width: 0.6),
+            color: Colors.black.withValues(alpha: 0.75),
+            borderRadius: BorderRadius.circular(5),
+            border: Border.all(color: Colors.white24, width: 0.5),
           ),
           child: Text(
             item.duration,
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 10,
+              fontSize: 8.5,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -842,24 +870,24 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
 
   Widget _buildPlayBadge(Color accent, bool isLiveTv) {
     return Positioned(
-      bottom: 8,
-      left: 8,
+      bottom: 6,
+      left: 6,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 7.5, vertical: 3.5),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
         decoration: BoxDecoration(
           color: Colors.black.withValues(alpha: _isHovered ? 0.90 : 0.75),
-          borderRadius: BorderRadius.circular(7),
+          borderRadius: BorderRadius.circular(6),
           border: Border.all(
             color: _isHovered
                 ? accent.withValues(alpha: 0.9)
                 : Colors.white.withValues(alpha: 0.25),
-            width: 0.8,
+            width: 0.7,
           ),
           boxShadow: const [
             BoxShadow(
               color: Colors.black45,
-              blurRadius: 4,
+              blurRadius: 3,
               offset: Offset(0, 1),
             ),
           ],
@@ -867,15 +895,15 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.play_arrow_rounded, color: accent, size: 13),
-            const SizedBox(width: 3),
+            Icon(Icons.play_arrow_rounded, color: accent, size: 12),
+            const SizedBox(width: 2),
             Text(
               isLiveTv ? "WATCH" : "PLAY",
               style: TextStyle(
                 color: _isHovered ? accent : Colors.white,
-                fontSize: 9.5,
+                fontSize: 8.5,
                 fontWeight: FontWeight.w800,
-                letterSpacing: 0.5,
+                letterSpacing: 0.4,
               ),
             ),
           ],
@@ -884,85 +912,94 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
     );
   }
 
-  Widget _buildQuickActionButtons(BuildContext context, Color accent) {
+  Widget _buildQuickActionButtons(
+    BuildContext context,
+    Color accent, {
+    bool compact = false,
+  }) {
+    final double btnSize = compact ? 26.0 : 32.0;
+    final double iconSize = compact ? 13.0 : 16.0;
+    final double shareIconSize = compact ? 12.5 : 15.0;
+    final double radius = compact ? 7.0 : 16.0;
+
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // 1. Save / Bookmark to Library Button (Now First)
+        // 1. Save / Bookmark to Library Button
         Tooltip(
           message: "Save to Library",
           child: AnimatedPressable(
             scaleFactor: 0.88,
             onTap: () => _handleSaveToLibrary(context),
             child: Container(
-              width: 32,
-              height: 32,
+              width: btnSize,
+              height: btnSize,
               decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.16),
-                shape: BoxShape.circle,
+                color: accent.withValues(alpha: compact ? 0.12 : 0.16),
+                borderRadius: BorderRadius.circular(radius),
                 border: Border.all(
-                  color: accent.withValues(alpha: 0.6),
-                  width: 1.0,
+                  color: accent.withValues(alpha: compact ? 0.45 : 0.6),
+                  width: 0.9,
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: accent.withValues(alpha: 0.28),
-                    blurRadius: 6,
-                    offset: const Offset(0, 1.5),
+                    color: accent.withValues(alpha: compact ? 0.15 : 0.28),
+                    blurRadius: compact ? 3 : 6,
+                    offset: const Offset(0, 1),
                   ),
                 ],
               ),
               child: Center(
                 child: _isSaving
                     ? SizedBox(
-                        width: 14,
-                        height: 14,
+                        width: compact ? 11 : 14,
+                        height: compact ? 11 : 14,
                         child: CircularProgressIndicator(
-                          strokeWidth: 2,
+                          strokeWidth: compact ? 1.6 : 2,
                           valueColor: AlwaysStoppedAnimation<Color>(accent),
                         ),
                       )
                     : Icon(
                         Icons.bookmark_add_rounded,
-                        size: 16.5,
+                        size: iconSize,
                         color: accent,
                       ),
               ),
             ),
           ),
         ),
-        const SizedBox(width: 8),
+        SizedBox(width: compact ? 4 : 8),
 
-        // 2. Direct Share to Chat Button (Now Second)
+        // 2. Direct Share to Chat Button
         Tooltip(
           message: "Share to Chat",
           child: AnimatedPressable(
             scaleFactor: 0.88,
             onTap: () => _handleShareToChat(context),
             child: Container(
-              width: 32,
-              height: 32,
+              width: btnSize,
+              height: btnSize,
               decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.14),
-                shape: BoxShape.circle,
+                color: accent.withValues(alpha: compact ? 0.10 : 0.14),
+                borderRadius: BorderRadius.circular(radius),
                 border: Border.all(
-                  color: accent.withValues(alpha: 0.65),
-                  width: 1.0,
+                  color: accent.withValues(alpha: compact ? 0.45 : 0.65),
+                  width: 0.9,
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: accent.withValues(alpha: 0.25),
-                    blurRadius: 6,
-                    offset: const Offset(0, 1.5),
+                    color: accent.withValues(alpha: compact ? 0.15 : 0.25),
+                    blurRadius: compact ? 3 : 6,
+                    offset: const Offset(0, 1),
                   ),
                 ],
               ),
               child: Center(
                 child: Padding(
-                  padding: const EdgeInsets.only(bottom: 2),
+                  padding: EdgeInsets.only(bottom: compact ? 1 : 2),
                   child: Icon(
                     Icons.ios_share_rounded,
-                    size: 15.5,
+                    size: shareIconSize,
                     color: accent,
                   ),
                 ),

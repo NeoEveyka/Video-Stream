@@ -14,6 +14,7 @@ import '../../../utils/string_utils.dart';
 import '../../../widgets/fast_network_image.dart';
 import '../../../widgets/in_app_notification.dart';
 import '../../../services/deep_link_service.dart';
+import '../../../services/plugin_playback_helper.dart';
 
 class DirectMediaShareSheet extends StatefulWidget {
   final String shareType; // 'video', 'movie', 'album', 'liveTv', 'extractedLink', 'image', 'link'
@@ -52,29 +53,70 @@ class DirectMediaShareSheet extends StatefulWidget {
   });
 
   /// Helper: Show for Link / Video / Movie
-  static Future<void> showForLink(BuildContext context, LinkModel link) {
+  static Future<void> showForLink(
+    BuildContext context,
+    LinkModel link, {
+    Map<String, dynamic>? extraData,
+  }) {
     String type = link.isImage ? 'image' : 'video';
-    String fallbackUrl = (link.extractedMp4Url != null && link.extractedMp4Url!.isNotEmpty)
-        ? link.extractedMp4Url!
-        : link.originalUrl;
+    // Always preserve the permanent originalUrl so receiver can re-resolve fresh stream tokens
+    String permanentUrl = (link.originalUrl.isNotEmpty && !link.originalUrl.contains('.r2.cloudflarestorage.com'))
+        ? link.originalUrl
+        : ((link.extractedMp4Url != null && link.extractedMp4Url!.isNotEmpty)
+            ? link.extractedMp4Url!
+            : link.originalUrl);
+
+    final detectedPlugin = PluginPlaybackHelper.detectPlugin(
+      url: permanentUrl,
+      linkId: link.id,
+      category: link.category,
+      title: link.title,
+      extra: extraData,
+    );
+
+    String effectiveId = link.id;
+    if (detectedPlugin != null) {
+      if (detectedPlugin.isHdhub && !effectiveId.startsWith('hd_')) {
+        effectiveId = 'hd_$effectiveId';
+      } else if (detectedPlugin.isFrameXTV && !effectiveId.startsWith('framextv_')) {
+        effectiveId = 'framextv_$effectiveId';
+      } else if (detectedPlugin.isWowMovie && !effectiveId.startsWith('wowmovie_')) {
+        effectiveId = 'wowmovie_$effectiveId';
+      } else if (detectedPlugin.isVegaMovies && !effectiveId.startsWith('vm_')) {
+        effectiveId = 'vm_$effectiveId';
+      } else if (detectedPlugin.isDesi49 && !effectiveId.startsWith('desi49_')) {
+        effectiveId = 'desi49_$effectiveId';
+      } else if (detectedPlugin.isKamaBaba && !effectiveId.startsWith('kb_')) {
+        effectiveId = 'kb_$effectiveId';
+      } else if (detectedPlugin.isPimpbunny && !effectiveId.startsWith('pimpbunny_')) {
+        effectiveId = 'pimpbunny_$effectiveId';
+      } else if (detectedPlugin.isPornhub && !effectiveId.startsWith('pornhub_')) {
+        effectiveId = 'pornhub_$effectiveId';
+      } else if (detectedPlugin.isXHamster && !effectiveId.startsWith('xhamster_')) {
+        effectiveId = 'xhamster_$effectiveId';
+      }
+    }
 
     return _showModal(
       context,
       DirectMediaShareSheet(
         shareType: type,
         title: link.title,
-        url: fallbackUrl,
+        url: permanentUrl,
         thumbnailUrl: link.thumbnailUrl,
         subtitle: link.userName.isNotEmpty ? link.userName : (link.isImage ? 'Image' : 'Video'),
         duration: link.duration,
         category: link.category,
         streamUrl: link.extractedMp4Url,
         extraMeta: {
-          'linkId': link.id,
+          'linkId': effectiveId,
           'isExtracted': link.isExtracted,
           'originalUrl': link.originalUrl,
           'extractedMp4Url': link.extractedMp4Url ?? '',
           'isImage': link.isImage,
+          'pluginId': detectedPlugin?.id ?? (extraData?['pluginId']?.toString() ?? ''),
+          'userName': link.userName,
+          ...?extraData,
         },
       ),
     );

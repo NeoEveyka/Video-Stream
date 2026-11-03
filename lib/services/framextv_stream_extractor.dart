@@ -40,6 +40,12 @@ class FrameXTVAudioTrack {
     this.trackId,
     this.isDefault = false,
   });
+
+  bool get isHindi {
+    final l = language.trim().toLowerCase();
+    final lb = label.trim().toLowerCase();
+    return l.contains('hin') || l == 'hi' || lb.contains('hindi') || lb.contains('hin');
+  }
 }
 
 /// Result of stream resolution (either direct .m3u8/.mp4 for Native Player or Embed URL for In-App Player)
@@ -102,23 +108,26 @@ class FrameXTVStreamExtractor {
     'Accept': 'application/json, text/plain, */*',
   };
 
-  /// List of FrameXTV multi-server providers matching official web architecture
+  /// List of FrameXTV multi-server providers matching official web architecture.
+  /// Bowler XVIII is the verified default: its Citadel mirror always serves the
+  /// requested title, while Titan VII can return a mismatched movie for some
+  /// regional TMDB ids (verified upstream bug), so it is never used by default.
   static const List<FrameXTVServer> servers = [
-    FrameXTVServer(
-      id: 3,
-      providerKey: "titan",
-      name: "Titan VII",
-      badge: "Fast Direct 1080p MP4",
-      description: "Direct high-speed 1080p stream with 0s buffer & instant seek",
-      isDefault: true,
-      isAvailable: true,
-    ),
     FrameXTVServer(
       id: 2,
       providerKey: "bowler",
       name: "Bowler XVIII",
       badge: "FHD • Multi-Lang",
       description: "Full HD stream with adaptive bitrate, multi-audio and subtitles",
+      isDefault: true,
+      isAvailable: true,
+    ),
+    FrameXTVServer(
+      id: 3,
+      providerKey: "titan",
+      name: "Titan VII",
+      badge: "Fast Direct 1080p MP4",
+      description: "Direct 1080p MP4 with automatic title verification",
       isDefault: false,
       isAvailable: true,
     ),
@@ -182,10 +191,9 @@ class FrameXTVStreamExtractor {
   ];
 
   static FrameXTVServer getDefaultServer({String mediaType = 'movie'}) {
-    if (mediaType == 'movie') {
-      return servers.firstWhere((s) => s.id == 3, orElse: () => servers.first);
-    }
-    return servers.firstWhere((s) => s.id == 2, orElse: () => servers.first);
+    // Bowler XVIII is the only mirror that verifiably always serves the
+    // requested title, for both movies and series.
+    return servers.firstWhere((s) => s.providerKey == 'bowler', orElse: () => servers.first);
   }
 
   static FrameXTVServer get defaultServer =>
@@ -255,6 +263,7 @@ class FrameXTVStreamExtractor {
     required int tmdbId,
     int? season,
     int? episode,
+    String? expectedTitle,
   }) async {
     final s = season ?? 1;
     final ep = episode ?? 1;
@@ -262,7 +271,10 @@ class FrameXTVStreamExtractor {
 
     // 1. Instant Cache Hit (0ms return for recent resolutions)
     final cached = _streamCache[cacheKey];
-    if (cached != null && !cached.isExpired && cached.result.isDirectMedia) {
+    if (cached != null &&
+        !cached.isExpired &&
+        cached.result.isDirectMedia &&
+        !_isWrongTitleSource(cached.result.url, expectedTitle)) {
       return cached.result;
     }
 
@@ -278,6 +290,7 @@ class FrameXTVStreamExtractor {
       season: s,
       episode: ep,
       cacheKey: cacheKey,
+      expectedTitle: expectedTitle,
     );
     _inFlightResolutions[cacheKey] = future;
 
@@ -296,6 +309,7 @@ class FrameXTVStreamExtractor {
     required int season,
     required int episode,
     required String cacheKey,
+    String? expectedTitle,
   }) async {
     final selectedServer = servers.firstWhere(
       (s) => s.id == serverId,
@@ -312,6 +326,7 @@ class FrameXTVStreamExtractor {
         season: season,
         episode: episode,
         selectedServer: selectedServer,
+        expectedTitle: expectedTitle,
       );
       if (directResult != null && directResult.isDirectMedia && directResult.url.isNotEmpty) {
         _streamCache[cacheKey] = _StreamResolutionCacheEntry(
@@ -328,10 +343,13 @@ class FrameXTVStreamExtractor {
     final providerParam = selectedServer.providerKey.isNotEmpty && selectedServer.providerKey != 'backup'
         ? '&provider=${selectedServer.providerKey}'
         : '';
+    final titleParam = (expectedTitle != null && expectedTitle.trim().isNotEmpty)
+        ? '&title=${Uri.encodeQueryComponent(expectedTitle)}'
+        : '';
     final typeParam = isTv ? 'type=tv' : 'type=movie';
     final backendQueryUrl = isTv
-        ? 'https://framextv.cc/embed/tv/$tmdbId/$season/$episode?$typeParam$providerParam'
-        : 'https://framextv.cc/embed/movie/$tmdbId?$typeParam$providerParam';
+        ? 'https://framextv.cc/embed/tv/$tmdbId/$season/$episode?$typeParam$providerParam$titleParam'
+        : 'https://framextv.cc/embed/movie/$tmdbId?$typeParam$providerParam$titleParam';
 
     try {
       final ext = await BackendExtractorService.extract(backendQueryUrl).timeout(
@@ -339,25 +357,45 @@ class FrameXTVStreamExtractor {
       );
       if (ext.success && ext.extractedMp4Url != null && ext.extractedMp4Url!.isNotEmpty) {
         final stream = ext.extractedMp4Url!;
-        if (_isDirectMediaUrl(stream)) {
+        // Never accept a mirror that clearly points to another movie.
+        if (_isDirectMediaUrl(stream) && !_isWrongTitleSource(stream, expectedTitle)) {
           final isWorkerOrProxy = stream.contains('/proxy?url=') || stream.contains('workers.dev');
           final proxied = isWorkerOrProxy
               ? stream
               : BackendExtractorService.getProxiedStreamUrl(stream, referer: 'https://framextv.cc/');
 
           List<FrameXTVAudioTrack>? audioTracks;
+          String streamUrlToUse = proxied;
           if (ext.audioTracks != null && ext.audioTracks!.isNotEmpty) {
-            audioTracks = ext.audioTracks!.map((at) => FrameXTVAudioTrack(
-              label: at.label,
-              language: at.language,
-              url: at.url,
-              trackId: at.trackId,
-              isDefault: at.isDefault,
-            )).toList();
+            audioTracks = ext.audioTracks!.map((at) {
+              final isHindi = at.language.toLowerCase().contains('hin') ||
+                  at.label.toLowerCase().contains('hindi') ||
+                  at.language.toLowerCase() == 'hi';
+              return FrameXTVAudioTrack(
+                label: at.label,
+                language: at.language,
+                url: at.url,
+                trackId: at.trackId,
+                isDefault: isHindi,
+              );
+            }).toList();
+
+            audioTracks.sort((a, b) {
+              if (a.isHindi && !b.isHindi) return -1;
+              if (!a.isHindi && b.isHindi) return 1;
+              return 0;
+            });
+
+            final firstHindi = audioTracks.where((t) => t.isHindi).firstOrNull;
+            if (firstHindi != null && firstHindi.url.isNotEmpty && _isDirectMediaUrl(firstHindi.url)) {
+              final hUrl = firstHindi.url;
+              final isW = hUrl.contains('/proxy?url=') || hUrl.contains('workers.dev');
+              streamUrlToUse = isW ? hUrl : BackendExtractorService.getProxiedStreamUrl(hUrl, referer: 'https://framextv.cc/');
+            }
           }
 
           final res = FrameXTVStreamResult(
-            url: proxied,
+            url: streamUrlToUse,
             isDirectMedia: true,
             serverId: selectedServer.id,
             serverName: "${selectedServer.name} (Go Engine)",
@@ -392,6 +430,9 @@ class FrameXTVStreamExtractor {
         const Duration(seconds: 2),
       );
       if (clientStream != null && clientStream.isNotEmpty) {
+        if (_isWrongTitleSource(clientStream, expectedTitle)) {
+          throw const FormatException('Mismatched title in scraped stream');
+        }
         final proxied = (clientStream.contains('workers.dev') || clientStream.contains('/proxy?url='))
             ? clientStream
             : BackendExtractorService.getProxiedStreamUrl(clientStream, referer: 'https://framextv.cc/');
@@ -425,6 +466,7 @@ class FrameXTVStreamExtractor {
     int? season,
     int? episode,
     required FrameXTVServer selectedServer,
+    String? expectedTitle,
   }) async {
     final s = season ?? 1;
     final ep = episode ?? 1;
@@ -440,67 +482,75 @@ class FrameXTVStreamExtractor {
         query: '$baseQuery&provider=${selectedServer.providerKey}',
         serverId: selectedServer.id,
         serverName: selectedServer.name,
+        expectedTitle: expectedTitle,
       );
       if (targeted != null && targeted.isDirectMedia && targeted.url.isNotEmpty) {
         return targeted;
       }
     }
 
-    // 2. Query universal API without provider filter (checks all active cloud nodes in parallel)
+    // 2. Query universal API without provider filter (checks all active cloud nodes in parallel).
+    // Mismatched mirrors (e.g. Titan VII serving another movie) are dropped by title check.
     final universal = await _fetchFromApiHosts(
       query: baseQuery,
       serverId: selectedServer.id,
       serverName: selectedServer.name,
+      expectedTitle: expectedTitle,
     );
     if (universal != null && universal.isDirectMedia && universal.url.isNotEmpty) {
       return universal;
     }
 
-    // 3. Fallback: Titan VII (1080p MP4 direct stream with instant seek)
-    if (selectedServer.providerKey != 'titan') {
-      final titanRes = await _fetchFromApiHosts(
-        query: '$baseQuery&provider=titan',
-        serverId: 3,
-        serverName: 'Titan VII (1080p)',
-      );
-      if (titanRes != null && titanRes.isDirectMedia && titanRes.url.isNotEmpty) {
-        return titanRes;
-      }
-    }
-
-    // 4. Fallback: Bowler XVIII (Citadel Multi-Lang adaptive HLS)
+    // 3. Fallback: Bowler XVIII (Citadel Multi-Lang adaptive HLS) - verified default
     if (selectedServer.providerKey != 'bowler') {
       final bowlerRes = await _fetchFromApiHosts(
         query: '$baseQuery&provider=bowler',
         serverId: 2,
         serverName: 'Bowler XVIII',
+        expectedTitle: expectedTitle,
       );
       if (bowlerRes != null && bowlerRes.isDirectMedia && bowlerRes.url.isNotEmpty) {
         return bowlerRes;
       }
     }
 
-    // 5. Fallback: Giant XI (Multi-Audio master stream)
+    // 4. Fallback: Giant XI (Multi-Audio master stream)
     if (selectedServer.providerKey != 'giant') {
       final giantRes = await _fetchFromApiHosts(
         query: '$baseQuery&provider=giant',
         serverId: 4,
         serverName: 'Giant XI',
+        expectedTitle: expectedTitle,
       );
       if (giantRes != null && giantRes.isDirectMedia && giantRes.url.isNotEmpty) {
         return giantRes;
       }
     }
 
-    // 6. Fallback: Executioner I (Mirror cluster)
+    // 5. Fallback: Executioner I (Mirror cluster)
     if (selectedServer.providerKey != 'executioner') {
       final execRes = await _fetchFromApiHosts(
         query: '$baseQuery&provider=executioner',
         serverId: 5,
         serverName: 'Executioner I',
+        expectedTitle: expectedTitle,
       );
       if (execRes != null && execRes.isDirectMedia && execRes.url.isNotEmpty) {
         return execRes;
+      }
+    }
+
+    // 6. Fallback: Titan VII (1080p MP4 direct stream). Only accepted when the
+    //    upstream URL carries a media title that matches the requested title.
+    if (selectedServer.providerKey != 'titan') {
+      final titanRes = await _fetchFromApiHosts(
+        query: '$baseQuery&provider=titan',
+        serverId: 3,
+        serverName: 'Titan VII (1080p)',
+        expectedTitle: expectedTitle,
+      );
+      if (titanRes != null && titanRes.isDirectMedia && titanRes.url.isNotEmpty) {
+        return titanRes;
       }
     }
 
@@ -512,6 +562,7 @@ class FrameXTVStreamExtractor {
     required String query,
     required int serverId,
     required String serverName,
+    String? expectedTitle,
   }) async {
     for (final host in _apiHosts) {
       try {
@@ -527,6 +578,7 @@ class FrameXTVStreamExtractor {
               data: data,
               serverId: serverId,
               defaultServerName: serverName,
+              expectedTitle: expectedTitle,
             );
             if (parsed != null && parsed.isDirectMedia && parsed.url.isNotEmpty) {
               return parsed;
@@ -540,25 +592,77 @@ class FrameXTVStreamExtractor {
     return null;
   }
 
-  /// Switch to a specific provider server (e.g. 'titan', 'bowler', 'giant', 'executioner')
+  /// Switch to a specific provider server (e.g. 'bowler', 'titan', 'giant', 'executioner').
+  ///
+  /// Every candidate is verified against [expectedTitle]. If the requested
+  /// mirror answers with a different movie (known Titan VII issue), the
+  /// verified default (Bowler XVIII) is used instead so the stream always
+  /// matches the poster/thumbnail the user tapped.
   Future<FrameXTVStreamResult?> fetchStreamForProvider({
     required int tmdbId,
     required String providerKey,
     required bool isTv,
     int? season,
     int? episode,
+    String? expectedTitle,
   }) async {
     final s = season ?? 1;
     final ep = episode ?? 1;
+    final mediaType = isTv ? 'tv' : 'movie';
+
+    final requested = servers.firstWhere(
+      (srv) => srv.providerKey == providerKey,
+      orElse: () => getDefaultServer(mediaType: mediaType),
+    );
+
+    final primary = await _resolveProviderQuietly(
+      tmdbId: tmdbId,
+      providerKey: requested.providerKey,
+      serverId: requested.id,
+      serverName: requested.name,
+      isTv: isTv,
+      season: s,
+      episode: ep,
+      expectedTitle: expectedTitle,
+    );
+    if (primary != null) return primary;
+
+    // Mirror returned nothing or a mismatched title -> auto-correct to default
+    final fallback = getDefaultServer(mediaType: mediaType);
+    if (fallback.providerKey == requested.providerKey) return null;
+
+    return _resolveProviderQuietly(
+      tmdbId: tmdbId,
+      providerKey: fallback.providerKey,
+      serverId: fallback.id,
+      serverName: fallback.name,
+      isTv: isTv,
+      season: s,
+      episode: ep,
+      expectedTitle: expectedTitle,
+    );
+  }
+
+  Future<FrameXTVStreamResult?> _resolveProviderQuietly({
+    required int tmdbId,
+    required String providerKey,
+    required int serverId,
+    required String serverName,
+    required bool isTv,
+    required int season,
+    required int episode,
+    String? expectedTitle,
+  }) async {
     final query = isTv
-        ? 'id=$tmdbId&type=tv&season=$s&episode=$ep&provider=$providerKey'
+        ? 'id=$tmdbId&type=tv&season=$season&episode=$episode&provider=$providerKey'
         : 'id=$tmdbId&type=movie&provider=$providerKey';
 
     // 1. Direct fast query to official API hosts
     final direct = await _fetchFromApiHosts(
       query: query,
-      serverId: 0,
-      serverName: providerKey,
+      serverId: serverId,
+      serverName: serverName,
+      expectedTitle: expectedTitle,
     );
     if (direct != null && direct.isDirectMedia && direct.url.isNotEmpty) {
       return direct;
@@ -566,36 +670,58 @@ class FrameXTVStreamExtractor {
 
     // 2. Secondary Go backend fallback
     try {
+      final titleParam = (expectedTitle != null && expectedTitle.trim().isNotEmpty)
+          ? '&title=${Uri.encodeQueryComponent(expectedTitle)}'
+          : '';
       final backendQueryUrl = isTv
-          ? 'https://framextv.cc/embed/tv/$tmdbId/$s/$ep?type=tv&provider=$providerKey'
-          : 'https://framextv.cc/embed/movie/$tmdbId?type=movie&provider=$providerKey';
+          ? 'https://framextv.cc/embed/tv/$tmdbId/$season/$episode?type=tv&provider=$providerKey$titleParam'
+          : 'https://framextv.cc/embed/movie/$tmdbId?type=movie&provider=$providerKey$titleParam';
       final ext = await BackendExtractorService.extract(backendQueryUrl).timeout(
         const Duration(milliseconds: 3200),
       );
       if (ext.success && ext.extractedMp4Url != null && ext.extractedMp4Url!.isNotEmpty) {
         final stream = ext.extractedMp4Url!;
-        if (_isDirectMediaUrl(stream)) {
+        if (_isDirectMediaUrl(stream) && !_isWrongTitleSource(stream, expectedTitle)) {
           final isWorkerOrProxy = stream.contains('/proxy?url=') || stream.contains('workers.dev');
           final proxied = isWorkerOrProxy
               ? stream
               : BackendExtractorService.getProxiedStreamUrl(stream, referer: 'https://framextv.cc/');
 
           List<FrameXTVAudioTrack>? audioTracks;
+          String streamUrlToUse = proxied;
           if (ext.audioTracks != null && ext.audioTracks!.isNotEmpty) {
-            audioTracks = ext.audioTracks!.map((at) => FrameXTVAudioTrack(
-              label: at.label,
-              language: at.language,
-              url: at.url,
-              trackId: at.trackId,
-              isDefault: at.isDefault,
-            )).toList();
+            audioTracks = ext.audioTracks!.map((at) {
+              final isHindi = at.language.toLowerCase().contains('hin') ||
+                  at.label.toLowerCase().contains('hindi') ||
+                  at.language.toLowerCase() == 'hi';
+              return FrameXTVAudioTrack(
+                label: at.label,
+                language: at.language,
+                url: at.url,
+                trackId: at.trackId,
+                isDefault: isHindi,
+              );
+            }).toList();
+
+            audioTracks.sort((a, b) {
+              if (a.isHindi && !b.isHindi) return -1;
+              if (!a.isHindi && b.isHindi) return 1;
+              return 0;
+            });
+
+            final firstHindi = audioTracks.where((t) => t.isHindi).firstOrNull;
+            if (firstHindi != null && firstHindi.url.isNotEmpty && _isDirectMediaUrl(firstHindi.url)) {
+              final hUrl = firstHindi.url;
+              final isW = hUrl.contains('/proxy?url=') || hUrl.contains('workers.dev');
+              streamUrlToUse = isW ? hUrl : BackendExtractorService.getProxiedStreamUrl(hUrl, referer: 'https://framextv.cc/');
+            }
           }
 
           return FrameXTVStreamResult(
-            url: proxied,
+            url: streamUrlToUse,
             isDirectMedia: true,
-            serverId: 0,
-            serverName: "$providerKey (Go Engine)",
+            serverId: serverId,
+            serverName: "$serverName (Go Engine)",
             quality: ext.qualities?.keys.firstOrNull ?? "1080p",
             qualities: ext.qualities,
             subtitles: ext.subtitles,
@@ -683,6 +809,7 @@ class FrameXTVStreamExtractor {
     required Map data,
     required int serverId,
     required String defaultServerName,
+    String? expectedTitle,
   }) {
     if (data['success'] != true || data['sources'] is! List) return null;
     final sourcesList = data['sources'] as List;
@@ -709,6 +836,8 @@ class FrameXTVStreamExtractor {
           (urlLower.contains('trailer') && !urlLower.contains('trailer_park'))) {
         continue;
       }
+      // Drop any mirror that clearly serves a different movie/series than requested
+      if (_isWrongTitleSource(rawUrl, expectedTitle)) continue;
 
       final server = src['server']?.toString() ?? 'Server ${i + 1}';
       final qualityRaw = src['quality']?.toString() ?? 'Auto';
@@ -735,6 +864,15 @@ class FrameXTVStreamExtractor {
         ).firstMatch(server);
         if (serverLangMatch != null) {
           detectedLang = serverLangMatch.group(1);
+        } else {
+          final srvLower = server.toLowerCase();
+          final qLower = qualityRaw.toLowerCase();
+          final uLower = rawUrl.toLowerCase();
+          if (srvLower.contains('hindi') || qLower.contains('hindi') || uLower.contains('hindi') || uLower.contains('-hin') || uLower.contains('_hin') || uLower.contains('.hin')) {
+            detectedLang = 'Hindi';
+          } else if (srvLower.contains('dual') || qLower.contains('dual') || uLower.contains('dual')) {
+            detectedLang = 'Hindi (Dual Audio)';
+          }
         }
       }
 
@@ -745,19 +883,21 @@ class FrameXTVStreamExtractor {
           if (at is Map) {
             final aLang = (at['language'] ?? at['label'] ?? '').toString();
             final aId = (at['id'] ?? '').toString();
+            final trackUrl = (at['url'] ?? at['file'] ?? at['src'] ?? rawUrl).toString();
             if (aLang.isNotEmpty) {
               final formattedLang = formatLanguageName(aLang);
               final uniqueKey = "$formattedLang-$aId";
               if (!seenLangs.contains(uniqueKey)) {
                 seenLangs.add(uniqueKey);
+                final isHindi = aLang.toLowerCase().contains('hin') ||
+                    formattedLang.toLowerCase().contains('hindi') ||
+                    aLang.toLowerCase() == 'hi';
                 audioTracks.add(FrameXTVAudioTrack(
                   label: formattedLang,
                   language: aLang,
-                  url: rawUrl,
+                  url: trackUrl.isNotEmpty ? trackUrl : rawUrl,
                   trackId: aId,
-                  isDefault: at['default'] == true ||
-                      aLang.toLowerCase().contains('hin') ||
-                      aLang.toLowerCase().contains('eng'),
+                  isDefault: isHindi,
                 ));
               }
             }
@@ -767,12 +907,14 @@ class FrameXTVStreamExtractor {
         final formattedLang = formatLanguageName(detectedLang);
         if (!seenLangs.contains(formattedLang)) {
           seenLangs.add(formattedLang);
+          final isHindi = detectedLang.toLowerCase().contains('hin') ||
+              formattedLang.toLowerCase().contains('hindi') ||
+              detectedLang.toLowerCase() == 'hi';
           audioTracks.add(FrameXTVAudioTrack(
             label: "$formattedLang ($cleanResolution)",
             language: detectedLang,
             url: rawUrl,
-            isDefault: detectedLang.toLowerCase().contains('hin') ||
-                detectedLang.toLowerCase().contains('eng'),
+            isDefault: isHindi,
           ));
         }
       }
@@ -830,6 +972,29 @@ class FrameXTVStreamExtractor {
       }
     }
 
+    // Reorder audio tracks so Hindi tracks appear first and are marked as default
+    if (audioTracks.isNotEmpty) {
+      audioTracks.sort((a, b) {
+        if (a.isHindi && !b.isHindi) return -1;
+        if (!a.isHindi && b.isHindi) return 1;
+        return 0;
+      });
+      final hasHindi = audioTracks.any((t) => t.isHindi);
+      if (hasHindi) {
+        for (int i = 0; i < audioTracks.length; i++) {
+          final t = audioTracks[i];
+          final isH = t.isHindi;
+          audioTracks[i] = FrameXTVAudioTrack(
+            label: t.label,
+            language: t.language,
+            url: t.url,
+            trackId: t.trackId,
+            isDefault: isH && i == 0,
+          );
+        }
+      }
+    }
+
     // Pick best primary playback source with intelligent quality & language scoring
     Map<String, dynamic> chosen = validSources.first;
     int bestScore = -999;
@@ -851,16 +1016,25 @@ class FrameXTVStreamExtractor {
         score -= 60;
       }
 
-      if (q.contains('hindi') || srv.contains('hindi')) {
-        score += 40;
+      // ⚡ FrameXTV Hindi-first stream preference (+300 for Hindi ensures Hindi streams outrank 1080p English)
+      if (q.contains('hindi') ||
+          srv.contains('hindi') ||
+          u.contains('hindi') ||
+          u.contains('-hin') ||
+          u.contains('_hin') ||
+          u.contains('.hin')) {
+        score += 300;
+      } else if (q.contains('dual') || srv.contains('dual') || u.contains('dual')) {
+        score += 160;
       } else if (q.contains('english') || srv.contains('english')) {
-        score += 30;
+        score += 15;
       }
 
-      // Titan VII 1080p direct MP4 has highest reliability and 0s seek
-      if (srv.contains('titan') || u.contains('films365') || u.contains('xstreamx')) {
-        score += 50;
-      } else if (srv.contains('citadel') || u.contains('hscow') || u.contains('fcxmb')) {
+      // Bowler XVIII (Citadel adaptive HLS) is the verified default mirror and
+      // always serves the requested title, so it outranks Titan VII.
+      if (srv.contains('citadel') || u.contains('hscow') || u.contains('fcxmb')) {
+        score += 55;
+      } else if (srv.contains('titan') || u.contains('films365') || u.contains('xstreamx')) {
         score += 45;
       }
 
@@ -870,10 +1044,46 @@ class FrameXTVStreamExtractor {
       }
     }
 
+    // If the chosen stream URL is not Hindi, but a dedicated Hindi audio track exists with a direct URL, switch to it!
+    final chosenUrlLower = (chosen['url'] ?? '').toString().toLowerCase();
+    final chosenSrvLower = (chosen['server'] ?? '').toString().toLowerCase();
+    final isChosenHindi = chosenUrlLower.contains('hindi') ||
+        chosenUrlLower.contains('-hin') ||
+        chosenUrlLower.contains('_hin') ||
+        chosenSrvLower.contains('hindi');
+
+    if (!isChosenHindi && audioTracks.isNotEmpty) {
+      final hindiTrack = audioTracks.where((t) => t.isHindi).firstOrNull;
+      if (hindiTrack != null && hindiTrack.url.isNotEmpty && hindiTrack.url != chosen['url']) {
+        chosen = {
+          ...chosen,
+          'url': hindiTrack.url,
+          'server': "${chosen['server']} (${hindiTrack.label})",
+        };
+      }
+    }
+
+    // Resolve which FrameXTV mirror actually served the chosen source, so the
+    // in-player server picker highlights the mirror that is really playing.
+    final chosenServerLabel = (chosen['server'] ?? '').toString().toLowerCase();
+    final chosenUrl = (chosen['url'] ?? '').toString().toLowerCase();
+    int resolvedServerId = serverId;
+    if (chosenServerLabel.contains('bowler') || chosenUrl.contains('hscow') || chosenUrl.contains('fcxmb')) {
+      resolvedServerId = 2;
+    } else if (chosenServerLabel.contains('titan') || chosenUrl.contains('films365') || chosenUrl.contains('xstreamx')) {
+      resolvedServerId = 3;
+    } else if (chosenServerLabel.contains('giant')) {
+      resolvedServerId = 4;
+    } else if (chosenServerLabel.contains('executioner')) {
+      resolvedServerId = 5;
+    } else if (chosenServerLabel.contains('royal')) {
+      resolvedServerId = 1;
+    }
+
     return FrameXTVStreamResult(
       url: chosen['url'] as String,
       isDirectMedia: true,
-      serverId: serverId,
+      serverId: resolvedServerId,
       serverName: "${chosen['server']} (${chosen['quality']})",
       quality: chosen['quality'] as String,
       qualities: qualities,
@@ -885,6 +1095,89 @@ class FrameXTVStreamExtractor {
         'Referer': 'https://framextv.cc/',
       },
     );
+  }
+
+  /// Significant words of a movie/series title, used for fuzzy upstream matching.
+  static const Set<String> _titleStopWords = {
+    'the', 'a', 'an', 'and', 'or', 'of', 'in', 'on', 'at', 'to', 'for',
+    'with', 'from', 'by', 'el', 'la', 'le', 'les', 'los', 'las', 'de',
+    'du', 'des', 'un', 'una', 'der', 'die', 'das',
+  };
+
+  /// Normalizes a title into comparable lowercase word tokens.
+  static List<String> _titleTokens(String? title) {
+    if (title == null || title.trim().isEmpty) return const [];
+    final cleaned = title
+        .toLowerCase()
+        .replaceAll(RegExp(r'\.(m3u8|mp4|mkv|webm|bin|mpd|ts)$'), '')
+        .replaceAll(RegExp(r'\b(19|20)\d{2}\b'), ' ')
+        .replaceAll(
+          RegExp(
+            r'\b(1080p|720p|480p|360p|2160p|4k|uhd|hdr|hdrip|webrip|web-dl|bluray|hevc)\b',
+          ),
+          ' ',
+        );
+    final tokens = cleaned
+        .split(RegExp(r'[^a-z0-9]+'))
+        .where((t) => t.length > 1)
+        .where((t) => t != 'www' && t != 'com' && t != 'org')
+        .toList();
+    final filtered = tokens.where((t) => !_titleStopWords.contains(t)).toList();
+    return filtered.isEmpty ? tokens : filtered;
+  }
+
+  /// Extracts the media title embedded in upstream stream paths, e.g.
+  /// `.../movie/<uuid>/Deadpool+%26+Wolverine` or `.../movie/<uuid>/Dune:+Part+Two`.
+  /// Returns null when the URL carries no title slug (most HLS mirrors).
+  static String? _extractUrlMediaTitle(String? url) {
+    if (url == null || url.isEmpty) return null;
+
+    String decoded = url.replaceAll('+', ' ');
+    for (int i = 0; i < 3; i++) {
+      try {
+        final next = Uri.decodeFull(decoded);
+        if (next == decoded) break;
+        decoded = next.replaceAll('+', ' ');
+      } catch (_) {
+        break;
+      }
+    }
+
+    final match = RegExp(
+      r'/(?:movie|tv|series|embed)/(?:[0-9a-fA-F-]{8,}|\d+)/([^/?#]+)',
+      caseSensitive: false,
+    ).firstMatch(decoded);
+    if (match == null) return null;
+
+    final slug = match.group(1)!.trim();
+    if (slug.isEmpty || RegExp(r'^[0-9a-fA-F-]{8,}$').hasMatch(slug)) return null;
+
+    final title = slug
+        .replaceAll(RegExp(r'\.(m3u8|mp4|mkv|webm|bin|mpd|ts)$'), '')
+        .replaceAll(RegExp(r'[_\.]+'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    return title.isEmpty ? null : title;
+  }
+
+  /// True only when the upstream URL embeds a title that shares no meaningful
+  /// word with [expectedTitle]. URLs without a title slug are always accepted,
+  /// because Bowler XVIII/Citadel serves opaque `index_*.m3u8` paths.
+  static bool _isWrongTitleSource(String? url, String? expectedTitle) {
+    if (url == null || url.isEmpty) return false;
+    final expected = expectedTitle?.trim() ?? '';
+    if (expected.isEmpty) return false;
+
+    final candidate = _extractUrlMediaTitle(url);
+    if (candidate == null || candidate.isEmpty) return false;
+
+    final expectedTokens = _titleTokens(expected).toSet();
+    final sourceTokens = _titleTokens(candidate).toSet();
+    if (expectedTokens.isEmpty || sourceTokens.isEmpty) return false;
+
+    // A single shared significant word is enough: upstream slugs often drop
+    // subtitles, years or punctuation ("Dune Part Two" vs "Dune").
+    return !sourceTokens.any(expectedTokens.contains);
   }
 
   /// Helper to check if a URL is directly playable in native video player

@@ -18,6 +18,7 @@ import 'chat/direct_chat_list_screen.dart';
 import 'wallet/wallet_screen.dart';
 import 'study/study_home_screen.dart';
 import 'plugins/plugins_screen.dart';
+import '../main.dart' show setMainLayoutMounted;
 import '../utils/constants.dart';
 import '../utils/responsive_util.dart';
 import '../providers/theme_provider.dart';
@@ -85,6 +86,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
       const PluginsScreen(),
     ];
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      setMainLayoutMounted(true);
       final user = context.read<AuthProvider>().userModel;
       context.read<LinkProvider>().listenToStreams(user.uid);
       context.read<AlbumProvider>().listenToAlbumStreams(user.uid);
@@ -116,6 +118,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
 
   @override
   void dispose() {
+    setMainLayoutMounted(false);
     _desktopSearchController.dispose();
     _intentTextStreamSubscription?.cancel();
     super.dispose();

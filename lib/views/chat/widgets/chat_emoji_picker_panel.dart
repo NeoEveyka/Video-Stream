@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -24,7 +26,10 @@ class ChatEmojiPickerPanel extends StatefulWidget {
 }
 
 class _ChatEmojiPickerPanelState extends State<ChatEmojiPickerPanel> {
-  int _selectedCategoryIndex = 1; // Default to Smileys
+  static const String _keyRecentEmojis = 'chat_recent_emojis_list';
+  static List<String> _cachedRecentEmojis = [];
+
+  int _selectedCategoryIndex = 0; // Default to Recent (WhatsApp/Telegram standard)
   int _bottomTabIndex = 0; // 0: Emoji, 1: GIFs, 2: Stickers
   int _selectedStickerPackIndex = 0;
   String _selectedGifCategory = 'All';
@@ -133,6 +138,57 @@ class _ChatEmojiPickerPanelState extends State<ChatEmojiPickerPanel> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    _loadRecentEmojis();
+  }
+
+  Future<void> _loadRecentEmojis() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final list = sp.getStringList(_keyRecentEmojis);
+      if (list != null && list.isNotEmpty) {
+        if (mounted) {
+          setState(() {
+            _cachedRecentEmojis = List.from(list);
+          });
+        } else {
+          _cachedRecentEmojis = List.from(list);
+        }
+      } else if (_cachedRecentEmojis.isEmpty) {
+        // Pre-populate with default popular emojis if no recent history exists yet
+        _cachedRecentEmojis = [
+          '😂', '❤️', '😍', '😊', '🥰', '👍', '🔥', '✨',
+          '😭', '🥺', '🙏', '🎉', '💯', '😘', '😁', '😎',
+          '👏', '🤣', '💖', '🙌', '😉', '😋', '🥳', '👀',
+          '🔥', '🤤', '😴', '🙄', '🤔', '💪', '🌸', '☕',
+        ];
+        if (mounted) {
+          setState(() {});
+        }
+      }
+    } catch (_) {}
+  }
+
+  void _recordRecentEmoji(String emoji) {
+    if (emoji.trim().isEmpty) return;
+    _cachedRecentEmojis.remove(emoji);
+    _cachedRecentEmojis.insert(0, emoji);
+    if (_cachedRecentEmojis.length > 40) {
+      _cachedRecentEmojis.removeRange(40, _cachedRecentEmojis.length);
+    }
+    if (_selectedCategoryIndex == 0 && mounted) {
+      setState(() {});
+    }
+    unawaited(Future(() async {
+      try {
+        final sp = await SharedPreferences.getInstance();
+        await sp.setStringList(_keyRecentEmojis, _cachedRecentEmojis);
+      } catch (_) {}
+    }));
+  }
+
+  @override
   void dispose() {
     _searchController.dispose();
     _gifSearchController.dispose();
@@ -141,6 +197,7 @@ class _ChatEmojiPickerPanelState extends State<ChatEmojiPickerPanel> {
 
   void _insertEmoji(String emoji) {
     HapticFeedback.lightImpact();
+    _recordRecentEmoji(emoji);
     final text = widget.controller.text;
     final selection = widget.controller.selection;
 
@@ -313,7 +370,12 @@ class _ChatEmojiPickerPanelState extends State<ChatEmojiPickerPanel> {
         final list = cat['emojis'] as List<String>;
         emojisToShow.addAll(list);
       }
+      emojisToShow.addAll(_cachedRecentEmojis);
       emojisToShow = emojisToShow.toSet().toList();
+    } else if (_selectedCategoryIndex == 0) {
+      emojisToShow = _cachedRecentEmojis.isNotEmpty
+          ? _cachedRecentEmojis
+          : (_categories[0]['emojis'] as List<String>);
     } else {
       emojisToShow =
           _categories[_selectedCategoryIndex]['emojis'] as List<String>;

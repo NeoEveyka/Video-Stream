@@ -25,21 +25,21 @@ class HdMoviesService {
 
   /// Primary known fallback mirrors
   static const List<String> _fallbackMirrors = [
-    'https://new1.hdhub4u.free',
-    'https://new6.hdhub4u.cl',
-    'https://hdhub4u.bi',
+    'https://new10.hdhub4u.cl',
+    'https://hdhub4u.eco',
+    'https://new11.hdhub4u.cl',
+    'https://hdhub4u.work',
+    'https://hdhub4u.re',
     'https://hdhub4u.tv',
-    'https://hdhub4u.mom',
-    'https://hdhub4u.ms',
     'https://4khdhub.one',
   ];
 
   /// Dynamic mirror discovery endpoints used by HDHub4u network
   static const List<String> _hostEndpoints = [
-    'https://h4.suncdn.org/host/',
-    'https://cdn.hub4u.cloud/host/',
     'https://points.topapii.com/host/',
     'https://dns.pingora.fyi/v2/host',
+    'https://h4.suncdn.org/host/',
+    'https://cdn.hub4u.cloud/host/',
   ];
 
   static const Map<String, String> _headers = {
@@ -53,6 +53,12 @@ class HdMoviesService {
 
   String? _activeMirror;
   DateTime? _lastMirrorCheck;
+
+  /// Clear in-memory catalog and detail caches
+  void clearCache() {
+    _catalogCache.clear();
+    _detailCache.clear();
+  }
 
   /// Discover and get the current working mirror
   Future<String> getActiveMirror() async {
@@ -68,7 +74,7 @@ class HdMoviesService {
       try {
         final res = await _client
             .get(Uri.parse(endpoint), headers: {'User-Agent': _headers['User-Agent']!})
-            .timeout(const Duration(seconds: 4));
+            .timeout(const Duration(seconds: 3));
         if (res.statusCode == 200 && res.body.isNotEmpty) {
           final data = jsonDecode(res.body);
           if (data is Map) {
@@ -104,7 +110,7 @@ class HdMoviesService {
       try {
         final res = await _client
             .get(Uri.parse(mirror), headers: _headers)
-            .timeout(const Duration(seconds: 4));
+            .timeout(const Duration(seconds: 3));
         if (res.statusCode == 200 && res.body.length > 500) {
           _activeMirror = mirror;
           _lastMirrorCheck = now;
@@ -125,7 +131,9 @@ class HdMoviesService {
   }) async {
     final cleanCategory = category.trim().toLowerCase();
     final cleanSearch = searchQuery.trim();
-    final cacheKey = '||';
+    final cacheKey = cleanSearch.isNotEmpty
+        ? 'search:${cleanSearch.toLowerCase()}|$page'
+        : '$cleanCategory|$page';
     final cached = _catalogCache[cacheKey];
     if (cached != null && !cached.isExpired && cached.data.isNotEmpty) {
       return cached.data;
@@ -136,8 +144,9 @@ class HdMoviesService {
     try {
       String targetUrl = '$mirror/';
       if (cleanSearch.isNotEmpty) {
-        // HDHub4u network uses structured /search/{query}/ URLs
-        final encodedQuery = Uri.encodeComponent(cleanSearch);
+        // HDHub4u network uses structured /search/{query}/ URLs with '+' for spaces
+        final formattedQuery = cleanSearch.replaceAll(RegExp(r'\s+'), '+');
+        final encodedQuery = Uri.encodeComponent(formattedQuery).replaceAll('%2B', '+');
         if (page > 1) {
           targetUrl = '$mirror/search/$encodedQuery/page/$page/';
         } else {
@@ -184,13 +193,20 @@ class HdMoviesService {
         if (parsed.isNotEmpty) {
           _catalogCache[cacheKey] = _HdCacheEntry(parsed);
           return parsed;
+        } else if (cleanSearch.isNotEmpty) {
+          // Live search returned zero results from mirror
+          _catalogCache[cacheKey] = _HdCacheEntry([]);
+          return [];
         }
-      } else if (res.statusCode == 404 && cleanSearch.isNotEmpty && page > 1) {
-        // No further search pages available
+      } else if (res.statusCode == 404 && cleanSearch.isNotEmpty) {
+        // WordPress returns 404 when no search results match
         return [];
+      } else {
+        _activeMirror = null;
       }
     } catch (e) {
       debugPrint("HdMoviesService fetchCatalog network error: $e");
+      _activeMirror = null;
     }
 
     if (cleanSearch.isNotEmpty) {
@@ -959,6 +975,58 @@ class HdMoviesService {
     return '4. Server';
   }
 
+  /// Resolves HubCloud 10Gbps redirect chain (pixel.hubcloud -> workers.dev -> cryptonewz -> Google CDN video link)
+  Future<String?> _resolve10GbpsRedirect(String initialUrl, {String? referer}) async {
+    String curr = initialUrl;
+    try {
+      for (int i = 0; i < 6; i++) {
+        final uri = Uri.parse(curr);
+        if (uri.queryParameters.containsKey('link')) {
+          final link = uri.queryParameters['link'];
+          if (link != null && (link.contains('googleusercontent.com') || link.startsWith('http'))) {
+            return link;
+          }
+        }
+
+        final req = http.Request('GET', uri)
+          ..followRedirects = false
+          ..headers.addAll({
+            ..._headers,
+          });
+        if (referer != null) {
+          req.headers['Referer'] = referer;
+        }
+
+        final streamed = await _client.send(req).timeout(const Duration(seconds: 8));
+        final location = streamed.headers['location'];
+        if (location != null && location.isNotEmpty) {
+          final nextUri = uri.resolve(location);
+          if (nextUri.queryParameters.containsKey('link')) {
+            final link = nextUri.queryParameters['link'];
+            if (link != null && (link.contains('googleusercontent.com') || link.startsWith('http'))) {
+              return link;
+            }
+          }
+          curr = nextUri.toString();
+          referer = uri.toString();
+          continue;
+        }
+
+        if (streamed.statusCode == 200) {
+          final body = await streamed.stream.bytesToString();
+          final linkMatch = RegExp(r"""(?:link|href)\s*=\s*['"](https?://[^'"]*googleusercontent\.com/[^'"]+)['"]""").firstMatch(body);
+          if (linkMatch != null && linkMatch.group(1) != null) {
+            return linkMatch.group(1);
+          }
+        }
+        break;
+      }
+    } catch (e) {
+      debugPrint("Error resolving 10Gbps redirect: $e");
+    }
+    return null;
+  }
+
   /// Resolve a single server link (HubCloud / HubDrive / HubCDN)
   Future<String?> _resolveSingleServerUrl(String inputUrl) async {
     String currentUrl = inputUrl;
@@ -1048,12 +1116,43 @@ class HdMoviesService {
             return gpdlUrl;
           }
 
-          // Method D: PixelDrain direct download API
-          final pxlMatch = RegExp(r"""https?://pixeldrain\.(?:dev|com)/u/([a-zA-Z0-9]+)""").firstMatch(body);
-          if (pxlMatch != null && pxlMatch.group(1) != null) {
-            final pxlUrl = "https://pixeldrain.com/api/file/${pxlMatch.group(1)}";
-            debugPrint("Resolved stream via PixelDrain API: $pxlUrl");
+          // Method C-2: PixelDrain direct download API (⚡ Priority 1 for Instant Seeking & Range Support)
+          String? pxlId;
+          String pxlDomain = 'pixeldrain.dev';
+          final jsPxlMatch = RegExp(r"""var\s+pxl\s*=\s*['"]https?://pixeldrain\.([a-zA-Z0-9.-]+)/u/([a-zA-Z0-9]+)['"]""", caseSensitive: false).firstMatch(body);
+          if (jsPxlMatch != null && jsPxlMatch.group(2) != null) {
+            pxlDomain = jsPxlMatch.group(1) ?? 'pixeldrain.dev';
+            pxlId = jsPxlMatch.group(2);
+          } else {
+            final pxlMatch = RegExp(r"""https?://pixeldrain\.([a-zA-Z0-9.-]+)/u/([a-zA-Z0-9]+)""").firstMatch(body);
+            if (pxlMatch != null && pxlMatch.group(2) != null) {
+              pxlDomain = pxlMatch.group(1) ?? 'pixeldrain.dev';
+              pxlId = pxlMatch.group(2);
+            }
+          }
+          if (pxlDomain.toLowerCase() == 'pixeldrain.com') {
+            pxlDomain = 'pixeldrain.dev';
+          }
+          if (pxlId != null && pxlId.isNotEmpty) {
+            final pxlUrl = "https://$pxlDomain/api/file/$pxlId";
+            debugPrint("Resolved stream via PixelDrain API (Range-supported): $pxlUrl");
             return pxlUrl;
+          }
+
+          // Method C-3: HubCloud 10Gbps Server (Google CDN fallback)
+          final hub10gbpsMatch = RegExp(r"""href=["'](https?://(?:pixel\.[^"'/]+|[^"'/]*workers\.dev|cryptonewz\.online)/[^"']+)["']""", caseSensitive: false).firstMatch(body) ??
+              RegExp(r"""href=["'](https?://[^"']+)["'][^>]*>(?:(?!</a>)[\s\S])*?10Gbps""", caseSensitive: false).firstMatch(body);
+          if (hub10gbpsMatch != null && hub10gbpsMatch.group(1) != null) {
+            final tenGbpsRawUrl = hub10gbpsMatch.group(1)!.replaceAll('&amp;', '&');
+            try {
+              final directGoogleUrl = await _resolve10GbpsRedirect(tenGbpsRawUrl, referer: currentUrl);
+              if (directGoogleUrl != null && directGoogleUrl.isNotEmpty) {
+                debugPrint("Resolved stream via HubCloud 10Gbps (Google CDN): $directGoogleUrl");
+                return directGoogleUrl;
+              }
+            } catch (e) {
+              debugPrint("10Gbps redirect resolution note: $e");
+            }
           }
 
           // Method E: Direct CDN (.mkv / .mp4) link
