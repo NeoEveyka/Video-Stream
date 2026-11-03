@@ -68,8 +68,16 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
       final dynamic plat = player.platform;
       if (plat != null) {
         await plat.setProperty('force-seekable', 'yes');
-        await plat.setProperty('hr-seek', 'default');
+        await plat.setProperty('hr-seek', 'no');
         await plat.setProperty('hr-seek-framedrop', 'yes');
+
+        final seconds = (position.inMilliseconds / 1000).toStringAsFixed(4);
+        await plat.command([
+          'seek',
+          seconds,
+          'absolute+keyframes',
+        ]);
+        return;
       }
     } catch (_) {}
 
@@ -234,11 +242,9 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
 
     final Map<String, String> httpHeaders = Map.from(dataSource.httpHeaders);
     final lowerResource = resource.toLowerCase();
-    final bool isNonRangeStream = lowerResource.contains('googleusercontent.com') ||
-        lowerResource.contains('video-downloads');
-    if (isNonRangeStream ||
+    if (lowerResource.contains('googleusercontent.com') ||
+        lowerResource.contains('video-downloads') ||
         lowerResource.contains('.r2.cloudflarestorage.com') ||
-        lowerResource.contains('pixeldrain') ||
         lowerResource.contains('x-amz-signature')) {
       httpHeaders.remove('Referer');
       httpHeaders.remove('Origin');
@@ -254,10 +260,10 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
         await plat.setProperty('hr-seek', 'default');
         await plat.setProperty('hr-seek-framedrop', 'yes');
         await plat.setProperty('cache', 'yes');
-        await plat.setProperty('cache-secs', '30');
-        await plat.setProperty('demuxer-max-bytes', '67108864');
-        await plat.setProperty('demuxer-max-back-bytes', '33554432');
-        await plat.setProperty('demuxer-readahead-secs', '15');
+        await plat.setProperty('cache-secs', '15');
+        await plat.setProperty('demuxer-max-bytes', '33554432');
+        await plat.setProperty('demuxer-max-back-bytes', '16777216');
+        await plat.setProperty('demuxer-readahead-secs', '5');
         await plat.setProperty('network-timeout', '30');
         // 🛡️ Downmix 5.1/7.1 surround audio to stereo to prevent OpenSL ES crash on Vivo/Xiaomi/Samsung devices
         await plat.setProperty('audio-channels', 'stereo');
@@ -369,9 +375,19 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
     try {
       final dynamic plat = player.platform;
       if (plat != null) {
+        // Ensure stream is force-seekable and framedrop is permitted for instantaneous jumping
         await plat.setProperty('force-seekable', 'yes');
-        await plat.setProperty('hr-seek', 'default');
+        await plat.setProperty('hr-seek', 'no');
         await plat.setProperty('hr-seek-framedrop', 'yes');
+
+        // ⚡ Fast keyframe seek avoids MediaCodec frame-decoding seek failure
+        final seconds = (position.inMilliseconds / 1000).toStringAsFixed(4);
+        await plat.command([
+          'seek',
+          seconds,
+          'absolute+keyframes',
+        ]);
+        return;
       }
     } catch (_) {}
 

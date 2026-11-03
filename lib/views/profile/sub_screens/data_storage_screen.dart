@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../../utils/constants.dart';
+import '../../../services/chat_privacy_service.dart';
 import '../../../providers/link_provider.dart';
 
 class DataStorageScreen extends StatefulWidget {
@@ -151,6 +152,58 @@ class _DataStorageScreenState extends State<DataStorageScreen> {
                   ],
                 ),
 
+                const SizedBox(height: 20),
+
+                // 🖼️ Section 1.5: Chat Media & Gallery Visibility
+                Padding(
+                  padding: const EdgeInsets.only(left: 8, bottom: 6),
+                  child: Text(
+                    "Chat Media & Gallery",
+                    style: TextStyle(
+                      color: AppColors.accent,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.3,
+                    ),
+                  ),
+                ),
+                _TgCard(
+                  children: [
+                    ListenableBuilder(
+                      listenable: ChatPrivacyService.instance,
+                      builder: (context, _) {
+                        final autoSave = ChatPrivacyService.instance.autoSaveToGallery;
+                        return SwitchListTile.adaptive(
+                          value: autoSave,
+                          onChanged: (val) {
+                            HapticFeedback.selectionClick();
+                            ChatPrivacyService.instance.setAutoSaveToGallery(val);
+                          },
+                          secondary: Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(Icons.photo_library_rounded, color: Color(0xFFF59E0B), size: 20),
+                          ),
+                          title: Text(
+                            "Auto-Save Media to Gallery",
+                            style: TextStyle(color: AppColors.textPrimary, fontSize: 14.5, fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Text(
+                            autoSave
+                                ? "Incoming chat photos & videos are saved directly to Gallery."
+                                : "Photos & videos stay stored in app storage only. To save to Gallery, tap 'Save to Gallery' on media.",
+                            style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                          ),
+                          activeTrackColor: AppColors.accent,
+                        );
+                      },
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 20),
 
                 // 💾 Section 2: Backup & Export

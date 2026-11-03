@@ -1116,7 +1116,23 @@ class HdMoviesService {
             return gpdlUrl;
           }
 
-          // Method C-2: PixelDrain direct download API (⚡ Priority 1 for Instant Seeking & Range Support)
+          // Method C-2: HubCloud 10Gbps Server (Google CDN via pixel.hubcloud / workers.dev / cryptonewz)
+          final hub10gbpsMatch = RegExp(r"""href=["'](https?://(?:pixel\.[^"'/]+|[^"'/]*workers\.dev|cryptonewz\.online)/[^"']+)["']""", caseSensitive: false).firstMatch(body) ??
+              RegExp(r"""href=["'](https?://[^"']+)["'][^>]*>(?:(?!</a>)[\s\S])*?10Gbps""", caseSensitive: false).firstMatch(body);
+          if (hub10gbpsMatch != null && hub10gbpsMatch.group(1) != null) {
+            final tenGbpsRawUrl = hub10gbpsMatch.group(1)!.replaceAll('&amp;', '&');
+            try {
+              final directGoogleUrl = await _resolve10GbpsRedirect(tenGbpsRawUrl, referer: currentUrl);
+              if (directGoogleUrl != null && directGoogleUrl.isNotEmpty) {
+                debugPrint("Resolved stream via HubCloud 10Gbps (Google CDN): $directGoogleUrl");
+                return directGoogleUrl;
+              }
+            } catch (e) {
+              debugPrint("10Gbps redirect resolution note: $e");
+            }
+          }
+
+          // Method D: PixelDrain direct download API (Bypass anti-DMCA fake link)
           String? pxlId;
           String pxlDomain = 'pixeldrain.dev';
           final jsPxlMatch = RegExp(r"""var\s+pxl\s*=\s*['"]https?://pixeldrain\.([a-zA-Z0-9.-]+)/u/([a-zA-Z0-9]+)['"]""", caseSensitive: false).firstMatch(body);
@@ -1135,24 +1151,8 @@ class HdMoviesService {
           }
           if (pxlId != null && pxlId.isNotEmpty) {
             final pxlUrl = "https://$pxlDomain/api/file/$pxlId";
-            debugPrint("Resolved stream via PixelDrain API (Range-supported): $pxlUrl");
+            debugPrint("Resolved stream via PixelDrain API: $pxlUrl");
             return pxlUrl;
-          }
-
-          // Method C-3: HubCloud 10Gbps Server (Google CDN fallback)
-          final hub10gbpsMatch = RegExp(r"""href=["'](https?://(?:pixel\.[^"'/]+|[^"'/]*workers\.dev|cryptonewz\.online)/[^"']+)["']""", caseSensitive: false).firstMatch(body) ??
-              RegExp(r"""href=["'](https?://[^"']+)["'][^>]*>(?:(?!</a>)[\s\S])*?10Gbps""", caseSensitive: false).firstMatch(body);
-          if (hub10gbpsMatch != null && hub10gbpsMatch.group(1) != null) {
-            final tenGbpsRawUrl = hub10gbpsMatch.group(1)!.replaceAll('&amp;', '&');
-            try {
-              final directGoogleUrl = await _resolve10GbpsRedirect(tenGbpsRawUrl, referer: currentUrl);
-              if (directGoogleUrl != null && directGoogleUrl.isNotEmpty) {
-                debugPrint("Resolved stream via HubCloud 10Gbps (Google CDN): $directGoogleUrl");
-                return directGoogleUrl;
-              }
-            } catch (e) {
-              debugPrint("10Gbps redirect resolution note: $e");
-            }
           }
 
           // Method E: Direct CDN (.mkv / .mp4) link

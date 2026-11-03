@@ -31,6 +31,7 @@ import 'services/media_notification_service.dart';
 import 'services/app_notification_service.dart';
 import 'services/domain_resolver_service.dart';
 import 'services/chat_theme_service.dart';
+import 'services/chat_privacy_service.dart';
 import 'services/chat_local_storage_service.dart';
 import 'services/direct_chat_service.dart';
 import 'services/study_key_service.dart';
@@ -303,6 +304,7 @@ void main() async {
       PlaybackSettingsService.loadSettings(),
       WatchHistoryService.loadAll(),
       ChatThemeService.instance.init(),
+      ChatPrivacyService.instance.init(),
       StudyKeyService.instance.initialize(),
     ]);
 

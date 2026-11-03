@@ -31,7 +31,7 @@ class DirectChatMessageModel {
   final String text;
   final DirectMessageType type;
   final String? mediaUrl; // Cloudflare R2 URL
-  final String? localFilePath; // Device offline path
+  String? localFilePath; // Device offline path (mutable cache)
   final DateTime? expiresAt; // 7-day R2 expiry timestamp
   final int? mediaDurationSeconds; // For video/audio (max 30 mins = 1800s)
   final int? fileSizeBytes;
@@ -106,6 +106,10 @@ class DirectChatMessageModel {
   /// Check if this message is quoting another message
   bool get isReplying =>
       replyToMessageId != null && replyToMessageId!.isNotEmpty;
+
+  /// Check if this message is a ephemeral view-once media message
+  bool get isViewOnce =>
+      (extraData?['isViewOnce'] == true) || (extraData?['viewMode'] != null);
 
   Map<String, dynamic> toMap() {
     return {

@@ -168,6 +168,27 @@ class ChatPrivacySettingsSheet extends StatelessWidget {
                     textPrimary: textPrimary,
                     textSecondary: textSecondary,
                   ),
+                  const SizedBox(height: 12),
+
+                  // 5. Setting Tile: Auto-Save Media to Gallery
+                  _buildPrivacySwitchCard(
+                    context: context,
+                    icon: Icons.photo_library_rounded,
+                    iconColor: const Color(0xFFF59E0B),
+                    iconBg: const Color(0xFFF59E0B).withValues(alpha: 0.12),
+                    title: "Auto-Save Media to Gallery",
+                    subtitle:
+                        "Automatically export incoming photos and videos to phone gallery. When OFF, media is stored privately in app storage and won't clutter your gallery unless manually saved.",
+                    value: privacy.autoSaveToGallery,
+                    onChanged: (val) {
+                      HapticFeedback.selectionClick();
+                      privacy.setAutoSaveToGallery(val);
+                    },
+                    podBg: podBg,
+                    borderColor: borderColor,
+                    textPrimary: textPrimary,
+                    textSecondary: textSecondary,
+                  ),
                   const SizedBox(height: 18),
 
                   // 5. WhatsApp-Style Privacy Information Card

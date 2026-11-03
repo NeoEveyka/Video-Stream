@@ -10,6 +10,7 @@ import '../../../providers/auth_provider.dart';
 import '../../../providers/watch_party_provider.dart';
 import '../../../utils/constants.dart';
 import '../../../services/chat_theme_service.dart';
+import '../../../services/chat_local_storage_service.dart';
 import '../../watch_party/watch_party_room_screen.dart';
 import 'chat_inline_video_player.dart';
 import 'chat_media_viewer_dialog.dart';
@@ -373,8 +374,9 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
       ),
     );
 
+    Widget result = bubble;
     if (widget.animateEntrance && _fadeAnim != null && _slideAnim != null && _scaleAnim != null && _sizeAnim != null) {
-      return SizeTransition(
+      result = SizeTransition(
         sizeFactor: _sizeAnim!,
         child: FadeTransition(
           opacity: _fadeAnim!,
@@ -388,7 +390,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         ),
       );
     }
-    return bubble;
+    return RepaintBoundary(child: result);
   }
 
   Widget _buildSenderMiniAvatar() {
@@ -1367,9 +1369,34 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
   }
 
   Widget _buildImageWidget(DirectChatMessageModel message, {double? height, BoxFit fit = BoxFit.cover}) {
-    final hasLocal = message.localFilePath != null &&
-        File(message.localFilePath!).existsSync();
+    String? localPath = message.localFilePath;
+    bool hasLocal = localPath != null && File(localPath).existsSync();
     final hasCloud = message.mediaUrl != null && message.mediaUrl!.isNotEmpty;
+
+    // Fast check: Check if media was already cached in app storage
+    if (!hasLocal && hasCloud) {
+      final ext = message.type == DirectMessageType.video ? '.mp4' : '.jpg';
+      String deterministicName;
+      try {
+        final uri = Uri.parse(message.mediaUrl!);
+        final segment = uri.pathSegments.isNotEmpty ? uri.pathSegments.last : '';
+        if (segment.isNotEmpty && segment.length >= 6) {
+          deterministicName = segment.endsWith(ext) ? segment : '$segment$ext';
+        } else {
+          deterministicName = "${message.type.name}_${message.mediaUrl.hashCode.abs()}$ext";
+        }
+      } catch (_) {
+        deterministicName = "${message.type.name}_${message.mediaUrl.hashCode.abs()}$ext";
+      }
+
+      final fastPath = ChatLocalStorageService.getFastCachedFilePath(deterministicName, message.type);
+      if (fastPath != null) {
+        localPath = fastPath;
+        message.localFilePath = fastPath;
+        hasLocal = true;
+      }
+    }
+
     final thumbBase64 = message.extraData?['thumb'] as String?;
     final hasThumb = thumbBase64 != null && thumbBase64.isNotEmpty;
 
@@ -1416,8 +1443,8 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         fit: isStk ? BoxFit.contain : fit,
         width: isStk ? null : double.infinity,
         height: height,
-        cacheWidth: isAnimated ? null : 800,
-        cacheHeight: (isAnimated || height == null) ? null : (height * 2).toInt(),
+        cacheWidth: isAnimated ? null : 400,
+        cacheHeight: (isAnimated || height == null) ? null : (height * 1.5).toInt(),
         errorBuilder: (context, error, stackTrace) => Container(
           color: isStk ? Colors.transparent : const Color(0xFF1E293B),
           alignment: Alignment.center,
@@ -1438,10 +1465,10 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         fit: isStk ? BoxFit.contain : fit,
         width: isStk ? null : double.infinity,
         height: height,
-        memCacheWidth: isAnimated ? null : 800,
-        memCacheHeight: (isAnimated || height == null) ? null : (height * 2).toInt(),
-        maxWidthDiskCache: isAnimated ? null : 1200,
-        maxHeightDiskCache: isAnimated ? null : 1200,
+        memCacheWidth: isAnimated ? null : 400,
+        memCacheHeight: (isAnimated || height == null) ? null : (height * 1.5).toInt(),
+        maxWidthDiskCache: isAnimated ? null : 600,
+        maxHeightDiskCache: isAnimated ? null : 600,
         httpHeaders: const {
           'User-Agent':
               'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',

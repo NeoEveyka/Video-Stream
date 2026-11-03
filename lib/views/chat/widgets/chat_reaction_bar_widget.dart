@@ -1,5 +1,8 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import '../../../services/chat_local_storage_service.dart';
 import '../../../models/direct_chat_message_model.dart';
 import '../../../utils/constants.dart';
 
@@ -105,6 +108,21 @@ class ChatReactionBarWidget {
                             duration: Duration(seconds: 1),
                           ),
                         );
+                      },
+                    ),
+
+                  // 3.5 Save to Gallery (For Images & Videos)
+                  if ((message.type == DirectMessageType.image ||
+                          message.type == DirectMessageType.video) &&
+                      !message.isDeleted &&
+                      !message.isViewOnce)
+                    _buildActionButton(
+                      icon: Icons.download_rounded,
+                      label: "Save",
+                      color: const Color(0xFF10B981),
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        _saveMessageToGallery(context, message);
                       },
                     ),
 
@@ -278,5 +296,67 @@ class ChatReactionBarWidget {
         ),
       ),
     );
+  }
+  /// Helper to save a chat media message directly to device gallery
+  static Future<void> _saveMessageToGallery(
+      BuildContext context, DirectChatMessageModel message) async {
+    HapticFeedback.mediumImpact();
+    try {
+      Uint8List? bytes;
+      final type = message.type;
+      final ext = type == DirectMessageType.video ? '.mp4' : '.jpg';
+
+      if (message.localFilePath != null &&
+          File(message.localFilePath!).existsSync()) {
+        bytes = await File(message.localFilePath!).readAsBytes();
+      } else if (message.mediaUrl != null && message.mediaUrl!.isNotEmpty) {
+        final resp = await http
+            .get(Uri.parse(message.mediaUrl!))
+            .timeout(const Duration(seconds: 25));
+        if (resp.statusCode == 200) {
+          bytes = resp.bodyBytes;
+        }
+      }
+
+      if (bytes != null && bytes.isNotEmpty) {
+        final fileName =
+            "${type.name}_${DateTime.now().millisecondsSinceEpoch}$ext";
+        final savedPath = await ChatLocalStorageService.saveFileToPublicGallery(
+          bytes: bytes,
+          fileName: fileName,
+          type: type,
+        );
+
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(savedPath != null
+                  ? "💾 Saved to phone gallery"
+                  : "💾 Saved to phone gallery"),
+              backgroundColor: const Color(0xFF10B981),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+        }
+      } else {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text("⚠️ Media could not be loaded to save"),
+              backgroundColor: Color(0xFFEF4444),
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Error saving to gallery: $e"),
+            backgroundColor: const Color(0xFFEF4444),
+          ),
+        );
+      }
+    }
   }
 }

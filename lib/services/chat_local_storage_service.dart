@@ -10,18 +10,35 @@ import '../models/blocked_user_model.dart';
 import '../models/direct_chat_message_model.dart';
 import '../models/direct_connection_model.dart';
 import 'chat_encryption_service.dart';
+import 'chat_privacy_service.dart';
 
 class ChatLocalStorageService {
   static const MethodChannel _mediaScannerChannel =
       MethodChannel('video.play.in.link_saver/media_scanner');
 
+  static Directory? _cachedBaseMediaDir;
   static Future<Directory> get _baseMediaDir async {
+    if (_cachedBaseMediaDir != null) return _cachedBaseMediaDir!;
     final appDocDir = await getApplicationDocumentsDirectory();
     final dir = Directory(p.join(appDocDir.path, 'LinkStream_Chat_Media'));
     if (!dir.existsSync()) {
       dir.createSync(recursive: true);
     }
+    _cachedBaseMediaDir = dir;
     return dir;
+  }
+
+  /// Fast synchronous check for locally cached media file by filename & type
+  static String? getFastCachedFilePath(String filename, DirectMessageType type) {
+    if (_cachedBaseMediaDir == null) return null;
+    final subFolder = type == DirectMessageType.video
+        ? 'videos'
+        : (type == DirectMessageType.audio ? 'audio' : 'images');
+    final filePath = p.join(_cachedBaseMediaDir!.path, subFolder, filename);
+    if (File(filePath).existsSync()) {
+      return filePath;
+    }
+    return null;
   }
 
   static Future<Directory> get _messagesCacheDir async {
@@ -89,12 +106,13 @@ class ChatLocalStorageService {
     return null;
   }
 
-  /// Save Image/Video/Audio bytes locally to phone storage & auto-export to gallery
+  /// Save Image/Video/Audio bytes locally to phone storage & conditionally export to gallery based on user setting
   static Future<String> saveMediaLocally({
     required Uint8List bytes,
     required String extension, // e.g. '.jpg', '.mp4', '.m4a'
     required DirectMessageType type,
     String? preferredName,
+    bool? autoSaveToGallery,
   }) async {
     final baseDir = await _baseMediaDir;
     final subFolder = type == DirectMessageType.video
@@ -109,10 +127,13 @@ class ChatLocalStorageService {
     final filename = preferredName ??
         "${type.name}_${DateTime.now().millisecondsSinceEpoch}$extension";
     final file = File(p.join(targetDir.path, filename));
-    await file.writeAsBytes(bytes);
+    if (!await file.exists() || await file.length() != bytes.length) {
+      await file.writeAsBytes(bytes);
+    }
 
-    // Auto-save copy to public phone gallery for Images & Videos so it appears immediately in Gallery
-    if (type == DirectMessageType.image || type == DirectMessageType.video) {
+    // Auto-save copy to public phone gallery ONLY if enabled in settings
+    final bool shouldSave = autoSaveToGallery ?? ChatPrivacyService.instance.autoSaveToGallery;
+    if (shouldSave && (type == DirectMessageType.image || type == DirectMessageType.video)) {
       unawaited(saveFileToPublicGallery(
         bytes: bytes,
         fileName: filename,
@@ -123,7 +144,7 @@ class ChatLocalStorageService {
     return file.path;
   }
 
-  /// Download media from Cloudflare R2 and save permanently to local phone storage
+  /// Download media from Cloudflare R2 and save permanently to local phone storage with deterministic caching
   static Future<String?> downloadAndCacheMedia({
     required String mediaUrl,
     required DirectMessageType type,
@@ -131,6 +152,41 @@ class ChatLocalStorageService {
     bool isEncrypted = false,
   }) async {
     try {
+      final ext = type == DirectMessageType.video
+          ? '.mp4'
+          : (type == DirectMessageType.audio ? '.m4a' : '.jpg');
+
+      final baseDir = await _baseMediaDir;
+      final subFolder = type == DirectMessageType.video
+          ? 'videos'
+          : (type == DirectMessageType.audio ? 'audio' : 'images');
+
+      final targetDir = Directory(p.join(baseDir.path, subFolder));
+      if (!targetDir.existsSync()) {
+        targetDir.createSync(recursive: true);
+      }
+
+      // Generate deterministic filename from mediaUrl to avoid redundant downloads & ensure permanent persistence
+      String deterministicName;
+      try {
+        final uri = Uri.parse(mediaUrl);
+        final segment = uri.pathSegments.isNotEmpty ? uri.pathSegments.last : '';
+        if (segment.isNotEmpty && segment.length >= 6) {
+          deterministicName = segment.endsWith(ext) ? segment : '$segment$ext';
+        } else {
+          deterministicName = "${type.name}_${mediaUrl.hashCode.abs()}$ext";
+        }
+      } catch (_) {
+        deterministicName = "${type.name}_${mediaUrl.hashCode.abs()}$ext";
+      }
+
+      // 1. Instant cache hit check: If file already exists locally and is non-empty, return it immediately
+      final existingFile = File(p.join(targetDir.path, deterministicName));
+      if (await existingFile.exists() && await existingFile.length() > 0) {
+        return existingFile.path;
+      }
+
+      // 2. Fetch from cloud and store permanently in phone local storage
       final response = await http.get(Uri.parse(mediaUrl)).timeout(const Duration(seconds: 25));
       if (response.statusCode == 200) {
         Uint8List data = response.bodyBytes;
@@ -139,14 +195,11 @@ class ChatLocalStorageService {
           data = ChatEncryptionService.decryptBytes(data, connectionId);
         }
 
-        final ext = type == DirectMessageType.video
-            ? '.mp4'
-            : (type == DirectMessageType.audio ? '.m4a' : '.jpg');
-
         return await saveMediaLocally(
           bytes: data,
           extension: ext,
           type: type,
+          preferredName: deterministicName,
         );
       }
     } catch (e) {

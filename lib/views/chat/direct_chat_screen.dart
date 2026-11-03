@@ -1713,9 +1713,9 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                               parent: AlwaysScrollableScrollPhysics(),
                             ),
                             // ignore: deprecated_member_use
-                            cacheExtent: 350.0,
-                            addRepaintBoundaries: false,
-                            addAutomaticKeepAlives: false,
+                            cacheExtent: 650.0,
+                            addRepaintBoundaries: true,
+                            addAutomaticKeepAlives: true,
                             padding: EdgeInsets.only(
                               top: MediaQuery.paddingOf(context).top + 62,
                               bottom: totalBottomPadding,

@@ -498,24 +498,44 @@ class DirectChatProvider extends ChangeNotifier {
     }
   }
 
-  /// Auto-cache media to phone local storage
+  /// Auto-cache media to phone local storage and permanently link to message model
   Future<void> _autoCacheMedia(
       List<DirectChatMessageModel> messages, String connectionId) async {
+    bool hasUpdates = false;
     for (var msg in messages) {
       if ((msg.type == DirectMessageType.image ||
               msg.type == DirectMessageType.video ||
               msg.type == DirectMessageType.audio) &&
           msg.mediaUrl != null &&
-          msg.mediaUrl!.isNotEmpty &&
-          (msg.localFilePath == null ||
-              msg.localFilePath!.isEmpty ||
-              !File(msg.localFilePath!).existsSync())) {
-        ChatLocalStorageService.downloadAndCacheMedia(
+          msg.mediaUrl!.isNotEmpty) {
+        
+        // Skip if localFilePath is already valid on disk
+        if (msg.localFilePath != null &&
+            msg.localFilePath!.isNotEmpty &&
+            File(msg.localFilePath!).existsSync()) {
+          continue;
+        }
+
+        final localPath = await ChatLocalStorageService.downloadAndCacheMedia(
           mediaUrl: msg.mediaUrl!,
           type: msg.type,
           connectionId: connectionId,
         );
+
+        if (localPath != null && localPath.isNotEmpty) {
+          msg.localFilePath = localPath;
+          hasUpdates = true;
+        }
       }
+    }
+
+    if (hasUpdates) {
+      // Re-cache messages with updated localFilePath so they persist permanently on disk
+      await ChatLocalStorageService.cacheMessagesLocally(
+        chatId: connectionId,
+        messages: _activeMessages,
+      );
+      notifyListeners();
     }
   }
 

@@ -766,7 +766,9 @@ function renderShareLandingHTML({ origin, shortId, title, url, thumb, category, 
   const safeCat = escapeHtml(category || "Stream Media");
   const isRoom = !!roomCode;
   const canonicalUrl = `${origin}/s/${encodeURIComponent(shortId || "stream")}`;
-  const apkDownloadUrl = `${origin}/download`;
+  const currentAppVersion = "1.4.6";
+  const directApkUrl = `https://github.com/NeoEveyka/EV-Public/releases/download/v${currentAppVersion}/CNEVOZ-v${currentAppVersion}.apk`;
+  const apkDownloadUrl = directApkUrl;
   const appScheme = isRoom 
     ? `cnevoz://room?code=${encodeURIComponent(roomCode)}`
     : `cnevoz://watch?id=${encodeURIComponent(shortId || "")}&v=${encodeURIComponent(url || "")}&t=${encodeURIComponent(title || "")}`;
@@ -1013,9 +1015,9 @@ function renderShareLandingHTML({ origin, shortId, title, url, thumb, category, 
       </p>
 
       <!-- Big Download APK Button -->
-      <a href="${apkDownloadUrl}" target="_blank" class="w-full py-3.5 px-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 active:scale-[0.98] transition-all duration-200 mb-4">
+      <a href="${directApkUrl}" download="CNEVOZ-v${currentAppVersion}.apk" target="_blank" class="w-full py-3.5 px-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 active:scale-[0.98] transition-all duration-200 mb-4">
         <i class="fa-solid fa-download text-base"></i>
-        <span>Download CNEVOZ APK (Free v1.3.6)</span>
+        <span>Download CNEVOZ APK (Free v${currentAppVersion})</span>
       </a>
 
       <!-- Systematic 3-Step Guide -->
@@ -1057,7 +1059,7 @@ function renderShareLandingHTML({ origin, shortId, title, url, thumb, category, 
 
   <!-- Bottom Brand Footer -->
   <footer class="text-center py-4 text-xs text-slate-500 font-medium">
-    CNEVOZ Stream Player • v1.3.6 • Powered by Cloudflare Edge
+    CNEVOZ Stream Player • v${currentAppVersion} • Powered by Cloudflare Edge
   </footer>
 
 </body>
@@ -2641,7 +2643,10 @@ export default {
 
     // ── DIRECT APK DOWNLOAD REDIRECT ────────────────────────────────────────
     if (url.pathname === "/download" || url.pathname === "/apk") {
-      return Response.redirect("https://github.com/NeoEveyka/EV-Public/releases/latest", 302);
+      return Response.redirect(
+        "https://github.com/NeoEveyka/EV-Public/releases/download/v1.4.6/CNEVOZ-v1.4.6.apk",
+        302
+      );
     }
 
     // ── SHORTEN SHARE LINK API ──────────────────────────────────────────────

@@ -2529,15 +2529,15 @@ class UrlExtractorService {
           }
 
           // 4b. HubCloud 10Gbps Server (Server : 10Gbps from pixel.hubcloud.* / workers.dev / cryptonewz)
-          String? directGoogleUrl;
           final hub10gbpsMatch = RegExp(r"""href=["'](https?://(?:pixel\.[^"'/]+|[^"'/]*workers\.dev|cryptonewz\.online)/[^"']+)["']""", caseSensitive: false).firstMatch(html) ??
               RegExp(r"""href=["'](https?://[^"']+)["'][^>]*>(?:(?!</a>)[\s\S])*?10Gbps""", caseSensitive: false).firstMatch(html);
           if (hub10gbpsMatch != null && hub10gbpsMatch.group(1) != null) {
             final tenGbpsRawUrl = hub10gbpsMatch.group(1)!.replaceAll('&amp;', '&');
             try {
-              directGoogleUrl = await _resolve10GbpsRedirect(tenGbpsRawUrl, referer: currentUrl);
+              final directGoogleUrl = await _resolve10GbpsRedirect(tenGbpsRawUrl, referer: currentUrl);
               if (directGoogleUrl != null && directGoogleUrl.isNotEmpty) {
-                qualities['10Gbps Server (Google CDN)'] = directGoogleUrl;
+                qualities['10Gbps High-Speed (Google CDN)'] = directGoogleUrl;
+                directStreamUrl = directGoogleUrl; // Primary: NO 6GB daily bandwidth limit!
               }
             } catch (e) {
               debugPrint("10Gbps redirect resolution note: $e");
@@ -2545,8 +2545,6 @@ class UrlExtractorService {
           }
 
           // 5. PixelDrain Stream (Anti-bot Honey-pot bypass: check JS 'var pxl = ...' first, then HTML)
-          // ⚡ PRIORITY 1 FOR STREAMING: PixelDrain natively supports HTTP 206 Range requests!
-          // When skipping/seeking, MPV jumps instantly without downloading intermediate gigabytes.
           String? pixelId;
           String pixelDomain = 'pixeldrain.dev'; // Use .dev because .com is ISP-blocked in India
           final jsPxlMatch = RegExp(r"""var\s+pxl\s*=\s*['"]https?://pixeldrain\.([a-zA-Z0-9.-]+)/u/([a-zA-Z0-9]+)['"]""", caseSensitive: false).firstMatch(html);
@@ -2565,16 +2563,8 @@ class UrlExtractorService {
           }
           if (pixelId != null && pixelId.isNotEmpty) {
             final pdUrl = 'https://$pixelDomain/api/file/$pixelId';
-            qualities['PixelDrain (Instant Seek & Low Data)'] = pdUrl;
-            // Set as primary stream so seeking is instant and doesn't download the entire file
-            directStreamUrl = pdUrl;
-          }
-
-          // Fallback to Google 10Gbps only if PixelDrain is not available
-          if (directStreamUrl == null || directStreamUrl.isEmpty) {
-            if (directGoogleUrl != null && directGoogleUrl.isNotEmpty) {
-              directStreamUrl = directGoogleUrl;
-            }
+            qualities['PixelDrain Direct'] = pdUrl;
+            directStreamUrl ??= pdUrl;
           }
 
           // 6. Direct CDN stream fallback (e.g. .mkv / .mp4)
