@@ -147,8 +147,6 @@ class _DirectCallScreenState extends State<DirectCallScreen>
     final isConnected =
         activeCall.status == DirectCallStatus.connected ||
         callProvider.isConnected;
-    final isRinging =
-        activeCall.status == DirectCallStatus.ringing || callProvider.isRinging;
     final isCaller = activeCall.callerId == callProvider.currentUser?.uid;
     final otherUserName = isCaller
         ? (activeCall.receiverName.isNotEmpty
@@ -737,52 +735,93 @@ class _DirectCallScreenState extends State<DirectCallScreen>
     return Stack(
       fit: StackFit.expand,
       children: [
-        // ── 1. Fullscreen Main Video (Remote or Swapped Local) ─────────────
+        // ── 1. Fullscreen Main Video (Caller Preview when Calling, or Remote/Swapped when Connected)
         Positioned.fill(
-          child: _applyVideoFilterToFeed(
-            filterIndex: !_isSwapped
-                ? callProvider.remoteFilterIndex
-                : _selectedFilterIndex,
-            isBlurOn: !_isSwapped ? callProvider.remoteIsBlurOn : _isBlurOn,
-            isBeautyOn: !_isSwapped
-                ? callProvider.remoteIsBeautyOn
-                : _isBeautyOn,
-            child: !_isSwapped
-                ? (hasRemoteVideo
-                      ? SafeRTCVideoView(
-                          key: const ValueKey('video_call_remote_main'),
-                          renderer: callProvider.callService.remoteRenderer,
-                          objectFit: _isCoverFit
-                              ? RTCVideoViewObjectFit.RTCVideoViewObjectFitCover
-                              : RTCVideoViewObjectFit
-                                    .RTCVideoViewObjectFitContain,
-                          fallback: _buildVideoAvatarFallback(
-                            otherUserName,
-                            otherUserPhoto,
-                          ),
-                        )
-                      : _buildVideoAvatarFallback(
-                          otherUserName,
-                          otherUserPhoto,
-                        ))
-                : (hasLocalVideo
-                      ? SafeRTCVideoView(
-                          key: const ValueKey('video_call_local_swapped'),
-                          renderer: callProvider.callService.localRenderer,
-                          mirror: callProvider.isFrontCamera,
-                          objectFit: _isCoverFit
-                              ? RTCVideoViewObjectFit.RTCVideoViewObjectFitCover
-                              : RTCVideoViewObjectFit
-                                    .RTCVideoViewObjectFitContain,
-                          fallback: _buildVideoAvatarFallback(
-                            "You",
-                            callProvider.currentUser?.photoUrl ?? '',
-                          ),
-                        )
-                      : _buildVideoAvatarFallback(
-                          "You",
-                          callProvider.currentUser?.photoUrl ?? '',
-                        )),
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 400),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            child: KeyedSubtree(
+              key: ValueKey<String>(
+                !isConnected
+                    ? 'pre_connect_fullscreen_local_${callProvider.isFrontCamera}_$hasLocalVideo'
+                    : 'connected_fullscreen_${_isSwapped}_$hasRemoteVideo',
+              ),
+              child: _applyVideoFilterToFeed(
+                filterIndex: !isConnected
+                    ? _selectedFilterIndex
+                    : (!_isSwapped
+                        ? callProvider.remoteFilterIndex
+                        : _selectedFilterIndex),
+                isBlurOn: !isConnected
+                    ? _isBlurOn
+                    : (!_isSwapped ? callProvider.remoteIsBlurOn : _isBlurOn),
+                isBeautyOn: !isConnected
+                    ? _isBeautyOn
+                    : (!_isSwapped
+                        ? callProvider.remoteIsBeautyOn
+                        : _isBeautyOn),
+                child: !isConnected
+                    ? (hasLocalVideo
+                          ? SafeRTCVideoView(
+                              key: const ValueKey('pre_connect_fullscreen_video'),
+                              renderer: callProvider.callService.localRenderer,
+                              mirror: callProvider.isFrontCamera,
+                              objectFit: _isCoverFit
+                                  ? RTCVideoViewObjectFit.RTCVideoViewObjectFitCover
+                                  : RTCVideoViewObjectFit
+                                        .RTCVideoViewObjectFitContain,
+                              fallback: _buildVideoAvatarFallback(
+                                "You",
+                                callProvider.currentUser?.photoUrl ?? '',
+                              ),
+                            )
+                          : _buildVideoAvatarFallback(
+                              "You",
+                              callProvider.currentUser?.photoUrl ?? '',
+                            ))
+                    : (!_isSwapped
+                          ? (hasRemoteVideo
+                                ? SafeRTCVideoView(
+                                    key: const ValueKey('video_call_remote_main'),
+                                    renderer:
+                                        callProvider.callService.remoteRenderer,
+                                    objectFit: _isCoverFit
+                                        ? RTCVideoViewObjectFit
+                                              .RTCVideoViewObjectFitCover
+                                        : RTCVideoViewObjectFit
+                                              .RTCVideoViewObjectFitContain,
+                                    fallback: _buildVideoAvatarFallback(
+                                      otherUserName,
+                                      otherUserPhoto,
+                                    ),
+                                  )
+                                : _buildVideoAvatarFallback(
+                                    otherUserName,
+                                    otherUserPhoto,
+                                  ))
+                          : (hasLocalVideo
+                                ? SafeRTCVideoView(
+                                    key: const ValueKey('video_call_local_swapped'),
+                                    renderer:
+                                        callProvider.callService.localRenderer,
+                                    mirror: callProvider.isFrontCamera,
+                                    objectFit: _isCoverFit
+                                        ? RTCVideoViewObjectFit
+                                              .RTCVideoViewObjectFitCover
+                                        : RTCVideoViewObjectFit
+                                              .RTCVideoViewObjectFitContain,
+                                    fallback: _buildVideoAvatarFallback(
+                                      "You",
+                                      callProvider.currentUser?.photoUrl ?? '',
+                                    ),
+                                  )
+                                : _buildVideoAvatarFallback(
+                                    "You",
+                                    callProvider.currentUser?.photoUrl ?? '',
+                                  ))),
+              ),
+            ),
           ),
         ),
 
@@ -975,11 +1014,22 @@ class _DirectCallScreenState extends State<DirectCallScreen>
           ),
         ),
 
-        // ── 3. Floating Picture-in-Picture (PiP / Local Camera Feed) ──────
+        // ── 3. Floating Picture-in-Picture (Hidden while calling, smoothly pops in on connect) ──────
         Positioned(
           left: clampedX,
           top: clampedY,
-          child: GestureDetector(
+          child: AnimatedScale(
+            scale: isConnected ? 1.0 : 0.0,
+            duration: const Duration(milliseconds: 380),
+            curve: Curves.easeOutBack,
+            alignment: Alignment.center,
+            child: AnimatedOpacity(
+              opacity: isConnected ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 280),
+              curve: Curves.easeInOut,
+              child: IgnorePointer(
+                ignoring: !isConnected,
+                child: GestureDetector(
             onPanUpdate: (details) {
               setState(() {
                 _localPipOffset += details.delta;
@@ -1015,8 +1065,9 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    // PiP Stream (Local or Remote with Real-time Filter Sync)
-                    _applyVideoFilterToFeed(
+                    // PiP Stream (Only bound when connected to avoid double WebRTC texture binding)
+                    if (isConnected)
+                      _applyVideoFilterToFeed(
                       filterIndex: _isSwapped
                           ? callProvider.remoteFilterIndex
                           : _selectedFilterIndex,
@@ -1168,7 +1219,60 @@ class _DirectCallScreenState extends State<DirectCallScreen>
               ),
             ),
           ),
+            ),
+          ),
         ),
+      ),
+
+        // ── 3B. Pre-Connect Camera Flip Button (Only visible while calling/ringing) ──
+        if (isMobile && hasLocalVideo)
+          AnimatedPositioned(
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+            top: _showControls ? (!isConnected ? 88 : -60) : -60,
+            right: 18,
+            child: AnimatedOpacity(
+              duration: const Duration(milliseconds: 200),
+              opacity: !isConnected ? 1.0 : 0.0,
+              child: IgnorePointer(
+                ignoring: isConnected,
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      callProvider.switchCamera();
+                    },
+                    borderRadius: BorderRadius.circular(24),
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.black.withValues(alpha: 0.55),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.28),
+                          width: 1.2,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.40),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.flip_camera_ios_rounded,
+                        color: Colors.white,
+                        size: 21,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
 
         // ── 4. Left Vertical Floating Quick Action Bar (Beauty | Blur | Filters)
         AnimatedPositioned(

@@ -451,12 +451,15 @@ class DirectChatProvider extends ChangeNotifier {
       for (final m in messages) {
         final existing = msgMap[m.id];
         if (existing != null) {
-          // If stream has a more advanced delivery status (sent -> delivered -> read), always adopt it
-          final bestStatus = m.status.index > existing.status.index ? m.status : m.status;
+          // If stream or disk has a more advanced delivery status (sent -> delivered -> read), always preserve it
+          final bestStatus = m.status.index > existing.status.index ? m.status : existing.status;
           msgMap[m.id] = m.copyWith(
             status: bestStatus,
             deliveredAt: m.deliveredAt ?? existing.deliveredAt,
             readAt: m.readAt ?? existing.readAt,
+            localFilePath: (m.localFilePath != null && m.localFilePath!.isNotEmpty)
+                ? m.localFilePath
+                : existing.localFilePath,
           );
         } else {
           msgMap[m.id] = m;
@@ -490,7 +493,20 @@ class DirectChatProvider extends ChangeNotifier {
         msgMap[m.id] = m;
       }
       for (final m in msgs) {
-        msgMap[m.id] = m;
+        final existing = msgMap[m.id];
+        if (existing != null) {
+          final bestStatus = m.status.index > existing.status.index ? m.status : existing.status;
+          msgMap[m.id] = m.copyWith(
+            status: bestStatus,
+            deliveredAt: m.deliveredAt ?? existing.deliveredAt,
+            readAt: m.readAt ?? existing.readAt,
+            localFilePath: (m.localFilePath != null && m.localFilePath!.isNotEmpty)
+                ? m.localFilePath
+                : existing.localFilePath,
+          );
+        } else {
+          msgMap[m.id] = m;
+        }
       }
       final merged = msgMap.values.toList()..sort((a, b) => a.timestamp.compareTo(b.timestamp));
       _activeMessages = merged;

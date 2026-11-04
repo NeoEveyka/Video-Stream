@@ -53,7 +53,7 @@ class PimpbunnyService {
   /// - Ensures valid https scheme.
   static String sanitizePimpbunnyImageUrl(String rawUrl) {
     if (rawUrl.isEmpty || rawUrl.startsWith('data:image')) return '';
-    var url = rawUrl.trim();
+    var url = rawUrl.trim().replaceAll('&amp;', '&');
     if (url.startsWith('//')) {
       url = 'https:$url';
     } else if (url.startsWith('/')) {
@@ -62,10 +62,6 @@ class PimpbunnyService {
     // Encode spaces
     if (url.contains(' ')) {
       url = url.replaceAll(' ', '%20');
-    }
-    // Convert format=avif to format=webp for fast decoding
-    if (url.contains('format=avif')) {
-      url = url.replaceAll('format=avif', 'format=webp');
     }
     return url;
   }
@@ -266,8 +262,8 @@ class PimpbunnyService {
           if (id.isEmpty || seenIds.contains(id)) continue;
 
           final imgEl = el.querySelector('img');
-          var poster = imgEl?.attributes['data-original'] ??
-              imgEl?.attributes['data-webp'] ??
+          var poster = imgEl?.attributes['data-webp'] ??
+              imgEl?.attributes['data-original'] ??
               imgEl?.attributes['src'] ??
               '';
           poster = sanitizePimpbunnyImageUrl(poster);
@@ -342,8 +338,8 @@ class PimpbunnyService {
     if (id.isEmpty) return null;
 
     // 2. Poster & Preview
-    final posterMatch = RegExp(r'data-original="([^"]+)"').firstMatch(chunk) ??
-        RegExp(r'data-webp="([^"]+)"').firstMatch(chunk) ??
+    final posterMatch = RegExp(r'data-webp="([^"]+)"').firstMatch(chunk) ??
+        RegExp(r'data-original="([^"]+)"').firstMatch(chunk) ??
         RegExp(r'<img[^>]+src="(https://[^"]+)"').firstMatch(chunk);
     var posterUrl = posterMatch?.group(1) ?? '';
     posterUrl = sanitizePimpbunnyImageUrl(posterUrl);
@@ -471,8 +467,8 @@ class PimpbunnyService {
     final id = href.replaceAll(RegExp(r'.*/(?:onlyfans-creators|models|male-models)/([^/]+)/?'), r'$1');
 
     // 2. Avatar / Thumbnail
-    final imgMatch = RegExp(r'data-original="([^"]+)"').firstMatch(chunk) ??
-        RegExp(r'data-webp="([^"]+)"').firstMatch(chunk) ??
+    final imgMatch = RegExp(r'data-webp="([^"]+)"').firstMatch(chunk) ??
+        RegExp(r'data-original="([^"]+)"').firstMatch(chunk) ??
         RegExp(r'src="([^"]+)"').firstMatch(chunk);
     var avatarUrl = imgMatch?.group(1) ?? '';
     avatarUrl = sanitizePimpbunnyImageUrl(avatarUrl);

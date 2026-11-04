@@ -1733,15 +1733,28 @@ class DirectChatService {
     final current = _chatMemoryCache[canon] ?? _chatMemoryCache[chatId] ?? [];
 
     final map = <String, DirectChatMessageModel>{};
-    for (final m in current) {
-      if (!m.isExpired) map[m.id] = m;
+    void mergeList(List<DirectChatMessageModel> list) {
+      for (final m in list) {
+        if (m.isExpired || m.id.isEmpty) continue;
+        final existing = map[m.id];
+        if (existing == null) {
+          map[m.id] = m;
+        } else {
+          final bestStatus = m.status.index > existing.status.index ? m.status : existing.status;
+          map[m.id] = m.copyWith(
+            status: bestStatus,
+            deliveredAt: m.deliveredAt ?? existing.deliveredAt,
+            readAt: m.readAt ?? existing.readAt,
+            localFilePath: (m.localFilePath != null && m.localFilePath!.isNotEmpty)
+                ? m.localFilePath
+                : existing.localFilePath,
+          );
+        }
+      }
     }
-    for (final m in local) {
-      if (!m.isExpired) map[m.id] = m;
-    }
-    for (final m in journal) {
-      if (!m.isExpired) map[m.id] = m;
-    }
+    mergeList(local);
+    mergeList(current);
+    mergeList(journal);
     final merged = map.values.toList()..sort((a, b) => a.timestamp.compareTo(b.timestamp));
     _chatMemoryCache[canon] = merged;
     if (chatId != canon) {
@@ -1761,18 +1774,29 @@ class DirectChatService {
     final current = _chatMemoryCache[canon] ?? _chatMemoryCache[chatId] ?? [];
 
     final map = <String, DirectChatMessageModel>{};
-    for (final m in current) {
-      if (!m.isExpired) map[m.id] = m;
+    void mergeList(List<DirectChatMessageModel> list) {
+      for (final m in list) {
+        if (m.isExpired || m.id.isEmpty) continue;
+        final existing = map[m.id];
+        if (existing == null) {
+          map[m.id] = m;
+        } else {
+          final bestStatus = m.status.index > existing.status.index ? m.status : existing.status;
+          map[m.id] = m.copyWith(
+            status: bestStatus,
+            deliveredAt: m.deliveredAt ?? existing.deliveredAt,
+            readAt: m.readAt ?? existing.readAt,
+            localFilePath: (m.localFilePath != null && m.localFilePath!.isNotEmpty)
+                ? m.localFilePath
+                : existing.localFilePath,
+          );
+        }
+      }
     }
-    for (final m in local) {
-      if (!m.isExpired) map[m.id] = m;
-    }
-    for (final m in alternate) {
-      if (!m.isExpired) map[m.id] = m;
-    }
-    for (final m in journal) {
-      if (!m.isExpired) map[m.id] = m;
-    }
+    mergeList(local);
+    mergeList(alternate);
+    mergeList(current);
+    mergeList(journal);
     final merged = map.values.toList()..sort((a, b) => a.timestamp.compareTo(b.timestamp));
     _chatMemoryCache[canon] = merged;
     if (chatId != canon) {

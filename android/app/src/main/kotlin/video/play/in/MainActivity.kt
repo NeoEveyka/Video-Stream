@@ -33,6 +33,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var pipChannel: MethodChannel? = null
     private var isPipEnabled: Boolean = false
     private var isVideoPlaying: Boolean = false
+    private var isCallPip: Boolean = false
     private var currentAspectRatio: Rational = Rational(16, 9)
 
     private var mediaRecorder: android.media.MediaRecorder? = null
@@ -98,6 +99,7 @@ class MainActivity : FlutterFragmentActivity() {
                     val enabled = call.argument<Boolean>("enabled") ?: false
                     val isPlaying = call.argument<Boolean>("isPlaying") ?: enabled
                     val aspect = call.argument<Double>("aspectRatio")
+                    val isCall = call.argument<Boolean>("isCall") ?: false
 
                     if (aspect != null && aspect > 0.42 && aspect < 2.39) {
                         val num = (aspect * 1000).toInt()
@@ -109,6 +111,7 @@ class MainActivity : FlutterFragmentActivity() {
 
                     isPipEnabled = enabled
                     isVideoPlaying = isPlaying
+                    isCallPip = isCall
                     updatePipParams()
                     result.success(true)
                     true
@@ -513,25 +516,29 @@ class MainActivity : FlutterFragmentActivity() {
                 val builder = PictureInPictureParams.Builder()
                     .setAspectRatio(currentAspectRatio)
 
-                // Add Remote Action for Play / Pause in PiP window (like YouTube)
-                val actions = ArrayList<RemoteAction>()
-                val actionIntent = Intent(ACTION_PIP_CONTROL).putExtra(EXTRA_CONTROL_TYPE, CONTROL_TYPE_PLAY_PAUSE)
-                val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                } else {
-                    PendingIntent.FLAG_UPDATE_CURRENT
-                }
-                val pendingIntent = PendingIntent.getBroadcast(this, 100, actionIntent, flags)
+                if (!isCallPip) {
+                    // Add Remote Action for Play / Pause in PiP window (like YouTube)
+                    val actions = ArrayList<RemoteAction>()
+                    val actionIntent = Intent(ACTION_PIP_CONTROL).putExtra(EXTRA_CONTROL_TYPE, CONTROL_TYPE_PLAY_PAUSE)
+                    val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    } else {
+                        PendingIntent.FLAG_UPDATE_CURRENT
+                    }
+                    val pendingIntent = PendingIntent.getBroadcast(this, 100, actionIntent, flags)
 
-                val iconRes = if (isVideoPlaying) {
-                    android.R.drawable.ic_media_pause
+                    val iconRes = if (isVideoPlaying) {
+                        android.R.drawable.ic_media_pause
+                    } else {
+                        android.R.drawable.ic_media_play
+                    }
+                    val title = if (isVideoPlaying) "Pause" else "Play"
+                    val action = RemoteAction(Icon.createWithResource(this, iconRes), title, title, pendingIntent)
+                    actions.add(action)
+                    builder.setActions(actions)
                 } else {
-                    android.R.drawable.ic_media_play
+                    builder.setActions(emptyList())
                 }
-                val title = if (isVideoPlaying) "Pause" else "Play"
-                val action = RemoteAction(Icon.createWithResource(this, iconRes), title, title, pendingIntent)
-                actions.add(action)
-                builder.setActions(actions)
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     builder.setAutoEnterEnabled(isPipEnabled && isVideoPlaying)

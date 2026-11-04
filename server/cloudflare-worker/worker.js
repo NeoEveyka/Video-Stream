@@ -766,7 +766,7 @@ function renderShareLandingHTML({ origin, shortId, title, url, thumb, category, 
   const safeCat = escapeHtml(category || "Stream Media");
   const isRoom = !!roomCode;
   const canonicalUrl = `${origin}/s/${encodeURIComponent(shortId || "stream")}`;
-  const currentAppVersion = "1.4.7";
+  const currentAppVersion = "1.4.8";
   const directApkUrl = `https://github.com/NeoEveyka/EV-Public/releases/download/v${currentAppVersion}/CNEVOZ-v${currentAppVersion}.apk`;
   const apkDownloadUrl = directApkUrl;
   const appScheme = isRoom 
@@ -2644,7 +2644,7 @@ export default {
     // ── DIRECT APK DOWNLOAD REDIRECT ────────────────────────────────────────
     if (url.pathname === "/download" || url.pathname === "/apk") {
       return Response.redirect(
-        "https://github.com/NeoEveyka/EV-Public/releases/download/v1.4.7/CNEVOZ-v1.4.7.apk",
+        "https://github.com/NeoEveyka/EV-Public/releases/download/v1.4.8/CNEVOZ-v1.4.8.apk",
         302
       );
     }

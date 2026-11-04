@@ -1,0 +1,6 @@
+- ⚡ **Better Optimisation:** Pure app ko pehle se jyada fast, responsive aur butter-smooth optimise kar diya hai.
+- 🎥 **Video Call Full Screen Preview:** Calling ke time camera full screen me preview hoga aur call receive hote hi smoothly mini screen me transition karega.
+- 📞 **Video Call Mini Screen:** 2-finger pinch karke mini screen ko aasaani se chota/bada (zoom) kar sakte hain, double border & corner issue fixed.
+- 📱 **System Picture-in-Picture (PiP):** App close ya minimize karne par bhi video call bahar screen par smooth chalti rahegi.
+- 🎬 **Video Playing Upgrade:** Video playback buffering reduce ho gayi hai aur streams pehle se kaafi better and smooth play honge.
+- 💬 **Secure & Smooth Messaging:** Chat and messaging pehle se jyada secure, private aur smooth kar diya gaya hai. Delivered messages par double tick phone storage me permanently save rahega.

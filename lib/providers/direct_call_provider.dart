@@ -9,6 +9,7 @@ import '../services/direct_call_service.dart';
 import '../services/direct_chat_service.dart';
 import '../services/app_notification_service.dart';
 import '../services/cloudflare_db_service.dart';
+import '../services/pip_service.dart';
 
 class DirectCallProvider extends ChangeNotifier {
   final DirectCallService callService = DirectCallService();
@@ -32,6 +33,14 @@ class DirectCallProvider extends ChangeNotifier {
   bool get isPipActive => _isPipActive;
   void setPipActive(bool active) {
     _isPipActive = active;
+    if (_isInCall && _currentCall?.callType == DirectCallType.video) {
+      PipService.setPipEnabled(
+        enabled: true,
+        isPlaying: true,
+        aspectRatio: 9 / 16,
+        isCall: true,
+      );
+    }
     notifyListeners();
   }
 
@@ -74,6 +83,7 @@ class DirectCallProvider extends ChangeNotifier {
     _callSessionSubscription?.cancel();
     _qualitySubscription?.cancel();
     _durationTimer?.cancel();
+    PipService.setPipEnabled(enabled: false, isPlaying: false);
     _currentCall = null;
     _incomingCall = null;
     _isInCall = false;
@@ -186,6 +196,14 @@ class DirectCallProvider extends ChangeNotifier {
         isVideo: callType == DirectCallType.video,
       ));
 
+      if (callType == DirectCallType.video) {
+        PipService.setPipEnabled(
+          enabled: true,
+          isPlaying: true,
+          aspectRatio: 9 / 16,
+          isCall: true,
+        );
+      }
       _listenToCallSession(_currentCall!.callId);
       return _currentCall;
     } catch (e) {
@@ -207,6 +225,14 @@ class DirectCallProvider extends ChangeNotifier {
     _isPipActive = false;
     _callDurationSeconds = 0;
     AppNotificationService.dismissIncomingCallNotification();
+    if (call.callType == DirectCallType.video) {
+      PipService.setPipEnabled(
+        enabled: true,
+        isPlaying: true,
+        aspectRatio: 9 / 16,
+        isCall: true,
+      );
+    }
     _listenToCallSession(call.callId);
     _startDurationTimer();
     notifyListeners();
@@ -269,6 +295,7 @@ class DirectCallProvider extends ChangeNotifier {
 
   /// End Active Call
   Future<void> endCall([String? reason]) async {
+    PipService.setPipEnabled(enabled: false, isPlaying: false);
     // 🛑 Immediately kill microphone and camera hardware so nothing runs in background
     await callService.stopLocalMedia();
 
@@ -313,13 +340,24 @@ class DirectCallProvider extends ChangeNotifier {
       if (session == null) return;
       _currentCall = session;
 
-      if (session.status == DirectCallStatus.connected && _durationTimer == null) {
-        _startDurationTimer();
+      if (session.status == DirectCallStatus.connected) {
+        if (session.callType == DirectCallType.video) {
+          PipService.setPipEnabled(
+            enabled: true,
+            isPlaying: true,
+            aspectRatio: 9 / 16,
+            isCall: true,
+          );
+        }
+        if (_durationTimer == null) {
+          _startDurationTimer();
+        }
       }
 
       if (session.status == DirectCallStatus.ended ||
           session.status == DirectCallStatus.declined ||
           session.status == DirectCallStatus.missed) {
+        PipService.setPipEnabled(enabled: false, isPlaying: false);
         _durationTimer?.cancel();
         _durationTimer = null;
         _recordCallLog(session);

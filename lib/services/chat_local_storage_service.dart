@@ -252,10 +252,26 @@ class ChatLocalStorageService {
         } catch (_) {}
       }
 
-      // Overlay incoming messages
+      // Overlay incoming messages with permanent tick preservation
       for (final m in messages) {
         if (m.id.isNotEmpty) {
-          uniqueMap[m.id] = m;
+          final existingOnDisk = uniqueMap[m.id];
+          if (existingOnDisk != null) {
+            // Never downgrade status: sending (0) < sent (1) < delivered (2) < read (3)
+            final bestStatus = m.status.index > existingOnDisk.status.index
+                ? m.status
+                : existingOnDisk.status;
+            uniqueMap[m.id] = m.copyWith(
+              status: bestStatus,
+              deliveredAt: m.deliveredAt ?? existingOnDisk.deliveredAt,
+              readAt: m.readAt ?? existingOnDisk.readAt,
+              localFilePath: (m.localFilePath != null && m.localFilePath!.isNotEmpty)
+                  ? m.localFilePath
+                  : existingOnDisk.localFilePath,
+            );
+          } else {
+            uniqueMap[m.id] = m;
+          }
         }
       }
 
