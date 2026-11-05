@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"html"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"url-video-stream-server/internal/httpx"
 	"url-video-stream-server/internal/models"
 )
@@ -136,7 +138,7 @@ func (e *KVSExtractor) Extract(ctx context.Context, rawURL string) (*models.Extr
 		"Referer":         rawURL,
 	}
 
-	bodyBytes, code, err := httpx.DefaultClient.FastGet(ctx, rawURL, headers, 512*1024)
+	bodyBytes, code, err := fetchKVSPage(ctx, rawURL, headers)
 	if err != nil || code >= 400 {
 		return nil, fmt.Errorf("failed to fetch KVS page: %v (code: %d)", err, code)
 	}
@@ -314,6 +316,65 @@ func (e *KVSExtractor) Extract(ctx context.Context, rawURL string) (*models.Extr
 		Headers:      reqHeaders,
 		Message:      "Extracted via High-Speed Lightning Engine ⚡",
 	}, nil
+}
+
+// kvsFetchAttempts is how many times the watch page is requested before the
+// extractor gives up. PimpBunny's origin intermittently answers with 403/429 or
+// stalls for tens of seconds, and a single failed fetch previously made the
+// whole extraction look like a dead stream.
+const kvsFetchAttempts = 3
+
+// fetchKVSPage downloads a KVS watch page with retries.
+//
+// The shared DefaultClient has a 10s request budget, but heavily loaded KVS
+// origins (PimpBunny in particular) routinely take longer than that to render a
+// watch page. The unbounded streaming client is used instead, bounded by the
+// caller's context, so a slow page is never silently converted into a
+// "no stream found" failure.
+func fetchKVSPage(ctx context.Context, target string, headers map[string]string) ([]byte, int, error) {
+	var (
+		lastBody []byte
+		lastCode int
+		lastErr  error
+	)
+	for attempt := 0; attempt < kvsFetchAttempts; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return nil, 0, err
+		}
+
+		body, code, err := httpx.StreamingClient.FastGet(ctx, target, headers, 2*1024*1024)
+		if err == nil && code < 400 && len(body) > 0 {
+			return body, code, nil
+		}
+
+		lastBody, lastCode, lastErr = body, code, err
+		if err == nil {
+			switch code {
+			case http.StatusForbidden,
+				http.StatusRequestTimeout,
+				http.StatusTooEarly,
+				http.StatusTooManyRequests,
+				http.StatusInternalServerError,
+				http.StatusBadGateway,
+				http.StatusServiceUnavailable,
+				http.StatusGatewayTimeout:
+				lastErr = fmt.Errorf("upstream status %d", code)
+			default:
+				// A definitive 4xx (404/410) will not improve on retry.
+				return body, code, nil
+			}
+		}
+
+		select {
+		case <-ctx.Done():
+			return nil, lastCode, ctx.Err()
+		case <-time.After(time.Duration(400*(attempt+1)) * time.Millisecond):
+		}
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("empty response (code: %d)", lastCode)
+	}
+	return lastBody, lastCode, lastErr
 }
 
 func cleanKvsUrl(u string, base *url.URL) string {

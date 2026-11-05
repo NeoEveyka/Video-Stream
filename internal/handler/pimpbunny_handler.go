@@ -29,7 +29,33 @@ const (
 	// pbVerifyWindow is the grace period during which a freshly resolved
 	// stream is served without an extra validation probe.
 	pbVerifyWindow = 45 * time.Second
+
+	// pbExtractBudget is the total time allowed for one cold extraction.
+	// PimpBunny's origin regularly needs 10-40s to render a watch page, so the
+	// previous 15s budget turned normal-but-slow responses into hard failures
+	// and the player never received a playable URL.
+	pbExtractBudget = 45 * time.Second
+
+	// pbExtractCacheTTL keeps a successful watch-page extraction warm. This is
+	// what makes the player's automatic retry, quality switches and playlist
+	// auto-next instant instead of paying another 10-40s origin fetch.
+	pbExtractCacheTTL = 4 * time.Minute
 )
+
+// pbExtractEntry caches one successful router extraction for a watch page.
+type pbExtractEntry struct {
+	resp *models.ExtractResponse
+	at   time.Time
+}
+
+// pbExtractCall deduplicates concurrent extractions of the same watch page so
+// that a player retry arriving while the first request is still in flight does
+// not launch a second (equally slow) origin fetch.
+type pbExtractCall struct {
+	done chan struct{}
+	resp *models.ExtractResponse
+	err  error
+}
 
 // pbRelayState caches the last resolved direct stream for one (page, quality).
 type pbRelayState struct {
@@ -60,13 +86,19 @@ type PimpBunnyHandler struct {
 
 	mu    sync.Mutex
 	cache map[string]pbRelayState
+
+	emu      sync.Mutex
+	extracts map[string]pbExtractEntry
+	inflight map[string]*pbExtractCall
 }
 
 func NewPimpBunnyHandler(router *extractor.Router, relay *proxy.StreamProxy) *PimpBunnyHandler {
 	return &PimpBunnyHandler{
-		router: router,
-		relay:  relay,
-		cache:  make(map[string]pbRelayState),
+		router:   router,
+		relay:    relay,
+		cache:    make(map[string]pbRelayState),
+		extracts: make(map[string]pbExtractEntry),
+		inflight: make(map[string]*pbExtractCall),
 	}
 }
 
@@ -110,14 +142,17 @@ func (h *PimpBunnyHandler) ServeExtract(w http.ResponseWriter, r *http.Request) 
 	}
 
 	start := time.Now()
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), pbExtractBudget)
 	defer cancel()
 
-	resp, err := h.router.ExtractWithContext(ctx, page)
+	force := strings.EqualFold(r.URL.Query().Get("refresh"), "true")
+	resp, err := h.extractPage(ctx, page, force)
 	if err != nil || resp == nil || !resp.Success || resp.PlayableURL == "" {
 		msg := "PimpBunny extraction failed"
 		if err != nil {
 			msg = err.Error()
+		} else if resp != nil && resp.Message != "" {
+			msg = resp.Message
 		}
 		log.Printf("❌ [PimpBunny] extract failed for %s: %s", page, msg)
 		w.WriteHeader(http.StatusUnprocessableEntity)
@@ -236,10 +271,10 @@ func (h *PimpBunnyHandler) ensureDirect(ctx context.Context, page, quality strin
 }
 
 func (h *PimpBunnyHandler) extractDirect(ctx context.Context, page, quality string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, pbExtractBudget)
 	defer cancel()
 
-	resp, err := h.router.ExtractWithContext(ctx, page)
+	resp, err := h.extractPage(ctx, page, false)
 	if err != nil {
 		return "", err
 	}
@@ -252,6 +287,53 @@ func (h *PimpBunnyHandler) extractDirect(ctx context.Context, page, quality stri
 		return "", fmt.Errorf("no playable stream found")
 	}
 	return direct, nil
+}
+
+// extractPage returns a successfully extracted watch page, using a short-lived
+// cache and de-duplicating concurrent requests for the same page.
+func (h *PimpBunnyHandler) extractPage(ctx context.Context, page string, force bool) (*models.ExtractResponse, error) {
+	key := strings.ToLower(strings.TrimSpace(page))
+
+	h.emu.Lock()
+	if !force {
+		if entry, ok := h.extracts[key]; ok && entry.resp != nil && time.Since(entry.at) < pbExtractCacheTTL {
+			resp := entry.resp
+			h.emu.Unlock()
+			return resp, nil
+		}
+	}
+	if call, ok := h.inflight[key]; ok {
+		h.emu.Unlock()
+		select {
+		case <-call.done:
+			return call.resp, call.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	call := &pbExtractCall{done: make(chan struct{})}
+	h.inflight[key] = call
+	h.emu.Unlock()
+
+	resp, err := h.router.ExtractWithContext(ctx, page)
+
+	h.emu.Lock()
+	if err == nil && resp != nil && resp.Success && resp.PlayableURL != "" {
+		h.extracts[key] = pbExtractEntry{resp: resp, at: time.Now()}
+		if len(h.extracts) > 256 {
+			for k, entry := range h.extracts {
+				if time.Since(entry.at) >= pbExtractCacheTTL {
+					delete(h.extracts, k)
+				}
+			}
+		}
+	}
+	delete(h.inflight, key)
+	h.emu.Unlock()
+
+	call.resp, call.err = resp, err
+	close(call.done)
+	return resp, err
 }
 
 func (h *PimpBunnyHandler) remember(page, quality, direct string) {
