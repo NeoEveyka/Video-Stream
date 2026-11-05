@@ -144,10 +144,14 @@ class AppUpdateService {
       }
 
       // 3. Resolve target version to compare against
-      // Prefer remote latest version if set by admin, otherwise GitHub release tag
-      String targetVersion = remoteLatest.isNotEmpty
-          ? remoteLatest
-          : (githubUpdate?.version ?? currentVersion);
+      // Compare both GitHub release tag and remote admin setting, choosing the highest available
+      String targetVersion = currentVersion;
+      if (remoteLatest.isNotEmpty && compareVersions(targetVersion, remoteLatest) < 0) {
+        targetVersion = remoteLatest;
+      }
+      if (githubUpdate != null && compareVersions(targetVersion, githubUpdate.version) < 0) {
+        targetVersion = githubUpdate.version;
+      }
 
       // If minVersion is specified and targetVersion is lower than minVersion, bump targetVersion to minVersion
       if (minVersion.isNotEmpty && compareVersions(targetVersion, minVersion) < 0) {
@@ -155,9 +159,12 @@ class AppUpdateService {
       }
 
       // 4. Resolve download URL & package info
-      String downloadUrl = customDownloadUrl.isNotEmpty
-          ? customDownloadUrl
-          : (githubUpdate?.downloadUrl ?? AppConstants.githubReleasesWebUrl);
+      // Prefer direct binary download asset from GitHub release if available
+      String downloadUrl = (githubUpdate != null && githubUpdate.hasDirectBinary && githubUpdate.downloadUrl.isNotEmpty)
+          ? githubUpdate.downloadUrl
+          : (customDownloadUrl.isNotEmpty
+              ? customDownloadUrl
+              : (githubUpdate?.downloadUrl ?? AppConstants.githubReleasesWebUrl));
 
       String downloadFileName = githubUpdate?.downloadFileName ??
           (Platform.isAndroid ? 'CNEVOZ-v$targetVersion.apk' : 'CNEVOZ-v$targetVersion.exe');
