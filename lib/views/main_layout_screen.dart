@@ -21,6 +21,7 @@ import 'plugins/plugins_screen.dart';
 import '../main.dart' show setMainLayoutMounted;
 import '../utils/constants.dart';
 import '../utils/responsive_util.dart';
+import '../utils/back_to_top_helper.dart';
 import '../providers/theme_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/link_provider.dart';
@@ -48,10 +49,31 @@ class MainLayoutScreen extends StatefulWidget {
 
 class _MainLayoutScreenState extends State<MainLayoutScreen> {
   int _currentIndex = 0;
+  final List<int> _tabHistory = [];
   DateTime? _lastBackPressTime;
   StreamSubscription? _intentTextStreamSubscription;
   bool _isSidebarCollapsed = false;
   final TextEditingController _desktopSearchController = TextEditingController();
+
+  void _switchTab(int newIndex) {
+    if (_currentIndex == newIndex) {
+      if (newIndex == 0) {
+        HomeFeedScreen.scrollToTop();
+      } else {
+        final tabKey = _AnimatedTabSwitcher.getTabKey(newIndex);
+        final tabContext = tabKey.currentContext;
+        if (tabContext != null) {
+          BackToTopHelper.maybeScrollToTop(tabContext);
+        }
+      }
+      return;
+    }
+    setState(() {
+      _tabHistory.remove(newIndex);
+      _tabHistory.add(_currentIndex);
+      _currentIndex = newIndex;
+    });
+  }
 
   late final List<Widget> _screens;
 
@@ -62,18 +84,14 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
       HomeFeedScreen(
         key: HomeFeedScreen.globalKey,
         onSelectTab: (index) {
-          setState(() {
-            _currentIndex = index;
-          });
+          _switchTab(index);
         },
       ),
       const DirectChatListScreen(),
       const AddLinkScreen(),
       LibraryScreen(
         onSelectTab: (index) {
-          setState(() {
-            _currentIndex = index;
-          });
+          _switchTab(index);
         },
       ),
       const ProfileScreen(),
@@ -108,7 +126,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
 
         final update = await AppUpdateService.instance.checkForUpdate();
         if (update != null && mounted) {
-          showAppUpdateDialog(context, update: update);
+          showAppUpdateDialog(context, update: update, isMandatory: update.isMandatory);
         }
       } catch (e) {
         debugPrint("Auto update check error: $e");
@@ -263,6 +281,31 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
     }
   }
 
+  bool _handleScrollToTopOnBack() {
+    // 1. If currently on Home tab (index 0)
+    if (_currentIndex == 0) {
+      if (HomeFeedScreen.isCurrentScrolledDown()) {
+        HomeFeedScreen.scrollToTop();
+        return true;
+      }
+      final homeKey = _AnimatedTabSwitcher.getTabKey(0);
+      final homeContext = homeKey.currentContext;
+      if (homeContext != null && BackToTopHelper.maybeScrollToTop(homeContext)) {
+        return true;
+      }
+      return false;
+    }
+
+    // 2. For any other active tab in the main layout
+    final tabKey = _AnimatedTabSwitcher.getTabKey(_currentIndex);
+    final tabContext = tabKey.currentContext;
+    if (tabContext != null && BackToTopHelper.maybeScrollToTop(tabContext)) {
+      return true;
+    }
+
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = context.watch<ThemeProvider>();
@@ -275,36 +318,59 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
 
-        if (_currentIndex != 0) {
-          setState(() {
-            _currentIndex = 0;
-          });
+        // 1. First, scroll the active screen/tab to top if scrolled down
+        if (_handleScrollToTopOnBack()) {
           return;
         }
 
-        final now = DateTime.now();
-        if (_lastBackPressTime == null ||
-            now.difference(_lastBackPressTime!) > const Duration(seconds: 2)) {
-          _lastBackPressTime = now;
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text("Press back again to exit"),
-              duration: Duration(seconds: 2),
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-          return;
-        }
-
-        try {
-          context.read<AppLockProvider>().lockApp();
-          final miniPlayer = context.read<InAppMiniPlayerProvider>();
-          if (!miniPlayer.isVisible) {
-            miniPlayer.forcePauseIfInvisible();
+        // 2. If currently on Home screen (index 0):
+        // Home screen NEVER navigates back to previous screens/tabs.
+        // It scrolls to top first (handled above), then 2-press back exits the app.
+        if (_currentIndex == 0) {
+          _tabHistory.clear();
+          final now = DateTime.now();
+          if (_lastBackPressTime == null ||
+              now.difference(_lastBackPressTime!) > const Duration(seconds: 2)) {
+            _lastBackPressTime = now;
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text("Press back again to exit"),
+                duration: Duration(seconds: 2),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+            return;
           }
-        } catch (_) {}
 
-        SystemNavigator.pop();
+          try {
+            context.read<AppLockProvider>().lockApp();
+            final miniPlayer = context.read<InAppMiniPlayerProvider>();
+            if (!miniPlayer.isVisible) {
+              miniPlayer.forcePauseIfInvisible();
+            }
+          } catch (_) {}
+
+          SystemNavigator.pop();
+          return;
+        }
+
+        // 3. For any OTHER screen/tab: go back to the last recent tab/page
+        while (_tabHistory.isNotEmpty) {
+          final previousTab = _tabHistory.removeLast();
+          if (previousTab != _currentIndex &&
+              previousTab >= 0 &&
+              previousTab < _screens.length) {
+            setState(() {
+              _currentIndex = previousTab;
+            });
+            return;
+          }
+        }
+
+        // 4. If tab history is empty, return to Home (index 0)
+        setState(() {
+          _currentIndex = 0;
+        });
       },
       child: Scaffold(
         backgroundColor: theme.backgroundColor,
@@ -731,10 +797,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: () {
-          if (index == 0 && _currentIndex == 0) {
-            HomeFeedScreen.scrollToTop();
-          }
-          setState(() => _currentIndex = index);
+          _switchTab(index);
         },
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
@@ -925,21 +988,21 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
             icon: Icon(Icons.add_link_rounded, color: AppColors.primaryLight, size: 22),
             tooltip: "Add Link",
             onPressed: () {
-              setState(() => _currentIndex = 2);
+              _switchTab(2);
             },
           ),
           IconButton(
             icon: const Icon(Icons.collections_bookmark_rounded, color: Colors.amber, size: 20),
             tooltip: "Collections & Albums",
             onPressed: () {
-              setState(() => _currentIndex = 7);
+              _switchTab(7);
             },
           ),
           IconButton(
             icon: const Icon(Icons.live_tv_rounded, color: Colors.cyanAccent, size: 20),
             tooltip: "Live TV",
             onPressed: () {
-              setState(() => _currentIndex = 5);
+              _switchTab(5);
             },
           ),
           Stack(
@@ -949,7 +1012,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                 icon: const Icon(Icons.chat_bubble_outline_rounded, color: Colors.tealAccent, size: 20),
                 tooltip: "Direct Chat",
                 onPressed: () {
-                  setState(() => _currentIndex = 1);
+                  _switchTab(1);
                 },
               ),
               Builder(
@@ -988,7 +1051,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
           MouseRegion(
             cursor: SystemMouseCursors.click,
             child: GestureDetector(
-              onTap: () => setState(() => _currentIndex = 4),
+              onTap: () => _switchTab(4),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
@@ -1122,7 +1185,8 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
   }
 
   Widget _buildIslandBottomBar(ThemeProvider theme, dynamic authUser) {
-    return Container(
+    return RepaintBoundary(
+      child: Container(
       constraints: const BoxConstraints(maxWidth: 440),
       margin: const EdgeInsets.symmetric(horizontal: 16),
       height: 60,
@@ -1204,6 +1268,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
           ),
         ),
       ),
+    ),
     );
   }
 
@@ -1229,15 +1294,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
     return GestureDetector(
       onTap: () {
         HapticFeedback.selectionClick();
-        if (index == 0) {
-          if (_currentIndex == 0) {
-            HomeFeedScreen.scrollToTop();
-          } else {
-            setState(() => _currentIndex = 0);
-          }
-          return;
-        }
-        setState(() => _currentIndex = index);
+        _switchTab(index);
       },
       behavior: HitTestBehavior.opaque,
       child: AnimatedContainer(
@@ -1354,6 +1411,9 @@ class _AnimatedTabSwitcher extends StatefulWidget {
   final int currentIndex;
   final List<Widget> screens;
 
+  static final Map<int, GlobalKey> tabKeys = {};
+  static GlobalKey getTabKey(int index) => tabKeys.putIfAbsent(index, () => GlobalKey());
+
   const _AnimatedTabSwitcher({
     required this.currentIndex,
     required this.screens,
@@ -1386,8 +1446,11 @@ class _AnimatedTabSwitcherState extends State<_AnimatedTabSwitcher> {
       index: widget.currentIndex,
       children: List<Widget>.generate(widget.screens.length, (index) {
         if (_activatedIndices.contains(index)) {
-          return RepaintBoundary(
-            child: widget.screens[index],
+          return KeyedSubtree(
+            key: _AnimatedTabSwitcher.getTabKey(index),
+            child: RepaintBoundary(
+              child: widget.screens[index],
+            ),
           );
         }
         return const SizedBox.shrink();

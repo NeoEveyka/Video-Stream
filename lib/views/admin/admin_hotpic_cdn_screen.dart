@@ -137,7 +137,7 @@ class _AdminHotPicCdnScreenState extends State<AdminHotPicCdnScreen> {
         elevation: 0,
         leading: IconButton(
           icon: Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Navigator.maybePop(context),
         ),
         title: Text(
           "HotPic CDN & Domain Manager",

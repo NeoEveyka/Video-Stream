@@ -546,6 +546,11 @@ const memoryDB = {
     ["maintenance_mode", "false"],
     ["announcement_banner", "Welcome to CNEVOZ Edge! Ultra fast high definition video playback."],
     ["min_version_required", "1.0.0"],
+    ["latest_version", "1.4.8"],
+    ["app_update_url", "https://github.com/NeoEveyka/EV-Public/releases/latest"],
+    ["app_update_title", "CNEVOZ Update Available"],
+    ["app_update_notes", "• Critical stability and performance updates\n• Bug fixes and smooth playback"],
+    ["force_update_all", "false"],
   ]),
   coupons: new Map(),
   short_shares: new Map(),
@@ -1611,9 +1616,33 @@ function renderAdminHTML(origin) {
                 </select>
               </div>
               <div>
-                <label class="block text-slate-300 font-semibold mb-1">Minimum Supported App Version</label>
+                <label class="block text-slate-300 font-semibold mb-1">Minimum Supported App Version (Force Update)</label>
                 <input type="text" id="setting_min_version_required" placeholder="1.0.0" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-white font-mono focus:border-indigo-500 focus:outline-none">
               </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-slate-300 font-semibold mb-1">Latest App Version</label>
+                <input type="text" id="setting_latest_version" placeholder="1.4.8" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-white font-mono focus:border-indigo-500 focus:outline-none">
+              </div>
+              <div>
+                <label class="block text-slate-300 font-semibold mb-1">Emergency Force Update All</label>
+                <select id="setting_force_update_all" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-white focus:border-indigo-500 focus:outline-none">
+                  <option value="false">Off (Normal Version Rules)</option>
+                  <option value="true">On (Force All Users To Update)</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-slate-300 font-semibold mb-1">Update Download / APK URL</label>
+              <input type="text" id="setting_app_update_url" placeholder="https://.../app.apk" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-white font-mono focus:border-indigo-500 focus:outline-none">
+            </div>
+
+            <div>
+              <label class="block text-slate-300 font-semibold mb-1">Update Release Notes / Changelog</label>
+              <textarea id="setting_app_update_notes" rows="3" placeholder="• Bug fixes and speed improvements" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-white text-sm focus:border-indigo-500 focus:outline-none"></textarea>
             </div>
 
             <div class="pt-4 flex justify-end">
@@ -2230,6 +2259,10 @@ function renderAdminHTML(origin) {
           if (s.announcement_banner) document.getElementById("setting_announcement_banner").value = s.announcement_banner;
           if (s.maintenance_mode) document.getElementById("setting_maintenance_mode").value = s.maintenance_mode;
           if (s.min_version_required) document.getElementById("setting_min_version_required").value = s.min_version_required;
+          if (s.latest_version) document.getElementById("setting_latest_version").value = s.latest_version;
+          if (s.app_update_url) document.getElementById("setting_app_update_url").value = s.app_update_url;
+          if (s.app_update_notes) document.getElementById("setting_app_update_notes").value = s.app_update_notes;
+          if (s.force_update_all) document.getElementById("setting_force_update_all").value = s.force_update_all;
         }
       } catch (e) {
         console.error("Failed to load settings", e);
@@ -2245,6 +2278,10 @@ function renderAdminHTML(origin) {
         announcement_banner: document.getElementById("setting_announcement_banner").value.trim(),
         maintenance_mode: document.getElementById("setting_maintenance_mode").value,
         min_version_required: document.getElementById("setting_min_version_required").value.trim(),
+        latest_version: document.getElementById("setting_latest_version").value.trim(),
+        app_update_url: document.getElementById("setting_app_update_url").value.trim(),
+        app_update_notes: document.getElementById("setting_app_update_notes").value.trim(),
+        force_update_all: document.getElementById("setting_force_update_all").value,
       };
 
       const res = await apiRequest("/api/admin/settings/update", "POST", { settings });

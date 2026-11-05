@@ -285,8 +285,8 @@ class WebRTCCallService {
                 ? {
                     'facingMode': _isFrontCamera ? 'user' : 'environment',
                     'mandatory': {
-                      'minWidth': '1280',
-                      'minHeight': '720',
+                      'minWidth': '640',
+                      'minHeight': '480',
                       'minFrameRate': '30',
                       'maxFrameRate': '30',
                     },
@@ -297,11 +297,11 @@ class WebRTCCallService {
                 : isWindows
                     ? {
                         'mandatory': {
-                          'minWidth': '1280',
-                          'minHeight': '720',
+                          'minWidth': '640',
+                          'minHeight': '480',
                           'maxWidth': '1920',
                           'maxHeight': '1080',
-                          'minFrameRate': '24',
+                          'minFrameRate': '15',
                           'maxFrameRate': '30',
                         },
                         'optional': [],
@@ -812,8 +812,8 @@ class WebRTCCallService {
               ? {
                   'facingMode': _isFrontCamera ? 'user' : 'environment',
                   'mandatory': {
-                    'minWidth': '1280',
-                    'minHeight': '720',
+                    'minWidth': '640',
+                    'minHeight': '480',
                     'minFrameRate': '30',
                     'maxFrameRate': '30',
                   },
@@ -824,11 +824,11 @@ class WebRTCCallService {
               : isWindows
                   ? {
                       'mandatory': {
-                        'minWidth': '1280',
-                        'minHeight': '720',
+                        'minWidth': '640',
+                        'minHeight': '480',
                         'maxWidth': '1920',
                         'maxHeight': '1080',
-                        'minFrameRate': '24',
+                        'minFrameRate': '15',
                         'maxFrameRate': '30',
                       },
                       'optional': [],

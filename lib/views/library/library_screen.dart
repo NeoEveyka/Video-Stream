@@ -10,6 +10,7 @@ import '../../providers/link_provider.dart';
 import '../../providers/plugin_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../providers/watch_party_provider.dart';
+import '../../providers/liked_videos_provider.dart';
 import '../../services/url_extractor_service.dart';
 import '../../utils/constants.dart';
 import '../player/video_player_screen.dart';
@@ -25,6 +26,7 @@ import '../watch_party/widgets/watch_party_password_dialog.dart';
 import 'widgets/library_bookmarks_section.dart';
 import 'widgets/library_category_chips.dart';
 import 'widgets/library_header.dart';
+import 'widgets/library_liked_section.dart';
 import 'widgets/library_metric_card.dart';
 import 'widgets/library_plugins_section.dart';
 import 'widgets/library_quick_add_card.dart';
@@ -419,6 +421,8 @@ class _LibraryScreenState extends State<LibraryScreen>
 
     final userUploaded = linkProv.uploadedLinks;
     final bookmarkedVideos = linkProv.savedLinks;
+    final likedProv = context.watch<LikedVideosProvider>();
+    final likedVideos = likedProv.likedVideos;
     final installedPlugins = pluginProv.installedPlugins
         .where((p) => !p.isDailyMotion && !p.isArchiveOrg)
         .toList();
@@ -440,6 +444,17 @@ class _LibraryScreenState extends State<LibraryScreen>
     final filteredBookmarks = query.isEmpty
         ? bookmarkedVideos
         : bookmarkedVideos
+            .where(
+              (l) =>
+                  l.title.toLowerCase().contains(query) ||
+                  l.category.toLowerCase().contains(query) ||
+                  l.originalUrl.toLowerCase().contains(query),
+            )
+            .toList();
+
+    final filteredLiked = query.isEmpty
+        ? likedVideos
+        : likedVideos
             .where(
               (l) =>
                   l.title.toLowerCase().contains(query) ||
@@ -470,6 +485,7 @@ class _LibraryScreenState extends State<LibraryScreen>
             linkProv.listenToStreams(authUser.uid);
             await pluginProv.refresh();
             await partyProv.refreshParties();
+            await likedProv.load(authUser.uid);
           },
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(
@@ -486,6 +502,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                 child: LibraryMetricsGrid(
                   savedCount: bookmarkedVideos.length,
                   recentCount: userUploaded.length,
+                  likedCount: likedVideos.length,
                   pluginsCount: activePluginsCount,
                   hasPartyRoom: currentPartyRoom != null,
                 ),
@@ -497,6 +514,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                   activeCategory: _activeCategory,
                   recentCount: userUploaded.length,
                   bookmarkCount: bookmarkedVideos.length,
+                  likedCount: likedVideos.length,
                   pluginCount: activePluginsCount,
                   onCategorySelected: (cat) =>
                       setState(() => _activeCategory = cat),
@@ -532,15 +550,17 @@ class _LibraryScreenState extends State<LibraryScreen>
                           onSaveToLibrary: _handleQuickSave,
                           onPaste: _pasteFromClipboard,
                         ),
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 14),
 
-                        // B. Watch Party Status Card
-                        LibraryWatchPartyCard(
-                          currentRoom: currentPartyRoom,
-                          isJoining: _isJoiningParty,
-                          onJoinWithCode: _showJoinPartyDialog,
-                        ),
-                        const SizedBox(height: 18),
+                        // B. Watch Party Status Card (if live room)
+                        if (currentPartyRoom != null) ...[
+                          LibraryWatchPartyCard(
+                            currentRoom: currentPartyRoom,
+                            isJoining: _isJoiningParty,
+                            onJoinWithCode: _showJoinPartyDialog,
+                          ),
+                          const SizedBox(height: 14),
+                        ],
 
                         // C. Plugins Section
                         LibraryPluginsSection(
@@ -549,24 +569,50 @@ class _LibraryScreenState extends State<LibraryScreen>
                           showViewAll: true,
                           onLaunchPlugin: _launchPlugin,
                         ),
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 14),
 
-                        // D. Recent Added Videos Section
+                        // D. Liked Videos Section
+                        LibraryLikedSection(
+                          likedVideos: filteredLiked.take(6).toList(),
+                          showViewAll: true,
+                          onViewAll: () =>
+                              setState(() => _activeCategory = 'liked'),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // E. Recent Added Videos Section
                         LibraryRecentSection(
                           links: filteredRecent.take(6).toList(),
                           showViewAll: true,
                           onViewAll: () =>
                               setState(() => _activeCategory = 'recent'),
                         ),
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 14),
 
-                        // E. Bookmarked Videos Section
+                        // F. Bookmarked Videos Section
                         LibraryBookmarksSection(
                           bookmarks: filteredBookmarks.take(6).toList(),
                           showViewAll: true,
                           onSelectTab: widget.onSelectTab,
                         ),
-                        const SizedBox(height: 36),
+                        const SizedBox(height: 80),
+                      ],
+                    ),
+                  ),
+                ),
+              ] else if (_activeCategory == 'liked') ...[
+                // LIKED VIDEOS FOCUSED VIEW
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        LibraryLikedSection(
+                          likedVideos: filteredLiked,
+                          showViewAll: false,
+                        ),
+                        const SizedBox(height: 80),
                       ],
                     ),
                   ),
@@ -586,12 +632,12 @@ class _LibraryScreenState extends State<LibraryScreen>
                           onSaveToLibrary: _handleQuickSave,
                           onPaste: _pasteFromClipboard,
                         ),
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 14),
                         LibraryRecentSection(
                           links: filteredRecent,
                           showViewAll: false,
                         ),
-                        const SizedBox(height: 36),
+                        const SizedBox(height: 80),
                       ],
                     ),
                   ),
@@ -609,7 +655,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                           showViewAll: false,
                           onSelectTab: widget.onSelectTab,
                         ),
-                        const SizedBox(height: 36),
+                        const SizedBox(height: 80),
                       ],
                     ),
                   ),
@@ -628,7 +674,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                           showViewAll: false,
                           onLaunchPlugin: _launchPlugin,
                         ),
-                        const SizedBox(height: 36),
+                        const SizedBox(height: 80),
                       ],
                     ),
                   ),
@@ -647,9 +693,9 @@ class _LibraryScreenState extends State<LibraryScreen>
                           onJoinWithCode: _showJoinPartyDialog,
                           expandedView: true,
                         ),
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 14),
                         LibraryPartyQuickRoomsView(partyProv: partyProv),
-                        const SizedBox(height: 36),
+                        const SizedBox(height: 80),
                       ],
                     ),
                   ),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 /// 🌟 ChatHeaderStatusTicker
@@ -35,10 +36,13 @@ class _ChatHeaderStatusTickerState extends State<ChatHeaderStatusTicker>
   late final Animation<double> _pulseScaleAnim;
   late final Animation<double> _pulseOpacityAnim;
   late final AnimationController _typingWaveController;
+  bool _smoothedIsOnline = false;
+  Timer? _onlineDebounceTimer;
 
   @override
   void initState() {
     super.initState();
+    _smoothedIsOnline = widget.isOnline;
 
     // 🌊 1. Horizontal scroll controller (only active when content overflows header width)
     _moveController = AnimationController(
@@ -68,7 +72,24 @@ class _ChatHeaderStatusTickerState extends State<ChatHeaderStatusTicker>
   }
 
   @override
+  void didUpdateWidget(covariant ChatHeaderStatusTicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isOnline != widget.isOnline) {
+      _onlineDebounceTimer?.cancel();
+      // ⏱️ 1-second delay smoothing for Active Status so it never flickers on/off rapidly
+      _onlineDebounceTimer = Timer(const Duration(milliseconds: 1000), () {
+        if (mounted && _smoothedIsOnline != widget.isOnline) {
+          setState(() {
+            _smoothedIsOnline = widget.isOnline;
+          });
+        }
+      });
+    }
+  }
+
+  @override
   void dispose() {
+    _onlineDebounceTimer?.cancel();
     _moveController.dispose();
     _pulseController.dispose();
     _typingWaveController.dispose();
@@ -98,7 +119,7 @@ class _ChatHeaderStatusTickerState extends State<ChatHeaderStatusTicker>
       return 18.0 + 5.0 + tp.width;
     }
 
-    if (widget.isOnline) {
+    if (_smoothedIsOnline) {
       final tp = TextPainter(
         text: const TextSpan(
           text: "Online",
@@ -191,7 +212,7 @@ class _ChatHeaderStatusTickerState extends State<ChatHeaderStatusTicker>
         Widget content;
         if (widget.isTyping) {
           content = _buildTypingContent();
-        } else if (widget.isOnline) {
+        } else if (_smoothedIsOnline) {
           content = _buildOnlineContent();
         } else {
           content = _buildLastSeenContent();

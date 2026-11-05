@@ -12,6 +12,7 @@ class PimpbunnyVideoItem {
   final String views;
   final String rating;
   final String uploader;
+  final List<String> uploaders;
   final String directStreamUrl;
   final Map<String, String>? qualities;
   final List<String> categories;
@@ -28,11 +29,61 @@ class PimpbunnyVideoItem {
     this.views = '',
     this.rating = '',
     this.uploader = '',
+    this.uploaders = const [],
     this.directStreamUrl = '',
     this.qualities,
     this.categories = const [],
     this.tags = const [],
   });
+
+  /// Sanitizes thumbnail URL ensuring full https://pimpbunny.com domain and encoded spaces
+  static String sanitizePoster(String rawUrl) {
+    if (rawUrl.isEmpty || rawUrl.startsWith('data:image')) return '';
+    var url = rawUrl.trim().replaceAll('&amp;', '&');
+    // Guard against MP4 preview videos mistakenly treated as poster images
+    if (url.endsWith('.mp4') || url.contains('.mp4?')) return '';
+    if (url.startsWith('//')) {
+      url = 'https:$url';
+    } else if (url.startsWith('/')) {
+      url = 'https://pimpbunny.com$url';
+    }
+    if (url.contains(' ')) {
+      url = url.replaceAll(' ', '%20');
+    }
+    if (url.contains('format=avif')) {
+      url = url.replaceAll('format=avif', 'format=webp');
+    }
+    return url;
+  }
+
+  /// Returns all detected creators/models as an individual list of clean names.
+  static bool isBlacklistedArtist(String name) {
+    final lower = name.toLowerCase().trim();
+    return lower == 'models' ||
+        lower == 'all models' ||
+        lower == 'verified' ||
+        lower == 'open to collab' ||
+        lower == 'collab' ||
+        lower == 'male' ||
+        lower == 'categories' ||
+        lower == 'videos' ||
+        lower == 'trending' ||
+        lower == 'most viewed' ||
+        lower == 'best rated';
+  }
+
+  List<String> get uploaderList {
+    if (uploaders.isNotEmpty) {
+      return uploaders.where((s) => !isBlacklistedArtist(s)).toList();
+    }
+    if (uploader.trim().isEmpty) return const [];
+    return uploader
+        .split(RegExp(r'[,/|&]|\band\b', caseSensitive: false))
+        .map((s) => s.replaceAll(RegExp(r'\s*Verified\s*$', caseSensitive: false), '').trim())
+        .where((s) => s.isNotEmpty && s.length > 1 && !isBlacklistedArtist(s))
+        .toSet()
+        .toList();
+  }
 
   PimpbunnyVideoItem copyWith({
     String? id,
@@ -45,6 +96,7 @@ class PimpbunnyVideoItem {
     String? views,
     String? rating,
     String? uploader,
+    List<String>? uploaders,
     String? directStreamUrl,
     Map<String, String>? qualities,
     List<String>? categories,
@@ -61,6 +113,7 @@ class PimpbunnyVideoItem {
       views: views ?? this.views,
       rating: rating ?? this.rating,
       uploader: uploader ?? this.uploader,
+      uploaders: uploaders ?? this.uploaders,
       directStreamUrl: directStreamUrl ?? this.directStreamUrl,
       qualities: qualities ?? this.qualities,
       categories: categories ?? this.categories,
@@ -113,14 +166,16 @@ class PimpbunnyVideoItem {
     final effectiveStream = (streamUrl != null && streamUrl.isNotEmpty && streamUrl != url)
         ? streamUrl
         : (directStreamUrl.isNotEmpty && directStreamUrl != url ? directStreamUrl : null);
+    final creatorName = uploaderList.isNotEmpty ? uploaderList.first : (uploader.isNotEmpty ? uploader : 'PimpBunny');
     return LinkModel(
       id: id.isNotEmpty ? 'pimpbunny_$id' : 'pimpbunny_${DateTime.now().millisecondsSinceEpoch}',
       userId: userId,
+      userName: creatorName,
       title: title.isNotEmpty ? title : 'PimpBunny Video',
       description: description ?? 'PimpBunny Stream • $duration • $views${uploader.isNotEmpty ? ' • $uploader' : ''}',
       originalUrl: url,
       extractedMp4Url: (effectiveStream != null && effectiveStream.isNotEmpty) ? effectiveStream : null,
-      thumbnailUrl: posterUrl,
+      thumbnailUrl: sanitizePoster(posterUrl),
       category: '18+ / Adult',
       duration: duration.isNotEmpty ? duration : null,
       createdAt: DateTime.now(),
@@ -136,6 +191,7 @@ class PimpbunnyVideoDetail {
   final Map<String, String> qualities;
   final String description;
   final String uploader;
+  final List<String> uploaders;
   final String views;
   final String rating;
   final String duration;
@@ -149,6 +205,7 @@ class PimpbunnyVideoDetail {
     this.qualities = const {},
     this.description = '',
     this.uploader = '',
+    this.uploaders = const [],
     this.views = '',
     this.rating = '',
     this.duration = '',
@@ -158,6 +215,25 @@ class PimpbunnyVideoDetail {
   });
 
   bool get hasDirectStream => streamUrl.isNotEmpty;
+
+  /// Returns all creators for this detail page (prioritizing detail uploaders over video item).
+  List<String> get uploaderList {
+    if (uploaders.isNotEmpty) {
+      return uploaders.where((s) => !PimpbunnyVideoItem.isBlacklistedArtist(s)).toList();
+    }
+    if (video.uploaders.isNotEmpty) {
+      return video.uploaders.where((s) => !PimpbunnyVideoItem.isBlacklistedArtist(s)).toList();
+    }
+    if (uploader.trim().isNotEmpty) {
+      return uploader
+          .split(RegExp(r'[,/|&]|\band\b', caseSensitive: false))
+          .map((s) => s.replaceAll(RegExp(r'\s*Verified\s*$', caseSensitive: false), '').trim())
+          .where((s) => s.isNotEmpty && s.length > 1 && !PimpbunnyVideoItem.isBlacklistedArtist(s))
+          .toSet()
+          .toList();
+    }
+    return video.uploaderList;
+  }
 }
 
 /// PimpBunny Category Model

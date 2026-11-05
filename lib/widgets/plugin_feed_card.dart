@@ -1,3 +1,4 @@
+import '../services/pimpbunny_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -9,6 +10,7 @@ import '../models/gaiaflix_model.dart';
 import '../models/kamababa_model.dart';
 import '../models/study_models.dart';
 import '../providers/auth_provider.dart';
+import '../providers/link_provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/plugin_service.dart';
 import '../utils/app_router.dart';
@@ -335,23 +337,39 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
     PluginService.instance.playMediaItem(context, item, plugin: plugin);
   }
 
-  Future<void> _handleSaveToLibrary(BuildContext context) async {
+  Future<void> _handleSaveToLibrary(BuildContext context, {bool isSaved = false}) async {
     if (_isSaving) return;
     setState(() => _isSaving = true);
     HapticFeedback.mediumImpact();
     try {
-      final success = await PluginService.instance.saveMediaItemToDatabase(
-        context,
-        item,
-        plugin: plugin,
-      );
-      if (context.mounted && !success) {
-        InAppNotification.show(
+      final auth = context.read<AuthProvider>();
+      final linkProv = context.read<LinkProvider>();
+      final linkModel = item.toLinkModel(auth.userModel.uid);
+
+      if (isSaved) {
+        await linkProv.toggleBookmarkLink(auth.userModel.uid, linkModel);
+        if (context.mounted) {
+          InAppNotification.show(
+            context,
+            title: "Removed Bookmark 🔖",
+            message: "Removed from your Library.",
+            type: NotificationType.info,
+          );
+        }
+      } else {
+        final success = await PluginService.instance.saveMediaItemToDatabase(
           context,
-          title: "Save Failed",
-          message: "Could not save to library. Check internet connection.",
-          type: NotificationType.error,
+          item,
+          plugin: plugin,
         );
+        if (context.mounted && !success) {
+          InAppNotification.show(
+            context,
+            title: "Save Failed",
+            message: "Could not save to library. Check internet connection.",
+            type: NotificationType.error,
+          );
+        }
       }
     } catch (e) {
       if (context.mounted) {
@@ -396,7 +414,9 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
 
     final displayImageUrl = DomainResolverService.isHotPicUrl(item.thumbnailUrl)
         ? DomainResolverService.buildHotPicFullUrl(item.thumbnailUrl)
-        : item.thumbnailUrl;
+        : (item.thumbnailUrl.contains('pimpbunny')
+            ? PimpbunnyService.sanitizePimpbunnyImageUrl(item.thumbnailUrl)
+            : item.thumbnailUrl);
 
     return RepaintBoundary(
       child: MouseRegion(
@@ -406,13 +426,13 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
       child: AnimatedPressable(
         scaleFactor: 0.97,
         onTap: () => _handleTap(context),
-        borderRadius: BorderRadius.circular(inGrid ? 12 : 16),
+        borderRadius: BorderRadius.circular(16),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           margin: EdgeInsets.only(bottom: inGrid ? 0 : 16),
           decoration: BoxDecoration(
             color: theme.cardBgColor,
-            borderRadius: BorderRadius.circular(inGrid ? 12 : 16),
+            borderRadius: BorderRadius.circular(16),
             border: Border.all(
               color: _isHovered
                   ? accent.withValues(alpha: 0.85)
@@ -423,7 +443,7 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
               if (_isHovered)
                 BoxShadow(
                   color: accent.withValues(alpha: 0.22),
-                  blurRadius: 12,
+                  blurRadius: 14,
                   spreadRadius: 1,
                   offset: const Offset(0, 3),
                 )
@@ -435,22 +455,25 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
                 ),
             ],
           ),
-          clipBehavior: Clip.antiAlias,
-          child: inGrid
-              ? _buildGridContent(
-                  context,
-                  theme,
-                  accent,
-                  displayImageUrl,
-                  isLiveTv,
-                )
-              : _buildListContent(
-                  context,
-                  theme,
-                  accent,
-                  displayImageUrl,
-                  isLiveTv,
-                ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(15),
+            clipBehavior: Clip.antiAlias,
+            child: inGrid
+                ? _buildGridContent(
+                    context,
+                    theme,
+                    accent,
+                    displayImageUrl,
+                    isLiveTv,
+                  )
+                : _buildListContent(
+                    context,
+                    theme,
+                    accent,
+                    displayImageUrl,
+                    isLiveTv,
+                  ),
+          ),
         ),
       ),
     ),
@@ -676,7 +699,7 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
       imageUrl: imageUrl,
       fit: BoxFit.cover,
       showFullWithBlur: false,
-      memCacheWidth: 360,
+      memCacheWidth: 480,
     );
   }
 
@@ -686,9 +709,9 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: [
-              Colors.black.withValues(alpha: 0.50),
+              Colors.black.withValues(alpha: 0.55),
               Colors.transparent,
-              Colors.black.withValues(alpha: 0.70),
+              Colors.black.withValues(alpha: 0.75),
             ],
             stops: const [0.0, 0.45, 1.0],
             begin: Alignment.topCenter,
@@ -708,6 +731,12 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
 
     final bool showPlugin = widget.showPluginBadge;
 
+    String? ratingStr;
+    final ratingMatch = RegExp(r'(\d+(?:\.\d+)?)\s*★').firstMatch(item.description);
+    if (ratingMatch != null) {
+      ratingStr = ratingMatch.group(1);
+    }
+
     return Positioned(
       top: 6,
       left: 6,
@@ -720,12 +749,50 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (context.watch<LinkProvider>().isLinkSaved(
+                      context.watch<AuthProvider>().userModel.uid,
+                      item.toLinkModel(context.watch<AuthProvider>().userModel.uid),
+                    )) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2.5),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFFFFB800), Color(0xFFFF8C00)],
+                      ),
+                      borderRadius: BorderRadius.circular(6),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Colors.black45,
+                          blurRadius: 3,
+                          offset: Offset(0, 1),
+                        ),
+                      ],
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.bookmark_rounded, color: Colors.black, size: 9),
+                        SizedBox(width: 2.5),
+                        Text(
+                          "SAVED",
+                          style: TextStyle(
+                            color: Colors.black,
+                            fontSize: 8.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.2,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                ],
                 if (showPlugin)
                   Flexible(
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2.5),
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.8),
+                        color: Colors.black.withValues(alpha: 0.82),
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(
                           color: accent.withValues(alpha: 0.75),
@@ -778,28 +845,59 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
             ),
           ),
           const SizedBox(width: 4),
-          // Category Tag Badge
-          if (item.category.isNotEmpty &&
-              item.category != 'All' &&
-              !item.category.toLowerCase().contains('18+'))
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2.5),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.75),
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: Colors.white24, width: 0.6),
-              ),
-              child: Text(
-                item.category,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white70,
-                  fontSize: 9,
-                  fontWeight: FontWeight.w600,
+          // Category Tag Badge or Rating Badge
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (ratingStr != null && ratingStr.isNotEmpty) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.82),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: Colors.amber.withValues(alpha: 0.45), width: 0.7),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.star_rounded, color: Colors.amber, size: 10.5),
+                      const SizedBox(width: 2),
+                      Text(
+                        ratingStr,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 8.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ),
+                const SizedBox(width: 4),
+              ],
+              if (item.category.isNotEmpty &&
+                  item.category != 'All' &&
+                  !item.category.toLowerCase().contains('18+'))
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2.5),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.75),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: Colors.white24, width: 0.6),
+                  ),
+                  child: Text(
+                    item.category,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 9,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -917,6 +1015,10 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
     Color accent, {
     bool compact = false,
   }) {
+    final authUser = context.watch<AuthProvider>().userModel;
+    final linkProv = context.watch<LinkProvider>();
+    final isSaved = linkProv.isLinkSaved(authUser.uid, item.toLinkModel(authUser.uid));
+
     final double btnSize = compact ? 26.0 : 32.0;
     final double iconSize = compact ? 13.0 : 16.0;
     final double shareIconSize = compact ? 12.5 : 15.0;
@@ -927,28 +1029,43 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
       children: [
         // 1. Save / Bookmark to Library Button
         Tooltip(
-          message: "Save to Library",
+          message: isSaved ? "Saved in Library (Tap to remove)" : "Save to Library",
           child: AnimatedPressable(
             scaleFactor: 0.88,
-            onTap: () => _handleSaveToLibrary(context),
+            onTap: () => _handleSaveToLibrary(context, isSaved: isSaved),
             child: Container(
               width: btnSize,
               height: btnSize,
-              decoration: BoxDecoration(
-                color: accent.withValues(alpha: compact ? 0.12 : 0.16),
-                borderRadius: BorderRadius.circular(radius),
-                border: Border.all(
-                  color: accent.withValues(alpha: compact ? 0.45 : 0.6),
-                  width: 0.9,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: accent.withValues(alpha: compact ? 0.15 : 0.28),
-                    blurRadius: compact ? 3 : 6,
-                    offset: const Offset(0, 1),
-                  ),
-                ],
-              ),
+              decoration: isSaved
+                  ? BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFFFFB800), Color(0xFFFF8C00)],
+                      ),
+                      borderRadius: BorderRadius.circular(radius),
+                      border: Border.all(color: Colors.white, width: 1.2),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFFFF9100).withValues(alpha: 0.5),
+                          blurRadius: compact ? 4 : 8,
+                          offset: const Offset(0, 1),
+                        ),
+                      ],
+                    )
+                  : BoxDecoration(
+                      color: accent.withValues(alpha: compact ? 0.12 : 0.16),
+                      borderRadius: BorderRadius.circular(radius),
+                      border: Border.all(
+                        color: accent.withValues(alpha: compact ? 0.45 : 0.6),
+                        width: 0.9,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: accent.withValues(alpha: compact ? 0.15 : 0.28),
+                          blurRadius: compact ? 3 : 6,
+                          offset: const Offset(0, 1),
+                        ),
+                      ],
+                    ),
               child: Center(
                 child: _isSaving
                     ? SizedBox(
@@ -956,13 +1073,13 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
                         height: compact ? 11 : 14,
                         child: CircularProgressIndicator(
                           strokeWidth: compact ? 1.6 : 2,
-                          valueColor: AlwaysStoppedAnimation<Color>(accent),
+                          valueColor: AlwaysStoppedAnimation<Color>(isSaved ? Colors.black : accent),
                         ),
                       )
                     : Icon(
-                        Icons.bookmark_add_rounded,
+                        isSaved ? Icons.bookmark_rounded : Icons.bookmark_add_rounded,
                         size: iconSize,
-                        color: accent,
+                        color: isSaved ? Colors.black : accent,
                       ),
               ),
             ),

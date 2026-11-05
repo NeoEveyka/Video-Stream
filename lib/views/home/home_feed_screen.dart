@@ -73,6 +73,11 @@ class HomeFeedScreen extends StatefulWidget {
     globalKey.currentState?.scrollToTop();
   }
 
+  /// Checks whether Home feed is currently scrolled down past threshold
+  static bool isCurrentScrolledDown() {
+    return globalKey.currentState?.isScrolledDown ?? false;
+  }
+
   @override
   State<HomeFeedScreen> createState() => HomeFeedScreenState();
 }
@@ -87,6 +92,9 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
   final ValueNotifier<bool> _headerVisibleNotifier = ValueNotifier<bool>(true);
   double _lastScrollOffset = 0;
   Timer? _scrollStopTimer;
+
+  ScrollController get scrollController => _scrollController;
+  bool get isScrolledDown => _scrollController.hasClients && _scrollController.offset > 25.0;
 
   /// Smoothly scrolls the Home feed to the top and ensures header & bottom navigation are visible
   void scrollToTop() {
@@ -475,9 +483,19 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
             rotatingPluginIdx++;
             attempts++;
             if (pluginPointers[pIdx] < activePluginQueues[pIdx].length) {
-              final item = activePluginQueues[pIdx][pluginPointers[pIdx]++];
               final plugin = activePluginQueueModels[pIdx];
-              feedEntries.add(_FeedEntry(pluginItem: item, plugin: plugin));
+              final isMoviePlugin = plugin.id.contains('hdhub') ||
+                  plugin.id.contains('framextv') ||
+                  plugin.id.contains('vegamovie') ||
+                  plugin.id.contains('gaiaflix');
+              final countToTake = isMoviePlugin ? 2 : 1;
+              for (int k = 0;
+                  k < countToTake &&
+                      pluginPointers[pIdx] < activePluginQueues[pIdx].length;
+                  k++) {
+                final item = activePluginQueues[pIdx][pluginPointers[pIdx]++];
+                feedEntries.add(_FeedEntry(pluginItem: item, plugin: plugin));
+              }
               break;
             }
           }
@@ -494,9 +512,19 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
             rotatingPluginIdx++;
             attempts++;
             if (pluginPointers[pIdx] < activePluginQueues[pIdx].length) {
-              final item = activePluginQueues[pIdx][pluginPointers[pIdx]++];
               final plugin = activePluginQueueModels[pIdx];
-              feedEntries.add(_FeedEntry(pluginItem: item, plugin: plugin));
+              final isMoviePlugin = plugin.id.contains('hdhub') ||
+                  plugin.id.contains('framextv') ||
+                  plugin.id.contains('vegamovie') ||
+                  plugin.id.contains('gaiaflix');
+              final countToTake = isMoviePlugin ? 2 : 1;
+              for (int k = 0;
+                  k < countToTake &&
+                      pluginPointers[pIdx] < activePluginQueues[pIdx].length;
+                  k++) {
+                final item = activePluginQueues[pIdx][pluginPointers[pIdx]++];
+                feedEntries.add(_FeedEntry(pluginItem: item, plugin: plugin));
+              }
               break;
             }
           }
@@ -591,6 +619,177 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
     );
   }
 
+  Widget _buildFeedCard({
+    required BuildContext context,
+    required _FeedEntry entry,
+    required bool inPortraitGrid,
+    required bool inGrid,
+    required dynamic authUser,
+    required bool isAdmin,
+  }) {
+    if (entry.link != null) {
+      final item = entry.link!;
+      final isPinned = _pinnedFeedIds.contains(item.id);
+      final isOwner = item.userId == authUser.uid;
+      return LinkCard(
+        link: item,
+        inGrid: inGrid,
+        inPortraitGrid: inPortraitGrid,
+        isOwner: isOwner,
+        showManagementOptions: isOwner,
+        onExtractTap: () => _triggerExtract(context, item),
+        onEditTap: isOwner ? () => showEditLinkDialog(context, item) : null,
+        onDeleteTap: isOwner ? () => _confirmDeleteLink(context, item) : null,
+        showPublicPinOption: isAdmin,
+        isPublicPinned: isPinned,
+        onTogglePublicPin:
+            isAdmin ? () => _togglePinFeedItem(context, item.id) : null,
+      );
+    } else if (entry.album != null) {
+      final album = entry.album!;
+      final isPinned = _pinnedFeedIds.contains(album.id);
+      return AlbumCard(
+        album: album,
+        isGrid: inGrid || inPortraitGrid,
+        showPublicPinOption: isAdmin,
+        isPublicPinned: isPinned,
+        onTogglePublicPin:
+            isAdmin ? () => _togglePinFeedItem(context, album.id) : null,
+      );
+    } else {
+      return PluginFeedCard(
+        item: entry.pluginItem!,
+        plugin: entry.plugin,
+        inGrid: inGrid || inPortraitGrid,
+      );
+    }
+  }
+
+  List<Widget> _buildSectionSlivers({
+    required BuildContext context,
+    required List<_FeedEntry> feedEntries,
+    required int columns,
+    required bool isDesktop,
+    required bool isTablet,
+    required double hPad,
+    required dynamic authUser,
+    required bool isAdmin,
+  }) {
+    final sections = _buildFeedSections(feedEntries);
+    final slivers = <Widget>[];
+
+    for (final section in sections) {
+      if (section.isPortrait) {
+        slivers.add(
+          SliverPadding(
+            padding: EdgeInsets.symmetric(
+              horizontal: isDesktop ? 20 : 12,
+              vertical: 6,
+            ),
+            sliver: SliverGrid(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: isDesktop ? 5 : (isTablet ? 3 : 2),
+                childAspectRatio: 0.62,
+                crossAxisSpacing: isDesktop ? 16 : 12,
+                mainAxisSpacing: isDesktop ? 18 : 14,
+              ),
+              delegate: SliverChildBuilderDelegate(
+                (context, sectionIndex) {
+                  final entry = section.entries[sectionIndex];
+                  final globalIndex = section.globalStartIndex + sectionIndex;
+                  return _FeedItemAnimator(
+                    index: globalIndex,
+                    child: _buildFeedCard(
+                      context: context,
+                      entry: entry,
+                      inPortraitGrid: true,
+                      inGrid: true,
+                      authUser: authUser,
+                      isAdmin: isAdmin,
+                    ),
+                  );
+                },
+                childCount: section.entries.length,
+                addAutomaticKeepAlives: true,
+                addRepaintBoundaries: true,
+              ),
+            ),
+          ),
+        );
+      } else if (columns > 1) {
+        slivers.add(
+          SliverPadding(
+            padding: EdgeInsets.symmetric(
+              horizontal: hPad,
+              vertical: 8,
+            ),
+            sliver: SliverGrid(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                crossAxisSpacing: 16,
+                mainAxisSpacing: 16,
+                mainAxisExtent:
+                    ResponsiveUtil.getFeedCardMainAxisExtent(context),
+              ),
+              delegate: SliverChildBuilderDelegate(
+                (context, sectionIndex) {
+                  final entry = section.entries[sectionIndex];
+                  final globalIndex = section.globalStartIndex + sectionIndex;
+                  return _FeedItemAnimator(
+                    index: globalIndex,
+                    child: _buildFeedCard(
+                      context: context,
+                      entry: entry,
+                      inPortraitGrid: false,
+                      inGrid: true,
+                      authUser: authUser,
+                      isAdmin: isAdmin,
+                    ),
+                  );
+                },
+                childCount: section.entries.length,
+                addAutomaticKeepAlives: true,
+                addRepaintBoundaries: true,
+              ),
+            ),
+          ),
+        );
+      } else {
+        slivers.add(
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 6,
+            ),
+            sliver: SliverList(
+              delegate: SliverChildBuilderDelegate(
+                (context, sectionIndex) {
+                  final entry = section.entries[sectionIndex];
+                  final globalIndex = section.globalStartIndex + sectionIndex;
+                  return _FeedItemAnimator(
+                    index: globalIndex,
+                    child: _buildFeedCard(
+                      context: context,
+                      entry: entry,
+                      inPortraitGrid: false,
+                      inGrid: false,
+                      authUser: authUser,
+                      isAdmin: isAdmin,
+                    ),
+                  );
+                },
+                childCount: section.entries.length,
+                addAutomaticKeepAlives: true,
+                addRepaintBoundaries: true,
+              ),
+            ),
+          ),
+        );
+      }
+    }
+    return slivers;
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -631,6 +830,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
     final albumProvider = context.watch<AlbumProvider>();
     final theme = context.watch<ThemeProvider>();
     final isDesktop = ResponsiveUtil.isDesktop(context);
+    final isTablet = ResponsiveUtil.isTablet(context);
     final bool isSearchActive =
         linkProvider.searchQuery.isNotEmpty ||
         (_isSearching && _searchController.text.trim().isNotEmpty);
@@ -760,7 +960,8 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
       canPop:
           !_isSearching &&
           linkProvider.searchQuery.isEmpty &&
-          _searchController.text.trim().isEmpty,
+          _searchController.text.trim().isEmpty &&
+          !isScrolledDown,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
         if (_isSearching ||
@@ -772,6 +973,10 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
             _searchController.clear();
           });
           linkProvider.setSearchQuery("");
+          return;
+        }
+        if (isScrolledDown) {
+          scrollToTop();
         }
       },
       child: Scaffold(
@@ -1147,7 +1352,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
 
                   // ── Public Feed List (Video Links + Public Albums + Plugins Interspersed) ──
                   if ((linkProvider.isLoading || _isLoadingPlugins) &&
-                      feedEntries.isEmpty)
+                      feedEntries.isEmpty) ...[
                     SliverPadding(
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                       sliver: SliverList(
@@ -1158,8 +1363,8 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                           SkeletonLinkCard(),
                         ]),
                       ),
-                    )
-                  else if (feedEntries.isEmpty)
+                    ),
+                  ] else if (feedEntries.isEmpty) ...[
                     SliverToBoxAdapter(
                       child: Padding(
                         padding: EdgeInsets.symmetric(
@@ -1402,147 +1607,17 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                           ),
                         ),
                       ),
-                    )
-                  else if (columns > 1)
-                    SliverPadding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: hPad,
-                        vertical: 8,
-                      ),
-                      sliver: SliverGrid(
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: columns,
-                          crossAxisSpacing: 16,
-                          mainAxisSpacing: 16,
-                          mainAxisExtent:
-                              ResponsiveUtil.getFeedCardMainAxisExtent(context),
-                        ),
-                        delegate: SliverChildBuilderDelegate(
-                          (context, index) {
-                            final entry = feedEntries[index];
-                            Widget child;
-                            if (entry.link != null) {
-                              final item = entry.link!;
-                              final isPinned = _pinnedFeedIds.contains(item.id);
-                              final isOwner = item.userId == authUser.uid;
-                              child = LinkCard(
-                                link: item,
-                                inGrid: true,
-                                isOwner: isOwner,
-                                showManagementOptions: isOwner,
-                                onExtractTap: () =>
-                                    _triggerExtract(context, item),
-                                onEditTap: isOwner
-                                    ? () => showEditLinkDialog(context, item)
-                                    : null,
-                                onDeleteTap: isOwner
-                                    ? () => _confirmDeleteLink(context, item)
-                                    : null,
-                                showPublicPinOption: isAdmin,
-                                isPublicPinned: isPinned,
-                                onTogglePublicPin: isAdmin
-                                    ? () => _togglePinFeedItem(context, item.id)
-                                    : null,
-                              );
-                            } else if (entry.album != null) {
-                              final album = entry.album!;
-                              final isPinned = _pinnedFeedIds.contains(
-                                album.id,
-                              );
-                              child = AlbumCard(
-                                album: album,
-                                isGrid: true,
-                                showPublicPinOption: isAdmin,
-                                isPublicPinned: isPinned,
-                                onTogglePublicPin: isAdmin
-                                    ? () =>
-                                          _togglePinFeedItem(context, album.id)
-                                    : null,
-                              );
-                            } else {
-                              child = PluginFeedCard(
-                                item: entry.pluginItem!,
-                                plugin: entry.plugin,
-                                inGrid: true,
-                              );
-                            }
-                            return _FeedItemAnimator(
-                              index: index,
-                              child: child,
-                            );
-                          },
-                          childCount: feedEntries.length,
-                          addAutomaticKeepAlives: true,
-                          addRepaintBoundaries: true,
-                        ),
-                      ),
-                    )
-                  else
-                    SliverPadding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 4,
-                      ),
-                      sliver: SliverList(
-                        delegate: SliverChildBuilderDelegate(
-                          (context, index) {
-                            final entry = feedEntries[index];
-                            Widget child;
-                            if (entry.link != null) {
-                              final item = entry.link!;
-                              final isPinned = _pinnedFeedIds.contains(item.id);
-                              final isOwner = item.userId == authUser.uid;
-                              child = LinkCard(
-                                link: item,
-                                isOwner: isOwner,
-                                showManagementOptions: isOwner,
-                                onExtractTap: () =>
-                                    _triggerExtract(context, item),
-                                onEditTap: isOwner
-                                    ? () => showEditLinkDialog(context, item)
-                                    : null,
-                                onDeleteTap: isOwner
-                                    ? () => _confirmDeleteLink(context, item)
-                                    : null,
-                                showPublicPinOption: isAdmin,
-                                isPublicPinned: isPinned,
-                                onTogglePublicPin: isAdmin
-                                    ? () => _togglePinFeedItem(context, item.id)
-                                    : null,
-                              );
-                            } else if (entry.album != null) {
-                              final album = entry.album!;
-                              final isPinned = _pinnedFeedIds.contains(
-                                album.id,
-                              );
-                              child = AlbumCard(
-                                album: album,
-                                showPublicPinOption: isAdmin,
-                                isPublicPinned: isPinned,
-                                onTogglePublicPin: isAdmin
-                                    ? () => _togglePinFeedItem(
-                                        context,
-                                        album.id,
-                                      )
-                                    : null,
-                              );
-                            } else {
-                              child = PluginFeedCard(
-                                item: entry.pluginItem!,
-                                plugin: entry.plugin,
-                                inGrid: false,
-                              );
-                            }
-                            return _FeedItemAnimator(
-                              index: index,
-                              child: child,
-                            );
-                          },
-                          childCount: feedEntries.length,
-                          addAutomaticKeepAlives: true,
-                          addRepaintBoundaries: true,
-                        ),
-                      ),
+                    ),
+                  ] else
+                    ..._buildSectionSlivers(
+                      context: context,
+                      feedEntries: feedEntries,
+                      columns: columns,
+                      isDesktop: isDesktop,
+                      isTablet: isTablet,
+                      hPad: hPad,
+                      authUser: authUser,
+                      isAdmin: isAdmin,
                     ),
 
                   ],
@@ -2011,6 +2086,129 @@ class _FeedEntry {
 
   _FeedEntry({this.link, this.album, this.pluginItem, this.plugin})
     : assert(link != null || album != null || pluginItem != null);
+
+  /// Returns true if this entry represents a Movie, TV Series, or vertical portrait item.
+  bool get isPortraitMovie {
+    if (link != null) {
+      final l = link!;
+      if (l.isPortrait) return true;
+      final cat = l.category.trim().toLowerCase();
+      if (cat == 'movies' ||
+          cat == 'movie' ||
+          cat == 'series' ||
+          cat == 'tv series' ||
+          cat == 'anime') {
+        return true;
+      }
+      final lowTitle = l.title.toLowerCase();
+      final lowUrl = l.originalUrl.toLowerCase();
+      final lowThumb = l.thumbnailUrl.toLowerCase();
+      if (lowThumb.contains('portrait') ||
+          lowUrl.contains('/shorts/') ||
+          lowUrl.contains('/reel/') ||
+          lowUrl.contains('tiktok') ||
+          lowTitle.contains('movie') ||
+          lowTitle.contains('season') ||
+          l.id.startsWith('hd_') ||
+          l.id.startsWith('framextv_') ||
+          l.id.startsWith('vm_') ||
+          l.id.startsWith('gaia_')) {
+        return true;
+      }
+    } else if (album != null) {
+      final a = album!;
+      if (a.thumbnailIsPortrait) return true;
+      final lowTitle = a.title.toLowerCase();
+      final lowDesc = a.description.toLowerCase();
+      if (lowTitle.contains('movie') ||
+          lowTitle.contains('series') ||
+          lowDesc.contains('movie') ||
+          lowDesc.contains('series')) {
+        return true;
+      }
+      final lowCover = a.coverUrl.toLowerCase();
+      if (lowCover.contains('portrait') ||
+          lowCover.contains('/shorts/') ||
+          lowCover.contains('/reel/') ||
+          lowCover.contains('tiktok')) {
+        return true;
+      }
+    } else if (pluginItem != null) {
+      final p = pluginItem!;
+      final cat = p.category.trim().toLowerCase();
+      if (cat == 'movies' ||
+          cat == 'movie' ||
+          cat == 'series' ||
+          cat == 'tv series' ||
+          cat == 'anime') {
+        return true;
+      }
+      final pId = p.pluginId.toLowerCase();
+      if (pId.contains('hdhub') ||
+          pId.contains('framextv') ||
+          pId.contains('vegamovie') ||
+          pId.contains('gaiaflix')) {
+        return true;
+      }
+      if (p.id.startsWith('hd_') ||
+          p.id.startsWith('framextv_') ||
+          p.id.startsWith('vm_') ||
+          p.id.startsWith('gaia_')) {
+        return true;
+      }
+    }
+    return false;
+  }
+}
+
+/// Clustered segment in the Public Feed (Portrait 2*2 Grid vs Landscape Cards)
+class _FeedSectionData {
+  final bool isPortrait;
+  final List<_FeedEntry> entries;
+  final int globalStartIndex;
+
+  _FeedSectionData({
+    required this.isPortrait,
+    required this.entries,
+    required this.globalStartIndex,
+  });
+}
+
+/// Groups consecutive feed entries into Portrait Movie 2*2 Grid blocks and Landscape Card blocks
+List<_FeedSectionData> _buildFeedSections(List<_FeedEntry> allEntries) {
+  if (allEntries.isEmpty) return const [];
+  final sections = <_FeedSectionData>[];
+  bool? currentIsPortrait;
+  List<_FeedEntry> currentList = [];
+  int startIndex = 0;
+
+  for (int i = 0; i < allEntries.length; i++) {
+    final entry = allEntries[i];
+    final isPort = entry.isPortraitMovie;
+    if (currentIsPortrait == null) {
+      currentIsPortrait = isPort;
+      currentList.add(entry);
+    } else if (currentIsPortrait == isPort) {
+      currentList.add(entry);
+    } else {
+      sections.add(_FeedSectionData(
+        isPortrait: currentIsPortrait,
+        entries: currentList,
+        globalStartIndex: startIndex,
+      ));
+      currentIsPortrait = isPort;
+      currentList = [entry];
+      startIndex = i;
+    }
+  }
+  if (currentList.isNotEmpty && currentIsPortrait != null) {
+    sections.add(_FeedSectionData(
+      isPortrait: currentIsPortrait,
+      entries: currentList,
+      globalStartIndex: startIndex,
+    ));
+  }
+  return sections;
 }
 
 // ── Public Feed Active Plugins Sub-Header Widget ───────────────────────────

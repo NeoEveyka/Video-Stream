@@ -53,7 +53,7 @@ class _AdminStickersGifsScreenState extends State<AdminStickersGifsScreen>
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded,
               color: Colors.white, size: 20),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Navigator.maybePop(context),
         ),
         actions: [
           IconButton(

@@ -11,6 +11,7 @@ import 'package:video_player/video_player.dart';
 import 'package:chewie/chewie.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:youtube_player_flutter/youtube_player_flutter.dart';
+import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt_exp;
 import 'package:provider/provider.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -53,6 +54,7 @@ import '../../models/wowmovie_model.dart';
 import '../../services/wowmovie_service.dart';
 import '../hd_movies/widgets/hd_episode_quality_sheet.dart';
 import '../../widgets/edit_link_dialog.dart';
+import '../../widgets/fast_network_image.dart';
 import '../watch_party/watch_party_room_screen.dart';
 import 'fullscreen_video_player.dart';
 import '../profile/public_profile_screen.dart';
@@ -123,32 +125,35 @@ class VideoPlayerScreen extends StatefulWidget {
     bool? existingIsYouTube,
   }) {
     return PageRouteBuilder(
-      pageBuilder: (context, animation, secondaryAnimation) => VideoPlayerScreen(
-        link: link,
-        playlist: playlist,
-        playlistIndex: playlistIndex,
-        isTempPlayback: isTempPlayback,
-        hdMediaItem: hdMediaItem,
-        currentHdEpisode: currentHdEpisode,
-        frameXtvItem: frameXtvItem,
-        frameXtvEpisodes: frameXtvEpisodes,
-        initialSeason: initialSeason,
-        initialFrameXtvServer: initialFrameXtvServer,
-        initialQualities: initialQualities,
-        initialSubtitles: initialSubtitles,
-        existingVideoPlayerController: existingVideoPlayerController,
-        existingChewieController: existingChewieController,
-        existingYoutubeController: existingYoutubeController,
-        existingIsYouTube: existingIsYouTube,
-      ),
+      pageBuilder: (context, animation, secondaryAnimation) =>
+          VideoPlayerScreen(
+            link: link,
+            playlist: playlist,
+            playlistIndex: playlistIndex,
+            isTempPlayback: isTempPlayback,
+            hdMediaItem: hdMediaItem,
+            currentHdEpisode: currentHdEpisode,
+            frameXtvItem: frameXtvItem,
+            frameXtvEpisodes: frameXtvEpisodes,
+            initialSeason: initialSeason,
+            initialFrameXtvServer: initialFrameXtvServer,
+            initialQualities: initialQualities,
+            initialSubtitles: initialSubtitles,
+            existingVideoPlayerController: existingVideoPlayerController,
+            existingChewieController: existingChewieController,
+            existingYoutubeController: existingYoutubeController,
+            existingIsYouTube: existingIsYouTube,
+          ),
       transitionsBuilder: (context, animation, secondaryAnimation, child) {
         final slideTween = Tween<Offset>(
           begin: const Offset(0.0, 0.06),
           end: Offset.zero,
         ).chain(CurveTween(curve: Curves.easeOutCubic));
 
-        final fadeTween = Tween<double>(begin: 0.0, end: 1.0)
-            .chain(CurveTween(curve: Curves.easeInOut));
+        final fadeTween = Tween<double>(
+          begin: 0.0,
+          end: 1.0,
+        ).chain(CurveTween(curve: Curves.easeInOut));
 
         return SlideTransition(
           position: animation.drive(slideTween),
@@ -264,7 +269,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       _youtubeController?.pause();
     } catch (_) {}
     try {
-      _webViewController?.runJavaScript("document.querySelectorAll('video, audio').forEach(el => el.pause());");
+      _webViewController?.runJavaScript(
+        "document.querySelectorAll('video, audio').forEach(el => el.pause());",
+      );
     } catch (_) {}
   }
 
@@ -346,7 +353,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   // FrameXTV Multi-Server Engine
   String? _frameXtvActiveServer;
-  final ValueNotifier<String?> _frameXtvActiveServerNotifier = ValueNotifier<String?>(null);
+  final ValueNotifier<String?> _frameXtvActiveServerNotifier =
+      ValueNotifier<String?>(null);
   bool _isSwitchingServer = false;
   FrameXTVItem? _frameXtvItem;
   List<FrameXTVEpisode> _frameXtvEpisodes = [];
@@ -365,7 +373,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   // Recommendation Cache \u2014 built once per player session, never reshuffled mid-session.
   // Only refreshed when a brand-new video is opened from outside the player.
   List<LinkModel> _cachedRecommendations = [];
-  String _recommendationSessionKey = ''; // tracks which opening-video seeded the cache
+  String _recommendationSessionKey =
+      ''; // tracks which opening-video seeded the cache
   String _activeRecommendationFilter = 'All';
   List<LinkModel> _kamaBabaFetchedRecs = [];
   bool _isFetchingKamaBabaRecs = false;
@@ -383,7 +392,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (_currentHdEpisode != null && _currentHdEpisode!.qualities.isNotEmpty) {
       return _currentHdEpisode!.qualities;
     }
-    if (_currentHdMediaItem != null && _currentHdMediaItem!.qualities.isNotEmpty) {
+    if (_currentHdMediaItem != null &&
+        _currentHdMediaItem!.qualities.isNotEmpty) {
       return _currentHdMediaItem!.qualities;
     }
     return [];
@@ -400,8 +410,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final hdProvider = context.read<HdMoviesProvider>();
 
     // Detect active quality from link title or description e.g. [1080p]
-    final qualityMatch = RegExp(r'\[(480p|720p|1080p|4K\s*UHD|4K|2160p)\]', caseSensitive: false)
-        .firstMatch(_currentLink.title);
+    final qualityMatch = RegExp(
+      r'\[(480p|720p|1080p|4K\s*UHD|4K|2160p)\]',
+      caseSensitive: false,
+    ).firstMatch(_currentLink.title);
     if (qualityMatch != null) {
       final detectedQ = qualityMatch.group(1);
       if (detectedQ != null && detectedQ.isNotEmpty) {
@@ -410,15 +422,27 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     // 1. If widget didn't pass hdMediaItem, but the link is an HDHub link (id starts with 'hd_', contains 'hdhub', or hubcloud/hubdrive)
-    if (_currentHdMediaItem == null && (_currentLink.id.startsWith("hd_") || _currentLink.id.contains("hdhub") || _currentLink.originalUrl.contains("hubdrive") || _currentLink.originalUrl.contains("hubcloud") || _currentLink.originalUrl.contains("hdhub4u"))) {
+    if (_currentHdMediaItem == null &&
+        (_currentLink.id.startsWith("hd_") ||
+            _currentLink.id.contains("hdhub") ||
+            _currentLink.originalUrl.contains("hubdrive") ||
+            _currentLink.originalUrl.contains("hubcloud") ||
+            _currentLink.originalUrl.contains("hdhub4u"))) {
       if (hdProvider.catalog.isEmpty) {
         await hdProvider.loadCatalog();
       }
-      final match = hdProvider.catalog.where((m) =>
-        _currentLink.id.contains(m.id) ||
-        _currentLink.title.toLowerCase().contains(m.title.toLowerCase()) ||
-        m.title.toLowerCase().contains(_currentLink.title.toLowerCase())
-      ).firstOrNull;
+      final match = hdProvider.catalog
+          .where(
+            (m) =>
+                _currentLink.id.contains(m.id) ||
+                _currentLink.title.toLowerCase().contains(
+                  m.title.toLowerCase(),
+                ) ||
+                m.title.toLowerCase().contains(
+                  _currentLink.title.toLowerCase(),
+                ),
+          )
+          .firstOrNull;
       if (match != null) {
         _currentHdMediaItem = match;
       }
@@ -429,13 +453,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (_currentHdMediaItem == null) return;
 
     // 2. If it's a Series and episodes are empty, or Movie and qualities are empty, fetch full details
-    final isSeries = _currentHdMediaItem!.isSeries ||
+    final isSeries =
+        _currentHdMediaItem!.isSeries ||
         _currentHdMediaItem!.episodes.isNotEmpty ||
         _currentHdMediaItem!.category.toLowerCase().contains('series');
     if ((isSeries && _currentHdMediaItem!.episodes.isEmpty) ||
         (!isSeries && _currentHdMediaItem!.qualities.isEmpty)) {
       if (mounted) setState(() => _isLoadingHdDetails = true);
-      final detailed = await hdProvider.getOrFetchMediaDetails(_currentHdMediaItem!);
+      final detailed = await hdProvider.getOrFetchMediaDetails(
+        _currentHdMediaItem!,
+      );
       if (mounted) {
         setState(() {
           _currentHdMediaItem = detailed;
@@ -467,55 +494,81 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final idMatch = RegExp(r'framextv_(\d+)').firstMatch(_currentLink.id);
     if (idMatch != null) return int.tryParse(idMatch.group(1)!);
     // 2. Original URL /movie/123 or /tv/123
-    final urlMatch = RegExp(r'/(?:movie|tv)/(\d+)').firstMatch(_currentLink.originalUrl);
+    final urlMatch = RegExp(
+      r'/(?:movie|tv)/(\d+)',
+    ).firstMatch(_currentLink.originalUrl);
     if (urlMatch != null) return int.tryParse(urlMatch.group(1)!);
     // 3. Query param id=123 or tmdb=123
-    final queryMatch = RegExp(r'[?&](?:id|tmdb|tmdb_id)=(\d+)').firstMatch(_currentLink.originalUrl);
+    final queryMatch = RegExp(
+      r'[?&](?:id|tmdb|tmdb_id)=(\d+)',
+    ).firstMatch(_currentLink.originalUrl);
     if (queryMatch != null) return int.tryParse(queryMatch.group(1)!);
     // 4. Fallback to _frameXtvItem only if it matches current link
-    if (_frameXtvItem != null && _frameXtvItem!.id > 0) return _frameXtvItem!.id;
+    if (_frameXtvItem != null && _frameXtvItem!.id > 0)
+      return _frameXtvItem!.id;
     return null;
   }
 
   int? _extractFrameXTVServerId() {
-    final srvMatch = RegExp(r'framextv_\d+_(?:\d+_\d+|movie)_(\d+)').firstMatch(_currentLink.id) ??
+    final srvMatch =
+        RegExp(
+          r'framextv_\d+_(?:\d+_\d+|movie)_(\d+)',
+        ).firstMatch(_currentLink.id) ??
         RegExp(r'framextv_\d+.*_(\d+)$').firstMatch(_currentLink.id);
     if (srvMatch != null) return int.tryParse(srvMatch.group(1)!);
-    final urlMatch = RegExp(r'[?&](?:server|server_id)=(\d+)').firstMatch(_currentLink.originalUrl);
+    final urlMatch = RegExp(
+      r'[?&](?:server|server_id)=(\d+)',
+    ).firstMatch(_currentLink.originalUrl);
     if (urlMatch != null) return int.tryParse(urlMatch.group(1)!);
     return null;
   }
 
   bool get _isFrameXTVSeries {
     if (!_isFrameXTVMedia) return false;
-    if (_currentLink.id.contains('_movie_') || _currentLink.originalUrl.contains('/movie/')) return false;
+    if (_currentLink.id.contains('_movie_') ||
+        _currentLink.originalUrl.contains('/movie/'))
+      return false;
     final tmdbId = _extractFrameXTVTmdbId();
-    if (_frameXtvItem != null && _frameXtvItem!.id == tmdbId) return _frameXtvItem!.isTv;
+    if (_frameXtvItem != null && _frameXtvItem!.id == tmdbId)
+      return _frameXtvItem!.isTv;
     final cat = _currentLink.category.toLowerCase();
     if (cat.contains('movie')) return false;
-    if (cat.contains('series') || cat.contains('tv') || cat.contains('show')) return true;
+    if (cat.contains('series') || cat.contains('tv') || cat.contains('show'))
+      return true;
     if (_currentLink.originalUrl.contains('/tv/')) return true;
-    final idMatch = RegExp(r'framextv_(\d+)_(\d+)_(\d+)').firstMatch(_currentLink.id);
+    final idMatch = RegExp(
+      r'framextv_(\d+)_(\d+)_(\d+)',
+    ).firstMatch(_currentLink.id);
     if (idMatch != null) return true;
     return false;
   }
 
   int get _currentFrameXTVSeasonNumber {
-    final idMatch = RegExp(r'framextv_(\d+)_(\d+)(?:_(\d+))?').firstMatch(_currentLink.id);
-    if (idMatch != null && idMatch.group(2) != null) return int.tryParse(idMatch.group(2)!) ?? 1;
+    final idMatch = RegExp(
+      r'framextv_(\d+)_(\d+)(?:_(\d+))?',
+    ).firstMatch(_currentLink.id);
+    if (idMatch != null && idMatch.group(2) != null)
+      return int.tryParse(idMatch.group(2)!) ?? 1;
     final sMatch = RegExp(r'[Ss](\d+)').firstMatch(_currentLink.title);
     if (sMatch != null) return int.tryParse(sMatch.group(1)!) ?? 1;
-    final urlMatch = RegExp(r'/embed/tv/\d+/(\d+)').firstMatch(_currentLink.originalUrl);
+    final urlMatch = RegExp(
+      r'/embed/tv/\d+/(\d+)',
+    ).firstMatch(_currentLink.originalUrl);
     if (urlMatch != null) return int.tryParse(urlMatch.group(1)!) ?? 1;
     return _frameXtvSelectedSeason;
   }
 
   int get _currentFrameXTVEpisodeNumber {
-    final idMatch = RegExp(r'framextv_(\d+)_(\d+)_(\d+)').firstMatch(_currentLink.id);
-    if (idMatch != null && idMatch.group(3) != null) return int.tryParse(idMatch.group(3)!) ?? 1;
+    final idMatch = RegExp(
+      r'framextv_(\d+)_(\d+)_(\d+)',
+    ).firstMatch(_currentLink.id);
+    if (idMatch != null && idMatch.group(3) != null)
+      return int.tryParse(idMatch.group(3)!) ?? 1;
     final epMatch = RegExp(r'[Ee](\d+)').firstMatch(_currentLink.title);
     if (epMatch != null) return int.tryParse(epMatch.group(1)!) ?? 1;
-    final urlMatch = RegExp(r'/embed/tv/\d+/\d+/(\d+)').firstMatch(_currentLink.originalUrl);
+    final urlMatch = RegExp(
+      r'/embed/tv/\d+/\d+/(\d+)',
+    ).firstMatch(_currentLink.originalUrl);
     if (urlMatch != null) return int.tryParse(urlMatch.group(1)!) ?? 1;
     return 1;
   }
@@ -523,9 +576,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   Future<void> _initFrameXTVContext() async {
     if (!_isFrameXTVMedia) return;
 
-    final idMatch = RegExp(r'framextv_(\d+)(?:_(\d+)_(\d+))?').firstMatch(_currentLink.id);
+    final idMatch = RegExp(
+      r'framextv_(\d+)(?:_(\d+)_(\d+))?',
+    ).firstMatch(_currentLink.id);
     if (idMatch != null && idMatch.group(2) != null) {
-      _frameXtvSelectedSeason = int.tryParse(idMatch.group(2)!) ?? _frameXtvSelectedSeason;
+      _frameXtvSelectedSeason =
+          int.tryParse(idMatch.group(2)!) ?? _frameXtvSelectedSeason;
     }
 
     final tmdbId = _extractFrameXTVTmdbId();
@@ -549,9 +605,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         if (mounted && details != null) {
           setState(() {
             _frameXtvItem = details;
-            if ((_currentLink.duration == null || _currentLink.duration!.isEmpty) &&
+            if ((_currentLink.duration == null ||
+                    _currentLink.duration!.isEmpty) &&
                 details.formattedRuntime.isNotEmpty) {
-              _currentLink = _currentLink.copyWith(duration: details.formattedRuntime);
+              _currentLink = _currentLink.copyWith(
+                duration: details.formattedRuntime,
+              );
             }
           });
           if (details.isTv && _frameXtvEpisodes.isEmpty) {
@@ -591,7 +650,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   void _switchFrameXTVSeason(int season) {
-    if (_frameXtvSelectedSeason == season && _frameXtvEpisodes.isNotEmpty) return;
+    if (_frameXtvSelectedSeason == season && _frameXtvEpisodes.isNotEmpty)
+      return;
     _fetchFrameXTVEpisodes(season);
   }
 
@@ -605,8 +665,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     final s = episode.seasonNumber;
     final ep = episode.episodeNumber;
-    final baseTitle = _frameXtvItem?.title ?? _currentLink.title.split(' S0').first.split(' S1').first.split(' S2').first;
-    final epSuffix = " S${s.toString().padLeft(2, '0')}E${ep.toString().padLeft(2, '0')}${episode.name.isNotEmpty ? ' - ${episode.name}' : ''}";
+    final baseTitle =
+        _frameXtvItem?.title ??
+        _currentLink.title
+            .split(' S0')
+            .first
+            .split(' S1')
+            .first
+            .split(' S2')
+            .first;
+    final epSuffix =
+        " S${s.toString().padLeft(2, '0')}E${ep.toString().padLeft(2, '0')}${episode.name.isNotEmpty ? ' - ${episode.name}' : ''}";
 
     _showInPlayerToast("Connecting to Season $s Episode $ep...");
 
@@ -634,7 +703,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (res.isDirectMedia && res.url.isNotEmpty) {
         String streamToPlay = res.url;
         if (res.audioTracks != null && res.audioTracks!.isNotEmpty) {
-          final hindiTrack = res.audioTracks!.where((t) => t.isHindi).firstOrNull;
+          final hindiTrack = res.audioTracks!
+              .where((t) => t.isHindi)
+              .firstOrNull;
           if (hindiTrack != null && hindiTrack.url.isNotEmpty) {
             streamToPlay = hindiTrack.url;
           }
@@ -642,7 +713,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
         final auth = context.read<AuthProvider>();
         final uid = auth.isAuthenticated ? auth.userModel.uid : 'guest';
-        final uName = auth.isAuthenticated ? auth.userModel.displayName : 'Guest User';
+        final uName = auth.isAuthenticated
+            ? auth.userModel.displayName
+            : 'Guest User';
         final uAvatar = auth.isAuthenticated ? auth.userModel.photoUrl : '';
 
         final epDuration = episode.formattedRuntime.isNotEmpty
@@ -655,11 +728,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           userName: uName,
           userAvatar: uAvatar,
           title: "$baseTitle$epSuffix",
-          description: episode.overview.isNotEmpty ? episode.overview : (_frameXtvItem?.overview ?? ''),
+          description: episode.overview.isNotEmpty
+              ? episode.overview
+              : (_frameXtvItem?.overview ?? ''),
           duration: epDuration,
           originalUrl: streamToPlay,
           extractedMp4Url: streamToPlay,
-          thumbnailUrl: episode.stillUrl.isNotEmpty ? episode.stillUrl : (_frameXtvItem?.posterUrl ?? _currentLink.thumbnailUrl),
+          thumbnailUrl: episode.stillUrl.isNotEmpty
+              ? episode.stillUrl
+              : (_frameXtvItem?.posterUrl ?? _currentLink.thumbnailUrl),
           category: 'Series',
           createdAt: DateTime.now(),
         );
@@ -700,18 +777,22 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           if (res.audioTracks != null && res.audioTracks!.isNotEmpty) {
             _parsedAudioTracks.clear();
             for (final at in res.audioTracks!) {
-              _parsedAudioTracks.add(HlsAudioTrack(
-                rawName: at.trackId ?? at.label,
-                displayName: at.label,
-                language: at.language,
-                uri: at.url,
-                isDefault: at.isDefault,
-              ));
+              _parsedAudioTracks.add(
+                HlsAudioTrack(
+                  rawName: at.trackId ?? at.label,
+                  displayName: at.label,
+                  language: at.language,
+                  uri: at.url,
+                  isDefault: at.isDefault,
+                ),
+              );
             }
             _parsedAudioTracks.sort((a, b) {
-              final aHindi = a.language.toLowerCase().contains('hin') ||
+              final aHindi =
+                  a.language.toLowerCase().contains('hin') ||
                   a.displayName.toLowerCase().contains('hindi');
-              final bHindi = b.language.toLowerCase().contains('hin') ||
+              final bHindi =
+                  b.language.toLowerCase().contains('hin') ||
                   b.displayName.toLowerCase().contains('hindi');
               if (aHindi && !bHindi) return -1;
               if (!aHindi && bHindi) return 1;
@@ -744,7 +825,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         _initWebPlayer(res.url);
       } else {
         setState(() => _isInitializing = false);
-        _showInPlayerToast("Stream protected by provider. Please choose another server.");
+        _showInPlayerToast(
+          "Stream protected by provider. Please choose another server.",
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -762,7 +845,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     setState(() => _isFetchingFrameXTVRecs = true);
 
     try {
-      final isTv = _currentLink.category.toLowerCase().contains('series') || (_frameXtvItem?.isTv ?? false);
+      final isTv =
+          _currentLink.category.toLowerCase().contains('series') ||
+          (_frameXtvItem?.isTv ?? false);
       final recs = await FrameXTVService.instance.fetchRecommendations(
         id: tmdbId,
         mediaType: isTv ? 'tv' : 'movie',
@@ -818,9 +903,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           _videoPlayerController!.play();
         }
       }
-    } else if (key == LogicalKeyboardKey.arrowRight || key == LogicalKeyboardKey.keyL) {
+    } else if (key == LogicalKeyboardKey.arrowRight ||
+        key == LogicalKeyboardKey.keyL) {
       _seekRelative(10);
-    } else if (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.keyJ) {
+    } else if (key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.keyJ) {
       _seekRelative(-10);
     } else if (key == LogicalKeyboardKey.keyM) {
       _toggleMute();
@@ -834,9 +921,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       final pos = _youtubeController!.value.position;
       _youtubeController!.seekTo(pos + Duration(seconds: seconds));
     } else if (_videoPlayerController != null) {
-      final livePos = AppMediaKitVideoPlayer.getLivePosition(_videoPlayerController!);
-      final pos = (livePos != null && livePos > Duration.zero) ? livePos : _videoPlayerController!.value.position;
-      final dur = _effectiveTotalDuration ?? _videoPlayerController!.value.duration;
+      final livePos = AppMediaKitVideoPlayer.getLivePosition(
+        _videoPlayerController!,
+      );
+      final pos = (livePos != null && livePos > Duration.zero)
+          ? livePos
+          : _videoPlayerController!.value.position;
+      final dur =
+          _effectiveTotalDuration ?? _videoPlayerController!.value.duration;
       final target = pos + Duration(seconds: seconds);
       final clamped = target < Duration.zero
           ? Duration.zero
@@ -879,7 +971,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (_shouldRestoreFullScreen && mounted && _chewieController != null) {
       _shouldRestoreFullScreen = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _chewieController != null && !_chewieController!.isFullScreen) {
+        if (mounted &&
+            _chewieController != null &&
+            !_chewieController!.isFullScreen) {
           try {
             _chewieController!.enterFullScreen();
           } catch (_) {}
@@ -933,8 +1027,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   Timer? _swipeHUDTimer;
 
   // Vertical Drag Brightness & Volume HUD
-  static const MethodChannel _nativeChannel =
-      MethodChannel('video.play.in.link_saver/media_scanner');
+  static const MethodChannel _nativeChannel = MethodChannel(
+    'video.play.in.link_saver/media_scanner',
+  );
   double _brightness = 0.5;
   double _volume = 0.5;
   bool _isDraggingLeft = true;
@@ -1013,7 +1108,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       WatchHistoryService.savePosition(
         _currentLink.id,
         0,
-        totalDurationMs: _videoPlayerController?.value.duration.inMilliseconds ?? 0,
+        totalDurationMs:
+            _videoPlayerController?.value.duration.inMilliseconds ?? 0,
         link: _currentLink,
       );
       _showInPlayerToast("â® Playing from start");
@@ -1032,7 +1128,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   void _saveCurrentWatchPosition() {
     try {
-      if (_isYouTube && _youtubeController != null && _youtubeController!.value.isReady) {
+      if (_isYouTube &&
+          _youtubeController != null &&
+          _youtubeController!.value.isReady) {
         final posMs = _youtubeController!.value.position.inMilliseconds;
         final durMs = _youtubeController!.metadata.duration.inMilliseconds;
         if (durMs > 0) {
@@ -1045,10 +1143,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             isTemp: widget.isTempPlayback,
           );
           if (widget.isTempPlayback) {
-            RecentStreamService.updatePlaybackPosition(_currentLink.originalUrl, targetPos, durMs);
+            RecentStreamService.updatePlaybackPosition(
+              _currentLink.originalUrl,
+              targetPos,
+              durMs,
+            );
           }
         }
-      } else if (_videoPlayerController != null && _videoPlayerController!.value.isInitialized) {
+      } else if (_videoPlayerController != null &&
+          _videoPlayerController!.value.isInitialized) {
         final val = _videoPlayerController!.value;
         final posMs = val.position.inMilliseconds;
         final durMs = val.duration.inMilliseconds;
@@ -1062,7 +1165,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             isTemp: widget.isTempPlayback,
           );
           if (widget.isTempPlayback) {
-            RecentStreamService.updatePlaybackPosition(_currentLink.originalUrl, targetPos, durMs);
+            RecentStreamService.updatePlaybackPosition(
+              _currentLink.originalUrl,
+              targetPos,
+              durMs,
+            );
           }
         }
       }
@@ -1072,7 +1179,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   void _onLongPressStart(LongPressStartDetails details) {
-    if (_videoPlayerController == null || !_videoPlayerController!.value.isInitialized) return;
+    if (_videoPlayerController == null ||
+        !_videoPlayerController!.value.isInitialized)
+      return;
     HapticFeedback.mediumImpact();
     setState(() {
       _isLongPressBoosting = true;
@@ -1098,13 +1207,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         final ctrlDur = _videoPlayerController!.value.duration;
         if (ctrlDur > Duration.zero) return ctrlDur;
       }
-      final liveDur = AppMediaKitVideoPlayer.getLiveDuration(_videoPlayerController);
+      final liveDur = AppMediaKitVideoPlayer.getLiveDuration(
+        _videoPlayerController,
+      );
       if (liveDur != null && liveDur > Duration.zero) return liveDur;
     }
-    if (_currentLink.parsedDuration != null && _currentLink.parsedDuration! > Duration.zero) {
+    if (_currentLink.parsedDuration != null &&
+        _currentLink.parsedDuration! > Duration.zero) {
       return _currentLink.parsedDuration;
     }
-    if (_frameXtvItem?.formattedRuntime != null && _frameXtvItem!.formattedRuntime.isNotEmpty) {
+    if (_frameXtvItem?.formattedRuntime != null &&
+        _frameXtvItem!.formattedRuntime.isNotEmpty) {
       final parsed = LinkModel.parseDuration(_frameXtvItem!.formattedRuntime);
       if (parsed != null && parsed > Duration.zero) return parsed;
     }
@@ -1122,18 +1235,31 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
       return "${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}";
     }
-    if (_currentLink.duration != null && _currentLink.duration!.trim().isNotEmpty) {
+    if (_currentLink.duration != null &&
+        _currentLink.duration!.trim().isNotEmpty) {
       final d = _currentLink.displayDuration;
       if (d.isNotEmpty && d != "--:--" && d != "00:00" && d != "0:00") return d;
     }
     return "--:--";
   }
 
-  String _getDisplayViewsString() {
+  String _getDisplayViewsString({bool includeSuffix = false}) {
     if (_currentLink.views > 0) {
-      return NumberFormat.compact().format(_currentLink.views);
+      final formatted = NumberFormat.compact().format(_currentLink.views);
+      return includeSuffix ? "$formatted views" : formatted;
     }
-    return "0";
+    return "-----";
+  }
+
+  String _getDisplayUploadDate() {
+    final uploadDate = _currentLink.videoUploadDate?.trim();
+    if (uploadDate != null &&
+        uploadDate.isNotEmpty &&
+        uploadDate != '-----' &&
+        uploadDate.toLowerCase() != 'null') {
+      return uploadDate;
+    }
+    return "-----";
   }
 
   bool _isPortraitVideo(VideoPlayerController? controller, [LinkModel? link]) {
@@ -1174,7 +1300,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     return current.isPortrait;
   }
 
-  Widget _buildFullScreenRoute(BuildContext context, VideoPlayerController controller) {
+  Widget _buildFullScreenRoute(
+    BuildContext context,
+    VideoPlayerController controller,
+  ) {
     final isPortrait = _isPortraitVideo(controller, _currentLink);
 
     final nextIndex = _playlistIndex + 1;
@@ -1184,7 +1313,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     return PopScope(
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) {
-          _currentPlaybackSpeed = PlaybackSettingsService.preferredPlaybackSpeed;
+          _currentPlaybackSpeed =
+              PlaybackSettingsService.preferredPlaybackSpeed;
           if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
             SystemChrome.setPreferredOrientations([
               DeviceOrientation.portraitUp,
@@ -1242,7 +1372,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   void _safeSeekTo(Duration target, [Duration? knownDuration]) {
     final controller = _videoPlayerController;
     if (controller == null) return;
-    final dur = knownDuration ?? _effectiveTotalDuration ?? controller.value.duration;
+    final dur =
+        knownDuration ?? _effectiveTotalDuration ?? controller.value.duration;
     if (dur > Duration.zero && controller.value.duration <= Duration.zero) {
       try {
         controller.value = controller.value.copyWith(duration: dur);
@@ -1262,7 +1393,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     _doubleTapTimer?.cancel();
 
     final livePos = AppMediaKitVideoPlayer.getLivePosition(controller);
-    final pos = (livePos != null && livePos > Duration.zero) ? livePos : controller.value.position;
+    final pos = (livePos != null && livePos > Duration.zero)
+        ? livePos
+        : controller.value.position;
     final duration = _effectiveTotalDuration ?? controller.value.duration;
 
     if (dx < (screenWidth * 0.42)) {
@@ -1275,7 +1408,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       });
     } else if (dx > (screenWidth * 0.58)) {
       final target = pos + const Duration(seconds: 10);
-      final clamped = (duration > Duration.zero && target > duration) ? duration : target;
+      final clamped = (duration > Duration.zero && target > duration)
+          ? duration
+          : target;
       _safeSeekTo(clamped, duration);
 
       setState(() {
@@ -1307,7 +1442,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         _brightness = (_brightness + delta).clamp(0.01, 1.0);
         _showBrightnessHUD = true;
         _showVolumeHUD = false;
-        _nativeChannel.invokeMethod('setBrightness', {'brightness': _brightness});
+        _nativeChannel.invokeMethod('setBrightness', {
+          'brightness': _brightness,
+        });
       } else {
         _volume = (_volume + delta).clamp(0.0, 1.0);
         _showVolumeHUD = true;
@@ -1348,19 +1485,23 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   /// Automatically monitors and syncs the exact, true video duration from active player to LinkProvider & Firestore
   void _checkAndSyncRealDuration(Duration d) {
     if (d <= Duration.zero || _isDisposed || !mounted) return;
-    if (_lastSyncedDurationForLinkId == _currentLink.id && _lastSyncedRawDuration == d) {
+    if (_lastSyncedDurationForLinkId == _currentLink.id &&
+        _lastSyncedRawDuration == d) {
       return;
     }
     final formatted = _formatDuration(d);
-    if (formatted.isEmpty || formatted == "00:00" || formatted == "0:00") return;
+    if (formatted.isEmpty || formatted == "00:00" || formatted == "0:00")
+      return;
 
     // Check if already synchronized for this link in this session
-    if (_lastSyncedDurationForLinkId == _currentLink.id && _currentLink.duration == formatted) {
+    if (_lastSyncedDurationForLinkId == _currentLink.id &&
+        _currentLink.duration == formatted) {
       _lastSyncedRawDuration = d;
       return;
     }
 
-    if (_currentLink.duration != null && _currentLink.duration!.trim() == formatted) {
+    if (_currentLink.duration != null &&
+        _currentLink.duration!.trim() == formatted) {
       _lastSyncedDurationForLinkId = _currentLink.id;
       _lastSyncedRawDuration = d;
       return;
@@ -1377,7 +1518,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     try {
       if (mounted && _currentLink.id.isNotEmpty) {
-        context.read<LinkProvider>().updateVideoDuration(_currentLink.id, formatted);
+        context.read<LinkProvider>().updateVideoDuration(
+          _currentLink.id,
+          formatted,
+        );
       }
     } catch (e) {
       debugPrint("Failed to sync video duration: $e");
@@ -1403,7 +1547,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (secondsDelta == 0) return;
 
     final livePos = AppMediaKitVideoPlayer.getLivePosition(controller);
-    final curPos = (livePos != null && livePos > Duration.zero) ? livePos : controller.value.position;
+    final curPos = (livePos != null && livePos > Duration.zero)
+        ? livePos
+        : controller.value.position;
     final newPos = curPos + Duration(seconds: secondsDelta);
     final clampedPos = newPos < Duration.zero
         ? Duration.zero
@@ -1412,9 +1558,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     _swipeHUDTimer?.cancel();
     setState(() {
       _showSwipeHUD = true;
-      _swipeHUDIcon = secondsDelta > 0 ? Icons.fast_forward_rounded : Icons.fast_rewind_rounded;
+      _swipeHUDIcon = secondsDelta > 0
+          ? Icons.fast_forward_rounded
+          : Icons.fast_rewind_rounded;
       _swipeHUDText = "${secondsDelta > 0 ? '+' : ''}${secondsDelta}s";
-      _swipeHUDSubtext = "${_formatDuration(clampedPos)} / ${_formatDuration(duration)}";
+      _swipeHUDSubtext =
+          "${_formatDuration(clampedPos)} / ${_formatDuration(duration)}";
     });
   }
 
@@ -1441,7 +1590,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final secondsDelta = (_dragAccumulator / 70.0 * 10).round();
     if (secondsDelta != 0) {
       final livePos = AppMediaKitVideoPlayer.getLivePosition(controller);
-      final curPos = (livePos != null && livePos > Duration.zero) ? livePos : controller.value.position;
+      final curPos = (livePos != null && livePos > Duration.zero)
+          ? livePos
+          : controller.value.position;
       final newPos = curPos + Duration(seconds: secondsDelta);
       final clampedPos = newPos < Duration.zero
           ? Duration.zero
@@ -1552,7 +1703,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     );
 
     // If opening full-screen player and NOT transferring controllers from mini-player, dismiss mini-player
-    if (widget.existingVideoPlayerController == null && widget.existingYoutubeController == null) {
+    if (widget.existingVideoPlayerController == null &&
+        widget.existingYoutubeController == null) {
       try {
         final miniPlayer = context.read<InAppMiniPlayerProvider>();
         if (miniPlayer.isVisible) {
@@ -1565,14 +1717,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     _currentHdEpisode = widget.currentHdEpisode;
     _playlist = widget.playlist ?? [widget.link];
     _playlistIndex = widget.playlistIndex;
-    if (widget.initialQualities != null && widget.initialQualities!.isNotEmpty) {
+    if (widget.initialQualities != null &&
+        widget.initialQualities!.isNotEmpty) {
       _parsedQualities.addAll(widget.initialQualities!);
     }
-    if (widget.initialSubtitles != null && widget.initialSubtitles!.isNotEmpty) {
+    if (widget.initialSubtitles != null &&
+        widget.initialSubtitles!.isNotEmpty) {
       _parsedSubtitles.addAll(widget.initialSubtitles!);
     }
     _frameXtvItem = widget.frameXtvItem;
-    _frameXtvEpisodes = widget.frameXtvEpisodes != null ? List.from(widget.frameXtvEpisodes!) : [];
+    _frameXtvEpisodes = widget.frameXtvEpisodes != null
+        ? List.from(widget.frameXtvEpisodes!)
+        : [];
     _frameXtvSelectedSeason = widget.initialSeason ?? 1;
     if (widget.initialFrameXtvServer != null) {
       final matchedSrv = FrameXTVStreamExtractor.servers.firstWhere(
@@ -1588,7 +1744,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (mounted) _desktopKeyboardFocusNode.requestFocus();
     });
 
-    if (widget.existingVideoPlayerController != null || widget.existingYoutubeController != null) {
+    if (widget.existingVideoPlayerController != null ||
+        widget.existingYoutubeController != null) {
       _videoPlayerController = widget.existingVideoPlayerController;
       _chewieController = widget.existingChewieController;
       _youtubeController = widget.existingYoutubeController;
@@ -1601,7 +1758,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
       if (_videoPlayerController != null) {
         _videoPlayerController!.addListener(_onVideoUpdate);
-        if (_chewieController == null && _videoPlayerController!.value.isInitialized) {
+        if (_chewieController == null &&
+            _videoPlayerController!.value.isInitialized) {
           _chewieController = _createChewieController(
             _videoPlayerController!,
             autoPlay: _videoPlayerController!.value.isPlaying,
@@ -1614,7 +1772,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        context.read<LinkProvider>().recordVideoPlay(_currentLink.id, link: _currentLink);
+        context.read<LinkProvider>().recordVideoPlay(
+          _currentLink.id,
+          link: _currentLink,
+        );
       }
     });
   }
@@ -1624,14 +1785,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     super.didChangeAppLifecycleState(state);
     final bool isBackgroundPlay = PlaybackSettingsService.backgroundPlay;
 
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
       final bool wasPlaying = (_isYouTube && _youtubeController != null)
           ? _youtubeController!.value.isPlaying
-          : (_videoPlayerController != null && _videoPlayerController!.value.isPlaying);
+          : (_videoPlayerController != null &&
+                _videoPlayerController!.value.isPlaying);
 
       if (isBackgroundPlay && wasPlaying) {
         // Keep video/audio stream playing smoothly in background ONLY if it was actively playing
-        if (_videoPlayerController != null && _videoPlayerController!.value.isInitialized) {
+        if (_videoPlayerController != null &&
+            _videoPlayerController!.value.isInitialized) {
           _videoPlayerController!.play();
         }
         if (_youtubeController != null) {
@@ -1649,7 +1813,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     } else if (state == AppLifecycleState.resumed) {
       final isPlaying = (_isYouTube && _youtubeController != null)
           ? _youtubeController!.value.isPlaying
-          : (_videoPlayerController != null && _videoPlayerController!.value.isPlaying);
+          : (_videoPlayerController != null &&
+                _videoPlayerController!.value.isPlaying);
       PipService.setPipEnabled(
         enabled: PlaybackSettingsService.showMiniPlayer && isPlaying,
         isPlaying: isPlaying,
@@ -1671,7 +1836,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         lower.contains('youtube.com/embed/');
   }
 
-  static bool isDirectMediaUrl(String url) => VideoPlayerScreen.isDirectMediaUrl(url);
+  static bool isDirectMediaUrl(String url) =>
+      VideoPlayerScreen.isDirectMediaUrl(url);
 
   bool _isDisposed = false;
 
@@ -1732,13 +1898,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     super.dispose();
   }
 
-
   void _disposeControllers() {
     _cancelCountdown();
     _pausePlayerImmediately();
     _mpvTracksSubscription?.cancel();
     _mpvTracksSubscription = null;
-    if (!_isFullScreenActive && _chewieController != null && _chewieController!.isFullScreen) {
+    if (!_isFullScreenActive &&
+        _chewieController != null &&
+        _chewieController!.isFullScreen) {
       try {
         _chewieController!.exitFullScreen();
       } catch (_) {}
@@ -1760,7 +1927,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     _lastActiveCue = null;
   }
 
-  Future<void> _checkWebForDirectVideoUrl(WebViewController webController) async {
+  Future<void> _checkWebForDirectVideoUrl(
+    WebViewController webController,
+  ) async {
     for (int i = 0; i < 25; i++) {
       if (_isDisposed || !mounted || !_isWebPlayer) return;
       await Future.delayed(Duration(milliseconds: 500 * (i + 1)));
@@ -1854,9 +2023,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           })();
         ''');
 
-        String directUrl = result.toString().replaceAll('"', '').replaceAll(r'\"', '').trim();
+        String directUrl = result
+            .toString()
+            .replaceAll('"', '')
+            .replaceAll(r'\"', '')
+            .trim();
         if (directUrl.isNotEmpty && directUrl.startsWith('http')) {
-          debugPrint("ðŸš€ DIRECT STREAM EXTRACTED VIA BACKGROUND SNIFFER: $directUrl");
+          debugPrint(
+            "ðŸš€ DIRECT STREAM EXTRACTED VIA BACKGROUND SNIFFER: $directUrl",
+          );
           final success = await _tryPlay(directUrl);
           if (success && mounted) {
             setState(() {
@@ -1874,7 +2049,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     // Sniffer checks completed \u2014 keep interactive Web Player active so user can enjoy the video stream!
     if (mounted && _isWebPlayer) {
-      debugPrint("Web direct stream sniffer cycle completed. Continuing in interactive Web Player.");
+      debugPrint(
+        "Web direct stream sniffer cycle completed. Continuing in interactive Web Player.",
+      );
     }
   }
 
@@ -1887,16 +2064,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       // Windows Desktop: WebView is not supported natively in Flutter.
       // Extract direct playable stream through Go backend / yt-dlp
       BackendExtractorService.extract(url).then((res) {
-        if (res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty && mounted) {
+        if (res.extractedMp4Url != null &&
+            res.extractedMp4Url!.isNotEmpty &&
+            mounted) {
           _tryPlay(res.extractedMp4Url!);
         } else {
           UrlExtractorService.extractMediaUrl(url).then((res2) {
-            if (res2.extractedMp4Url != null && res2.extractedMp4Url!.isNotEmpty && mounted) {
+            if (res2.extractedMp4Url != null &&
+                res2.extractedMp4Url!.isNotEmpty &&
+                mounted) {
               _tryPlay(res2.extractedMp4Url!);
             } else if (mounted) {
               setState(() {
                 _isInitializing = false;
-                _errorMessage = "Web embeds require external browser playback on Windows.\nTap 'Open in Browser' below.";
+                _errorMessage =
+                    "Web embeds require external browser playback on Windows.\nTap 'Open in Browser' below.";
               });
             }
           });
@@ -1907,13 +2089,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     // Instagram: convert to embed URL
     if (lower.contains('instagram.com') || lower.contains('instagr.am')) {
-      final RegExp regExp = RegExp(r'instagram\.com/(?:p|reel|tv)/([^/?#&]+)', caseSensitive: false);
+      final RegExp regExp = RegExp(
+        r'instagram\.com/(?:p|reel|tv)/([^/?#&]+)',
+        caseSensitive: false,
+      );
       final match = regExp.firstMatch(url);
       if (match != null) {
         final shortcode = match.group(1)!;
         targetUrl = "https://www.instagram.com/p/$shortcode/embed/captioned/";
       } else if (!targetUrl.contains('/embed')) {
-        targetUrl = targetUrl.endsWith('/') ? '${targetUrl}embed/captioned/' : '$targetUrl/embed/captioned/';
+        targetUrl = targetUrl.endsWith('/')
+            ? '${targetUrl}embed/captioned/'
+            : '$targetUrl/embed/captioned/';
       }
     }
 
@@ -1925,7 +2112,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       referer = 'https://vidsrc.pm/';
     } else if (lower.contains('nextgencloudfabric')) {
       referer = 'https://vidsrc.pm/';
-    } else if (lower.contains('hdmovieschannel') || lower.contains('allmovieland')) {
+    } else if (lower.contains('hdmovieschannel') ||
+        lower.contains('allmovieland')) {
       referer = 'https://hdmovieschannel.com/';
     } else if (lower.contains('kiwi') || lower.contains('hotpic')) {
       referer = 'https://hotpic2.cc/';
@@ -1935,7 +2123,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       referer = 'https://luluvido.com/';
     } else if (lower.contains('phncdn.com') || lower.contains('pornhub')) {
       referer = 'https://www.pornhub.com/';
-    } else if (lower.contains('xhcdn.com') || lower.contains('xhpingcdn') || lower.contains('xhamster') || lower.contains('xhwide')) {
+    } else if (lower.contains('xhcdn.com') ||
+        lower.contains('xhpingcdn') ||
+        lower.contains('xhamster') ||
+        lower.contains('xhwide')) {
       referer = 'https://xhwide.com/';
     } else if (lower.contains('pimpbunny')) {
       referer = 'https://pimpbunny.com/';
@@ -1950,23 +2141,39 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (lower.contains('pwthor.live')) {
       referer = 'https://pwthor.live/study/batches';
       requestHeaders['Referer'] = referer;
-      final activeToken = StudyKeyService.instance.keyInfoNotifier.value?.token ??
+      final activeToken =
+          StudyKeyService.instance.keyInfoNotifier.value?.token ??
           StudyKeyService.defaultFallbackToken;
-      requestHeaders['Cookie'] = 'auth_token=$activeToken; key=$activeToken; token=$activeToken';
+      requestHeaders['Cookie'] =
+          'auth_token=$activeToken; key=$activeToken; token=$activeToken';
       try {
         final cookieManager = WebViewCookieManager();
         cookieManager.setCookie(
-          WebViewCookie(name: 'auth_token', value: activeToken, domain: 'pwthor.live', path: '/'),
+          WebViewCookie(
+            name: 'auth_token',
+            value: activeToken,
+            domain: 'pwthor.live',
+            path: '/',
+          ),
         );
         cookieManager.setCookie(
-          WebViewCookie(name: 'key', value: activeToken, domain: 'pwthor.live', path: '/'),
+          WebViewCookie(
+            name: 'key',
+            value: activeToken,
+            domain: 'pwthor.live',
+            path: '/',
+          ),
         );
         cookieManager.setCookie(
-          WebViewCookie(name: 'token', value: activeToken, domain: 'pwthor.live', path: '/'),
+          WebViewCookie(
+            name: 'token',
+            value: activeToken,
+            domain: 'pwthor.live',
+            path: '/',
+          ),
         );
       } catch (_) {}
     }
-
 
     final controller = WebViewController();
     controller
@@ -1981,10 +2188,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           onWebResourceError: (WebResourceError error) {},
         ),
       )
-      ..loadRequest(
-        Uri.parse(targetUrl),
-        headers: requestHeaders,
-      );
+      ..loadRequest(Uri.parse(targetUrl), headers: requestHeaders);
 
     if (mounted) {
       setState(() {
@@ -2015,7 +2219,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   bool _showPlayerToast = false;
   Timer? _playerToastTimer;
 
-  void _showInPlayerToast(String message, {Duration duration = const Duration(seconds: 3)}) {
+  void _showInPlayerToast(
+    String message, {
+    Duration duration = const Duration(seconds: 3),
+  }) {
     _playerToastTimer?.cancel();
     if (!mounted) return;
     setState(() {
@@ -2050,13 +2257,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     final pipEnabled = PlaybackSettingsService.showMiniPlayer && isPlaying;
-    if (_lastPipEnabledState != pipEnabled || _lastPipIsPlayingState != isPlaying) {
+    if (_lastPipEnabledState != pipEnabled ||
+        _lastPipIsPlayingState != isPlaying) {
       _lastPipEnabledState = pipEnabled;
       _lastPipIsPlayingState = isPlaying;
-      PipService.setPipEnabled(
-        enabled: pipEnabled,
-        isPlaying: isPlaying,
-      );
+      PipService.setPipEnabled(enabled: pipEnabled, isPlaying: isPlaying);
     }
 
     if (value.isInitialized && value.position > Duration.zero) {
@@ -2081,40 +2286,72 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (value.isInitialized && effectiveDur > Duration.zero) {
       if (value.duration <= Duration.zero && _videoPlayerController != null) {
         try {
-          _videoPlayerController!.value = value.copyWith(duration: effectiveDur);
+          _videoPlayerController!.value = value.copyWith(
+            duration: effectiveDur,
+          );
         } catch (_) {}
       }
       _checkAndSyncRealDuration(effectiveDur);
 
-      final livePos = AppMediaKitVideoPlayer.getLivePosition(_videoPlayerController);
-      final currentPos = (livePos != null && livePos > Duration.zero) ? livePos : value.position;
+      final livePos = AppMediaKitVideoPlayer.getLivePosition(
+        _videoPlayerController,
+      );
+      final currentPos = (livePos != null && livePos > Duration.zero)
+          ? livePos
+          : value.position;
       final posMs = currentPos.inMilliseconds;
       final durMs = effectiveDur.inMilliseconds;
       if (posMs >= durMs - 3000) {
-        WatchHistoryService.savePosition(_currentLink.id, 0, totalDurationMs: durMs, link: _currentLink, isTemp: widget.isTempPlayback);
+        WatchHistoryService.savePosition(
+          _currentLink.id,
+          0,
+          totalDurationMs: durMs,
+          link: _currentLink,
+          isTemp: widget.isTempPlayback,
+        );
         if (widget.isTempPlayback) {
-          RecentStreamService.updatePlaybackPosition(_currentLink.originalUrl, 0, durMs);
+          RecentStreamService.updatePlaybackPosition(
+            _currentLink.originalUrl,
+            0,
+            durMs,
+          );
         }
-      } else if (_lastSavedPosTime == null || DateTime.now().difference(_lastSavedPosTime!).inSeconds >= 8) {
+      } else if (_lastSavedPosTime == null ||
+          DateTime.now().difference(_lastSavedPosTime!).inSeconds >= 8) {
         _lastSavedPosTime = DateTime.now();
-        WatchHistoryService.savePosition(_currentLink.id, posMs, totalDurationMs: durMs, link: _currentLink, isTemp: widget.isTempPlayback);
+        WatchHistoryService.savePosition(
+          _currentLink.id,
+          posMs,
+          totalDurationMs: durMs,
+          link: _currentLink,
+          isTemp: widget.isTempPlayback,
+        );
         if (widget.isTempPlayback) {
-          RecentStreamService.updatePlaybackPosition(_currentLink.originalUrl, posMs, durMs);
+          RecentStreamService.updatePlaybackPosition(
+            _currentLink.originalUrl,
+            posMs,
+            durMs,
+          );
         }
       }
     }
 
     if (value.hasError && !_isReExtracting) {
-      debugPrint("ExoPlayer playback error detected: ${value.errorDescription}");
+      debugPrint(
+        "ExoPlayer playback error detected: ${value.errorDescription}",
+      );
       _reExtractAndPlay();
       return;
     }
 
     // Video finished playing -> Trigger AutoPlay Next if enabled
-    final bool isNearEnd = value.isInitialized &&
+    final bool isNearEnd =
+        value.isInitialized &&
         value.duration > Duration.zero &&
         (value.position >= value.duration ||
-         (value.duration.inMilliseconds - value.position.inMilliseconds).abs() <= 650);
+            (value.duration.inMilliseconds - value.position.inMilliseconds)
+                    .abs() <=
+                650);
 
     if (isNearEnd &&
         !value.isPlaying &&
@@ -2136,7 +2373,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     // Instant playback auto-resume once target seek byte range finishes buffering
-    if (value.isInitialized && _wasBuffering && !value.isBuffering && !_userPaused) {
+    if (value.isInitialized &&
+        _wasBuffering &&
+        !value.isBuffering &&
+        !_userPaused) {
       _wasBuffering = false;
       if (!_videoPlayerController!.value.isPlaying) {
         _videoPlayerController!.play();
@@ -2151,7 +2391,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   void _handleLowNetworkBuffering() {
     final now = DateTime.now();
-    if (_lastBufferingEventTime == null || now.difference(_lastBufferingEventTime!).inSeconds > 30) {
+    if (_lastBufferingEventTime == null ||
+        now.difference(_lastBufferingEventTime!).inSeconds > 30) {
       _bufferingEventCount = 1;
     } else {
       _bufferingEventCount++;
@@ -2161,7 +2402,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     // Gentle toast if persistent network buffer delay is detected without disposing active controller
     if (_bufferingEventCount >= 4 && !_hasAutoSwitchedLowQuality) {
       _hasAutoSwitchedLowQuality = true;
-      _showInPlayerToast("âš¡ Network buffer optimization active (Smoothing stream)", duration: const Duration(seconds: 3));
+      _showInPlayerToast(
+        "âš¡ Network buffer optimization active (Smoothing stream)",
+        duration: const Duration(seconds: 3),
+      );
     }
   }
 
@@ -2211,7 +2455,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   /// Plays a specific video from the playlist by index
   void _playAtIndex(int index) {
     _cancelCountdown();
-    if (index < 0 || index >= _playlist.length || index == _playlistIndex) return;
+    if (index < 0 || index >= _playlist.length || index == _playlistIndex)
+      return;
     _pausePlayerImmediately();
     _playbackSessionId = 'vps_${_playlist[index].id}_${identityHashCode(this)}';
     GlobalPlaybackManager.instance.requestPlaybackAuthority(
@@ -2234,9 +2479,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       _errorMessage = null;
       _statusMessage = "Loading video...";
       // Only reset FrameXTV cache if switching to a completely different media item
-      final newTmdbId = RegExp(r'framextv_(\d+)').firstMatch(_playlist[index].id)?.group(1);
+      final newTmdbId = RegExp(
+        r'framextv_(\d+)',
+      ).firstMatch(_playlist[index].id)?.group(1);
       final currentTmdbId = _frameXtvItem?.id.toString();
-      if (newTmdbId != null && currentTmdbId != null && newTmdbId != currentTmdbId) {
+      if (newTmdbId != null &&
+          currentTmdbId != null &&
+          newTmdbId != currentTmdbId) {
         _frameXtvItem = null;
         _frameXtvEpisodes.clear();
         _frameXtvFetchedRecs.clear();
@@ -2244,7 +2493,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     });
     _fullScreenNotifier.value++;
     _initializePlayer();
-    context.read<LinkProvider>().recordVideoPlay(_playlist[index].id, link: _playlist[index]);
+    context.read<LinkProvider>().recordVideoPlay(
+      _playlist[index].id,
+      link: _playlist[index],
+    );
   }
 
   /// Seamlessly switches playback to a recommended video
@@ -2292,7 +2544,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     _isReExtracting = true;
 
     // Save exact playback position BEFORE disposing current controllers
-    final lastPos = (_videoPlayerController != null && _videoPlayerController!.value.position > Duration.zero)
+    final lastPos =
+        (_videoPlayerController != null &&
+            _videoPlayerController!.value.position > Duration.zero)
         ? _videoPlayerController!.value.position
         : _lastKnownPosition;
 
@@ -2302,23 +2556,29 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       setState(() {
         _isInitializing = true;
         _errorMessage = null;
-        _statusMessage = "Stream link expired. Re-extracting fresh video stream...";
+        _statusMessage =
+            "Stream link expired. Re-extracting fresh video stream...";
       });
       _showInPlayerToast("ðŸ”„ Stream expired \u2014 Auto re-extracting...");
     }
 
     ExtractionResult? result;
     try {
-      result = await UrlExtractorService.extractMediaUrl(_currentLink.originalUrl, forceRefresh: true);
+      result = await UrlExtractorService.extractMediaUrl(
+        _currentLink.originalUrl,
+        forceRefresh: true,
+      );
       if (!mounted) return;
 
       if (result.headers != null && result.headers!.isNotEmpty) {
         _activeStreamHeaders = result.headers;
       }
 
-      if (result.extractedMp4Url != null && result.extractedMp4Url!.isNotEmpty) {
+      if (result.extractedMp4Url != null &&
+          result.extractedMp4Url!.isNotEmpty) {
         // Don't save short-lived CDN URLs \u2014 Pornhub/phncdn tokens expire in minutes
-        final isExpiringUrl = result.extractedMp4Url!.contains('phncdn.com') ||
+        final isExpiringUrl =
+            result.extractedMp4Url!.contains('phncdn.com') ||
             result.extractedMp4Url!.contains('workers.dev') ||
             result.extractedMp4Url!.contains('surify.online') ||
             result.extractedMp4Url!.contains('pornhub.com') ||
@@ -2327,23 +2587,36 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             result.extractedMp4Url!.contains('xhamster') ||
             result.extractedMp4Url!.contains('pimpbunny');
 
-        final saveableUrl = isExpiringUrl ? _currentLink.extractedMp4Url : result.extractedMp4Url;
+        final saveableUrl = isExpiringUrl
+            ? _currentLink.extractedMp4Url
+            : result.extractedMp4Url;
 
         final updatedLink = _currentLink.copyWith(
           extractedMp4Url: saveableUrl,
-          thumbnailUrl: (result.thumbnailUrl != null && result.thumbnailUrl!.isNotEmpty && !_currentLink.hasCustomThumbnail)
+          thumbnailUrl:
+              (result.thumbnailUrl != null &&
+                  result.thumbnailUrl!.isNotEmpty &&
+                  !_currentLink.hasCustomThumbnail)
               ? result.thumbnailUrl!
               : _currentLink.thumbnailUrl,
-          title: (result.title != null && result.title!.isNotEmpty && !_currentLink.hasCustomTitle)
+          title:
+              (result.title != null &&
+                  result.title!.isNotEmpty &&
+                  !_currentLink.hasCustomTitle)
               ? result.title!
               : _currentLink.title,
-          category: (result.category != null && result.category!.isNotEmpty && result.category != 'Other')
+          category:
+              (result.category != null &&
+                  result.category!.isNotEmpty &&
+                  result.category != 'Other')
               ? result.category!
               : _currentLink.category,
           duration: (result.duration != null && result.duration!.isNotEmpty)
               ? result.duration
               : _currentLink.duration,
-          videoUploadDate: (result.videoUploadDate != null && result.videoUploadDate!.isNotEmpty)
+          videoUploadDate:
+              (result.videoUploadDate != null &&
+                  result.videoUploadDate!.isNotEmpty)
               ? result.videoUploadDate
               : _currentLink.videoUploadDate,
           extractedAt: DateTime.now(),
@@ -2356,7 +2629,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
         String targetPlayUrl = result.extractedMp4Url!;
         if (result.needsProxy && !targetPlayUrl.contains('/api/proxy?url=')) {
-          targetPlayUrl = BackendExtractorService.getProxiedStreamUrl(targetPlayUrl, referer: result.headers?['Referer']);
+          targetPlayUrl = BackendExtractorService.getProxiedStreamUrl(
+            targetPlayUrl,
+            referer: result.headers?['Referer'],
+          );
         }
 
         final ok = await _tryPlay(targetPlayUrl, startAtPosition: lastPos);
@@ -2372,8 +2648,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       // Domain Fallback Probing on Re-extraction failure
       if (DomainResolverService.hasDomainFallbacks(_currentLink.originalUrl) ||
           (_currentLink.extractedMp4Url != null &&
-              DomainResolverService.hasDomainFallbacks(_currentLink.extractedMp4Url!))) {
-        final target = (_currentLink.extractedMp4Url != null &&
+              DomainResolverService.hasDomainFallbacks(
+                _currentLink.extractedMp4Url!,
+              ))) {
+        final target =
+            (_currentLink.extractedMp4Url != null &&
                 _currentLink.extractedMp4Url!.isNotEmpty)
             ? _currentLink.extractedMp4Url!
             : _currentLink.originalUrl;
@@ -2385,7 +2664,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             _healLinkWithWorkingUrl(working);
             final mins = lastPos.inMinutes;
             final secs = (lastPos.inSeconds % 60).toString().padLeft(2, '0');
-            _showInPlayerToast("âš¡ Mirror resolved \u2014 Auto-resumed from $mins:$secs");
+            _showInPlayerToast(
+              "âš¡ Mirror resolved \u2014 Auto-resumed from $mins:$secs",
+            );
             return;
           }
         }
@@ -2404,17 +2685,61 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   // â”€â”€ Initialize YouTube Player â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  void _fetchYouTubeMetadata(String videoId) async {
+    try {
+      final yt = yt_exp.YoutubeExplode();
+      final video = await yt.videos.get(videoId);
+      if (!mounted) {
+        yt.close();
+        return;
+      }
+      final uploadDate = video.uploadDate != null
+          ? DateFormat('MMM dd, yyyy').format(video.uploadDate!)
+          : null;
+      final views = video.engagement.viewCount ?? 0;
+      final description = video.description;
+      final author = video.author;
+
+      if (mounted) {
+        setState(() {
+          _currentLink = _currentLink.copyWith(
+            userName:
+                (_currentLink.userName.isEmpty ||
+                        _currentLink.userName == 'User') &&
+                    author.isNotEmpty
+                ? author
+                : _currentLink.userName,
+            description:
+                _currentLink.description.isEmpty && description.isNotEmpty
+                ? description
+                : _currentLink.description,
+            videoUploadDate: uploadDate ?? _currentLink.videoUploadDate,
+            views: views > 0 ? views : _currentLink.views,
+          );
+        });
+      }
+      yt.close();
+    } catch (e) {
+      debugPrint("YouTube metadata fetch error: $e");
+    }
+  }
+
   void _initYouTubePlayer(String videoId) {
     final fullYtUrl = "https://www.youtube.com/watch?v=$videoId";
+    _fetchYouTubeMetadata(videoId);
 
     if (!kIsWeb && Platform.isWindows) {
       // Windows Desktop: bypass webview-based YoutubePlayer and use high-performance libmpv direct playback
-      YoutubeDownloaderService.getDirectPlayableStream(fullYtUrl).then((stream) {
+      YoutubeDownloaderService.getDirectPlayableStream(fullYtUrl).then((
+        stream,
+      ) {
         if (stream != null && stream.isNotEmpty && mounted) {
           _tryPlay(stream);
         } else {
           UrlExtractorService.extractMediaUrl(fullYtUrl).then((res) {
-            if (res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty && mounted) {
+            if (res.extractedMp4Url != null &&
+                res.extractedMp4Url!.isNotEmpty &&
+                mounted) {
               _tryPlay(res.extractedMp4Url!);
             }
           });
@@ -2465,21 +2790,43 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     );
 
     // Auto-monitor & sync YouTube duration
-    if (_youtubeController != null && _youtubeController!.metadata.duration > Duration.zero) {
+    if (_youtubeController != null &&
+        _youtubeController!.metadata.duration > Duration.zero) {
       _checkAndSyncRealDuration(_youtubeController!.metadata.duration);
 
       final posMs = value.position.inMilliseconds;
       final durMs = _youtubeController!.metadata.duration.inMilliseconds;
       if (posMs >= durMs - 3000) {
-        WatchHistoryService.savePosition(_currentLink.id, 0, totalDurationMs: durMs, link: _currentLink, isTemp: widget.isTempPlayback);
+        WatchHistoryService.savePosition(
+          _currentLink.id,
+          0,
+          totalDurationMs: durMs,
+          link: _currentLink,
+          isTemp: widget.isTempPlayback,
+        );
         if (widget.isTempPlayback) {
-          RecentStreamService.updatePlaybackPosition(_currentLink.originalUrl, 0, durMs);
+          RecentStreamService.updatePlaybackPosition(
+            _currentLink.originalUrl,
+            0,
+            durMs,
+          );
         }
-      } else if (_lastSavedPosTime == null || DateTime.now().difference(_lastSavedPosTime!).inSeconds >= 2) {
+      } else if (_lastSavedPosTime == null ||
+          DateTime.now().difference(_lastSavedPosTime!).inSeconds >= 2) {
         _lastSavedPosTime = DateTime.now();
-        WatchHistoryService.savePosition(_currentLink.id, posMs, totalDurationMs: durMs, link: _currentLink, isTemp: widget.isTempPlayback);
+        WatchHistoryService.savePosition(
+          _currentLink.id,
+          posMs,
+          totalDurationMs: durMs,
+          link: _currentLink,
+          isTemp: widget.isTempPlayback,
+        );
         if (widget.isTempPlayback) {
-          RecentStreamService.updatePlaybackPosition(_currentLink.originalUrl, posMs, durMs);
+          RecentStreamService.updatePlaybackPosition(
+            _currentLink.originalUrl,
+            posMs,
+            durMs,
+          );
         }
       }
     }
@@ -2517,10 +2864,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         headers.addAll(_activeStreamHeaders!);
       }
 
-      final response = await http.get(
-        Uri.parse(masterUrl),
-        headers: headers,
-      ).timeout(const Duration(seconds: 5));
+      final response = await http
+          .get(Uri.parse(masterUrl), headers: headers)
+          .timeout(const Duration(seconds: 5));
 
       if (response.statusCode == 200) {
         final body = response.body;
@@ -2531,7 +2877,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           final line = lines[i].trim();
           if (line.startsWith('#EXT-X-STREAM-INF:')) {
             String? label;
-            final resMatch = RegExp(r'RESOLUTION=(\d+)x(\d+)', caseSensitive: false).firstMatch(line);
+            final resMatch = RegExp(
+              r'RESOLUTION=(\d+)x(\d+)',
+              caseSensitive: false,
+            ).firstMatch(line);
             if (resMatch != null) {
               final h = int.tryParse(resMatch.group(2)!) ?? 0;
               if (h >= 1080) {
@@ -2544,11 +2893,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 label = "${h}p";
               }
             } else {
-              final nameMatch = RegExp(r'NAME="?([^",]+)"?', caseSensitive: false).firstMatch(line);
+              final nameMatch = RegExp(
+                r'NAME="?([^",]+)"?',
+                caseSensitive: false,
+              ).firstMatch(line);
               if (nameMatch != null) {
                 label = nameMatch.group(1);
               } else {
-                final bwMatch = RegExp(r'BANDWIDTH=(\d+)', caseSensitive: false).firstMatch(line);
+                final bwMatch = RegExp(
+                  r'BANDWIDTH=(\d+)',
+                  caseSensitive: false,
+                ).firstMatch(line);
                 if (bwMatch != null) {
                   final bw = int.tryParse(bwMatch.group(1)!) ?? 0;
                   if (bw > 3000000) {
@@ -2575,8 +2930,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       final uri = Uri.parse(masterUrl);
                       final inner = uri.queryParameters['url'];
                       if (inner != null) {
-                        final innerResolved = Uri.parse(inner).resolve(subUrlLine).toString();
-                        absoluteSubUrl = masterUrl.replaceFirst(inner, Uri.encodeComponent(innerResolved));
+                        final innerResolved = Uri.parse(
+                          inner,
+                        ).resolve(subUrlLine).toString();
+                        absoluteSubUrl = masterUrl.replaceFirst(
+                          inner,
+                          Uri.encodeComponent(innerResolved),
+                        );
                       } else {
                         absoluteSubUrl = baseUri.resolve(subUrlLine).toString();
                       }
@@ -2667,18 +3027,22 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               if (res.audioTracks != null && res.audioTracks!.isNotEmpty) {
                 _parsedAudioTracks.clear();
                 for (final at in res.audioTracks!) {
-                  _parsedAudioTracks.add(HlsAudioTrack(
-                    rawName: at.trackId ?? at.label,
-                    displayName: at.label,
-                    language: at.language,
-                    uri: at.url,
-                    isDefault: at.isDefault,
-                  ));
+                  _parsedAudioTracks.add(
+                    HlsAudioTrack(
+                      rawName: at.trackId ?? at.label,
+                      displayName: at.label,
+                      language: at.language,
+                      uri: at.url,
+                      isDefault: at.isDefault,
+                    ),
+                  );
                 }
                 _parsedAudioTracks.sort((a, b) {
-                  final aHindi = a.language.toLowerCase().contains('hin') ||
+                  final aHindi =
+                      a.language.toLowerCase().contains('hin') ||
                       a.displayName.toLowerCase().contains('hindi');
-                  final bHindi = b.language.toLowerCase().contains('hin') ||
+                  final bHindi =
+                      b.language.toLowerCase().contains('hin') ||
                       b.displayName.toLowerCase().contains('hindi');
                   if (aHindi && !bHindi) return -1;
                   if (!aHindi && bHindi) return 1;
@@ -2693,7 +3057,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   return t.language.toLowerCase().contains('hin') ||
                       t.displayName.toLowerCase().contains('hindi');
                 }).firstOrNull;
-                if (foundHindi != null && _activePlayingDirectUrl != foundHindi.uri) {
+                if (foundHindi != null &&
+                    _activePlayingDirectUrl != foundHindi.uri) {
                   hindiTrackToSwitch = foundHindi;
                 }
               }
@@ -2735,19 +3100,30 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         lower.contains('xhwide.com');
   }
 
-  VideoPlayerController _createVideoController(String url, {bool forceHls = false}) {
+  VideoPlayerController _createVideoController(
+    String url, {
+    bool forceHls = false,
+  }) {
     String cleanUrl = UrlExtractorService.cleanUrl(url);
-    if (cleanUrl.startsWith('/') || cleanUrl.contains('127.0.0.1') || cleanUrl.contains('localhost')) {
-      cleanUrl = BackendExtractorService.sanitizeBackendUrl(cleanUrl, AppConstants.telegramStreamerUrl);
+    if (cleanUrl.startsWith('/') ||
+        cleanUrl.contains('127.0.0.1') ||
+        cleanUrl.contains('localhost')) {
+      cleanUrl = BackendExtractorService.sanitizeBackendUrl(
+        cleanUrl,
+        AppConstants.telegramStreamerUrl,
+      );
     }
     if (cleanUrl.contains('.av1.')) {
       cleanUrl = cleanUrl.replaceAll('.av1.', '.h264.');
     }
     if (cleanUrl.contains('hv-h.phncdn.com') || cleanUrl.contains('://hv-')) {
-      cleanUrl = cleanUrl.replaceAll('hv-h.phncdn.com', 'ev-h.phncdn.com').replaceAll('://hv-', '://ev-');
+      cleanUrl = cleanUrl
+          .replaceAll('hv-h.phncdn.com', 'ev-h.phncdn.com')
+          .replaceAll('://hv-', '://ev-');
     }
     final lowerUrl = cleanUrl.toLowerCase();
-    final isMkv = lowerUrl.contains('.mkv') ||
+    final isMkv =
+        lowerUrl.contains('.mkv') ||
         cleanUrl.contains('filename%3d%22') && lowerUrl.contains('.mkv') ||
         cleanUrl.contains('filename=') && lowerUrl.contains('.mkv');
 
@@ -2762,13 +3138,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         lowerUrl.contains('hscow') ||
         lowerUrl.contains('fastcloud')) {
       formatHint = VideoFormat.hls;
-    } else if (lowerUrl.contains('media.bin') || lowerUrl.contains('/umbrella/media/') || lowerUrl.endsWith('.bin')) {
+    } else if (lowerUrl.contains('media.bin') ||
+        lowerUrl.contains('/umbrella/media/') ||
+        lowerUrl.endsWith('.bin')) {
       formatHint = VideoFormat.other;
-    } else if (isMkv || lowerUrl.contains('.mp4') || lowerUrl.contains('films365') || lowerUrl.contains('xstreamx')) {
+    } else if (isMkv ||
+        lowerUrl.contains('.mp4') ||
+        lowerUrl.contains('films365') ||
+        lowerUrl.contains('xstreamx')) {
       formatHint = VideoFormat.other;
     }
 
-    final isProxiedWorker = cleanUrl.contains('workers.dev') || cleanUrl.contains('surify.online') || cleanUrl.contains('/proxy?url=');
+    final isProxiedWorker =
+        cleanUrl.contains('workers.dev') ||
+        cleanUrl.contains('surify.online') ||
+        cleanUrl.contains('/proxy?url=');
 
     final Map<String, String> headers = {};
     if (isProxiedWorker) {
@@ -2786,7 +3170,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         'Connection': 'keep-alive',
       });
 
-      final bool isSignedDirectMedia = lowerUrl.contains('.r2.cloudflarestorage.com') ||
+      final bool isSignedDirectMedia =
+          lowerUrl.contains('.r2.cloudflarestorage.com') ||
           lowerUrl.contains('x-amz-signature') ||
           lowerUrl.contains('googleusercontent.com');
 
@@ -2798,10 +3183,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         final origUri = Uri.parse(origUrl);
         origin = '${origUri.scheme}://${origUri.host}';
         // For Pornhub CDN: Referer must be canonical https://www.pornhub.com/
-        if (cleanUrl.contains('pvtcdn') || cleanUrl.contains('desi49') || origUrl.contains('desi49')) {
+        if (cleanUrl.contains('pvtcdn') ||
+            cleanUrl.contains('desi49') ||
+            origUrl.contains('desi49')) {
           referer = 'https://www.desi49.nl/';
           origin = 'https://www.desi49.nl';
-        } else if (cleanUrl.contains('tnmr.org') || cleanUrl.contains('luluvdo') || cleanUrl.contains('luluvido') || cleanUrl.contains('lulustream')) {
+        } else if (cleanUrl.contains('tnmr.org') ||
+            cleanUrl.contains('luluvdo') ||
+            cleanUrl.contains('luluvido') ||
+            cleanUrl.contains('lulustream')) {
           referer = 'https://luluvido.com/';
           origin = 'https://luluvido.com';
         } else if (_isPhnCdn(cleanUrl)) {
@@ -2810,61 +3200,80 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         } else if (_isXhCdn(cleanUrl)) {
           referer = 'https://xhwide.com/';
           origin = 'https://xhwide.com';
-        } else if (cleanUrl.contains('pimpbunny') || origUrl.contains('pimpbunny')) {
+        } else if (cleanUrl.contains('pimpbunny') ||
+            origUrl.contains('pimpbunny')) {
           referer = 'https://pimpbunny.com/';
           origin = 'https://pimpbunny.com';
-        } else if (cleanUrl.contains('kiwi') || cleanUrl.contains('hotpic') || origUrl.contains('hotpic')) {
+        } else if (cleanUrl.contains('kiwi') ||
+            cleanUrl.contains('hotpic') ||
+            origUrl.contains('hotpic')) {
           referer = 'https://hotpic2.cc/';
           origin = 'https://hotpic2.cc';
         } else if (cleanUrl.contains('indiansexstories')) {
           referer = 'https://www.indiansexstories3.com/';
           origin = 'https://www.indiansexstories3.com';
-        } else if (cleanUrl.contains('eporner') || cleanUrl.contains('gvideo')) {
+        } else if (cleanUrl.contains('eporner') ||
+            cleanUrl.contains('gvideo')) {
           referer = 'https://www.eporner.com/';
           origin = 'https://www.eporner.com';
-        } else if (cleanUrl.contains('gaiaflix') || origUrl.contains('gaiaflix') || cleanUrl.contains('rousav')) {
+        } else if (cleanUrl.contains('gaiaflix') ||
+            origUrl.contains('gaiaflix') ||
+            cleanUrl.contains('rousav')) {
           referer = 'https://gaiaflix.live/';
           origin = 'https://gaiaflix.live';
-        } else if (cleanUrl.contains('vidlink') || origUrl.contains('vidlink')) {
+        } else if (cleanUrl.contains('vidlink') ||
+            origUrl.contains('vidlink')) {
           referer = 'https://vidlink.pro/';
           origin = 'https://vidlink.pro';
         } else if (cleanUrl.contains('vidsrc') || origUrl.contains('vidsrc')) {
           referer = 'https://vidsrc.cc/';
           origin = 'https://vidsrc.cc';
-        } else if (cleanUrl.contains('acek-cdn.com') || cleanUrl.contains('hdstream')) {
+        } else if (cleanUrl.contains('acek-cdn.com') ||
+            cleanUrl.contains('hdstream')) {
           referer = origUrl.contains('/file/')
               ? origUrl.replaceAll('/file/', '/embed/')
               : '$origin/';
         } else if (cleanUrl.contains('hdm2') || cleanUrl.contains('hdmovie2')) {
           referer = 'https://hdm2.ink/';
-        } else if (cleanUrl.contains('ok.ru') || cleanUrl.contains('okcdn.ru')) {
+        } else if (cleanUrl.contains('ok.ru') ||
+            cleanUrl.contains('okcdn.ru')) {
           referer = 'https://ok.ru/';
           origin = 'https://ok.ru';
-        } else if (cleanUrl.contains('molop.art') || cleanUrl.contains('streamembed')) {
+        } else if (cleanUrl.contains('molop.art') ||
+            cleanUrl.contains('streamembed')) {
           referer = 'https://molop.art/';
           origin = 'https://molop.art';
-        } else if (cleanUrl.contains('hubstream') || cleanUrl.contains('luminaryvision') || cleanUrl.contains('riverstonecreativehub')) {
+        } else if (cleanUrl.contains('hubstream') ||
+            cleanUrl.contains('luminaryvision') ||
+            cleanUrl.contains('riverstonecreativehub')) {
           referer = 'https://hubstream.art/';
           origin = 'https://hubstream.art';
-        } else if (cleanUrl.contains('pwthor') || origUrl.contains('pwthor') || cleanUrl.contains('penpencil') || cleanUrl.contains('pw.live')) {
+        } else if (cleanUrl.contains('pwthor') ||
+            origUrl.contains('pwthor') ||
+            cleanUrl.contains('penpencil') ||
+            cleanUrl.contains('pw.live')) {
           referer = 'https://pwthor.live/study/batches';
           origin = 'https://pwthor.live';
-          final activeToken = StudyKeyService.instance.keyInfoNotifier.value?.token ??
+          final activeToken =
+              StudyKeyService.instance.keyInfoNotifier.value?.token ??
               StudyKeyService.defaultFallbackToken;
-          headers['Cookie'] = 'auth_token=$activeToken; key=$activeToken; token=$activeToken';
+          headers['Cookie'] =
+              'auth_token=$activeToken; key=$activeToken; token=$activeToken';
           headers['authorization'] = 'Bearer $activeToken';
         }
       } catch (_) {}
 
-
       // For KVS engine sites (e.g. freepornvideo.sex) or get_file URLs
       try {
         final streamUri = Uri.parse(cleanUrl);
-        if (cleanUrl.contains('indiansexstories') || streamUri.host.contains('indiansexstories')) {
+        if (cleanUrl.contains('indiansexstories') ||
+            streamUri.host.contains('indiansexstories')) {
           String targetHost = 'www.indiansexstories3.com';
           try {
             if (cleanUrl.contains('/proxy?url=')) {
-              final rawTarget = Uri.decodeComponent(cleanUrl.split('/proxy?url=')[1].split('&')[0]);
+              final rawTarget = Uri.decodeComponent(
+                cleanUrl.split('/proxy?url=')[1].split('&')[0],
+              );
               targetHost = Uri.parse(rawTarget).host;
             } else {
               targetHost = streamUri.host;
@@ -2874,7 +3283,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           }
           origin = 'https://$targetHost';
           referer = 'https://$targetHost/';
-        } else if (cleanUrl.contains('/get_file/') || streamUri.host.contains('freepornvideo')) {
+        } else if (cleanUrl.contains('/get_file/') ||
+            streamUri.host.contains('freepornvideo')) {
           origin = 'https://${streamUri.host}';
           final vidMatch = RegExp(r'/(\d+)/(?:\1\.mp4)?').firstMatch(cleanUrl);
           if (vidMatch != null) {
@@ -2887,7 +3297,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         }
       } catch (_) {}
 
-      final isCloudStorage = cleanUrl.contains('cloudflarestorage.com') ||
+      final isCloudStorage =
+          cleanUrl.contains('cloudflarestorage.com') ||
           cleanUrl.contains('amazonaws.com') ||
           cleanUrl.contains('storage.googleapis.com') ||
           cleanUrl.contains('googleusercontent.com') ||
@@ -2895,7 +3306,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           cleanUrl.contains('hubdrive') ||
           cleanUrl.contains('hubcloud');
 
-      final isTelegramStream = cleanUrl.contains('/stream/') ||
+      final isTelegramStream =
+          cleanUrl.contains('/stream/') ||
           cleanUrl.contains('tg-streamer') ||
           cleanUrl.contains('onrender.com/stream');
 
@@ -2903,8 +3315,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       // sending Referer/Cookie there is pointless and can confuse caches.
       final isSameHostRelay = cleanUrl.contains('/api/pb-stream');
 
-      final isInstagram = cleanUrl.contains('instagram.com') || cleanUrl.contains('cdninstagram.com');
-      final isAdult = _isPhnCdn(cleanUrl) ||
+      final isInstagram =
+          cleanUrl.contains('instagram.com') ||
+          cleanUrl.contains('cdninstagram.com');
+      final isAdult =
+          _isPhnCdn(cleanUrl) ||
           cleanUrl.contains('pornhub') ||
           cleanUrl.contains('phncdn') ||
           cleanUrl.contains('xvideos') ||
@@ -2929,7 +3344,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         } else if (cleanUrl.contains('pussyspace')) {
           headers['Referer'] = 'https://www.pussyspace.com/';
           headers['Origin'] = 'https://www.pussyspace.com';
-        } else if (cleanUrl.contains('pimpbunny') || origUrl.contains('pimpbunny')) {
+        } else if (cleanUrl.contains('pimpbunny') ||
+            origUrl.contains('pimpbunny')) {
           // PimpBunny CDN only accepts the site root as Referer. Embed/page
           // referers (e.g. /embed/<id>/, /videos/<slug>/) return 403.
           headers['Referer'] = 'https://pimpbunny.com/';
@@ -2956,7 +3372,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     // âš¡ FrameXTV CDN anti-hotlinking headers (Strictly requires Referer: https://framextv.cc/)
-    final isFrameXStream = _isFrameXTVMedia ||
+    final isFrameXStream =
+        _isFrameXTVMedia ||
         cleanUrl.contains('dragonballzfans') ||
         cleanUrl.contains('fcxmb') ||
         cleanUrl.contains('films365') ||
@@ -2966,7 +3383,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         cleanUrl.contains('streamin.one');
 
     if (isFrameXStream) {
-      if (!cleanUrl.contains('workers.dev') && !cleanUrl.contains('origin=') && !cleanUrl.contains('ref=')) {
+      if (!cleanUrl.contains('workers.dev') &&
+          !cleanUrl.contains('origin=') &&
+          !cleanUrl.contains('ref=')) {
         finalHeaders['Referer'] = 'https://framextv.cc/';
         finalHeaders['Origin'] = 'https://framextv.cc';
       }
@@ -2976,7 +3395,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     // âš¡ Critical: Strip Referer/Origin/Cookie on Cloudflare R2 / S3 Presigned URLs & Google CDN
     // AWS SigV4 signed URLs & Google User Content reject or break HTTP Range seek requests if extra Referer headers are sent.
-    final isR2orS3 = cleanUrl.contains('.r2.cloudflarestorage.com') ||
+    final isR2orS3 =
+        cleanUrl.contains('.r2.cloudflarestorage.com') ||
         cleanUrl.contains('X-Amz-Signature') ||
         cleanUrl.contains('amazonaws.com') ||
         cleanUrl.contains('storage.googleapis.com') ||
@@ -2990,7 +3410,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     if (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://')) {
-      final localFile = File(cleanUrl.startsWith('file://') ? Uri.parse(cleanUrl).toFilePath() : cleanUrl);
+      final localFile = File(
+        cleanUrl.startsWith('file://')
+            ? Uri.parse(cleanUrl).toFilePath()
+            : cleanUrl,
+      );
       if (localFile.existsSync()) {
         return VideoPlayerController.file(
           localFile,
@@ -3013,9 +3437,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     );
   }
 
-
-
-
   /// Creates a unified ChewieController with systematic YouTube custom controls
   ChewieController _createChewieController(
     VideoPlayerController controller, {
@@ -3023,7 +3444,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     bool autoPlay = true,
   }) {
     final hasPrev = _playlistIndex > 0;
-    final hasNext = _playlistIndex + 1 < _playlist.length || _cachedRecommendations.isNotEmpty;
+    final hasNext =
+        _playlistIndex + 1 < _playlist.length ||
+        _cachedRecommendations.isNotEmpty;
     final isPortrait = _isPortraitVideo(controller, _currentLink);
 
     return ChewieController(
@@ -3042,14 +3465,20 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         onNext: hasNext ? _playNext : null,
         isAutoPlayNext: PlaybackSettingsService.autoPlayNext,
         onToggleAutoPlayNext: () {
-          _showInPlayerToast(PlaybackSettingsService.autoPlayNext ? "AutoPlay Next: ON ⚡" : "AutoPlay Next: OFF");
+          _showInPlayerToast(
+            PlaybackSettingsService.autoPlayNext
+                ? "AutoPlay Next: ON ⚡"
+                : "AutoPlay Next: OFF",
+          );
         },
         onOptionsPressed: () => _showPlayerSettingsModal(context),
         fallbackDuration: _effectiveTotalDuration,
         currentQuality: _selectedQuality,
         currentSpeed: _currentPlaybackSpeed,
         onSpeedPressed: () => _showSpeedSelector(context),
-        onQualityPressed: _parsedQualities.isNotEmpty ? () => _showQualitySelector(context) : null,
+        onQualityPressed: _parsedQualities.isNotEmpty
+            ? () => _showQualitySelector(context)
+            : null,
         onPipPressed: () async {
           final ok = await PipService.enterPip();
           if (!ok) {
@@ -3057,14 +3486,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           }
         },
         serverNotifier: _isFrameXTVMedia ? _frameXtvActiveServerNotifier : null,
-        serverName: _isFrameXTVMedia ? (_frameXtvActiveServer ?? FrameXTVStreamExtractor.defaultServer.name) : null,
-        onServerPressed: _isFrameXTVMedia ? () => _showFrameXTVServerSelector(context) : null,
+        serverName: _isFrameXTVMedia
+            ? (_frameXtvActiveServer ??
+                  FrameXTVStreamExtractor.defaultServer.name)
+            : null,
+        onServerPressed: _isFrameXTVMedia
+            ? () => _showFrameXTVServerSelector(context)
+            : null,
       ),
       deviceOrientationsOnEnterFullScreen: isPortrait
-          ? const [
-              DeviceOrientation.portraitUp,
-              DeviceOrientation.portraitDown,
-            ]
+          ? const [DeviceOrientation.portraitUp, DeviceOrientation.portraitDown]
           : const [
               DeviceOrientation.landscapeLeft,
               DeviceOrientation.landscapeRight,
@@ -3073,9 +3504,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         DeviceOrientation.portraitUp,
         DeviceOrientation.portraitDown,
       ],
-      routePageBuilder: (context, animation, secondaryAnimation, controllerProvider) {
-        return _buildFullScreenRoute(context, controller);
-      },
+      routePageBuilder:
+          (context, animation, secondaryAnimation, controllerProvider) {
+            return _buildFullScreenRoute(context, controller);
+          },
       bufferingBuilder: (context) => Center(
         child: CircularProgressIndicator(
           strokeWidth: 3.0,
@@ -3092,14 +3524,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   /// Deep resolve HD quality and switch playback seamlessly from the current timestamp
-  Future<void> _changeHdQuality(HdQualityOption option, {String? targetServerUrl}) async {
+  Future<void> _changeHdQuality(
+    HdQualityOption option, {
+    String? targetServerUrl,
+  }) async {
     final currentPos = _videoPlayerController?.value.position ?? Duration.zero;
 
     setState(() {
       _selectedQuality = option.quality;
       _isInitializing = true;
       _errorMessage = null;
-      _statusMessage = "Switching to ${option.quality}...\nResolving high-speed stream";
+      _statusMessage =
+          "Switching to ${option.quality}...\nResolving high-speed stream";
     });
 
     _prepareForControllerSwitch();
@@ -3107,8 +3543,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     try {
       final hdService = HdMoviesService.instance;
-      final epLabel = _currentHdEpisode != null ? " - ${_currentHdEpisode!.title}" : "";
-      final targetTitle = "${_currentHdMediaItem?.cleanTitle ?? _currentLink.title}$epLabel (${option.quality})";
+      final epLabel = _currentHdEpisode != null
+          ? " - ${_currentHdEpisode!.title}"
+          : "";
+      final targetTitle =
+          "${_currentHdMediaItem?.cleanTitle ?? _currentLink.title}$epLabel (${option.quality})";
 
       final targetUrl = (targetServerUrl != null && targetServerUrl.isNotEmpty)
           ? targetServerUrl
@@ -3121,14 +3560,20 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       );
 
       if (resolvedUrl == null || resolvedUrl.isEmpty) {
-        throw Exception("Could not resolve streaming link for ${option.quality}");
+        throw Exception(
+          "Could not resolve streaming link for ${option.quality}",
+        );
       }
 
-      final isHlsStream = resolvedUrl.toLowerCase().contains('.m3u8') ||
+      final isHlsStream =
+          resolvedUrl.toLowerCase().contains('.m3u8') ||
           resolvedUrl.toLowerCase().contains('hls') ||
           resolvedUrl.toLowerCase().contains('mpegurl');
 
-      final controller = _createVideoController(resolvedUrl, forceHls: isHlsStream);
+      final controller = _createVideoController(
+        resolvedUrl,
+        forceHls: isHlsStream,
+      );
       controller.addListener(_onVideoUpdate);
       await controller.initialize();
 
@@ -3147,7 +3592,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           _chewieController = chewie;
           _isInitializing = false;
         });
-        if (controller.value.isInitialized && controller.value.duration > Duration.zero) {
+        if (controller.value.isInitialized &&
+            controller.value.duration > Duration.zero) {
           _checkAndSyncRealDuration(controller.value.duration);
         }
         _showInPlayerToast("ðŸŽ¬ Quality set to: ${option.quality}");
@@ -3160,7 +3606,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           _isInitializing = false;
           _errorMessage = "Failed to switch quality to ${option.quality}.";
         });
-        _showInPlayerToast("âš ï¸ Failed to switch quality. Restoring playback.");
+        _showInPlayerToast(
+          "âš ï¸ Failed to switch quality. Restoring playback.",
+        );
       }
       _initializePlayer();
     }
@@ -3184,20 +3632,25 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     try {
       final targetUrl = _parsedQualities[label] ?? url;
-      final resolvedUrl = await VegaMoviesService.instance.resolvePlayableStreamUrl(
-        targetUrl,
-        title: "${_currentLink.title} ($label)",
-      );
+      final resolvedUrl = await VegaMoviesService.instance
+          .resolvePlayableStreamUrl(
+            targetUrl,
+            title: "${_currentLink.title} ($label)",
+          );
 
       if (resolvedUrl == null || resolvedUrl.isEmpty) {
         throw Exception("Could not resolve streaming link for $label");
       }
 
-      final isHlsStream = resolvedUrl.toLowerCase().contains('.m3u8') ||
+      final isHlsStream =
+          resolvedUrl.toLowerCase().contains('.m3u8') ||
           resolvedUrl.toLowerCase().contains('hls') ||
           resolvedUrl.toLowerCase().contains('mpegurl');
 
-      final controller = _createVideoController(resolvedUrl, forceHls: isHlsStream);
+      final controller = _createVideoController(
+        resolvedUrl,
+        forceHls: isHlsStream,
+      );
       controller.addListener(_onVideoUpdate);
       await controller.initialize();
 
@@ -3216,7 +3669,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           _chewieController = chewie;
           _isInitializing = false;
         });
-        if (controller.value.isInitialized && controller.value.duration > Duration.zero) {
+        if (controller.value.isInitialized &&
+            controller.value.duration > Duration.zero) {
           _checkAndSyncRealDuration(controller.value.duration);
         }
         _showInPlayerToast("ðŸŽ¬ Quality set to: $label");
@@ -3229,7 +3683,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           _isInitializing = false;
           _errorMessage = "Failed to switch quality to $label.";
         });
-        _showInPlayerToast("âš ï¸ Failed to switch quality. Restoring playback.");
+        _showInPlayerToast(
+          "âš ï¸ Failed to switch quality. Restoring playback.",
+        );
       }
       _initializePlayer();
     }
@@ -3238,10 +3694,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   Future<void> _changeQuality(String label, String url) async {
     // Intercept HDHub quality switch
     if (_currentHdMediaItem != null || _currentLink.id.startsWith("hd_")) {
-      final availableHd = _currentHdEpisode != null && _currentHdEpisode!.qualities.isNotEmpty
+      final availableHd =
+          _currentHdEpisode != null && _currentHdEpisode!.qualities.isNotEmpty
           ? _currentHdEpisode!.qualities
-          : (_currentHdMediaItem != null ? _currentHdMediaItem!.qualities : <HdQualityOption>[]);
-      final match = availableHd.where((q) => q.quality.toLowerCase() == label.toLowerCase() || q.url == url).firstOrNull;
+          : (_currentHdMediaItem != null
+                ? _currentHdMediaItem!.qualities
+                : <HdQualityOption>[]);
+      final match = availableHd
+          .where(
+            (q) =>
+                q.quality.toLowerCase() == label.toLowerCase() || q.url == url,
+          )
+          .firstOrNull;
       if (match != null) {
         await _changeHdQuality(match);
         return;
@@ -3249,7 +3713,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     // Intercept VegaMovies quality switch
-    final isVegaLink = _currentLink.id.startsWith("vm_") ||
+    final isVegaLink =
+        _currentLink.id.startsWith("vm_") ||
         _currentLink.category.toLowerCase().contains("vegamovie") ||
         _currentLink.originalUrl.contains("nexdrive") ||
         _currentLink.originalUrl.contains("fast-dl") ||
@@ -3275,7 +3740,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final ytId = YoutubePlayer.convertUrlToId(_currentLink.originalUrl);
     if (label == "Auto (Adaptive)" && ytId != null && ytId.isNotEmpty) {
       if (!kIsWeb && Platform.isWindows) {
-        final stream = _parsedQualities.values.firstWhere((u) => u.startsWith('http'), orElse: () => '');
+        final stream = _parsedQualities.values.firstWhere(
+          (u) => u.startsWith('http'),
+          orElse: () => '',
+        );
         if (stream.isNotEmpty) {
           _prepareForControllerSwitch();
           _disposeControllers();
@@ -3296,14 +3764,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     // Intercept PimpBunny quality switch to ensure reliable same-host relay stream
     String effectiveQualityUrl = url;
     if (_isPimpbunnyLink && !effectiveQualityUrl.contains('/api/pb-stream')) {
-      effectiveQualityUrl = BackendExtractorService.buildPimpBunnyRelayUrl(_currentLink.originalUrl, quality: label);
+      effectiveQualityUrl = BackendExtractorService.buildPimpBunnyRelayUrl(
+        _currentLink.originalUrl,
+        quality: label,
+      );
     }
 
     try {
-      final isHlsStream = effectiveQualityUrl.toLowerCase().contains('.m3u8') ||
+      final isHlsStream =
+          effectiveQualityUrl.toLowerCase().contains('.m3u8') ||
           effectiveQualityUrl.toLowerCase().contains('hls') ||
           effectiveQualityUrl.toLowerCase().contains('mpegurl');
-      final controller = _createVideoController(effectiveQualityUrl, forceHls: isHlsStream);
+      final controller = _createVideoController(
+        effectiveQualityUrl,
+        forceHls: isHlsStream,
+      );
 
       controller.addListener(_onVideoUpdate);
       await controller.initialize();
@@ -3313,7 +3788,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         controller.setPlaybackSpeed(_currentPlaybackSpeed);
       }
 
-      final chewie = _createChewieController(controller, startAt: currentPosition);
+      final chewie = _createChewieController(
+        controller,
+        startAt: currentPosition,
+      );
 
       if (mounted) {
         setState(() {
@@ -3323,7 +3801,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           _chewieController = chewie;
           _isInitializing = false;
         });
-        if (controller.value.isInitialized && controller.value.duration > Duration.zero) {
+        if (controller.value.isInitialized &&
+            controller.value.duration > Duration.zero) {
           _checkAndSyncRealDuration(controller.value.duration);
         }
         _showInPlayerToast("ðŸŽ¬ Quality set to: $label");
@@ -3350,7 +3829,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   /// logcat as an unhandled VM exception. Attaching an error handler to the raw
   /// future keeps that late failure swallowed while the timeout result is what
   /// the caller actually sees.
-  Future<bool> _initializeSafely(VideoPlayerController controller, Duration timeout) async {
+  Future<bool> _initializeSafely(
+    VideoPlayerController controller,
+    Duration timeout,
+  ) async {
     final initFuture = controller.initialize();
     unawaited(initFuture.then<void>((_) {}, onError: (Object _) {}));
     try {
@@ -3413,7 +3895,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           }
           return relay;
         }
-        debugPrint('PimpBunny relay unavailable (attempt $attempts): ${res.message}');
+        debugPrint(
+          'PimpBunny relay unavailable (attempt $attempts): ${res.message}',
+        );
       } catch (e) {
         debugPrint('PimpBunny relay resolve failed (attempt $attempts): $e');
       }
@@ -3429,13 +3913,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     return directRelay;
   }
 
-  Future<bool> _tryPlay(String url, {Duration? startAtPosition, bool isCachedAttempt = false}) async {
+  Future<bool> _tryPlay(
+    String url, {
+    Duration? startAtPosition,
+    bool isCachedAttempt = false,
+  }) async {
     _disposeControllers();
     String effectiveUrl = url.trim();
 
     // Unwrap recursive proxy wrappers only (do NOT strip deliberate proxies for IP/referer-bound CDNs)
     while (effectiveUrl.contains('/api/proxy?url=') &&
-        (effectiveUrl.indexOf('/api/proxy?url=') != effectiveUrl.lastIndexOf('/api/proxy?url='))) {
+        (effectiveUrl.indexOf('/api/proxy?url=') !=
+            effectiveUrl.lastIndexOf('/api/proxy?url='))) {
       try {
         final uri = Uri.parse(effectiveUrl);
         final inner = uri.queryParameters['url'];
@@ -3463,18 +3952,23 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         }
       } catch (_) {}
     }
-    if (effectiveUrl.contains('hv-h.phncdn.com') || effectiveUrl.contains('://hv-')) {
-      effectiveUrl = effectiveUrl.replaceAll('hv-h.phncdn.com', 'ev-h.phncdn.com').replaceAll('://hv-', '://ev-');
+    if (effectiveUrl.contains('hv-h.phncdn.com') ||
+        effectiveUrl.contains('://hv-')) {
+      effectiveUrl = effectiveUrl
+          .replaceAll('hv-h.phncdn.com', 'ev-h.phncdn.com')
+          .replaceAll('://hv-', '://ev-');
     }
 
     // ðŸ”’ Pornhub CF Worker Hard Gate \u2014 ALWAYS route phncdn/pornhub CDN streams
     // through the Cloudflare Worker proxy, regardless of how we got here.
     // This is the final safety net that guarantees 0 direct CDN exposure and avoids 470 IP blocks.
     final lowerEffectiveUrl = effectiveUrl.toLowerCase();
-    if ((lowerEffectiveUrl.contains('phncdn.com') || lowerEffectiveUrl.contains('pornhub.com')) &&
+    if ((lowerEffectiveUrl.contains('phncdn.com') ||
+            lowerEffectiveUrl.contains('pornhub.com')) &&
         !lowerEffectiveUrl.contains('workers.dev') &&
         !lowerEffectiveUrl.contains('surify.online')) {
-      effectiveUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://www.pornhub.com/')}';
+      effectiveUrl =
+          '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://www.pornhub.com/')}';
       debugPrint('ðŸ”’ PH CF-Gate: Wrapped stream through Cloudflare Worker');
     }
 
@@ -3484,18 +3978,25 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         !lowerEffectiveUrl.contains('surify.online')) {
       try {
         final host = Uri.parse(effectiveUrl).host;
-        effectiveUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://$host/')}';
-        debugPrint('ðŸ”’ IndianSexStories CF-Gate: Wrapped stream through Cloudflare Worker');
+        effectiveUrl =
+            '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://$host/')}';
+        debugPrint(
+          'ðŸ”’ IndianSexStories CF-Gate: Wrapped stream through Cloudflare Worker',
+        );
       } catch (_) {}
     }
 
     // ðŸ”’ Eporner CF Worker Hard Gate \u2014 ALWAYS route eporner CDN streams
     // through Cloudflare Worker proxy to bypass ISP DNS sinkholing in India.
-    if ((lowerEffectiveUrl.contains('eporner') || lowerEffectiveUrl.contains('gvideo')) &&
+    if ((lowerEffectiveUrl.contains('eporner') ||
+            lowerEffectiveUrl.contains('gvideo')) &&
         !lowerEffectiveUrl.contains('workers.dev') &&
         !lowerEffectiveUrl.contains('surify.online')) {
-      effectiveUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://www.eporner.com/')}';
-      debugPrint('ðŸ"’ Eporner CF-Gate: Wrapped stream through Cloudflare Worker');
+      effectiveUrl =
+          '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://www.eporner.com/')}';
+      debugPrint(
+        'ðŸ"’ Eporner CF-Gate: Wrapped stream through Cloudflare Worker',
+      );
     }
 
     // ⚠️ PimpBunny: DO NOT proxy /get_file/ streams through the Cloudflare Worker.
@@ -3516,7 +4017,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         !lowerEffectiveUrl.contains('workers.dev') &&
         !lowerEffectiveUrl.contains('surify.online')) {
       String rawTarget = effectiveUrl;
-      while (rawTarget.contains('/api/proxy?url=') || rawTarget.contains('/proxy?url=')) {
+      while (rawTarget.contains('/api/proxy?url=') ||
+          rawTarget.contains('/proxy?url=')) {
         try {
           final uri = Uri.parse(rawTarget);
           final inner = uri.queryParameters['url'];
@@ -3532,8 +4034,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (rawTarget.contains('_TPL_.')) {
         rawTarget = rawTarget.replaceAll('_TPL_.', '720p.');
       }
-      effectiveUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(rawTarget)}&referer=${Uri.encodeComponent("https://xhwide.com/")}';
-      debugPrint('🔒 xHamster CF-Gate: Wrapped stream through Cloudflare Worker');
+      effectiveUrl =
+          '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(rawTarget)}&referer=${Uri.encodeComponent("https://xhwide.com/")}';
+      debugPrint(
+        '🔒 xHamster CF-Gate: Wrapped stream through Cloudflare Worker',
+      );
     }
 
     if (!_parsedQualities.containsKey("Auto (Adaptive)")) {
@@ -3548,30 +4053,33 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
       // 1. Direct Play - smart timeout based on stream source type
       // Desi49/pvtcdn are reliable direct CDN streams - use 8s to fail fast
-      final bool isLargeMedia = lowerEffectiveUrl.contains('.r2.cloudflarestorage.com') ||
+      final bool isLargeMedia =
+          lowerEffectiveUrl.contains('.r2.cloudflarestorage.com') ||
           lowerEffectiveUrl.contains('.mkv') ||
           lowerEffectiveUrl.contains('x-amz-signature');
-      final bool isTubeProxiedStream = lowerEffectiveUrl.contains('phncdn') ||
+      final bool isTubeProxiedStream =
+          lowerEffectiveUrl.contains('phncdn') ||
           lowerEffectiveUrl.contains('pornhub') ||
           lowerEffectiveUrl.contains('xhcdn') ||
           lowerEffectiveUrl.contains('xhamster') ||
           lowerEffectiveUrl.contains('xhwide');
-      final bool isFastCdnStream = !isTubeProxiedStream &&
+      final bool isFastCdnStream =
+          !isTubeProxiedStream &&
           (lowerEffectiveUrl.contains('pb-stream') ||
-          lowerEffectiveUrl.contains('pvtcdn') ||
-          lowerEffectiveUrl.contains('desi49') ||
-          lowerEffectiveUrl.contains('luluvido') ||
-          lowerEffectiveUrl.contains('tnmr.org') ||
-          lowerEffectiveUrl.contains('.mp4'));
+              lowerEffectiveUrl.contains('pvtcdn') ||
+              lowerEffectiveUrl.contains('desi49') ||
+              lowerEffectiveUrl.contains('luluvido') ||
+              lowerEffectiveUrl.contains('tnmr.org') ||
+              lowerEffectiveUrl.contains('.mp4'));
       final directTimeout = isCachedAttempt
           ? const Duration(seconds: 4)
           : isLargeMedia
-              ? const Duration(seconds: 18)
-              : isTubeProxiedStream
-                  ? const Duration(seconds: 22)
-                  : isFastCdnStream
-                      ? const Duration(seconds: 8)
-                      : const Duration(seconds: 14);
+          ? const Duration(seconds: 18)
+          : isTubeProxiedStream
+          ? const Duration(seconds: 22)
+          : isFastCdnStream
+          ? const Duration(seconds: 8)
+          : const Duration(seconds: 14);
       VideoPlayerController controller = _createVideoController(effectiveUrl);
 
       bool initFailed = false;
@@ -3582,30 +4090,41 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
 
       if (_isDisposed || !mounted) {
-        try { controller.dispose(); } catch (_) {}
+        try {
+          controller.dispose();
+        } catch (_) {}
         return false;
       }
 
       // If cached attempt failed on first try, fail fast so fresh URL extraction can run immediately
       if (isCachedAttempt && (initFailed || isControllerBroken(controller))) {
-        try { controller.dispose(); } catch (_) {}
+        try {
+          controller.dispose();
+        } catch (_) {}
         return false;
       }
 
       // 2. Retry with explicit HLS format hint ONLY if URL is an HLS stream (avoid delay on MP4/MKV)
       if ((initFailed || isControllerBroken(controller)) &&
           (effectiveUrl.contains('.m3u8') || effectiveUrl.contains('/hls/'))) {
-        try { controller.dispose(); } catch (_) {}
+        try {
+          controller.dispose();
+        } catch (_) {}
         controller = _createVideoController(effectiveUrl, forceHls: true);
         initFailed = false;
         try {
-          initFailed = !await _initializeSafely(controller, const Duration(seconds: 8));
+          initFailed = !await _initializeSafely(
+            controller,
+            const Duration(seconds: 8),
+          );
         } catch (_) {
           initFailed = true;
         }
 
         if (_isDisposed || !mounted) {
-          try { controller.dispose(); } catch (_) {}
+          try {
+            controller.dispose();
+          } catch (_) {}
           return false;
         }
       }
@@ -3619,34 +4138,50 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           !cleanUrl.contains('workers.dev') &&
           !cleanUrl.contains('surify.online') &&
           !cleanUrl.contains('/proxy?url=')) {
-        try { controller.dispose(); } catch (_) {}
+        try {
+          controller.dispose();
+        } catch (_) {}
 
-        final String? ref = (cleanUrl.contains('kiwi') || cleanUrl.contains('hotpic'))
+        final String? ref =
+            (cleanUrl.contains('kiwi') || cleanUrl.contains('hotpic'))
             ? 'https://hotpic2.cc/'
             : (_activeStreamHeaders?['Referer'] ??
-                (_currentLink.originalUrl.startsWith('http') ? _currentLink.originalUrl : null));
+                  (_currentLink.originalUrl.startsWith('http')
+                      ? _currentLink.originalUrl
+                      : null));
 
         final String cfProxyUrl;
         if (_isPhnCdn(cleanUrl)) {
-          cfProxyUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(cleanUrl)}&referer=${Uri.encodeComponent('https://www.pornhub.com/')}';
+          cfProxyUrl =
+              '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(cleanUrl)}&referer=${Uri.encodeComponent('https://www.pornhub.com/')}';
         } else if (cleanUrl.contains('kiwi') || cleanUrl.contains('hotpic')) {
-          cfProxyUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(cleanUrl)}&referer=${Uri.encodeComponent('https://hotpic2.cc/')}';
+          cfProxyUrl =
+              '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(cleanUrl)}&referer=${Uri.encodeComponent('https://hotpic2.cc/')}';
         } else if (ref != null && ref.isNotEmpty) {
-          cfProxyUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(cleanUrl)}&referer=${Uri.encodeComponent(ref)}';
+          cfProxyUrl =
+              '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(cleanUrl)}&referer=${Uri.encodeComponent(ref)}';
         } else {
-          cfProxyUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(cleanUrl)}';
+          cfProxyUrl =
+              '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(cleanUrl)}';
         }
 
-        debugPrint("âš¡ Direct playback failed, retrying via Cloudflare Worker Proxy: $cfProxyUrl");
+        debugPrint(
+          "âš¡ Direct playback failed, retrying via Cloudflare Worker Proxy: $cfProxyUrl",
+        );
         initFailed = false;
         try {
           controller = _createVideoController(cfProxyUrl);
-          initFailed = !await _initializeSafely(controller, const Duration(seconds: 15));
+          initFailed = !await _initializeSafely(
+            controller,
+            const Duration(seconds: 15),
+          );
         } catch (_) {
           initFailed = true;
         }
         if (_isDisposed || !mounted) {
-          try { controller.dispose(); } catch (_) {}
+          try {
+            controller.dispose();
+          } catch (_) {}
           return false;
         }
       }
@@ -3658,24 +4193,37 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if ((initFailed || isControllerBroken(controller)) &&
           !cleanUrl.contains('/api/proxy?url=') &&
           !cleanUrl.contains('pimpbunny')) {
-        try { controller.dispose(); } catch (_) {}
+        try {
+          controller.dispose();
+        } catch (_) {}
 
-        final String? ref = (cleanUrl.contains('kiwi') || cleanUrl.contains('hotpic'))
+        final String? ref =
+            (cleanUrl.contains('kiwi') || cleanUrl.contains('hotpic'))
             ? 'https://hotpic2.cc/'
             : (_activeStreamHeaders?['Referer'] ??
-                (_currentLink.originalUrl.startsWith('http') ? _currentLink.originalUrl : null));
-        final fallbackProxyUrl = BackendExtractorService.getProxiedStreamUrl(cleanUrl, referer: ref);
+                  (_currentLink.originalUrl.startsWith('http')
+                      ? _currentLink.originalUrl
+                      : null));
+        final fallbackProxyUrl = BackendExtractorService.getProxiedStreamUrl(
+          cleanUrl,
+          referer: ref,
+        );
 
         debugPrint("âš¡ Retrying via Go Streaming Proxy: $fallbackProxyUrl");
         initFailed = false;
         try {
           controller = _createVideoController(fallbackProxyUrl);
-          initFailed = !await _initializeSafely(controller, const Duration(seconds: 15));
+          initFailed = !await _initializeSafely(
+            controller,
+            const Duration(seconds: 15),
+          );
         } catch (_) {
           initFailed = true;
         }
         if (_isDisposed || !mounted) {
-          try { controller.dispose(); } catch (_) {}
+          try {
+            controller.dispose();
+          } catch (_) {}
           return false;
         }
       }
@@ -3689,26 +4237,38 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           !isCachedAttempt &&
           !url.contains('/api/pb-stream') &&
           _isPimpbunnyLink) {
-        try { controller.dispose(); } catch (_) {}
+        try {
+          controller.dispose();
+        } catch (_) {}
 
         final relay = await _resolvePimpbunnyRelay();
         if (relay != null && relay.isNotEmpty) {
-          debugPrint("🔁 PimpBunny direct playback failed, switching to same-host relay");
+          debugPrint(
+            "🔁 PimpBunny direct playback failed, switching to same-host relay",
+          );
           initFailed = false;
           try {
             controller = _createVideoController(relay);
-            initFailed = !await _initializeSafely(controller, const Duration(seconds: 22));
+            initFailed = !await _initializeSafely(
+              controller,
+              const Duration(seconds: 22),
+            );
           } catch (_) {
             initFailed = true;
           }
           if (_isDisposed || !mounted) {
-            try { controller.dispose(); } catch (_) {}
+            try {
+              controller.dispose();
+            } catch (_) {}
             return false;
           }
         }
       }
 
-      if (initFailed || isControllerBroken(controller) || _isDisposed || !mounted) {
+      if (initFailed ||
+          isControllerBroken(controller) ||
+          _isDisposed ||
+          !mounted) {
         try {
           controller.dispose();
         } catch (_) {}
@@ -3723,7 +4283,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         controller.setPlaybackSpeed(_currentPlaybackSpeed);
       }
 
-      final chewie = _createChewieController(controller, startAt: startAtPosition);
+      final chewie = _createChewieController(
+        controller,
+        startAt: startAtPosition,
+      );
 
       if (_isDisposed || !mounted) {
         try {
@@ -3742,7 +4305,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           _isInitializing = false;
           _errorMessage = null;
         });
-        if (controller.value.isInitialized && controller.value.duration > Duration.zero) {
+        if (controller.value.isInitialized &&
+            controller.value.duration > Duration.zero) {
           _checkAndSyncRealDuration(controller.value.duration);
         }
         _restoreFullScreenIfNeeded();
@@ -3750,7 +4314,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
       // Auto-save discovered live domain for HotPic URLs so all users get it
       if (DomainResolverService.isHotPicUrl(url)) {
-        DomainResolverService.saveDiscoveredDomain(url, updatedBy: 'auto_discovery');
+        DomainResolverService.saveDiscoveredDomain(
+          url,
+          updatedBy: 'auto_discovery',
+        );
       }
 
       // ðŸš€ Instant Playback active: Scan for extra qualities & audio tracks in non-blocking background task
@@ -3793,9 +4360,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         lower.contains('molop.art') ||
         lower.contains('superembed') ||
         lower.contains('2embed') ||
-        (lower.contains('/embed/') && !lower.contains('youtube.com') && !lower.contains('youtu.be'));
+        (lower.contains('/embed/') &&
+            !lower.contains('youtube.com') &&
+            !lower.contains('youtu.be'));
   }
-
 
   // â”€â”€ Main Player Initialization â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   bool _isValidDirectMediaUrl(String? u, String originalUrl) {
@@ -3803,12 +4371,23 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final clean = u.trim().toLowerCase();
     final orig = originalUrl.trim().toLowerCase();
     if (clean == orig) return false;
-    if (clean.contains('desi49.nl') || clean.contains('vegamovies') || clean.contains('hotpic') || clean.contains('pornhub')) {
-      if (!clean.contains('.mp4') && !clean.contains('.m3u8') && !clean.contains('video.') && !clean.contains('/video/')) {
+    if (clean.contains('desi49.nl') ||
+        clean.contains('vegamovies') ||
+        clean.contains('hotpic') ||
+        clean.contains('pornhub')) {
+      if (!clean.contains('.mp4') &&
+          !clean.contains('.m3u8') &&
+          !clean.contains('video.') &&
+          !clean.contains('/video/')) {
         return false;
       }
     }
-    return clean.contains('.mp4') || clean.contains('.m3u8') || clean.contains('tnmr.org') || clean.contains('pvtcdn') || clean.contains('googlevideo') || clean.contains('cloudfront');
+    return clean.contains('.mp4') ||
+        clean.contains('.m3u8') ||
+        clean.contains('tnmr.org') ||
+        clean.contains('pvtcdn') ||
+        clean.contains('googlevideo') ||
+        clean.contains('cloudfront');
   }
 
   Future<void> _initializePlayer() async {
@@ -3830,10 +4409,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final originalUrl = _currentLink.originalUrl;
     final startPosition = _lastKnownPosition;
 
-
-
     // 0b. Desi49 Dedicated Fast-Path (Instant 0ms launch & Direct 10Gbps Stream)
-    final isDesi49Link = _currentLink.id.startsWith('desi49_') ||
+    final isDesi49Link =
+        _currentLink.id.startsWith('desi49_') ||
         _currentLink.category.toLowerCase().contains('desi49') ||
         originalUrl.contains('desi49.nl');
 
@@ -3842,14 +4420,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       _activeStreamHeaders = {
         'Referer': 'https://www.desi49.nl/',
         'Origin': 'https://www.desi49.nl',
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
       };
 
       var candidateStream = _currentLink.extractedMp4Url;
       if (_isValidDirectMediaUrl(candidateStream, originalUrl)) {
         if (!mounted) return;
         setState(() => _statusMessage = "Buffering Desi49 HD stream...");
-        final ok = await _tryPlay(candidateStream!, startAtPosition: startPosition);
+        final ok = await _tryPlay(
+          candidateStream!,
+          startAtPosition: startPosition,
+        );
         if (ok) return;
       }
 
@@ -3882,11 +4464,22 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
 
       // Candidate 1: Client Edge Resolver (Direct meta/source/pvtcdn)
-      Desi49Service.instance.resolveStreamFast(dummyItem).then(onCandidate).catchError((_) => onCandidate(null));
+      Desi49Service.instance
+          .resolveStreamFast(dummyItem)
+          .then(onCandidate)
+          .catchError((_) => onCandidate(null));
 
       // Candidate 2: Go Backend Extractor
       BackendExtractorService.extract(originalUrl)
-          .then((res) => onCandidate(res.success && res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty ? res.extractedMp4Url : null))
+          .then(
+            (res) => onCandidate(
+              res.success &&
+                      res.extractedMp4Url != null &&
+                      res.extractedMp4Url!.isNotEmpty
+                  ? res.extractedMp4Url
+                  : null,
+            ),
+          )
           .catchError((_) => onCandidate(null));
 
       final resolvedUrl = await raceCompleter.future.timeout(
@@ -3901,8 +4494,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         if (!mounted) return;
         setState(() => _statusMessage = "Buffering Desi49 HD stream...");
         bool ok = await _tryPlay(resolvedUrl, startAtPosition: startPosition);
-        if (!ok && !resolvedUrl.contains('workers.dev') && !resolvedUrl.contains('surify.online')) {
-          final proxied = BackendExtractorService.getProxiedStreamUrl(resolvedUrl, referer: 'https://www.desi49.nl/');
+        if (!ok &&
+            !resolvedUrl.contains('workers.dev') &&
+            !resolvedUrl.contains('surify.online')) {
+          final proxied = BackendExtractorService.getProxiedStreamUrl(
+            resolvedUrl,
+            referer: 'https://www.desi49.nl/',
+          );
           ok = await _tryPlay(proxied, startAtPosition: startPosition);
         }
         if (ok) return;
@@ -3911,13 +4509,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (!mounted) return;
       setState(() {
         _isInitializing = false;
-        _errorMessage = "Desi49 video stream could not be loaded. Please tap retry.";
+        _errorMessage =
+            "Desi49 video stream could not be loaded. Please tap retry.";
       });
       return;
     }
 
     // 0c. Pornhub Dedicated Fast-Path (Instant 0ms launch & Zero-Block High Speed Playback)
-    final isPornhubLink = _currentLink.id.startsWith('pornhub_') ||
+    final isPornhubLink =
+        _currentLink.id.startsWith('pornhub_') ||
         _currentLink.category.toLowerCase().contains('pornhub') ||
         UrlExtractorService.isPornhubUrl(originalUrl);
 
@@ -3935,7 +4535,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (_isValidDirectMediaUrl(candidateStream, originalUrl)) {
         if (!mounted) return;
         setState(() => _statusMessage = "Buffering Pornhub HD stream...");
-        final ok = await _tryPlay(candidateStream!, startAtPosition: startPosition);
+        final ok = await _tryPlay(
+          candidateStream!,
+          startAtPosition: startPosition,
+        );
         if (ok) return;
       }
 
@@ -3962,12 +4565,28 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
       // Candidate 1: Direct UrlExtractor (with edge worker proxy fallback)
       UrlExtractorService.extractMediaUrl(originalUrl, forceRefresh: true)
-          .then((res) => onCandidate(res.success && res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty ? res.extractedMp4Url : null))
+          .then(
+            (res) => onCandidate(
+              res.success &&
+                      res.extractedMp4Url != null &&
+                      res.extractedMp4Url!.isNotEmpty
+                  ? res.extractedMp4Url
+                  : null,
+            ),
+          )
           .catchError((_) => onCandidate(null));
 
       // Candidate 2: Go Backend Extractor
       BackendExtractorService.extract(originalUrl, forceRefresh: true)
-          .then((res) => onCandidate(res.success && res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty ? res.extractedMp4Url : null))
+          .then(
+            (res) => onCandidate(
+              res.success &&
+                      res.extractedMp4Url != null &&
+                      res.extractedMp4Url!.isNotEmpty
+                  ? res.extractedMp4Url
+                  : null,
+            ),
+          )
           .catchError((_) => onCandidate(null));
 
       final resolvedUrl = await raceCompleter.future.timeout(
@@ -3982,8 +4601,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         if (!mounted) return;
         setState(() => _statusMessage = "Buffering Pornhub HD stream...");
         bool ok = await _tryPlay(resolvedUrl, startAtPosition: startPosition);
-        if (!ok && !resolvedUrl.contains('workers.dev') && !resolvedUrl.contains('surify.online')) {
-          final proxied = BackendExtractorService.getProxiedStreamUrl(resolvedUrl, referer: 'https://www.pornhub.com/');
+        if (!ok &&
+            !resolvedUrl.contains('workers.dev') &&
+            !resolvedUrl.contains('surify.online')) {
+          final proxied = BackendExtractorService.getProxiedStreamUrl(
+            resolvedUrl,
+            referer: 'https://www.pornhub.com/',
+          );
           ok = await _tryPlay(proxied, startAtPosition: startPosition);
         }
         if (!ok) {
@@ -4009,13 +4633,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (!mounted) return;
       setState(() {
         _isInitializing = false;
-        _errorMessage = "Pornhub video stream could not be loaded. Please tap retry.";
+        _errorMessage =
+            "Pornhub video stream could not be loaded. Please tap retry.";
       });
       return;
     }
 
     // 0d. xHamster Dedicated Fast-Path (Instant 0ms launch & Zero-Block High Speed Playback)
-    final isXHamsterLink = _currentLink.id.startsWith('xhamster_') ||
+    final isXHamsterLink =
+        _currentLink.id.startsWith('xhamster_') ||
         _currentLink.category.toLowerCase().contains('xhamster') ||
         UrlExtractorService.isXHamsterUrl(originalUrl);
 
@@ -4035,7 +4661,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (_isValidDirectMediaUrl(candidateStream, originalUrl)) {
         if (!mounted) return;
         setState(() => _statusMessage = "Buffering xHamster 4K stream...");
-        final ok = await _tryPlay(candidateStream!, startAtPosition: startPosition);
+        final ok = await _tryPlay(
+          candidateStream!,
+          startAtPosition: startPosition,
+        );
         if (ok) return;
       }
 
@@ -4062,12 +4691,28 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
       // Candidate 1: Direct UrlExtractor (with mirror racing)
       UrlExtractorService.extractMediaUrl(originalUrl, forceRefresh: true)
-          .then((res) => onCandidate(res.success && res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty ? res.extractedMp4Url : null))
+          .then(
+            (res) => onCandidate(
+              res.success &&
+                      res.extractedMp4Url != null &&
+                      res.extractedMp4Url!.isNotEmpty
+                  ? res.extractedMp4Url
+                  : null,
+            ),
+          )
           .catchError((_) => onCandidate(null));
 
       // Candidate 2: Go Backend Extractor
       BackendExtractorService.extract(originalUrl, forceRefresh: true)
-          .then((res) => onCandidate(res.success && res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty ? res.extractedMp4Url : null))
+          .then(
+            (res) => onCandidate(
+              res.success &&
+                      res.extractedMp4Url != null &&
+                      res.extractedMp4Url!.isNotEmpty
+                  ? res.extractedMp4Url
+                  : null,
+            ),
+          )
           .catchError((_) => onCandidate(null));
 
       final resolvedUrl = await raceCompleter.future.timeout(
@@ -4086,8 +4731,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           playUrl = playUrl.replaceAll('_TPL_.', '720p.');
         }
         bool ok = await _tryPlay(playUrl, startAtPosition: startPosition);
-        if (!ok && !resolvedUrl.contains('workers.dev') && !resolvedUrl.contains('surify.online')) {
-          final proxied = BackendExtractorService.getProxiedStreamUrl(resolvedUrl, referer: 'https://xhwide.com/');
+        if (!ok &&
+            !resolvedUrl.contains('workers.dev') &&
+            !resolvedUrl.contains('surify.online')) {
+          final proxied = BackendExtractorService.getProxiedStreamUrl(
+            resolvedUrl,
+            referer: 'https://xhwide.com/',
+          );
           ok = await _tryPlay(proxied, startAtPosition: startPosition);
         }
         if (!ok) {
@@ -4115,13 +4765,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (!mounted) return;
       setState(() {
         _isInitializing = false;
-        _errorMessage = "xHamster video stream could not be loaded. Please tap retry.";
+        _errorMessage =
+            "xHamster video stream could not be loaded. Please tap retry.";
       });
       return;
     }
 
     // 0e. PimpBunny Dedicated Fast-Path (Instant Launch & High Speed Playback)
-    final isPimpbunnyLink = _currentLink.id.startsWith('pimpbunny_') ||
+    final isPimpbunnyLink =
+        _currentLink.id.startsWith('pimpbunny_') ||
         _currentLink.category.toLowerCase().contains('pimpbunny') ||
         UrlExtractorService.isPimpbunnyUrl(originalUrl);
 
@@ -4138,11 +4790,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       // server IP and succeeds 100% reliably. We prioritize the relay stream FIRST
       // so video plays immediately without 403 timeout or delays!
       var candidateStream = _currentLink.extractedMp4Url;
-      final String relayToTry = (candidateStream != null && candidateStream.contains('/api/pb-stream'))
+      final String relayToTry =
+          (candidateStream != null &&
+              candidateStream.contains('/api/pb-stream'))
           ? candidateStream
           : (_pbRelayUrl ??
-              PimpbunnyService.instance.cachedRelayUrl(originalUrl) ??
-              BackendExtractorService.buildPimpBunnyRelayUrl(originalUrl));
+                PimpbunnyService.instance.cachedRelayUrl(originalUrl) ??
+                BackendExtractorService.buildPimpBunnyRelayUrl(originalUrl));
 
       if (relayToTry.isNotEmpty) {
         _pbRelayUrl = relayToTry;
@@ -4161,8 +4815,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           _isValidDirectMediaUrl(candidateStream, originalUrl) &&
           candidateStream != relayToTry) {
         if (!mounted) return;
-        setState(() => _statusMessage = "Buffering PimpBunny stream fallback...");
-        final ok = await _tryPlay(candidateStream, startAtPosition: startPosition);
+        setState(
+          () => _statusMessage = "Buffering PimpBunny stream fallback...",
+        );
+        final ok = await _tryPlay(
+          candidateStream,
+          startAtPosition: startPosition,
+        );
         if (ok) return;
       }
 
@@ -4184,7 +4843,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             resolvedUrl = res.relayUrl;
             _pbRelayUrl = res.relayUrl;
             _pbRelayPageUrl = originalUrl;
-          } else if (res.extractedMp4Url != null && res.extractedMp4Url!.isNotEmpty) {
+          } else if (res.extractedMp4Url != null &&
+              res.extractedMp4Url!.isNotEmpty) {
             resolvedUrl = res.extractedMp4Url;
           }
           if (res.relayQualities != null && res.relayQualities!.isNotEmpty) {
@@ -4207,13 +4867,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (!mounted) return;
       setState(() {
         _isInitializing = false;
-        _errorMessage = "PimpBunny video stream could not be loaded. Please tap retry.";
+        _errorMessage =
+            "PimpBunny video stream could not be loaded. Please tap retry.";
       });
       return;
     }
 
     // 1. HD Movies & HubStream Dedicated In-Player Fast-Path
-    final isHdLink = _currentHdMediaItem != null ||
+    final isHdLink =
+        _currentHdMediaItem != null ||
         _currentLink.id.startsWith("hd_") ||
         _currentLink.id.contains("hdhub") ||
         _currentLink.userId == "system_hd_movies" ||
@@ -4227,9 +4889,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     if (isHdLink) {
       final candidate = _currentLink.extractedMp4Url;
-      if (candidate != null && candidate.isNotEmpty && isDirectMediaUrl(candidate)) {
+      if (candidate != null &&
+          candidate.isNotEmpty &&
+          isDirectMediaUrl(candidate)) {
         if (!mounted) return;
-        setState(() => _statusMessage = "Connecting to $_selectedQuality High-Speed Stream...");
+        setState(
+          () => _statusMessage =
+              "Connecting to $_selectedQuality High-Speed Stream...",
+        );
         final ok = await _tryPlay(candidate, startAtPosition: startPosition);
         if (ok) return;
       }
@@ -4238,20 +4905,27 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (!mounted) return;
       setState(() {
         _isExtractingInBackground = true;
-        _statusMessage = "Connecting to $_selectedQuality Stream...\nBypassing HubCloud Cloudflare";
+        _statusMessage =
+            "Connecting to $_selectedQuality Stream...\nBypassing HubCloud Cloudflare";
       });
 
       try {
         final hdService = HdMoviesService.instance;
-        final epLabel = _currentHdEpisode != null ? " - ${_currentHdEpisode!.title}" : "";
-        final targetTitle = "${_currentHdMediaItem?.cleanTitle ?? _currentLink.title}$epLabel ($_selectedQuality)";
+        final epLabel = _currentHdEpisode != null
+            ? " - ${_currentHdEpisode!.title}"
+            : "";
+        final targetTitle =
+            "${_currentHdMediaItem?.cleanTitle ?? _currentLink.title}$epLabel ($_selectedQuality)";
 
         // Find matching quality option to get serverUrls
         final availableHd = _getAvailableHdQualities();
-        final matchOpt = availableHd.where((q) =>
-            q.quality.toLowerCase() == _selectedQuality.toLowerCase() ||
-            q.url == originalUrl
-        ).firstOrNull;
+        final matchOpt = availableHd
+            .where(
+              (q) =>
+                  q.quality.toLowerCase() == _selectedQuality.toLowerCase() ||
+                  q.url == originalUrl,
+            )
+            .firstOrNull;
 
         final targetUrl = matchOpt?.url ?? originalUrl;
         final serverUrls = matchOpt?.serverUrls ?? [targetUrl];
@@ -4267,8 +4941,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
         if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
           _healLinkWithWorkingUrl(resolvedUrl);
-          setState(() => _statusMessage = "Buffering $_selectedQuality video stream...");
-          final ok = await _tryPlay(resolvedUrl, startAtPosition: startPosition);
+          setState(
+            () =>
+                _statusMessage = "Buffering $_selectedQuality video stream...",
+          );
+          final ok = await _tryPlay(
+            resolvedUrl,
+            startAtPosition: startPosition,
+          );
           if (ok) return;
         }
       } catch (e) {
@@ -4278,7 +4958,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     // 1b. VegaMovies Dedicated In-Player Fast-Path
-    final isVegaLink = _currentLink.id.startsWith("vm_") ||
+    final isVegaLink =
+        _currentLink.id.startsWith("vm_") ||
         _currentLink.category.toLowerCase().contains("vegamovie") ||
         originalUrl.contains("vegamovies") ||
         originalUrl.contains("nexdrive") ||
@@ -4287,9 +4968,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     if (isVegaLink) {
       final candidate = _currentLink.extractedMp4Url;
-      if (candidate != null && candidate.isNotEmpty && isDirectMediaUrl(candidate)) {
+      if (candidate != null &&
+          candidate.isNotEmpty &&
+          isDirectMediaUrl(candidate)) {
         if (!mounted) return;
-        setState(() => _statusMessage = "Connecting to $_selectedQuality High-Speed Stream...");
+        setState(
+          () => _statusMessage =
+              "Connecting to $_selectedQuality High-Speed Stream...",
+        );
         final ok = await _tryPlay(candidate, startAtPosition: startPosition);
         if (ok) return;
       }
@@ -4297,23 +4983,31 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (!mounted) return;
       setState(() {
         _isExtractingInBackground = true;
-        _statusMessage = "Connecting to $_selectedQuality Stream...\nResolving Fast 10Gbps Server";
+        _statusMessage =
+            "Connecting to $_selectedQuality Stream...\nResolving Fast 10Gbps Server";
       });
 
       try {
         final targetUrl = _parsedQualities[_selectedQuality] ?? originalUrl;
-        final resolvedUrl = await VegaMoviesService.instance.resolvePlayableStreamUrl(
-          targetUrl,
-          title: "${_currentLink.title} ($_selectedQuality)",
-        );
+        final resolvedUrl = await VegaMoviesService.instance
+            .resolvePlayableStreamUrl(
+              targetUrl,
+              title: "${_currentLink.title} ($_selectedQuality)",
+            );
 
         if (!mounted) return;
         setState(() => _isExtractingInBackground = false);
 
         if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
           _healLinkWithWorkingUrl(resolvedUrl);
-          setState(() => _statusMessage = "Buffering $_selectedQuality 10Gbps stream...");
-          final ok = await _tryPlay(resolvedUrl, startAtPosition: startPosition);
+          setState(
+            () =>
+                _statusMessage = "Buffering $_selectedQuality 10Gbps stream...",
+          );
+          final ok = await _tryPlay(
+            resolvedUrl,
+            startAtPosition: startPosition,
+          );
           if (ok) return;
         }
       } catch (e) {
@@ -4323,7 +5017,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     // 1c. WowMovie Dedicated In-Player Fast-Path
-    final isWowMovieLink = _currentLink.id.contains("wowmovie") ||
+    final isWowMovieLink =
+        _currentLink.id.contains("wowmovie") ||
         _currentLink.category.toLowerCase().contains("wowmovie") ||
         originalUrl.contains("wowmovie") ||
         originalUrl.contains("ultrashow.club") ||
@@ -4338,9 +5033,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     if (isWowMovieLink) {
       final candidate = _currentLink.extractedMp4Url;
-      if (candidate != null && candidate.isNotEmpty && isDirectMediaUrl(candidate)) {
+      if (candidate != null &&
+          candidate.isNotEmpty &&
+          isDirectMediaUrl(candidate)) {
         if (!mounted) return;
-        setState(() => _statusMessage = "Connecting to WowMovie High-Speed Stream...");
+        setState(
+          () => _statusMessage = "Connecting to WowMovie High-Speed Stream...",
+        );
         final ok = await _tryPlay(candidate, startAtPosition: startPosition);
         if (ok) return;
       }
@@ -4352,16 +5051,24 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       });
 
       try {
-        final tmdbMatch = RegExp(r'(?:[?&](?:tmdb_id|id|tmdb)=|/(?:movie|tv|embed/movie|embed/tv)/|wowmovie_)(\d+)').firstMatch('${_currentLink.id} $originalUrl');
+        final tmdbMatch = RegExp(
+          r'(?:[?&](?:tmdb_id|id|tmdb)=|/(?:movie|tv|embed/movie|embed/tv)/|wowmovie_)(\d+)',
+        ).firstMatch('${_currentLink.id} $originalUrl');
         if (tmdbMatch != null) {
           final tmdbId = int.tryParse(tmdbMatch.group(1)!);
           if (tmdbId != null && tmdbId > 0) {
-            bool isTv = originalUrl.contains('/tv/') || _currentLink.category.toLowerCase().contains('series');
+            bool isTv =
+                originalUrl.contains('/tv/') ||
+                _currentLink.category.toLowerCase().contains('series');
             int season = 1;
             int episode = 1;
-            final sMatch = RegExp(r'(?:[?&](?:season|s)=|/tv/\d+/)([0-9]+)').firstMatch('${_currentLink.id} $originalUrl');
+            final sMatch = RegExp(
+              r'(?:[?&](?:season|s)=|/tv/\d+/)([0-9]+)',
+            ).firstMatch('${_currentLink.id} $originalUrl');
             if (sMatch != null) season = int.tryParse(sMatch.group(1)!) ?? 1;
-            final epMatch = RegExp(r'(?:[?&](?:episode|ep|e)=|/tv/\d+/\d+/)([0-9]+)').firstMatch('${_currentLink.id} $originalUrl');
+            final epMatch = RegExp(
+              r'(?:[?&](?:episode|ep|e)=|/tv/\d+/\d+/)([0-9]+)',
+            ).firstMatch('${_currentLink.id} $originalUrl');
             if (epMatch != null) episode = int.tryParse(epMatch.group(1)!) ?? 1;
 
             final item = WowMovieItem(
@@ -4380,11 +5087,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             if (!mounted) return;
             setState(() => _isExtractingInBackground = false);
 
-            if (streamRes.success && (streamRes.extractedMp4Url?.isNotEmpty ?? false)) {
+            if (streamRes.success &&
+                (streamRes.extractedMp4Url?.isNotEmpty ?? false)) {
               final streamUrl = streamRes.extractedMp4Url!;
               _healLinkWithWorkingUrl(streamUrl);
               _activeStreamHeaders = streamRes.headers ?? {};
-              final ok = await _tryPlay(streamUrl, startAtPosition: startPosition);
+              final ok = await _tryPlay(
+                streamUrl,
+                startAtPosition: startPosition,
+              );
               if (ok) return;
             }
           }
@@ -4401,26 +5112,38 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (videoId != null && videoId.isNotEmpty) {
         if (!kIsWeb && Platform.isWindows) {
           if (!mounted) return;
-          setState(() => _statusMessage = "Connecting to YouTube stream on Windows PC...");
-          final directStream = await YoutubeDownloaderService.getDirectPlayableStream(originalUrl);
+          setState(
+            () => _statusMessage =
+                "Connecting to YouTube stream on Windows PC...",
+          );
+          final directStream =
+              await YoutubeDownloaderService.getDirectPlayableStream(
+                originalUrl,
+              );
           if (directStream != null && directStream.isNotEmpty) {
-            YoutubeDownloaderService.getAvailableQualities(originalUrl).then((options) {
-              if (mounted) {
-                setState(() {
-                  for (final opt in options) {
-                    if (!opt.isAudioOnly) {
-                      String resLabel = opt.videoStream.qualityLabel;
-                      if (resLabel.isEmpty) resLabel = opt.badgeText;
-                      if (resLabel.isNotEmpty) {
-                        _parsedQualities[resLabel] = opt.videoStream.url.toString();
+            YoutubeDownloaderService.getAvailableQualities(originalUrl)
+                .then((options) {
+                  if (mounted) {
+                    setState(() {
+                      for (final opt in options) {
+                        if (!opt.isAudioOnly) {
+                          String resLabel = opt.videoStream.qualityLabel;
+                          if (resLabel.isEmpty) resLabel = opt.badgeText;
+                          if (resLabel.isNotEmpty) {
+                            _parsedQualities[resLabel] = opt.videoStream.url
+                                .toString();
+                          }
+                        }
                       }
-                    }
+                    });
                   }
-                });
-              }
-            }).catchError((_) {});
+                })
+                .catchError((_) {});
 
-            final ok = await _tryPlay(directStream, startAtPosition: startPosition);
+            final ok = await _tryPlay(
+              directStream,
+              startAtPosition: startPosition,
+            );
             if (ok) return;
           }
         } else {
@@ -4436,37 +5159,58 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (DomainResolverService.isHotPicUrl(originalUrl) ||
         (_currentLink.extractedMp4Url != null &&
             DomainResolverService.isHotPicUrl(_currentLink.extractedMp4Url!))) {
-      final candidatePathOrUrl = (_currentLink.extractedMp4Url != null &&
+      final candidatePathOrUrl =
+          (_currentLink.extractedMp4Url != null &&
               _currentLink.extractedMp4Url!.isNotEmpty &&
               !_currentLink.extractedMp4Url!.contains('/embed/'))
           ? _currentLink.extractedMp4Url!
           : originalUrl;
 
       // Check whether candidatePathOrUrl is already a direct playable media stream (.mp4 / /videos/ / /uploads/)
-      final isDirectMedia = isDirectMediaUrl(candidatePathOrUrl) ||
+      final isDirectMedia =
+          isDirectMediaUrl(candidatePathOrUrl) ||
           candidatePathOrUrl.toLowerCase().endsWith('.mp4') ||
           candidatePathOrUrl.toLowerCase().contains('.mp4?') ||
           candidatePathOrUrl.startsWith('/uploads/') ||
           candidatePathOrUrl.startsWith('/videos/');
 
       if (isDirectMedia) {
-        final hotPicFullUrl = DomainResolverService.buildHotPicFullUrl(candidatePathOrUrl);
+        final hotPicFullUrl = DomainResolverService.buildHotPicFullUrl(
+          candidatePathOrUrl,
+        );
 
         if (!mounted) return;
-        setState(() => _statusMessage = "Buffering HotPic stream via active CDN...");
-        final ok = await _tryPlay(hotPicFullUrl, startAtPosition: startPosition);
+        setState(
+          () => _statusMessage = "Buffering HotPic stream via active CDN...",
+        );
+        final ok = await _tryPlay(
+          hotPicFullUrl,
+          startAtPosition: startPosition,
+        );
         if (ok) {
           if (candidatePathOrUrl.startsWith('http')) {
-            DomainResolverService.saveDiscoveredDomain(candidatePathOrUrl, updatedBy: 'user_playback');
+            DomainResolverService.saveDiscoveredDomain(
+              candidatePathOrUrl,
+              updatedBy: 'user_playback',
+            );
           }
           return;
         }
 
         // Fast fallback: if direct CDN blocked by ISP in India, route immediately through Go server proxy
         if (mounted) {
-          setState(() => _statusMessage = "Routing HotPic stream via Go High-Speed Proxy...");
-          final proxiedUrl = BackendExtractorService.getProxiedStreamUrl(hotPicFullUrl, referer: 'https://hotpic2.cc/');
-          final proxyOk = await _tryPlay(proxiedUrl, startAtPosition: startPosition);
+          setState(
+            () => _statusMessage =
+                "Routing HotPic stream via Go High-Speed Proxy...",
+          );
+          final proxiedUrl = BackendExtractorService.getProxiedStreamUrl(
+            hotPicFullUrl,
+            referer: 'https://hotpic2.cc/',
+          );
+          final proxyOk = await _tryPlay(
+            proxiedUrl,
+            startAtPosition: startPosition,
+          );
           if (proxyOk) {
             _showInPlayerToast("âš¡ Playing via High-Speed Stream Proxy!");
             return;
@@ -4477,11 +5221,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         if (mounted) {
           setState(() => _statusMessage = "Resolving active mirror domain...");
         }
-        final workingUrl = await DomainResolverService.findWorkingMediaUrl(candidatePathOrUrl);
+        final workingUrl = await DomainResolverService.findWorkingMediaUrl(
+          candidatePathOrUrl,
+        );
         if (workingUrl != null && workingUrl.isNotEmpty && mounted) {
-          final mirrorOk = await _tryPlay(workingUrl, startAtPosition: startPosition);
+          final mirrorOk = await _tryPlay(
+            workingUrl,
+            startAtPosition: startPosition,
+          );
           if (mirrorOk) {
-            _healLinkWithWorkingUrl(DomainResolverService.extractHotPicRelativePath(workingUrl));
+            _healLinkWithWorkingUrl(
+              DomainResolverService.extractHotPicRelativePath(workingUrl),
+            );
             _showInPlayerToast("âš¡ Auto-switched to active CDN mirror!");
             return;
           }
@@ -4492,14 +5243,19 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         if (!mounted) return;
         setState(() {
           _isExtractingInBackground = true;
-          _statusMessage = "âš¡ Extracting HotPic original video at light speed...";
+          _statusMessage =
+              "âš¡ Extracting HotPic original video at light speed...";
         });
 
-        final result = await UrlExtractorService.extractMediaUrl(candidatePathOrUrl);
+        final result = await UrlExtractorService.extractMediaUrl(
+          candidatePathOrUrl,
+        );
         if (!mounted) return;
         setState(() => _isExtractingInBackground = false);
 
-        if (result.success && result.extractedMp4Url != null && result.extractedMp4Url!.isNotEmpty) {
+        if (result.success &&
+            result.extractedMp4Url != null &&
+            result.extractedMp4Url!.isNotEmpty) {
           if (result.headers != null && result.headers!.isNotEmpty) {
             _activeStreamHeaders = result.headers;
           }
@@ -4507,12 +5263,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           _healLinkWithWorkingUrl(resolvedStreamUrl);
 
           setState(() => _statusMessage = "Buffering HotPic video stream...");
-          final ok = await _tryPlay(resolvedStreamUrl, startAtPosition: startPosition);
+          final ok = await _tryPlay(
+            resolvedStreamUrl,
+            startAtPosition: startPosition,
+          );
           if (ok) return;
 
           // If direct failed (e.g. ISP DNS blocked), try via Go Streaming Proxy
-          final proxiedUrl = BackendExtractorService.getProxiedStreamUrl(resolvedStreamUrl, referer: 'https://hotpic2.cc/');
-          final proxyOk = await _tryPlay(proxiedUrl, startAtPosition: startPosition);
+          final proxiedUrl = BackendExtractorService.getProxiedStreamUrl(
+            resolvedStreamUrl,
+            referer: 'https://hotpic2.cc/',
+          );
+          final proxyOk = await _tryPlay(
+            proxiedUrl,
+            startAtPosition: startPosition,
+          );
           if (proxyOk) {
             _showInPlayerToast("âš¡ Playing via High-Speed Stream Proxy!");
             return;
@@ -4522,14 +5287,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     // 1c. KamaBaba Dedicated Fast-Path (Go Backend Microservice + Scraper Fallback)
-    final isKamaBabaLink = _currentLink.id.startsWith('kb_') ||
+    final isKamaBabaLink =
+        _currentLink.id.startsWith('kb_') ||
         _currentLink.id.contains('kamababa') ||
         originalUrl.contains('kamababa') ||
         originalUrl.contains('kamareels') ||
         _currentLink.category.toLowerCase().contains('kamababa');
 
     // 1d. GaiaFlix Dedicated Fast-Path
-    final isGaiaFlixLink = _currentLink.id.startsWith('gaia_') ||
+    final isGaiaFlixLink =
+        _currentLink.id.startsWith('gaia_') ||
         _currentLink.category.toLowerCase().contains('gaiaflix') ||
         originalUrl.contains('gaiaflix.live') ||
         originalUrl.contains('vidstuck.xyz') ||
@@ -4540,14 +5307,26 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (isDirectMediaUrl(candidateStream)) {
         if (!mounted) return;
         setState(() => _statusMessage = "Buffering GaiaFlix HD stream...");
-        final ok = await _tryPlay(candidateStream, startAtPosition: startPosition);
+        final ok = await _tryPlay(
+          candidateStream,
+          startAtPosition: startPosition,
+        );
         if (ok) return;
 
         // If direct playback blocked (e.g. 403 on raw media.bin or rousav HLS), route via proxy
         if (mounted) {
-          setState(() => _statusMessage = "Routing GaiaFlix stream via High-Speed Proxy...");
-          final proxiedUrl = BackendExtractorService.getProxiedStreamUrl(candidateStream, referer: 'https://gaiaflix.live/');
-          final proxyOk = await _tryPlay(proxiedUrl, startAtPosition: startPosition);
+          setState(
+            () => _statusMessage =
+                "Routing GaiaFlix stream via High-Speed Proxy...",
+          );
+          final proxiedUrl = BackendExtractorService.getProxiedStreamUrl(
+            candidateStream,
+            referer: 'https://gaiaflix.live/',
+          );
+          final proxyOk = await _tryPlay(
+            proxiedUrl,
+            startAtPosition: startPosition,
+          );
           if (proxyOk) {
             _showInPlayerToast("âš¡ Playing via High-Speed Stream Proxy!");
             return;
@@ -4564,7 +5343,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
       try {
         final extRes = await BackendExtractorService.extract(originalUrl);
-        if (extRes.success && extRes.extractedMp4Url != null && extRes.extractedMp4Url!.isNotEmpty && mounted) {
+        if (extRes.success &&
+            extRes.extractedMp4Url != null &&
+            extRes.extractedMp4Url!.isNotEmpty &&
+            mounted) {
           setState(() => _isExtractingInBackground = false);
           if (extRes.headers != null && extRes.headers!.isNotEmpty) {
             _activeStreamHeaders = extRes.headers;
@@ -4580,8 +5362,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           if (ok) return;
 
           // If direct failed (CORS/Cloudflare block), route via proxy
-          final proxied = BackendExtractorService.getProxiedStreamUrl(stream, referer: 'https://gaiaflix.live/');
-          final proxyOk = await _tryPlay(proxied, startAtPosition: startPosition);
+          final proxied = BackendExtractorService.getProxiedStreamUrl(
+            stream,
+            referer: 'https://gaiaflix.live/',
+          );
+          final proxyOk = await _tryPlay(
+            proxied,
+            startAtPosition: startPosition,
+          );
           if (proxyOk) {
             _showInPlayerToast("âš¡ Playing via High-Speed Stream Proxy!");
             return;
@@ -4594,17 +5382,30 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     if (isKamaBabaLink) {
       final candidateStream = _currentLink.extractedMp4Url;
-      if (candidateStream != null && candidateStream.isNotEmpty && isDirectMediaUrl(candidateStream)) {
+      if (candidateStream != null &&
+          candidateStream.isNotEmpty &&
+          isDirectMediaUrl(candidateStream)) {
         if (!mounted) return;
         setState(() => _statusMessage = "Buffering KamaBaba HD stream...");
-        final ok = await _tryPlay(candidateStream, startAtPosition: startPosition);
+        final ok = await _tryPlay(
+          candidateStream,
+          startAtPosition: startPosition,
+        );
         if (ok) return;
 
         // If direct blocked by network/CORS, try via Go proxy
         if (mounted) {
-          setState(() => _statusMessage = "Routing KamaBaba stream via Go Proxy...");
-          final proxiedUrl = BackendExtractorService.getProxiedStreamUrl(candidateStream, referer: 'https://www.mykamababa.com/');
-          final proxyOk = await _tryPlay(proxiedUrl, startAtPosition: startPosition);
+          setState(
+            () => _statusMessage = "Routing KamaBaba stream via Go Proxy...",
+          );
+          final proxiedUrl = BackendExtractorService.getProxiedStreamUrl(
+            candidateStream,
+            referer: 'https://www.mykamababa.com/',
+          );
+          final proxyOk = await _tryPlay(
+            proxiedUrl,
+            startAtPosition: startPosition,
+          );
           if (proxyOk) {
             _showInPlayerToast("âš¡ Playing via High-Speed Stream Proxy!");
             return;
@@ -4621,7 +5422,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
       try {
         final extRes = await BackendExtractorService.extract(originalUrl);
-        if (extRes.success && extRes.extractedMp4Url != null && extRes.extractedMp4Url!.isNotEmpty && mounted) {
+        if (extRes.success &&
+            extRes.extractedMp4Url != null &&
+            extRes.extractedMp4Url!.isNotEmpty &&
+            mounted) {
           setState(() => _isExtractingInBackground = false);
           if (extRes.headers != null && extRes.headers!.isNotEmpty) {
             _activeStreamHeaders = extRes.headers;
@@ -4636,7 +5440,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           final ok = await _tryPlay(stream, startAtPosition: startPosition);
           if (ok) return;
 
-          final proxied = BackendExtractorService.getProxiedStreamUrl(stream, referer: 'https://www.mykamababa.com/');
+          final proxied = BackendExtractorService.getProxiedStreamUrl(
+            stream,
+            referer: 'https://www.mykamababa.com/',
+          );
           final pOk = await _tryPlay(proxied, startAtPosition: startPosition);
           if (pOk) {
             _showInPlayerToast("âš¡ Playing via High-Speed Stream Proxy!");
@@ -4649,7 +5456,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
       // Fallback: KamaBabaService HTML scraper
       try {
-        final detail = await KamaBabaService.instance.fetchVideoDetailByUrl(originalUrl);
+        final detail = await KamaBabaService.instance.fetchVideoDetailByUrl(
+          originalUrl,
+        );
         if (detail != null && detail.hasDirectStream && mounted) {
           setState(() => _isExtractingInBackground = false);
           final stream = detail.streamUrl;
@@ -4658,7 +5467,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           final ok = await _tryPlay(stream, startAtPosition: startPosition);
           if (ok) return;
 
-          final proxied = BackendExtractorService.getProxiedStreamUrl(stream, referer: 'https://www.mykamababa.com/');
+          final proxied = BackendExtractorService.getProxiedStreamUrl(
+            stream,
+            referer: 'https://www.mykamababa.com/',
+          );
           final pOk = await _tryPlay(proxied, startAtPosition: startPosition);
           if (pOk) {
             _showInPlayerToast("âš¡ Playing via High-Speed Stream Proxy!");
@@ -4672,7 +5484,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     // 1e. FrameXTV Dedicated Fast-Path (Instant buffer & multi-server native playback)
-    final isFrameXTVLink = _isFrameXTVMedia ||
+    final isFrameXTVLink =
+        _isFrameXTVMedia ||
         _currentLink.id.startsWith('framextv_') ||
         _currentLink.category.toLowerCase().contains('framextv') ||
         originalUrl.contains('framextv.cc') ||
@@ -4686,7 +5499,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     if (isFrameXTVLink) {
       if (_frameXtvActiveServer == null) {
-        final linkServerId = _extractFrameXTVServerId() ?? widget.initialFrameXtvServer;
+        final linkServerId =
+            _extractFrameXTVServerId() ?? widget.initialFrameXtvServer;
         if (linkServerId != null) {
           final matchedSrv = FrameXTVStreamExtractor.servers.firstWhere(
             (s) => s.id == linkServerId,
@@ -4698,14 +5512,19 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       _frameXtvActiveServer ??= FrameXTVStreamExtractor.defaultServer.name;
       _frameXtvActiveServerNotifier.value = _frameXtvActiveServer;
 
-      final candidateStream = (_currentLink.extractedMp4Url != null && _currentLink.extractedMp4Url!.isNotEmpty)
+      final candidateStream =
+          (_currentLink.extractedMp4Url != null &&
+              _currentLink.extractedMp4Url!.isNotEmpty)
           ? _currentLink.extractedMp4Url!
           : originalUrl;
 
       if (!candidateStream.contains('/embed/')) {
         if (!mounted) return;
         setState(() => _statusMessage = "Buffering FrameXTV HD stream...");
-        final ok = await _tryPlay(candidateStream, startAtPosition: startPosition);
+        final ok = await _tryPlay(
+          candidateStream,
+          startAtPosition: startPosition,
+        );
         if (ok) {
           _discoverFrameXTVExtrasInBackground();
           return;
@@ -4716,7 +5535,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (!mounted) return;
       setState(() {
         _isExtractingInBackground = true;
-        _statusMessage = "âš¡ Connecting to ${_frameXtvActiveServer ?? 'FrameXTV'} Stream Server...";
+        _statusMessage =
+            "âš¡ Connecting to ${_frameXtvActiveServer ?? 'FrameXTV'} Stream Server...";
       });
 
       try {
@@ -4728,7 +5548,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         if (tmdbId != null) {
           final targetServer = FrameXTVStreamExtractor.servers.firstWhere(
             (srv) => srv.name == _frameXtvActiveServer,
-            orElse: () => FrameXTVStreamExtractor.getDefaultServer(mediaType: isTv ? 'tv' : 'movie'),
+            orElse: () => FrameXTVStreamExtractor.getDefaultServer(
+              mediaType: isTv ? 'tv' : 'movie',
+            ),
           );
           final res = await FrameXTVStreamExtractor.instance.resolveStream(
             serverId: targetServer.id,
@@ -4743,7 +5565,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           if (res.isDirectMedia && res.url.isNotEmpty) {
             String streamToPlay = res.url;
             if (res.audioTracks != null && res.audioTracks!.isNotEmpty) {
-              final hindiTrack = res.audioTracks!.where((t) => t.isHindi).firstOrNull;
+              final hindiTrack = res.audioTracks!
+                  .where((t) => t.isHindi)
+                  .firstOrNull;
               if (hindiTrack != null && hindiTrack.url.isNotEmpty) {
                 streamToPlay = hindiTrack.url;
               }
@@ -4779,18 +5603,22 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             if (res.audioTracks != null && res.audioTracks!.isNotEmpty) {
               _parsedAudioTracks.clear();
               for (final at in res.audioTracks!) {
-                _parsedAudioTracks.add(HlsAudioTrack(
-                  rawName: at.trackId ?? at.label,
-                  displayName: at.label,
-                  language: at.language,
-                  uri: at.url,
-                  isDefault: at.isDefault,
-                ));
+                _parsedAudioTracks.add(
+                  HlsAudioTrack(
+                    rawName: at.trackId ?? at.label,
+                    displayName: at.label,
+                    language: at.language,
+                    uri: at.url,
+                    isDefault: at.isDefault,
+                  ),
+                );
               }
               _parsedAudioTracks.sort((a, b) {
-                final aHindi = a.language.toLowerCase().contains('hin') ||
+                final aHindi =
+                    a.language.toLowerCase().contains('hin') ||
                     a.displayName.toLowerCase().contains('hindi');
-                final bHindi = b.language.toLowerCase().contains('hin') ||
+                final bHindi =
+                    b.language.toLowerCase().contains('hin') ||
                     b.displayName.toLowerCase().contains('hindi');
                 if (aHindi && !bHindi) return -1;
                 if (!aHindi && bHindi) return 1;
@@ -4809,10 +5637,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             if (res.headers != null && res.headers!.isNotEmpty) {
               _activeStreamHeaders = res.headers;
             }
-            final ok2 = await _tryPlay(streamToPlay, startAtPosition: startPosition);
+            final ok2 = await _tryPlay(
+              streamToPlay,
+              startAtPosition: startPosition,
+            );
             if (ok2) return;
             if (streamToPlay != res.url) {
-              final okOriginal = await _tryPlay(res.url, startAtPosition: startPosition);
+              final okOriginal = await _tryPlay(
+                res.url,
+                startAtPosition: startPosition,
+              );
               if (okOriginal) return;
             }
 
@@ -4820,7 +5654,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             if (res.qualities != null && res.qualities!.isNotEmpty) {
               for (final alt in res.qualities!.values) {
                 if (alt != res.url && alt.isNotEmpty) {
-                  final okAlt = await _tryPlay(alt, startAtPosition: startPosition);
+                  final okAlt = await _tryPlay(
+                    alt,
+                    startAtPosition: startPosition,
+                  );
                   if (okAlt) {
                     _healLinkWithWorkingUrl(alt);
                     return;
@@ -4859,17 +5696,24 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     // 2c. Dynamic Domain Fallback & Self-Healing for CDN/Mirror Rotation (Kiwi/HotPic etc.)
     if (DomainResolverService.hasDomainFallbacks(originalUrl) ||
         (_currentLink.extractedMp4Url != null &&
-            DomainResolverService.hasDomainFallbacks(_currentLink.extractedMp4Url!))) {
-      final target = (_currentLink.extractedMp4Url != null &&
+            DomainResolverService.hasDomainFallbacks(
+              _currentLink.extractedMp4Url!,
+            ))) {
+      final target =
+          (_currentLink.extractedMp4Url != null &&
               _currentLink.extractedMp4Url!.isNotEmpty &&
               !_currentLink.extractedMp4Url!.contains('/embed/'))
           ? _currentLink.extractedMp4Url!
           : originalUrl;
 
       if (mounted) {
-        setState(() => _statusMessage = "Resolving active CDN mirror domain...");
+        setState(
+          () => _statusMessage = "Resolving active CDN mirror domain...",
+        );
       }
-      final workingUrl = await DomainResolverService.findWorkingMediaUrl(target);
+      final workingUrl = await DomainResolverService.findWorkingMediaUrl(
+        target,
+      );
       if (workingUrl != null && workingUrl.isNotEmpty && mounted) {
         final ok = await _tryPlay(workingUrl, startAtPosition: startPosition);
         if (ok) {
@@ -4882,7 +5726,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     // 4. ON-THE-FLY DIRECT CLIENT EXTRACTION (Always attempt to resolve direct stream first)
     if (!mounted) return;
-    final isTelegramUrl = originalUrl.toLowerCase().contains('t.me/') ||
+    final isTelegramUrl =
+        originalUrl.toLowerCase().contains('t.me/') ||
         originalUrl.toLowerCase().contains('telegram.me/') ||
         originalUrl.toLowerCase().contains('telegram.dog/') ||
         originalUrl.toLowerCase().contains('web.telegram.org/');
@@ -4902,13 +5747,20 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       _activeStreamHeaders = result.headers;
     }
 
-    if (result.extractedMp4Url != null && isYouTubeUrl(result.extractedMp4Url!)) {
+    if (result.extractedMp4Url != null &&
+        isYouTubeUrl(result.extractedMp4Url!)) {
       final videoId = extractYouTubeId(result.extractedMp4Url!);
       if (videoId != null && videoId.isNotEmpty) {
         if (!kIsWeb && Platform.isWindows) {
-          final directStream = await YoutubeDownloaderService.getDirectPlayableStream(result.extractedMp4Url!);
+          final directStream =
+              await YoutubeDownloaderService.getDirectPlayableStream(
+                result.extractedMp4Url!,
+              );
           if (directStream != null && directStream.isNotEmpty) {
-            final ok = await _tryPlay(directStream, startAtPosition: startPosition);
+            final ok = await _tryPlay(
+              directStream,
+              startAtPosition: startPosition,
+            );
             if (ok) return;
           }
         } else {
@@ -4925,44 +5777,55 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       _parsedSubtitles.addAll(result.subtitles!);
     }
 
-    if ((result.extractedMp4Url != null && result.extractedMp4Url!.isNotEmpty) ||
+    if ((result.extractedMp4Url != null &&
+            result.extractedMp4Url!.isNotEmpty) ||
         (result.title != null && result.title!.isNotEmpty) ||
         (result.thumbnailUrl != null && result.thumbnailUrl!.isNotEmpty)) {
-      final shouldUpdateTitle = !_currentLink.hasCustomTitle &&
+      final shouldUpdateTitle =
+          !_currentLink.hasCustomTitle &&
           (result.title != null && result.title!.isNotEmpty);
-      final shouldUpdateThumb = !_currentLink.hasCustomThumbnail &&
+      final shouldUpdateThumb =
+          !_currentLink.hasCustomThumbnail &&
           (result.thumbnailUrl != null && result.thumbnailUrl!.isNotEmpty);
 
       // Don't save short-lived CDN URLs (Pornhub/phncdn tokens expire in minutes).
       // Saving them causes stale-cache playback failures on next open.
-      final isExpiringUrl = result.extractedMp4Url != null &&
+      final isExpiringUrl =
+          result.extractedMp4Url != null &&
           (result.extractedMp4Url!.contains('phncdn.com') ||
-           result.extractedMp4Url!.contains('workers.dev') ||
-           result.extractedMp4Url!.contains('surify.online') ||
-           result.extractedMp4Url!.contains('pornhub.com') ||
-           result.extractedMp4Url!.contains('xhcdn.com') ||
-           result.extractedMp4Url!.contains('xhpingcdn.com') ||
-           result.extractedMp4Url!.contains('xhamster') ||
-           result.extractedMp4Url!.contains('eporner') ||
-           result.extractedMp4Url!.contains('indiansexstories') ||
-           result.extractedMp4Url!.contains('pimpbunny'));
+              result.extractedMp4Url!.contains('workers.dev') ||
+              result.extractedMp4Url!.contains('surify.online') ||
+              result.extractedMp4Url!.contains('pornhub.com') ||
+              result.extractedMp4Url!.contains('xhcdn.com') ||
+              result.extractedMp4Url!.contains('xhpingcdn.com') ||
+              result.extractedMp4Url!.contains('xhamster') ||
+              result.extractedMp4Url!.contains('eporner') ||
+              result.extractedMp4Url!.contains('indiansexstories') ||
+              result.extractedMp4Url!.contains('pimpbunny'));
 
-      final validExtractedMp4 = (!isExpiringUrl &&
+      final validExtractedMp4 =
+          (!isExpiringUrl &&
               result.extractedMp4Url != null &&
               result.extractedMp4Url!.isNotEmpty &&
-              UrlExtractorService.shouldSaveExtractedUrl(result.extractedMp4Url!))
+              UrlExtractorService.shouldSaveExtractedUrl(
+                result.extractedMp4Url!,
+              ))
           ? result.extractedMp4Url
           : _currentLink.extractedMp4Url; // keep old non-expiring value or null
 
       final updatedLink = _currentLink.copyWith(
         extractedMp4Url: validExtractedMp4,
         title: shouldUpdateTitle ? result.title! : _currentLink.title,
-        thumbnailUrl: shouldUpdateThumb ? result.thumbnailUrl! : _currentLink.thumbnailUrl,
+        thumbnailUrl: shouldUpdateThumb
+            ? result.thumbnailUrl!
+            : _currentLink.thumbnailUrl,
         extractedAt: DateTime.now(),
         duration: (result.duration != null && result.duration!.isNotEmpty)
             ? result.duration
             : _currentLink.duration,
-        videoUploadDate: (result.videoUploadDate != null && result.videoUploadDate!.isNotEmpty)
+        videoUploadDate:
+            (result.videoUploadDate != null &&
+                result.videoUploadDate!.isNotEmpty)
             ? result.videoUploadDate
             : _currentLink.videoUploadDate,
       );
@@ -4985,7 +5848,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
       String targetPlayUrl = result.extractedMp4Url!;
       if (result.needsProxy && !targetPlayUrl.contains('/api/proxy?url=')) {
-        targetPlayUrl = BackendExtractorService.getProxiedStreamUrl(targetPlayUrl, referer: result.headers?['Referer']);
+        targetPlayUrl = BackendExtractorService.getProxiedStreamUrl(
+          targetPlayUrl,
+          referer: result.headers?['Referer'],
+        );
       }
 
       if (!mounted) return;
@@ -4995,17 +5861,29 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (ok) return;
 
       // Retry with proxy if direct stream playback failed
-      if (!targetPlayUrl.contains('/api/proxy?url=') && !targetPlayUrl.contains('workers.dev') && !targetPlayUrl.contains('surify.online')) {
+      if (!targetPlayUrl.contains('/api/proxy?url=') &&
+          !targetPlayUrl.contains('workers.dev') &&
+          !targetPlayUrl.contains('surify.online')) {
         final String proxiedUrl;
         if (_isPhnCdn(targetPlayUrl)) {
-          proxiedUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(targetPlayUrl)}&referer=${Uri.encodeComponent('https://www.pornhub.com/')}';
+          proxiedUrl =
+              '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(targetPlayUrl)}&referer=${Uri.encodeComponent('https://www.pornhub.com/')}';
         } else if (_isXhCdn(targetPlayUrl)) {
-          proxiedUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(targetPlayUrl)}&referer=${Uri.encodeComponent('https://xhwide.com/')}';
+          proxiedUrl =
+              '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(targetPlayUrl)}&referer=${Uri.encodeComponent('https://xhwide.com/')}';
         } else {
-          proxiedUrl = BackendExtractorService.getProxiedStreamUrl(targetPlayUrl, referer: result.headers?['Referer']);
+          proxiedUrl = BackendExtractorService.getProxiedStreamUrl(
+            targetPlayUrl,
+            referer: result.headers?['Referer'],
+          );
         }
-        setState(() => _statusMessage = "Bypassing network restrictions via proxy...");
-        final proxyOk = await _tryPlay(proxiedUrl, startAtPosition: startPosition);
+        setState(
+          () => _statusMessage = "Bypassing network restrictions via proxy...",
+        );
+        final proxyOk = await _tryPlay(
+          proxiedUrl,
+          startAtPosition: startPosition,
+        );
         if (!mounted) return;
         if (proxyOk) return;
       }
@@ -5024,8 +5902,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     // Do NOT open raw website in WebView \u2014 report clear error and allow Retry!
     if (mounted) {
-      final isMkv = originalUrl.toLowerCase().contains('.mkv') ||
-          (_currentLink.extractedMp4Url?.toLowerCase().contains('.mkv') ?? false);
+      final isMkv =
+          originalUrl.toLowerCase().contains('.mkv') ||
+          (_currentLink.extractedMp4Url?.toLowerCase().contains('.mkv') ??
+              false);
       setState(() {
         _isInitializing = false;
         if (!kIsWeb && Platform.isWindows && isMkv) {
@@ -5051,7 +5931,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     };
     final origUrl = _currentLink.originalUrl;
     final streamUrl = _currentLink.extractedMp4Url ?? '';
-    if (streamUrl.contains('ok.ru') || streamUrl.contains('okcdn.ru') || origUrl.contains('mkvfun')) {
+    if (streamUrl.contains('ok.ru') ||
+        streamUrl.contains('okcdn.ru') ||
+        origUrl.contains('mkvfun')) {
       headers['Referer'] = 'https://ok.ru/';
       headers['Origin'] = 'https://ok.ru';
     } else if (origUrl.isNotEmpty) {
@@ -5098,7 +5980,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 width: 16,
                 height: 16,
                 child: CircularProgressIndicator(
-                    strokeWidth: 2, color: Colors.white),
+                  strokeWidth: 2,
+                  color: Colors.white,
+                ),
               ),
               SizedBox(width: 10),
               Text("Extracting direct video stream..."),
@@ -5110,7 +5994,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       );
 
       final result = await UrlExtractorService.extractMediaUrl(
-          _currentLink.originalUrl);
+        _currentLink.originalUrl,
+      );
       if (!mounted) return;
       if (result.success &&
           result.extractedMp4Url != null &&
@@ -5170,31 +6055,30 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         final List<int> bytes = [];
         int downloaded = 0;
 
-        await response.stream.listen(
-          (chunk) {
-            if (_cancelToken?.isCancelled == true) return;
-            bytes.addAll(chunk);
-            downloaded += chunk.length;
-            if (mounted) {
-              final progress = contentLength > 0 ? (downloaded / contentLength) : 0.5;
-              final percent = (progress * 100).toInt();
-              final mb = (downloaded / (1024 * 1024)).toStringAsFixed(1);
-              final statusMsg = contentLength > 0
-                  ? "Downloading MP4: $percent% ($mb MB)"
-                  : "Downloading MP4: $mb MB";
-              setState(() {
-                _downloadProgress = progress;
-                _downloadStatusText = statusMsg;
-              });
-              DownloadNotificationService.showProgressNotification(
-                progressPercent: percent,
-                statusText: statusMsg,
-                title: _currentLink.title,
-              );
-            }
-          },
-          cancelOnError: true,
-        ).asFuture();
+        await response.stream.listen((chunk) {
+          if (_cancelToken?.isCancelled == true) return;
+          bytes.addAll(chunk);
+          downloaded += chunk.length;
+          if (mounted) {
+            final progress = contentLength > 0
+                ? (downloaded / contentLength)
+                : 0.5;
+            final percent = (progress * 100).toInt();
+            final mb = (downloaded / (1024 * 1024)).toStringAsFixed(1);
+            final statusMsg = contentLength > 0
+                ? "Downloading MP4: $percent% ($mb MB)"
+                : "Downloading MP4: $mb MB";
+            setState(() {
+              _downloadProgress = progress;
+              _downloadStatusText = statusMsg;
+            });
+            DownloadNotificationService.showProgressNotification(
+              progressPercent: percent,
+              statusText: statusMsg,
+              title: _currentLink.title,
+            );
+          }
+        }, cancelOnError: true).asFuture();
 
         if (_cancelToken?.isCancelled == true) {
           if (mounted) setState(() => _isDownloading = false);
@@ -5214,7 +6098,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           );
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text("âœ… Video saved to Gallery / Downloads!\nPath: $savedPath"),
+              content: Text(
+                "âœ… Video saved to Gallery / Downloads!\nPath: $savedPath",
+              ),
               backgroundColor: AppColors.success,
               duration: const Duration(seconds: 5),
             ),
@@ -5226,7 +6112,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           setState(() => _isDownloading = false);
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text("âŒ Video stream download failed (Server response error)."),
+              content: Text(
+                "âŒ Video stream download failed (Server response error).",
+              ),
               backgroundColor: AppColors.danger,
             ),
           );
@@ -5238,7 +6126,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         setState(() => _isDownloading = false);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text("âŒ Direct video download failed. Please check connection."),
+            content: Text(
+              "âŒ Direct video download failed. Please check connection.",
+            ),
             backgroundColor: AppColors.danger,
           ),
         );
@@ -5257,7 +6147,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             SizedBox(
               width: 16,
               height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Colors.white,
+              ),
             ),
             SizedBox(width: 10),
             Expanded(child: Text("Fetching fresh video stream URL...")),
@@ -5271,7 +6164,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     // â”€â”€ Step 1: Always fetch a fresh stream URL \u2014 m3u8 URLs expire quickly â”€â”€
     String freshUrl = m3u8Url;
     try {
-      final result = await UrlExtractorService.extractMediaUrl(_currentLink.originalUrl);
+      final result = await UrlExtractorService.extractMediaUrl(
+        _currentLink.originalUrl,
+      );
       if (result.success &&
           result.extractedMp4Url != null &&
           result.extractedMp4Url!.isNotEmpty) {
@@ -5289,7 +6184,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (!freshLower.contains('.m3u8') && freshLower.contains('.mp4')) {
       setState(() => _isFetchingQualities = false);
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
-      debugPrint('HLS download: extracted URL is MP4, switching to direct download');
+      debugPrint(
+        'HLS download: extracted URL is MP4, switching to direct download',
+      );
       _cancelToken = DownloadCancellationToken();
       DownloadNotificationService.setCancelCallback(_cancelDownload);
       setState(() {
@@ -5309,10 +6206,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             SizedBox(
               width: 16,
               height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Colors.white,
+              ),
             ),
             SizedBox(width: 10),
-            Expanded(child: Text("Fetching available HLS download qualities...")),
+            Expanded(
+              child: Text("Fetching available HLS download qualities..."),
+            ),
           ],
         ),
         duration: Duration(days: 1),
@@ -5322,7 +6224,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     // â”€â”€ Step 2: Parse qualities from the fresh URL â”€â”€
     final dlHeaders = _getDownloadHeaders();
-    final options = await HlsDownloaderService.parseHlsQualities(freshUrl, headers: dlHeaders);
+    final options = await HlsDownloaderService.parseHlsQualities(
+      freshUrl,
+      headers: dlHeaders,
+    );
     if (!mounted) return;
 
     setState(() => _isFetchingQualities = false);
@@ -5331,8 +6236,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     String targetM3u8Url = freshUrl;
 
     if (options.length > 1) {
-      final HlsQualityOption? selectedOption =
-          await showModalBottomSheet<HlsQualityOption>(
+      final HlsQualityOption?
+      selectedOption = await showModalBottomSheet<HlsQualityOption>(
         context: context,
         backgroundColor: AppColors.surface,
         shape: const RoundedRectangleBorder(
@@ -5358,7 +6263,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 const SizedBox(height: 14),
                 Row(
                   children: [
-                    Icon(Icons.stream_rounded, color: AppColors.primaryLight, size: 22),
+                    Icon(
+                      Icons.stream_rounded,
+                      color: AppColors.primaryLight,
+                      size: 22,
+                    ),
                     SizedBox(width: 8),
                     Text(
                       "Select HLS Video Download Quality",
@@ -5374,24 +6283,28 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 ...options.map((opt) {
                   final is4K = opt.label.contains('4K');
                   final is2K = opt.label.contains('2K');
-                  final is1080 = opt.label.contains('Full HD') || opt.label.contains('1080');
+                  final is1080 =
+                      opt.label.contains('Full HD') ||
+                      opt.label.contains('1080');
 
                   return ListTile(
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 2,
+                    ),
                     leading: Icon(
                       is4K || is2K
                           ? Icons.workspace_premium_rounded
                           : is1080
-                              ? Icons.hd_rounded
-                              : Icons.sd_rounded,
+                          ? Icons.hd_rounded
+                          : Icons.sd_rounded,
                       color: is4K
                           ? Colors.amber
                           : is2K
-                              ? Colors.purpleAccent
-                              : is1080
-                                  ? AppColors.primaryLight
-                                  : AppColors.textSecondary,
+                          ? Colors.purpleAccent
+                          : is1080
+                          ? AppColors.primaryLight
+                          : AppColors.textSecondary,
                     ),
                     title: Text(
                       opt.label,
@@ -5402,8 +6315,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       ),
                     ),
                     trailing: Container(
-                      padding:
-                          const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
                       decoration: BoxDecoration(
                         color: is4K
                             ? Colors.amber.withValues(alpha: 0.15)
@@ -5417,10 +6332,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         is4K
                             ? "4K ULTRA"
                             : is2K
-                                ? "2K QHD"
-                                : is1080
-                                    ? "1080p"
-                                    : "HLS",
+                            ? "2K QHD"
+                            : is1080
+                            ? "1080p"
+                            : "HLS",
                         style: TextStyle(
                           color: is4K ? Colors.amber : AppColors.primaryLight,
                           fontSize: 10,
@@ -5486,10 +6401,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 SizedBox(
                   width: 16,
                   height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
                 ),
                 SizedBox(width: 10),
-                Expanded(child: Text("URL expired \u2014 fetching fresh stream & retrying...")),
+                Expanded(
+                  child: Text(
+                    "URL expired \u2014 fetching fresh stream & retrying...",
+                  ),
+                ),
               ],
             ),
             duration: Duration(days: 1),
@@ -5500,8 +6422,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
       String retryUrl = targetM3u8Url;
       try {
-        final retryResult =
-            await UrlExtractorService.extractMediaUrl(_currentLink.originalUrl);
+        final retryResult = await UrlExtractorService.extractMediaUrl(
+          _currentLink.originalUrl,
+        );
         if (retryResult.success &&
             retryResult.extractedMp4Url != null &&
             retryResult.extractedMp4Url!.isNotEmpty) {
@@ -5574,7 +6497,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         DownloadNotificationService.dismissProgress();
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text("âŒ HLS Video download failed. Stream URL could not be refreshed."),
+            content: Text(
+              "âŒ HLS Video download failed. Stream URL could not be refreshed.",
+            ),
             backgroundColor: AppColors.danger,
           ),
         );
@@ -5598,31 +6523,30 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         final List<int> bytes = [];
         int downloaded = 0;
 
-        await response.stream.listen(
-          (chunk) {
-            if (_cancelToken?.isCancelled == true) return;
-            bytes.addAll(chunk);
-            downloaded += chunk.length;
-            if (mounted) {
-              final progress = contentLength > 0 ? (downloaded / contentLength) : 0.5;
-              final percent = (progress * 100).toInt();
-              final mb = (downloaded / (1024 * 1024)).toStringAsFixed(1);
-              final statusMsg = contentLength > 0
-                  ? "Downloading MP4: $percent% ($mb MB)"
-                  : "Downloading MP4: $mb MB";
-              setState(() {
-                _downloadProgress = progress;
-                _downloadStatusText = statusMsg;
-              });
-              DownloadNotificationService.showProgressNotification(
-                progressPercent: percent,
-                statusText: statusMsg,
-                title: _currentLink.title,
-              );
-            }
-          },
-          cancelOnError: true,
-        ).asFuture();
+        await response.stream.listen((chunk) {
+          if (_cancelToken?.isCancelled == true) return;
+          bytes.addAll(chunk);
+          downloaded += chunk.length;
+          if (mounted) {
+            final progress = contentLength > 0
+                ? (downloaded / contentLength)
+                : 0.5;
+            final percent = (progress * 100).toInt();
+            final mb = (downloaded / (1024 * 1024)).toStringAsFixed(1);
+            final statusMsg = contentLength > 0
+                ? "Downloading MP4: $percent% ($mb MB)"
+                : "Downloading MP4: $mb MB";
+            setState(() {
+              _downloadProgress = progress;
+              _downloadStatusText = statusMsg;
+            });
+            DownloadNotificationService.showProgressNotification(
+              progressPercent: percent,
+              statusText: statusMsg,
+              title: _currentLink.title,
+            );
+          }
+        }, cancelOnError: true).asFuture();
 
         if (_cancelToken?.isCancelled == true) {
           if (mounted) setState(() => _isDownloading = false);
@@ -5654,7 +6578,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           DownloadNotificationService.dismissProgress();
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text("âŒ MP4 download failed (${response.statusCode})."),
+              content: Text(
+                "âŒ MP4 download failed (${response.statusCode}).",
+              ),
               backgroundColor: AppColors.danger,
             ),
           );
@@ -5676,8 +6602,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   Future<void> _startYouTubeDownload(String ytUrl) async {
     try {
-      await const MethodChannel('video.play.in.link_saver/media_scanner')
-          .invokeMethod('requestStoragePermission');
+      await const MethodChannel(
+        'video.play.in.link_saver/media_scanner',
+      ).invokeMethod('requestStoragePermission');
     } catch (_) {}
 
     if (!mounted) return;
@@ -5692,10 +6619,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             SizedBox(
               width: 16,
               height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Colors.white,
+              ),
             ),
             SizedBox(width: 10),
-            Expanded(child: Text("Fetching available YouTube download qualities...")),
+            Expanded(
+              child: Text("Fetching available YouTube download qualities..."),
+            ),
           ],
         ),
         duration: Duration(days: 1),
@@ -5714,7 +6646,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       return;
     }
 
-    final YoutubeQualityOption? selectedOption = await showModalBottomSheet<YoutubeQualityOption>(
+    final YoutubeQualityOption?
+    selectedOption = await showModalBottomSheet<YoutubeQualityOption>(
       context: context,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
@@ -5740,7 +6673,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               const SizedBox(height: 14),
               Row(
                 children: [
-                  Icon(Icons.video_call_rounded, color: AppColors.primaryLight, size: 22),
+                  Icon(
+                    Icons.video_call_rounded,
+                    color: AppColors.primaryLight,
+                    size: 22,
+                  ),
                   SizedBox(width: 8),
                   Text(
                     "Select YouTube Download Quality",
@@ -5756,37 +6693,45 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               ...options.map((opt) {
                 final isAudio = opt.isAudioOnly;
                 final isMuxed = opt.isMuxed;
-                final is4K = opt.label.contains('2160') || opt.badgeText.contains('4K');
-                final is2K = opt.label.contains('1440') || opt.badgeText.contains('2K');
-                final is1080 = opt.label.contains('1080') || opt.badgeText.contains('1080');
-                final is720 = opt.label.contains('720') || opt.badgeText.contains('720');
+                final is4K =
+                    opt.label.contains('2160') || opt.badgeText.contains('4K');
+                final is2K =
+                    opt.label.contains('1440') || opt.badgeText.contains('2K');
+                final is1080 =
+                    opt.label.contains('1080') ||
+                    opt.badgeText.contains('1080');
+                final is720 =
+                    opt.label.contains('720') || opt.badgeText.contains('720');
 
                 final badgeColor = isAudio
                     ? Colors.purpleAccent
                     : is4K
-                        ? Colors.amber
-                        : is2K
-                            ? Colors.orangeAccent
-                            : is1080
-                                ? AppColors.primaryLight
-                                : is720
-                                    ? Colors.cyanAccent
-                                    : isMuxed
-                                        ? Colors.lightGreenAccent
-                                        : Colors.blueAccent;
+                    ? Colors.amber
+                    : is2K
+                    ? Colors.orangeAccent
+                    : is1080
+                    ? AppColors.primaryLight
+                    : is720
+                    ? Colors.cyanAccent
+                    : isMuxed
+                    ? Colors.lightGreenAccent
+                    : Colors.blueAccent;
 
                 return ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 2,
+                  ),
                   leading: Icon(
                     isAudio
                         ? Icons.music_note_rounded
                         : is4K || is2K
-                            ? Icons.workspace_premium_rounded
-                            : is1080 || is720
-                                ? Icons.hd_rounded
-                                : isMuxed
-                                    ? Icons.flash_on_rounded
-                                    : Icons.movie_rounded,
+                        ? Icons.workspace_premium_rounded
+                        : is1080 || is720
+                        ? Icons.hd_rounded
+                        : isMuxed
+                        ? Icons.flash_on_rounded
+                        : Icons.movie_rounded,
                     color: badgeColor,
                   ),
                   title: Text(
@@ -5795,22 +6740,23 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       color: is4K
                           ? Colors.amber
                           : is2K
-                              ? Colors.orangeAccent
-                              : isAudio
-                                  ? Colors.purpleAccent
-                                  : AppColors.textPrimary,
+                          ? Colors.orangeAccent
+                          : isAudio
+                          ? Colors.purpleAccent
+                          : AppColors.textPrimary,
                       fontWeight: FontWeight.bold,
                       fontSize: 14,
                     ),
                   ),
                   trailing: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
                       color: badgeColor.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: badgeColor,
-                      ),
+                      border: Border.all(color: badgeColor),
                     ),
                     child: Text(
                       opt.badgeText,
@@ -5840,25 +6786,26 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       _downloadStatusText = "Starting download...";
     });
 
-    final savedPath = await YoutubeDownloaderService.downloadYouTubeVideoWithOption(
-      youtubeUrl: ytUrl,
-      title: _currentLink.title,
-      option: selectedOption,
-      cancelToken: _cancelToken,
-      onProgress: (progress, statusText) {
-        if (mounted && _cancelToken?.isCancelled != true) {
-          setState(() {
-            _downloadProgress = progress;
-            _downloadStatusText = statusText;
-          });
-          DownloadNotificationService.showProgressNotification(
-            progressPercent: (progress * 100).toInt(),
-            statusText: statusText,
-            title: _currentLink.title,
-          );
-        }
-      },
-    );
+    final savedPath =
+        await YoutubeDownloaderService.downloadYouTubeVideoWithOption(
+          youtubeUrl: ytUrl,
+          title: _currentLink.title,
+          option: selectedOption,
+          cancelToken: _cancelToken,
+          onProgress: (progress, statusText) {
+            if (mounted && _cancelToken?.isCancelled != true) {
+              setState(() {
+                _downloadProgress = progress;
+                _downloadStatusText = statusText;
+              });
+              DownloadNotificationService.showProgressNotification(
+                progressPercent: (progress * 100).toInt(),
+                statusText: statusText,
+                title: _currentLink.title,
+              );
+            }
+          },
+        );
 
     if (mounted) {
       setState(() => _isDownloading = false);
@@ -5872,7 +6819,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         );
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text("âœ… YouTube Video (${selectedOption.label}) saved to Gallery!\nPath: $savedPath"),
+            content: Text(
+              "âœ… YouTube Video (${selectedOption.label}) saved to Gallery!\nPath: $savedPath",
+            ),
             backgroundColor: AppColors.success,
             duration: const Duration(seconds: 5),
           ),
@@ -5881,7 +6830,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         DownloadNotificationService.dismissProgress();
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text("âŒ Could not download YouTube video. Please check connection and storage permissions."),
+            content: Text(
+              "âŒ Could not download YouTube video. Please check connection and storage permissions.",
+            ),
             backgroundColor: AppColors.danger,
             duration: Duration(seconds: 4),
           ),
@@ -5935,9 +6886,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   void _scanFileForGallery(String path) {
     if (!Platform.isAndroid) return;
     try {
-      const MethodChannel('video.play.in.link_saver/media_scanner')
-          .invokeMethod('scanFile', {'path': path})
-          .catchError((_) => null);
+      const MethodChannel(
+        'video.play.in.link_saver/media_scanner',
+      ).invokeMethod('scanFile', {'path': path}).catchError((_) => null);
     } catch (_) {}
   }
 
@@ -5951,8 +6902,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           children: [
             Icon(Icons.file_download_outlined, color: AppColors.primaryLight),
             SizedBox(width: 8),
-            Text("Download YouTube Video",
-                style: TextStyle(color: AppColors.textPrimary, fontSize: 16)),
+            Text(
+              "Download YouTube Video",
+              style: TextStyle(color: AppColors.textPrimary, fontSize: 16),
+            ),
           ],
         ),
         content: Text(
@@ -6031,7 +6984,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   /// Open active or direct stream URL in VLC Media Player on Windows desktop, or external player
   Future<void> _openInVlcOrExternalPlayer() async {
-    final streamUrl = _activePlayingDirectUrl ??
+    final streamUrl =
+        _activePlayingDirectUrl ??
         _currentLink.extractedMp4Url ??
         _currentLink.originalUrl;
     if (streamUrl.isEmpty) return;
@@ -6056,7 +7010,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     try {
       final uri = Uri.parse(streamUrl);
-      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      final launched = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
       if (!launched && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -6100,12 +7057,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             onTap: () {
               _showInPlayerToast("Liked video ðŸ‘");
             },
-            borderRadius: const BorderRadius.horizontal(left: Radius.circular(20)),
+            borderRadius: const BorderRadius.horizontal(
+              left: Radius.circular(20),
+            ),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
               child: Row(
                 children: [
-                  Icon(Icons.thumb_up_alt_outlined, size: 15, color: AppColors.textPrimary),
+                  Icon(
+                    Icons.thumb_up_alt_outlined,
+                    size: 15,
+                    color: AppColors.textPrimary,
+                  ),
                   const SizedBox(width: 6),
                   Text(
                     "Like",
@@ -6119,19 +7082,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               ),
             ),
           ),
-          Container(
-            width: 1,
-            height: 16,
-            color: AppColors.glassBorder,
-          ),
+          Container(width: 1, height: 16, color: AppColors.glassBorder),
           InkWell(
             onTap: () {
               _showInPlayerToast("Disliked video ðŸ‘Ž");
             },
-            borderRadius: const BorderRadius.horizontal(right: Radius.circular(20)),
+            borderRadius: const BorderRadius.horizontal(
+              right: Radius.circular(20),
+            ),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-              child: Icon(Icons.thumb_down_alt_outlined, size: 15, color: AppColors.textPrimary),
+              child: Icon(
+                Icons.thumb_down_alt_outlined,
+                size: 15,
+                color: AppColors.textPrimary,
+              ),
             ),
           ),
         ],
@@ -6161,7 +7126,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             color: gradient == null ? AppColors.cardBg : null,
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: gradient == null ? AppColors.glassBorder : Colors.transparent,
+              color: gradient == null
+                  ? AppColors.glassBorder
+                  : Colors.transparent,
               width: 1,
             ),
             boxShadow: [
@@ -6177,7 +7144,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, color: gradient != null ? Colors.white : themeColor, size: 15),
+              Icon(
+                icon,
+                color: gradient != null ? Colors.white : themeColor,
+                size: 15,
+              ),
               const SizedBox(width: 6),
               Text(
                 label,
@@ -6193,10 +7164,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       ),
     );
   }
-
-
-
-
 
   bool get _isFrameXTVMedia {
     final orig = _currentLink.originalUrl.toLowerCase();
@@ -6231,7 +7198,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             decoration: BoxDecoration(
               color: const Color(0xFF0F172A),
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.12), width: 1.2),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.12),
+                width: 1.2,
+              ),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.5),
@@ -6255,10 +7225,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           Container(
                             padding: const EdgeInsets.all(6),
                             decoration: BoxDecoration(
-                              color: const Color(0xFF6366F1).withValues(alpha: 0.18),
+                              color: const Color(
+                                0xFF6366F1,
+                              ).withValues(alpha: 0.18),
                               borderRadius: BorderRadius.circular(8),
                             ),
-                            child: const Icon(Icons.dns_rounded, color: Color(0xFF818CF8), size: 18),
+                            child: const Icon(
+                              Icons.dns_rounded,
+                              color: Color(0xFF818CF8),
+                              size: 18,
+                            ),
                           ),
                           const SizedBox(width: 10),
                           const Text(
@@ -6273,7 +7249,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         ],
                       ),
                       IconButton(
-                        icon: const Icon(Icons.close_rounded, color: Colors.white54, size: 20),
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: Colors.white54,
+                          size: 20,
+                        ),
                         onPressed: () => Navigator.pop(ctx),
                         splashRadius: 18,
                         padding: EdgeInsets.zero,
@@ -6290,18 +7270,26 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   child: ListView.separated(
                     shrinkWrap: true,
                     physics: const BouncingScrollPhysics(),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
                     itemCount: FrameXTVStreamExtractor.servers.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 6),
                     itemBuilder: (context, idx) {
                       final server = FrameXTVStreamExtractor.servers[idx];
-                      final isConnected = (_frameXtvActiveServer ?? FrameXTVStreamExtractor.defaultServer.name) == server.name;
+                      final isConnected =
+                          (_frameXtvActiveServer ??
+                              FrameXTVStreamExtractor.defaultServer.name) ==
+                          server.name;
                       final isAvailable = server.isAvailable;
 
                       return InkWell(
                         onTap: () {
                           if (!isAvailable) {
-                            _showInPlayerToast("${server.name} is currently offline. Please choose an available server.");
+                            _showInPlayerToast(
+                              "${server.name} is currently offline. Please choose an available server.",
+                            );
                             return;
                           }
                           Navigator.pop(ctx);
@@ -6309,11 +7297,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         },
                         borderRadius: BorderRadius.circular(12),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
                           decoration: BoxDecoration(
                             color: isConnected
-                                ? const Color(0xFF6366F1).withValues(alpha: 0.15)
-                                : const Color(0xFF1E293B).withValues(alpha: 0.6),
+                                ? const Color(
+                                    0xFF6366F1,
+                                  ).withValues(alpha: 0.15)
+                                : const Color(
+                                    0xFF1E293B,
+                                  ).withValues(alpha: 0.6),
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(
                               color: isConnected
@@ -6327,9 +7322,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               Text(
                                 server.name,
                                 style: TextStyle(
-                                  color: isAvailable ? Colors.white : Colors.white38,
+                                  color: isAvailable
+                                      ? Colors.white
+                                      : Colors.white38,
                                   fontSize: 13.5,
-                                  fontWeight: isConnected ? FontWeight.w800 : FontWeight.w600,
+                                  fontWeight: isConnected
+                                      ? FontWeight.w800
+                                      : FontWeight.w600,
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -6337,16 +7336,28 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               if (server.providerKey == 'bowler') ...[
                                 _buildServerTag("FHD", const Color(0xFF38BDF8)),
                                 const SizedBox(width: 4),
-                                _buildServerTag("Multi-Lang", const Color(0xFFA855F7)),
+                                _buildServerTag(
+                                  "Multi-Lang",
+                                  const Color(0xFFA855F7),
+                                ),
                               ] else if (server.providerKey == 'titan') ...[
-                                _buildServerTag("Direct MP4", const Color(0xFF34D399)),
+                                _buildServerTag(
+                                  "Direct MP4",
+                                  const Color(0xFF34D399),
+                                ),
                               ] else if (server.providerKey == 'giant') ...[
-                                _buildServerTag("Multi-Audio", const Color(0xFFFBBF24)),
-                              ] else if (server.providerKey == 'executioner') ...[
+                                _buildServerTag(
+                                  "Multi-Audio",
+                                  const Color(0xFFFBBF24),
+                                ),
+                              ] else if (server.providerKey ==
+                                  'executioner') ...[
                                 _buildServerTag("FHD", const Color(0xFF818CF8)),
-                              ] else if (server.providerKey == 'super_barbarian') ...[
+                              ] else if (server.providerKey ==
+                                  'super_barbarian') ...[
                                 _buildServerTag("4K", const Color(0xFFF59E0B)),
-                              ] else if (server.providerKey == 'root_rider' || server.providerKey == 'battle_copter') ...[
+                              ] else if (server.providerKey == 'root_rider' ||
+                                  server.providerKey == 'battle_copter') ...[
                                 _buildServerTag("FHD", Colors.grey),
                               ],
                               const Spacer(),
@@ -6364,7 +7375,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                       ),
                                     ),
                                     SizedBox(width: 4),
-                                    Icon(Icons.wifi_rounded, color: Color(0xFF10B981), size: 15),
+                                    Icon(
+                                      Icons.wifi_rounded,
+                                      color: Color(0xFF10B981),
+                                      size: 15,
+                                    ),
                                   ],
                                 )
                               else if (isAvailable)
@@ -6481,7 +7496,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (res != null && res.isDirectMedia && res.url.isNotEmpty) {
         String streamToPlay = res.url;
         if (res.audioTracks != null && res.audioTracks!.isNotEmpty) {
-          final hindiTrack = res.audioTracks!.where((t) => t.isHindi).firstOrNull;
+          final hindiTrack = res.audioTracks!
+              .where((t) => t.isHindi)
+              .firstOrNull;
           if (hindiTrack != null && hindiTrack.url.isNotEmpty) {
             streamToPlay = hindiTrack.url;
           }
@@ -6508,18 +7525,22 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         if (res.audioTracks != null && res.audioTracks!.isNotEmpty) {
           _parsedAudioTracks.clear();
           for (final at in res.audioTracks!) {
-            _parsedAudioTracks.add(HlsAudioTrack(
-              rawName: at.trackId ?? at.label,
-              displayName: at.label,
-              language: at.language,
-              uri: at.url,
-              isDefault: at.isDefault,
-            ));
+            _parsedAudioTracks.add(
+              HlsAudioTrack(
+                rawName: at.trackId ?? at.label,
+                displayName: at.label,
+                language: at.language,
+                uri: at.url,
+                isDefault: at.isDefault,
+              ),
+            );
           }
           _parsedAudioTracks.sort((a, b) {
-            final aHindi = a.language.toLowerCase().contains('hin') ||
+            final aHindi =
+                a.language.toLowerCase().contains('hin') ||
                 a.displayName.toLowerCase().contains('hindi');
-            final bHindi = b.language.toLowerCase().contains('hin') ||
+            final bHindi =
+                b.language.toLowerCase().contains('hin') ||
                 b.displayName.toLowerCase().contains('hindi');
             if (aHindi && !bHindi) return -1;
             if (!aHindi && bHindi) return 1;
@@ -6549,12 +7570,20 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
         final ok = await _tryPlay(streamToPlay, startAtPosition: currentPos);
         if (ok) {
-          _showInPlayerToast(usedFallback ? "${server.name} served a different title. Playing the verified ${actualServer.name} stream." : "Connected to ${server.name}!");
+          _showInPlayerToast(
+            usedFallback
+                ? "${server.name} served a different title. Playing the verified ${actualServer.name} stream."
+                : "Connected to ${server.name}!",
+          );
         } else {
-          _showInPlayerToast("Stream from ${actualServer.name} could not buffer, retrying...");
+          _showInPlayerToast(
+            "Stream from ${actualServer.name} could not buffer, retrying...",
+          );
         }
       } else {
-        _showInPlayerToast("${server.name} has no available stream for this title. Try another server.");
+        _showInPlayerToast(
+          "${server.name} has no available stream for this title. Try another server.",
+        );
       }
     } catch (e) {
       debugPrint("FrameXTV switch server error: $e");
@@ -6591,7 +7620,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       color: AppColors.primary.withValues(alpha: 0.15),
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(Icons.speed_rounded, color: AppColors.primaryLight, size: 20),
+                    child: Icon(
+                      Icons.speed_rounded,
+                      color: AppColors.primaryLight,
+                      size: 20,
+                    ),
                   ),
                   const SizedBox(width: 12),
                   const Text(
@@ -6604,7 +7637,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   ),
                   const Spacer(),
                   IconButton(
-                    icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      color: Colors.white70,
+                    ),
                     onPressed: () => Navigator.of(ctx).pop(),
                   ),
                 ],
@@ -6614,7 +7650,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 spacing: 10,
                 runSpacing: 10,
                 children: speeds.map((speed) {
-                  final isSelected = (_currentPlaybackSpeed - speed).abs() < 0.05;
+                  final isSelected =
+                      (_currentPlaybackSpeed - speed).abs() < 0.05;
                   return InkWell(
                     onTap: () {
                       HapticFeedback.selectionClick();
@@ -6625,11 +7662,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       _youtubeController?.setPlaybackRate(speed);
                       PlaybackSettingsService.preferredPlaybackSpeed = speed;
                       Navigator.of(ctx).pop();
-                      _showInPlayerToast("Speed set to ${speed == 1.0 ? 'Normal (1.0x)' : '${speed}x'}");
+                      _showInPlayerToast(
+                        "Speed set to ${speed == 1.0 ? 'Normal (1.0x)' : '${speed}x'}",
+                      );
                     },
                     borderRadius: BorderRadius.circular(12),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
                       decoration: BoxDecoration(
                         color: isSelected
                             ? AppColors.primary.withValues(alpha: 0.25)
@@ -6646,7 +7688,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         speed == 1.0 ? "Normal (1.0x)" : "${speed}x",
                         style: TextStyle(
                           color: isSelected ? Colors.white : Colors.white70,
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                          fontWeight: isSelected
+                              ? FontWeight.bold
+                              : FontWeight.w500,
                           fontSize: 14,
                         ),
                       ),
@@ -6704,7 +7748,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               ),
               Row(
                 children: [
-                  Icon(Icons.tune_rounded, color: AppColors.primaryLight, size: 20),
+                  Icon(
+                    Icons.tune_rounded,
+                    color: AppColors.primaryLight,
+                    size: 20,
+                  ),
                   const SizedBox(width: 10),
                   const Text(
                     "Playback Settings",
@@ -6716,7 +7764,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   ),
                   const Spacer(),
                   IconButton(
-                    icon: const Icon(Icons.close_rounded, color: Colors.white54, size: 20),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      color: Colors.white54,
+                      size: 20,
+                    ),
                     onPressed: () => Navigator.of(sheetCtx).pop(),
                   ),
                 ],
@@ -6738,7 +7790,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               _buildPlayerSettingTile(
                 icon: Icons.speed_rounded,
                 title: "Playback Speed",
-                value: _currentPlaybackSpeed == 1.0 ? "Normal (1.0x)" : "${_currentPlaybackSpeed}x",
+                value: _currentPlaybackSpeed == 1.0
+                    ? "Normal (1.0x)"
+                    : "${_currentPlaybackSpeed}x",
                 onTap: () {
                   Navigator.of(sheetCtx).pop();
                   _showSpeedSelector(context);
@@ -6750,14 +7804,20 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 icon: Icons.playlist_play_rounded,
                 title: "Autoplay Next",
                 value: PlaybackSettingsService.autoPlayNext ? "On" : "Off",
-                badgeColor: PlaybackSettingsService.autoPlayNext ? const Color(0xFF10B981) : Colors.white38,
+                badgeColor: PlaybackSettingsService.autoPlayNext
+                    ? const Color(0xFF10B981)
+                    : Colors.white38,
                 onTap: () {
                   setState(() {
-                    PlaybackSettingsService.setAutoPlayNext(!PlaybackSettingsService.autoPlayNext);
+                    PlaybackSettingsService.setAutoPlayNext(
+                      !PlaybackSettingsService.autoPlayNext,
+                    );
                   });
                   Navigator.of(sheetCtx).pop();
                   _showInPlayerToast(
-                    PlaybackSettingsService.autoPlayNext ? "AutoPlay Next: ON âš¡" : "AutoPlay Next: OFF",
+                    PlaybackSettingsService.autoPlayNext
+                        ? "AutoPlay Next: ON âš¡"
+                        : "AutoPlay Next: OFF",
                   );
                 },
               ),
@@ -6791,7 +7851,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 _buildPlayerSettingTile(
                   icon: Icons.dns_rounded,
                   title: "Streaming Server",
-                  value: _frameXtvActiveServer ?? FrameXTVStreamExtractor.defaultServer.name,
+                  value:
+                      _frameXtvActiveServer ??
+                      FrameXTVStreamExtractor.defaultServer.name,
                   badgeColor: const Color(0xFF10B981),
                   onTap: () {
                     Navigator.of(sheetCtx).pop();
@@ -6808,7 +7870,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   Navigator.of(sheetCtx).pop();
                   final ok = await PipService.enterPip();
                   if (!ok) {
-                    _showInPlayerToast("PiP not supported or enabled on device");
+                    _showInPlayerToast(
+                      "PiP not supported or enabled on device",
+                    );
                   }
                 },
               ),
@@ -6858,7 +7922,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               ),
               const Spacer(),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 9,
+                  vertical: 3.5,
+                ),
                 decoration: BoxDecoration(
                   color: (badgeColor ?? Colors.white).withValues(alpha: 0.10),
                   borderRadius: BorderRadius.circular(12),
@@ -6879,7 +7946,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 ),
               ),
               const SizedBox(width: 6),
-              const Icon(Icons.chevron_right_rounded, color: Colors.white38, size: 18),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: Colors.white38,
+                size: 18,
+              ),
             ],
           ),
         ),
@@ -6894,7 +7965,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       final videoId = extractYouTubeId(_currentLink.originalUrl);
       if (videoId != null && videoId.isNotEmpty) {
         final fullYtUrl = "https://www.youtube.com/watch?v=$videoId";
-        final options = await YoutubeDownloaderService.getAvailableQualities(fullYtUrl);
+        final options = await YoutubeDownloaderService.getAvailableQualities(
+          fullYtUrl,
+        );
         if (mounted) {
           setState(() {
             for (final opt in options) {
@@ -6913,7 +7986,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     if (!_isYouTube && _parsedQualities.length <= 1 && !_isFetchingQualities) {
-      final direct = _parsedQualities["Auto (Adaptive)"] ?? _currentLink.extractedMp4Url ?? _currentLink.originalUrl;
+      final direct =
+          _parsedQualities["Auto (Adaptive)"] ??
+          _currentLink.extractedMp4Url ??
+          _currentLink.originalUrl;
       if (direct.isNotEmpty && direct.toLowerCase().contains('.m3u8')) {
         await _fetchAndParseQualities(direct);
       }
@@ -6984,7 +8060,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 ),
                 // Header Bar
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 8,
+                  ),
                   child: Row(
                     children: [
                       Container(
@@ -6992,10 +8071,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         decoration: BoxDecoration(
                           color: AppColors.primary.withValues(alpha: 0.18),
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: AppColors.primary.withValues(alpha: 0.35)),
+                          border: Border.all(
+                            color: AppColors.primary.withValues(alpha: 0.35),
+                          ),
                         ),
                         child: Icon(
-                          hasHdQualities ? Icons.high_quality_rounded : Icons.hd_rounded,
+                          hasHdQualities
+                              ? Icons.high_quality_rounded
+                              : Icons.hd_rounded,
                           color: AppColors.primary,
                           size: 20,
                         ),
@@ -7006,7 +8089,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              hasHdQualities ? "Select Video Stream Quality" : "Playback Quality",
+                              hasHdQualities
+                                  ? "Select Video Stream Quality"
+                                  : "Playback Quality",
                               style: TextStyle(
                                 color: AppColors.textPrimary,
                                 fontWeight: FontWeight.bold,
@@ -7017,8 +8102,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                             Text(
                               hasHdQualities
                                   ? (_currentHdEpisode != null
-                                      ? "Episode ${_currentHdEpisode!.episodeNumber} \u2022 ${_currentHdEpisode!.title}"
-                                      : (_currentHdMediaItem?.cleanTitle ?? _currentLink.title))
+                                        ? "Episode ${_currentHdEpisode!.episodeNumber} \u2022 ${_currentHdEpisode!.title}"
+                                        : (_currentHdMediaItem?.cleanTitle ??
+                                              _currentLink.title))
                                   : "Instant high-speed stream switcher",
                               style: TextStyle(
                                 color: AppColors.textSecondary,
@@ -7032,7 +8118,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       ),
                       IconButton(
                         visualDensity: VisualDensity.compact,
-                        icon: Icon(Icons.close_rounded, color: AppColors.textSecondary, size: 20),
+                        icon: Icon(
+                          Icons.close_rounded,
+                          color: AppColors.textSecondary,
+                          size: 20,
+                        ),
                         onPressed: () => Navigator.pop(ctx),
                       ),
                     ],
@@ -7046,7 +8136,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     child: ListView.separated(
                       shrinkWrap: true,
                       physics: const BouncingScrollPhysics(),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
                       itemCount: availableHdQualities.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 10),
                       itemBuilder: (context, index) {
@@ -7066,7 +8159,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                             color: AppColors.surfaceLight,
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: const Icon(Icons.auto_awesome_rounded, color: Colors.amberAccent, size: 22),
+                          child: const Icon(
+                            Icons.auto_awesome_rounded,
+                            color: Colors.amberAccent,
+                            size: 22,
+                          ),
                         ),
                         const SizedBox(width: 14),
                         Expanded(
@@ -7084,7 +8181,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               const SizedBox(height: 3),
                               Text(
                                 "Playing at highest original stream quality provided by server.",
-                                style: TextStyle(color: AppColors.textSecondary, fontSize: 11.5),
+                                style: TextStyle(
+                                  color: AppColors.textSecondary,
+                                  fontSize: 11.5,
+                                ),
                               ),
                             ],
                           ),
@@ -7097,7 +8197,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     child: ListView.separated(
                       shrinkWrap: true,
                       physics: const BouncingScrollPhysics(),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
                       itemCount: _parsedQualities.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (context, index) {
@@ -7110,7 +8213,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         if (label.contains("Auto")) {
                           detail = "Adaptive bandwidth master playlist";
                           badgeColor = Colors.tealAccent;
-                        } else if (label.contains("4K") || label.contains("2160p")) {
+                        } else if (label.contains("4K") ||
+                            label.contains("2160p")) {
                           detail = "4K Ultra HD \u2022 Crystal Clear";
                           badgeColor = const Color(0xFFF59E0B);
                         } else if (label.contains("1080p")) {
@@ -7137,12 +8241,19 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           },
                           borderRadius: BorderRadius.circular(14),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
                             decoration: BoxDecoration(
-                              color: isSelected ? badgeColor.withValues(alpha: 0.14) : AppColors.surfaceLight,
+                              color: isSelected
+                                  ? badgeColor.withValues(alpha: 0.14)
+                                  : AppColors.surfaceLight,
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(
-                                color: isSelected ? badgeColor.withValues(alpha: 0.6) : AppColors.glassBorder,
+                                color: isSelected
+                                    ? badgeColor.withValues(alpha: 0.6)
+                                    : AppColors.glassBorder,
                                 width: isSelected ? 1.4 : 1.0,
                               ),
                             ),
@@ -7154,7 +8265,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                   decoration: BoxDecoration(
                                     color: badgeColor.withValues(alpha: 0.18),
                                     borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(color: badgeColor.withValues(alpha: 0.4)),
+                                    border: Border.all(
+                                      color: badgeColor.withValues(alpha: 0.4),
+                                    ),
                                   ),
                                   child: Center(
                                     child: Text(
@@ -7170,13 +8283,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         label,
                                         style: TextStyle(
-                                          color: isSelected ? badgeColor : AppColors.textPrimary,
-                                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                                          color: isSelected
+                                              ? badgeColor
+                                              : AppColors.textPrimary,
+                                          fontWeight: isSelected
+                                              ? FontWeight.bold
+                                              : FontWeight.w600,
                                           fontSize: 14,
                                         ),
                                       ),
@@ -7184,7 +8302,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                       Text(
                                         detail,
                                         style: TextStyle(
-                                          color: isSelected ? badgeColor.withValues(alpha: 0.8) : AppColors.textMuted,
+                                          color: isSelected
+                                              ? badgeColor.withValues(
+                                                  alpha: 0.8,
+                                                )
+                                              : AppColors.textMuted,
                                           fontSize: 11,
                                         ),
                                       ),
@@ -7193,16 +8315,27 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                 ),
                                 if (isSelected)
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
                                     decoration: BoxDecoration(
                                       color: badgeColor.withValues(alpha: 0.25),
                                       borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(color: badgeColor.withValues(alpha: 0.5)),
+                                      border: Border.all(
+                                        color: badgeColor.withValues(
+                                          alpha: 0.5,
+                                        ),
+                                      ),
                                     ),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Icon(Icons.check_circle_rounded, color: badgeColor, size: 12),
+                                        Icon(
+                                          Icons.check_circle_rounded,
+                                          color: badgeColor,
+                                          size: 12,
+                                        ),
                                         const SizedBox(width: 4),
                                         Text(
                                           "Active",
@@ -7232,7 +8365,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   /// Builds a rich, systematic card for an HD Quality Option inside the player
-  Widget _buildInPlayerHdQualityCard(BuildContext bottomSheetContext, HdQualityOption q) {
+  Widget _buildInPlayerHdQualityCard(
+    BuildContext bottomSheetContext,
+    HdQualityOption q,
+  ) {
     final raw = q.quality.trim();
     final lower = raw.toLowerCase();
 
@@ -7255,7 +8391,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (lower.contains("10bit") || lower.contains("10-bit")) {
       extraTags.add("10-Bit");
     }
-    if (lower.contains("hevc") || lower.contains("h.265") || lower.contains("x265")) {
+    if (lower.contains("hevc") ||
+        lower.contains("h.265") ||
+        lower.contains("x265")) {
       extraTags.add("HEVC");
     }
     if (lower.contains("hdr")) {
@@ -7269,7 +8407,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final is1080 = primaryRes == "1080p";
     final is720 = primaryRes == "720p";
 
-    Color qualityColor = const Color(0xFF10B981); // Emerald Green for 480p / standard
+    Color qualityColor = const Color(
+      0xFF10B981,
+    ); // Emerald Green for 480p / standard
     if (is4K) {
       qualityColor = const Color(0xFFF59E0B); // Amber / Gold for 4K
     } else if (is1080) {
@@ -7279,7 +8419,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     // Is this quality currently playing?
-    final isSelected = _selectedQuality.toLowerCase().contains(primaryRes.toLowerCase()) ||
+    final isSelected =
+        _selectedQuality.toLowerCase().contains(primaryRes.toLowerCase()) ||
         _selectedQuality.toLowerCase() == raw.toLowerCase();
 
     return Material(
@@ -7296,7 +8437,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             gradient: LinearGradient(
               colors: [
                 qualityColor.withValues(alpha: isSelected ? 0.20 : 0.08),
-                AppColors.surfaceLight.withValues(alpha: isSelected ? 0.6 : 0.25),
+                AppColors.surfaceLight.withValues(
+                  alpha: isSelected ? 0.6 : 0.25,
+                ),
               ],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
@@ -7312,7 +8455,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       color: qualityColor.withValues(alpha: 0.22),
                       blurRadius: 10,
                       spreadRadius: 1,
-                    )
+                    ),
                   ]
                 : null,
           ),
@@ -7328,7 +8471,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     decoration: BoxDecoration(
                       color: qualityColor.withValues(alpha: 0.18),
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: qualityColor.withValues(alpha: 0.6)),
+                      border: Border.all(
+                        color: qualityColor.withValues(alpha: 0.6),
+                      ),
                     ),
                     child: Center(
                       child: Text(
@@ -7365,16 +8510,25 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                             ),
                             if (isSelected)
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
                                 decoration: BoxDecoration(
                                   color: qualityColor.withValues(alpha: 0.25),
                                   borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: qualityColor.withValues(alpha: 0.6)),
+                                  border: Border.all(
+                                    color: qualityColor.withValues(alpha: 0.6),
+                                  ),
                                 ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(Icons.play_circle_fill_rounded, color: qualityColor, size: 12),
+                                    Icon(
+                                      Icons.play_circle_fill_rounded,
+                                      color: qualityColor,
+                                      size: 12,
+                                    ),
                                     const SizedBox(width: 4),
                                     Text(
                                       "Playing Now",
@@ -7399,11 +8553,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           children: [
                             if (q.size.isNotEmpty)
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
                                 decoration: BoxDecoration(
                                   color: AppColors.surfaceLight,
                                   borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: AppColors.glassBorder),
+                                  border: Border.all(
+                                    color: AppColors.glassBorder,
+                                  ),
                                 ),
                                 child: Text(
                                   q.size,
@@ -7416,11 +8575,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               ),
                             if (q.audio.isNotEmpty)
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
                                 decoration: BoxDecoration(
                                   color: Colors.cyan.withValues(alpha: 0.15),
                                   borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: Colors.cyan.withValues(alpha: 0.3)),
+                                  border: Border.all(
+                                    color: Colors.cyan.withValues(alpha: 0.3),
+                                  ),
                                 ),
                                 child: Text(
                                   q.audio,
@@ -7435,11 +8599,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               ),
                             for (final tag in extraTags)
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 1.5,
+                                ),
                                 decoration: BoxDecoration(
                                   color: qualityColor.withValues(alpha: 0.2),
                                   borderRadius: BorderRadius.circular(4),
-                                  border: Border.all(color: qualityColor.withValues(alpha: 0.4)),
+                                  border: Border.all(
+                                    color: qualityColor.withValues(alpha: 0.4),
+                                  ),
                                 ),
                                 child: Text(
                                   tag,
@@ -7465,11 +8634,19 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 const SizedBox(height: 6),
                 Row(
                   children: [
-                    Icon(Icons.cloud_queue_rounded, size: 13, color: AppColors.textMuted),
+                    Icon(
+                      Icons.cloud_queue_rounded,
+                      size: 13,
+                      color: AppColors.textMuted,
+                    ),
                     const SizedBox(width: 5),
                     Text(
                       "Server Mirrors:",
-                      style: TextStyle(color: AppColors.textMuted, fontSize: 10.5, fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     const SizedBox(width: 6),
                     Expanded(
@@ -7479,14 +8656,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           children: q.serverUrls.map((sUrl) {
                             String sName = "Mirror";
                             final sLower = sUrl.toLowerCase();
-                            if (sLower.contains("drive") || sLower.contains("hubdrive")) {
+                            if (sLower.contains("drive") ||
+                                sLower.contains("hubdrive")) {
                               sName = "âš¡ HubDrive";
-                            } else if (sLower.contains("instant") || sLower.contains("hubcdn")) {
+                            } else if (sLower.contains("instant") ||
+                                sLower.contains("hubcdn")) {
                               sName = "ðŸš€ Instant CDN";
-                            } else if (sLower.contains("direct") || sLower.contains("hubcloud")) {
+                            } else if (sLower.contains("direct") ||
+                                sLower.contains("hubcloud")) {
                               sName = "â˜ï¸ Direct Fast";
                             } else {
-                              sName = "Server ${q.serverUrls.indexOf(sUrl) + 1}";
+                              sName =
+                                  "Server ${q.serverUrls.indexOf(sUrl) + 1}";
                             }
 
                             return Padding(
@@ -7498,11 +8679,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                 },
                                 borderRadius: BorderRadius.circular(6),
                                 child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 3,
+                                  ),
                                   decoration: BoxDecoration(
                                     color: AppColors.surfaceLight,
                                     borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(color: AppColors.glassBorder),
+                                    border: Border.all(
+                                      color: AppColors.glassBorder,
+                                    ),
                                   ),
                                   child: Text(
                                     sName,
@@ -7528,8 +8714,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       ),
     );
   }
-
-
 
   void _showAudioLanguageSelector(BuildContext context) {
     showModalBottomSheet(
@@ -7579,15 +8763,24 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 ),
                 // Header Bar
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 8,
+                  ),
                   child: Row(
                     children: [
                       Container(
                         padding: const EdgeInsets.all(7),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFA855F7).withValues(alpha: 0.18),
+                          color: const Color(
+                            0xFFA855F7,
+                          ).withValues(alpha: 0.18),
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: const Color(0xFFA855F7).withValues(alpha: 0.35)),
+                          border: Border.all(
+                            color: const Color(
+                              0xFFA855F7,
+                            ).withValues(alpha: 0.35),
+                          ),
                         ),
                         child: const Icon(
                           Icons.translate_rounded,
@@ -7610,7 +8803,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              hasTracks ? "${_parsedAudioTracks.length} audio tracks available" : "Single audio stream detected",
+                              hasTracks
+                                  ? "${_parsedAudioTracks.length} audio tracks available"
+                                  : "Single audio stream detected",
                               style: TextStyle(
                                 color: AppColors.textSecondary,
                                 fontSize: 11.5,
@@ -7621,7 +8816,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       ),
                       IconButton(
                         visualDensity: VisualDensity.compact,
-                        icon: Icon(Icons.close_rounded, color: AppColors.textSecondary, size: 20),
+                        icon: Icon(
+                          Icons.close_rounded,
+                          color: AppColors.textSecondary,
+                          size: 20,
+                        ),
                         onPressed: () => Navigator.pop(ctx),
                       ),
                     ],
@@ -7644,7 +8843,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                 color: AppColors.surfaceLight,
                                 borderRadius: BorderRadius.circular(12),
                               ),
-                              child: const Icon(Icons.volume_up_rounded, color: Colors.purpleAccent, size: 22),
+                              child: const Icon(
+                                Icons.volume_up_rounded,
+                                color: Colors.purpleAccent,
+                                size: 22,
+                              ),
                             ),
                             const SizedBox(width: 14),
                             Expanded(
@@ -7662,7 +8865,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                   const SizedBox(height: 3),
                                   Text(
                                     "Playing default master audio track for this video.",
-                                    style: TextStyle(color: AppColors.textSecondary, fontSize: 11.5),
+                                    style: TextStyle(
+                                      color: AppColors.textSecondary,
+                                      fontSize: 11.5,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -7678,23 +8884,44 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                             },
                             borderRadius: BorderRadius.circular(12),
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF6366F1).withValues(alpha: 0.12),
+                                color: const Color(
+                                  0xFF6366F1,
+                                ).withValues(alpha: 0.12),
                                 borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.3)),
+                                border: Border.all(
+                                  color: const Color(
+                                    0xFF6366F1,
+                                  ).withValues(alpha: 0.3),
+                                ),
                               ),
                               child: Row(
                                 children: [
-                                  const Icon(Icons.dns_rounded, color: Color(0xFF818CF8), size: 18),
+                                  const Icon(
+                                    Icons.dns_rounded,
+                                    color: Color(0xFF818CF8),
+                                    size: 18,
+                                  ),
                                   const SizedBox(width: 10),
                                   const Expanded(
                                     child: Text(
                                       "Looking for Hindi/Multi-Audio? Switch to Bowler XVIII or Giant XI",
-                                      style: TextStyle(color: Color(0xFF818CF8), fontSize: 12, fontWeight: FontWeight.w600),
+                                      style: TextStyle(
+                                        color: Color(0xFF818CF8),
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
                                   ),
-                                  const Icon(Icons.chevron_right_rounded, color: Color(0xFF818CF8), size: 18),
+                                  const Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: Color(0xFF818CF8),
+                                    size: 18,
+                                  ),
                                 ],
                               ),
                             ),
@@ -7708,16 +8935,25 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     child: ListView.separated(
                       shrinkWrap: true,
                       physics: const BouncingScrollPhysics(),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
                       itemCount: _parsedAudioTracks.length,
                       separatorBuilder: (_, ix) => const SizedBox(height: 8),
                       itemBuilder: (context, index) {
                         final track = _parsedAudioTracks[index];
-                        final isSelected = _selectedAudioTrack == track.displayName || _selectedAudioTrack == track.rawName;
-                        final String code = (track.language.isNotEmpty
-                            ? track.language
-                            : track.displayName.split(" ").first).toUpperCase();
-                        final String shortCode = code.length > 3 ? code.substring(0, 3) : code;
+                        final isSelected =
+                            _selectedAudioTrack == track.displayName ||
+                            _selectedAudioTrack == track.rawName;
+                        final String code =
+                            (track.language.isNotEmpty
+                                    ? track.language
+                                    : track.displayName.split(" ").first)
+                                .toUpperCase();
+                        final String shortCode = code.length > 3
+                            ? code.substring(0, 3)
+                            : code;
 
                         return InkWell(
                           onTap: () {
@@ -7726,15 +8962,22 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           },
                           borderRadius: BorderRadius.circular(14),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
                             decoration: BoxDecoration(
                               color: isSelected
-                                  ? const Color(0xFFA855F7).withValues(alpha: 0.14)
+                                  ? const Color(
+                                      0xFFA855F7,
+                                    ).withValues(alpha: 0.14)
                                   : AppColors.surfaceLight,
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(
                                 color: isSelected
-                                    ? const Color(0xFFA855F7).withValues(alpha: 0.6)
+                                    ? const Color(
+                                        0xFFA855F7,
+                                      ).withValues(alpha: 0.6)
                                     : AppColors.glassBorder,
                                 width: isSelected ? 1.4 : 1.0,
                               ),
@@ -7745,10 +8988,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                   width: 44,
                                   height: 36,
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFFA855F7).withValues(alpha: 0.18),
+                                    color: const Color(
+                                      0xFFA855F7,
+                                    ).withValues(alpha: 0.18),
                                     borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
-                                      color: const Color(0xFFA855F7).withValues(alpha: 0.4),
+                                      color: const Color(
+                                        0xFFA855F7,
+                                      ).withValues(alpha: 0.4),
                                     ),
                                   ),
                                   child: Center(
@@ -7765,28 +9012,42 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         track.displayName,
                                         style: TextStyle(
-                                          color: isSelected ? const Color(0xFFA855F7) : AppColors.textPrimary,
-                                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                                          color: isSelected
+                                              ? const Color(0xFFA855F7)
+                                              : AppColors.textPrimary,
+                                          fontWeight: isSelected
+                                              ? FontWeight.bold
+                                              : FontWeight.w600,
                                           fontSize: 13.5,
                                         ),
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
-                                        track.uri.isNotEmpty && track.uri != _activePlayingDirectUrl
+                                        track.uri.isNotEmpty &&
+                                                track.uri !=
+                                                    _activePlayingDirectUrl
                                             ? "Direct Language Stream"
                                             : "High Quality Audio Stream",
-                                        style: TextStyle(color: AppColors.textMuted, fontSize: 11),
+                                        style: TextStyle(
+                                          color: AppColors.textMuted,
+                                          fontSize: 11,
+                                        ),
                                       ),
                                     ],
                                   ),
                                 ),
                                 if (isSelected)
-                                  const Icon(Icons.check_circle_rounded, color: Color(0xFFA855F7), size: 20),
+                                  const Icon(
+                                    Icons.check_circle_rounded,
+                                    color: Color(0xFFA855F7),
+                                    size: 20,
+                                  ),
                               ],
                             ),
                           ),
@@ -7808,16 +9069,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
-        final options = <String, String>{
-          'Off': '',
-          ..._parsedSubtitles,
-        };
+        final options = <String, String>{'Off': '', ..._parsedSubtitles};
 
         return Container(
           decoration: BoxDecoration(
             color: AppColors.surface,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-            border: Border(top: BorderSide(color: AppColors.glassBorder, width: 1.5)),
+            border: Border(
+              top: BorderSide(color: AppColors.glassBorder, width: 1.5),
+            ),
           ),
           padding: EdgeInsets.only(
             left: 16,
@@ -7842,7 +9102,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               const SizedBox(height: 16),
               Row(
                 children: [
-                  const Icon(Icons.subtitles_rounded, color: Colors.amberAccent, size: 20),
+                  const Icon(
+                    Icons.subtitles_rounded,
+                    color: Colors.amberAccent,
+                    size: 20,
+                  ),
                   const SizedBox(width: 8),
                   Text(
                     "Subtitles / Captions (CC)",
@@ -7859,31 +9123,55 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 itemCount: options.length,
-                separatorBuilder: (_, ix) => Divider(color: AppColors.glassBorder, height: 1),
+                separatorBuilder: (_, ix) =>
+                    Divider(color: AppColors.glassBorder, height: 1),
                 itemBuilder: (context, index) {
                   final label = options.keys.elementAt(index);
                   final url = options[label]!;
                   final isSelected = _selectedSubtitle == label;
 
                   return ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 0,
+                    ),
                     dense: true,
                     leading: Icon(
-                      isSelected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-                      color: isSelected ? Colors.amberAccent : AppColors.textMuted,
+                      isSelected
+                          ? Icons.radio_button_checked_rounded
+                          : Icons.radio_button_off_rounded,
+                      color: isSelected
+                          ? Colors.amberAccent
+                          : AppColors.textMuted,
                       size: 18,
                     ),
                     title: Text(
                       label,
                       style: TextStyle(
-                        color: isSelected ? Colors.amberAccent : AppColors.textPrimary,
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                        color: isSelected
+                            ? Colors.amberAccent
+                            : AppColors.textPrimary,
+                        fontWeight: isSelected
+                            ? FontWeight.bold
+                            : FontWeight.w500,
                         fontSize: 13.5,
                       ),
                     ),
                     subtitle: label == 'Off'
-                        ? Text('Disable closed captions', style: TextStyle(color: AppColors.textMuted, fontSize: 11))
-                        : Text('WebVTT / SRT Subtitle Track', style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
+                        ? Text(
+                            'Disable closed captions',
+                            style: TextStyle(
+                              color: AppColors.textMuted,
+                              fontSize: 11,
+                            ),
+                          )
+                        : Text(
+                            'WebVTT / SRT Subtitle Track',
+                            style: TextStyle(
+                              color: AppColors.textMuted,
+                              fontSize: 11,
+                            ),
+                          ),
                     onTap: () {
                       Navigator.pop(ctx);
                       _loadSubtitleTrack(label, url);
@@ -7920,14 +9208,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     try {
-      final res = await http.get(
-        Uri.parse(url),
-        headers: {
-          'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-          'Accept': '*/*',
-        },
-      ).timeout(const Duration(seconds: 10));
+      final res = await http
+          .get(
+            Uri.parse(url),
+            headers: {
+              'User-Agent':
+                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+              'Accept': '*/*',
+            },
+          )
+          .timeout(const Duration(seconds: 10));
 
       if (res.statusCode == 200) {
         final content = utf8.decode(res.bodyBytes, allowMalformed: true);
@@ -7954,8 +9244,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   List<_SubtitleCue> _parseSubtitleContent(String content) {
     final List<_SubtitleCue> cues = [];
-    final lines = content.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');
-    final timeRegex = RegExp(r'((?:\d{1,2}:)?\d{2}:\d{2}[\.,]\d{3})\s*-->\s*((?:\d{1,2}:)?\d{2}:\d{2}[\.,]\d{3})');
+    final lines = content
+        .replaceAll('\r\n', '\n')
+        .replaceAll('\r', '\n')
+        .split('\n');
+    final timeRegex = RegExp(
+      r'((?:\d{1,2}:)?\d{2}:\d{2}[\.,]\d{3})\s*-->\s*((?:\d{1,2}:)?\d{2}:\d{2}[\.,]\d{3})',
+    );
 
     Duration? currentStart;
     Duration? currentEnd;
@@ -7966,27 +9261,43 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       final match = timeRegex.firstMatch(trimmed);
 
       if (match != null) {
-        if (currentStart != null && currentEnd != null && currentTextLines.isNotEmpty) {
-          cues.add(_SubtitleCue(
-            start: currentStart,
-            end: currentEnd,
-            text: currentTextLines.join('\n').replaceAll(RegExp(r'<[^>]*>'), '').trim(),
-          ));
+        if (currentStart != null &&
+            currentEnd != null &&
+            currentTextLines.isNotEmpty) {
+          cues.add(
+            _SubtitleCue(
+              start: currentStart,
+              end: currentEnd,
+              text: currentTextLines
+                  .join('\n')
+                  .replaceAll(RegExp(r'<[^>]*>'), '')
+                  .trim(),
+            ),
+          );
           currentTextLines.clear();
         }
         currentStart = _parseSubtitleTimestamp(match.group(1)!);
         currentEnd = _parseSubtitleTimestamp(match.group(2)!);
       } else if (trimmed.isNotEmpty && currentStart != null) {
-        if (!RegExp(r'^\d+$').hasMatch(trimmed) && !trimmed.startsWith('WEBVTT') && !trimmed.startsWith('NOTE')) {
+        if (!RegExp(r'^\d+$').hasMatch(trimmed) &&
+            !trimmed.startsWith('WEBVTT') &&
+            !trimmed.startsWith('NOTE')) {
           currentTextLines.add(trimmed);
         }
-      } else if (trimmed.isEmpty && currentStart != null && currentEnd != null) {
+      } else if (trimmed.isEmpty &&
+          currentStart != null &&
+          currentEnd != null) {
         if (currentTextLines.isNotEmpty) {
-          cues.add(_SubtitleCue(
-            start: currentStart,
-            end: currentEnd,
-            text: currentTextLines.join('\n').replaceAll(RegExp(r'<[^>]*>'), '').trim(),
-          ));
+          cues.add(
+            _SubtitleCue(
+              start: currentStart,
+              end: currentEnd,
+              text: currentTextLines
+                  .join('\n')
+                  .replaceAll(RegExp(r'<[^>]*>'), '')
+                  .trim(),
+            ),
+          );
           currentTextLines.clear();
         }
         currentStart = null;
@@ -7994,12 +9305,19 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
     }
 
-    if (currentStart != null && currentEnd != null && currentTextLines.isNotEmpty) {
-      cues.add(_SubtitleCue(
-        start: currentStart,
-        end: currentEnd,
-        text: currentTextLines.join('\n').replaceAll(RegExp(r'<[^>]*>'), '').trim(),
-      ));
+    if (currentStart != null &&
+        currentEnd != null &&
+        currentTextLines.isNotEmpty) {
+      cues.add(
+        _SubtitleCue(
+          start: currentStart,
+          end: currentEnd,
+          text: currentTextLines
+              .join('\n')
+              .replaceAll(RegExp(r'<[^>]*>'), '')
+              .trim(),
+        ),
+      );
     }
 
     return cues;
@@ -8014,13 +9332,22 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         final mins = int.parse(parts[1]);
         final secParts = parts[2].split('.');
         final secs = int.parse(secParts[0]);
-        final millis = secParts.length > 1 ? int.parse(secParts[1].padRight(3, '0').substring(0, 3)) : 0;
-        return Duration(hours: hours, minutes: mins, seconds: secs, milliseconds: millis);
+        final millis = secParts.length > 1
+            ? int.parse(secParts[1].padRight(3, '0').substring(0, 3))
+            : 0;
+        return Duration(
+          hours: hours,
+          minutes: mins,
+          seconds: secs,
+          milliseconds: millis,
+        );
       } else if (parts.length == 2) {
         final mins = int.parse(parts[0]);
         final secParts = parts[1].split('.');
         final secs = int.parse(secParts[0]);
-        final millis = secParts.length > 1 ? int.parse(secParts[1].padRight(3, '0').substring(0, 3)) : 0;
+        final millis = secParts.length > 1
+            ? int.parse(secParts[1].padRight(3, '0').substring(0, 3))
+            : 0;
         return Duration(minutes: mins, seconds: secs, milliseconds: millis);
       }
     } catch (_) {}
@@ -8045,7 +9372,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     final activeCue = _loadedSubtitleCues.firstWhere(
       (c) => position >= c.start && position <= c.end,
-      orElse: () => _SubtitleCue(start: Duration.zero, end: Duration.zero, text: ''),
+      orElse: () =>
+          _SubtitleCue(start: Duration.zero, end: Duration.zero, text: ''),
     );
 
     _lastActiveCue = activeCue.text.isNotEmpty ? activeCue : null;
@@ -8164,24 +9492,82 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (t.isEmpty || t == 'und' || t == 'null' || t == 'unknown') return true;
 
     final realLanguages = [
-      'hindi', 'english', 'telugu', 'tamil', 'kannada', 'malayalam',
-      'bengali', 'marathi', 'gujarati', 'punjabi', 'urdu', 'korean',
-      'japanese', 'spanish', 'french', 'german', 'russian', 'bhojpuri'
+      'hindi',
+      'english',
+      'telugu',
+      'tamil',
+      'kannada',
+      'malayalam',
+      'bengali',
+      'marathi',
+      'gujarati',
+      'punjabi',
+      'urdu',
+      'korean',
+      'japanese',
+      'spanish',
+      'french',
+      'german',
+      'russian',
+      'bhojpuri',
     ];
     if (realLanguages.any((lang) => t.contains(lang))) {
       return false;
     }
 
     final junkPatterns = [
-      r'hdhub4u', r'vegamovies', r'1tamilmv', r'cinevood', r'bolly4u', r'katmoviehd',
-      r'moviesmod', r'tamilblasters', r'pikashow', r'filmyzilla', r'extramovies',
-      r'mkvcinemas', r'skymovies', r'worldfree4u', r'desiremovies', r'yts', r'yify',
-      r'rarbg', r'psa', r'galaxyrg', r'pahe', r'uhdmovies', r'moviesdrive',
-      r'cinemalover', r'luxmovies', r'dotmovies', r'topmovies', r'\.ag\b', r'\.ms\b',
-      r'\.org\b', r'\.cc\b', r'\.to\b', r'\.click\b', r'\.top\b', r'\.in\b',
-      r'\.vip\b', r'\.site\b', r'\.me\b', r'\.co\b', r'\.net\b', r'\.com\b',
-      r'ds4k', r'web-dl', r'bluray', r'hevc', r'x264', r'x265', r'1080p', r'720p',
-      r'480p', r'2160p', r'4k'
+      r'hdhub4u',
+      r'vegamovies',
+      r'1tamilmv',
+      r'cinevood',
+      r'bolly4u',
+      r'katmoviehd',
+      r'moviesmod',
+      r'tamilblasters',
+      r'pikashow',
+      r'filmyzilla',
+      r'extramovies',
+      r'mkvcinemas',
+      r'skymovies',
+      r'worldfree4u',
+      r'desiremovies',
+      r'yts',
+      r'yify',
+      r'rarbg',
+      r'psa',
+      r'galaxyrg',
+      r'pahe',
+      r'uhdmovies',
+      r'moviesdrive',
+      r'cinemalover',
+      r'luxmovies',
+      r'dotmovies',
+      r'topmovies',
+      r'\.ag\b',
+      r'\.ms\b',
+      r'\.org\b',
+      r'\.cc\b',
+      r'\.to\b',
+      r'\.click\b',
+      r'\.top\b',
+      r'\.in\b',
+      r'\.vip\b',
+      r'\.site\b',
+      r'\.me\b',
+      r'\.co\b',
+      r'\.net\b',
+      r'\.com\b',
+      r'ds4k',
+      r'web-dl',
+      r'bluray',
+      r'hevc',
+      r'x264',
+      r'x265',
+      r'1080p',
+      r'720p',
+      r'480p',
+      r'2160p',
+      r'4k',
     ];
 
     for (final pattern in junkPatterns) {
@@ -8257,23 +9643,48 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   // â”€â”€ HLS Audio Track Fetching & Parsing â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-  static String _formatLanguageName(String rawName, String langCode, {String? fallbackLanguage}) {
+  static String _formatLanguageName(
+    String rawName,
+    String langCode, {
+    String? fallbackLanguage,
+  }) {
     final lang = langCode.toLowerCase().trim();
     if (_languageCodeMap.containsKey(lang)) {
       return _languageCodeMap[lang]!;
     }
 
     final nameLower = rawName.toLowerCase();
-    if (lang == 'hi' || nameLower.contains('hindi') || rawName.contains('Ã Â¤')) return 'Hindi';
+    if (lang == 'hi' || nameLower.contains('hindi') || rawName.contains('Ã Â¤'))
+      return 'Hindi';
     if (lang == 'en' || nameLower.contains('english')) return 'English';
-    if (lang == 'te' || nameLower.contains('telugu') || rawName.contains('Ã Â°')) return 'Telugu';
-    if (lang == 'ta' || nameLower.contains('tamil') || rawName.contains('Ã Â®')) return 'Tamil';
-    if (lang == 'kn' || nameLower.contains('kannada') || rawName.contains('Ã Â²')) return 'Kannada';
-    if (lang == 'ml' || nameLower.contains('malayalam') || rawName.contains('Ã Â´')) return 'Malayalam';
-    if (lang == 'bn' || nameLower.contains('bengali') || nameLower.contains('bangla') || rawName.contains('Ã Â¬')) return 'Bengali';
+    if (lang == 'te' ||
+        nameLower.contains('telugu') ||
+        rawName.contains('Ã Â°'))
+      return 'Telugu';
+    if (lang == 'ta' || nameLower.contains('tamil') || rawName.contains('Ã Â®'))
+      return 'Tamil';
+    if (lang == 'kn' ||
+        nameLower.contains('kannada') ||
+        rawName.contains('Ã Â²'))
+      return 'Kannada';
+    if (lang == 'ml' ||
+        nameLower.contains('malayalam') ||
+        rawName.contains('Ã Â´'))
+      return 'Malayalam';
+    if (lang == 'bn' ||
+        nameLower.contains('bengali') ||
+        nameLower.contains('bangla') ||
+        rawName.contains('Ã Â¬'))
+      return 'Bengali';
     if (lang == 'mr' || nameLower.contains('marathi')) return 'Marathi';
-    if (lang == 'gu' || nameLower.contains('gujarati') || rawName.contains('Ã Âª')) return 'Gujarati';
-    if (lang == 'pa' || nameLower.contains('punjabi') || rawName.contains('Ã Â¨')) return 'Punjabi';
+    if (lang == 'gu' ||
+        nameLower.contains('gujarati') ||
+        rawName.contains('Ã Âª'))
+      return 'Gujarati';
+    if (lang == 'pa' ||
+        nameLower.contains('punjabi') ||
+        rawName.contains('Ã Â¨'))
+      return 'Punjabi';
     if (lang == 'ur' || nameLower.contains('urdu')) return 'Urdu';
     if (lang == 'ko' || nameLower.contains('korean')) return 'Korean';
     if (lang == 'ja' || nameLower.contains('japanese')) return 'Japanese';
@@ -8286,7 +9697,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       return fallbackLanguage;
     }
 
-    if (rawName.trim().isNotEmpty && !_isJunkTitle(rawName) && !rawName.contains('Ã ')) {
+    if (rawName.trim().isNotEmpty &&
+        !_isJunkTitle(rawName) &&
+        !rawName.contains('Ã ')) {
       return rawName.trim();
     }
 
@@ -8306,8 +9719,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       void updateFromMpv(mk.Tracks tracks) {
         final audioTracks = tracks.audio;
         if (audioTracks.isNotEmpty) {
-          final combinedMeta = "${_currentLink.title} ${_currentHdMediaItem?.cleanTitle ?? ''} ${_currentLink.originalUrl} $url";
-          final inferredLanguages = _extractOrderedLanguagesFromMetadata(combinedMeta);
+          final combinedMeta =
+              "${_currentLink.title} ${_currentHdMediaItem?.cleanTitle ?? ''} ${_currentLink.originalUrl} $url";
+          final inferredLanguages = _extractOrderedLanguagesFromMetadata(
+            combinedMeta,
+          );
 
           final List<HlsAudioTrack> mediaKitAudioTracks = [];
           int nonAutoIndex = 0;
@@ -8315,13 +9731,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           for (final at in audioTracks) {
             if (at.id == 'no') continue;
             if (at.id == 'auto') {
-              mediaKitAudioTracks.add(HlsAudioTrack(
-                rawName: 'auto',
-                displayName: 'Auto / Default',
-                language: '',
-                uri: url,
-                isDefault: true,
-              ));
+              mediaKitAudioTracks.add(
+                HlsAudioTrack(
+                  rawName: 'auto',
+                  displayName: 'Auto / Default',
+                  language: '',
+                  uri: url,
+                  isDefault: true,
+                ),
+              );
               continue;
             }
 
@@ -8342,22 +9760,31 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               channelLabel = ' (Mono)';
             }
 
-            final fallbackLang = nonAutoIndex < inferredLanguages.length ? inferredLanguages[nonAutoIndex] : null;
-            String langFormatted = _formatLanguageName(rawTitle, rawLang, fallbackLanguage: fallbackLang);
+            final fallbackLang = nonAutoIndex < inferredLanguages.length
+                ? inferredLanguages[nonAutoIndex]
+                : null;
+            String langFormatted = _formatLanguageName(
+              rawTitle,
+              rawLang,
+              fallbackLanguage: fallbackLang,
+            );
             if (langFormatted == 'Audio Track') {
               langFormatted = 'Audio Track ${at.id}';
             }
 
-            final fullLabel = "$langFormatted$channelLabel${codec.isNotEmpty ? ' [$codec]' : ''}";
-            mediaKitAudioTracks.add(HlsAudioTrack(
-              rawName: at.id,
-              displayName: fullLabel,
-              language: rawLang.isNotEmpty ? rawLang : (fallbackLang ?? ''),
-              uri: url,
-              isDefault: at.isDefault ?? (nonAutoIndex == 0),
-              trackIndex: int.tryParse(at.id) ?? (nonAutoIndex + 1),
-              codec: codec,
-            ));
+            final fullLabel =
+                "$langFormatted$channelLabel${codec.isNotEmpty ? ' [$codec]' : ''}";
+            mediaKitAudioTracks.add(
+              HlsAudioTrack(
+                rawName: at.id,
+                displayName: fullLabel,
+                language: rawLang.isNotEmpty ? rawLang : (fallbackLang ?? ''),
+                uri: url,
+                isDefault: at.isDefault ?? (nonAutoIndex == 0),
+                trackIndex: int.tryParse(at.id) ?? (nonAutoIndex + 1),
+                codec: codec,
+              ),
+            );
             nonAutoIndex++;
           }
 
@@ -8401,30 +9828,48 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     // 2. If HLS stream (.m3u8), parse HLS playlist tags
-    if (lower.contains('.m3u8') || lower.contains('hls') || lower.contains('mpegurl')) {
+    if (lower.contains('.m3u8') ||
+        lower.contains('hls') ||
+        lower.contains('mpegurl')) {
       await _fetchAndParseHlsAudioTracks(url);
       return;
     }
 
     // 3. For Direct Video Streams (MKV, MP4, HubDrive, HubCloud, GDFlix, etc.) Heuristic + Probing Fallback
     if (_parsedAudioTracks.isEmpty) {
-      final combinedMeta = "${_currentLink.title} ${_currentHdMediaItem?.cleanTitle ?? ''} ${_currentLink.originalUrl} $url".toLowerCase();
+      final combinedMeta =
+          "${_currentLink.title} ${_currentHdMediaItem?.cleanTitle ?? ''} ${_currentLink.originalUrl} $url"
+              .toLowerCase();
       final List<HlsAudioTrack> heuristicTracks = [];
 
       void checkAndAdd(String label, String code, List<String> triggers) {
         if (triggers.any((t) => combinedMeta.contains(t.toLowerCase()))) {
-          heuristicTracks.add(HlsAudioTrack(
-            rawName: label,
-            displayName: label,
-            language: code,
-            uri: url,
-            isDefault: heuristicTracks.isEmpty,
-          ));
+          heuristicTracks.add(
+            HlsAudioTrack(
+              rawName: label,
+              displayName: label,
+              language: code,
+              uri: url,
+              isDefault: heuristicTracks.isEmpty,
+            ),
+          );
         }
       }
 
-      checkAndAdd('Hindi [Org Audio]', 'hi', ['hindi', 'hin', 'dual audio', 'multi audio', 'org audio']);
-      checkAndAdd('English [Main]', 'en', ['english', 'eng', 'dual audio', 'multi audio', 'esub']);
+      checkAndAdd('Hindi [Org Audio]', 'hi', [
+        'hindi',
+        'hin',
+        'dual audio',
+        'multi audio',
+        'org audio',
+      ]);
+      checkAndAdd('English [Main]', 'en', [
+        'english',
+        'eng',
+        'dual audio',
+        'multi audio',
+        'esub',
+      ]);
       checkAndAdd('Tamil', 'ta', ['tamil', 'tam', 'multi audio']);
       checkAndAdd('Telugu', 'te', ['telugu', 'tel', 'multi audio']);
       checkAndAdd('Kannada', 'kn', ['kannada', 'kan']);
@@ -8440,21 +9885,37 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
 
       // FFprobe probing fallback
-      if (!kIsWeb && (Platform.isAndroid || Platform.isIOS || Platform.isMacOS || Platform.isWindows)) {
+      if (!kIsWeb &&
+          (Platform.isAndroid ||
+              Platform.isIOS ||
+              Platform.isMacOS ||
+              Platform.isWindows)) {
         try {
-          final mediaInfo = await FFprobeKit.getMediaInformation(url).timeout(const Duration(seconds: 7));
+          final mediaInfo = await FFprobeKit.getMediaInformation(
+            url,
+          ).timeout(const Duration(seconds: 7));
           final info = mediaInfo.getMediaInformation();
           if (info != null) {
             final streams = info.getStreams();
-            final audioStreams = streams.where((s) => s.getType() == 'audio').toList();
+            final audioStreams = streams
+                .where((s) => s.getType() == 'audio')
+                .toList();
 
             if (audioStreams.isNotEmpty) {
-              final inferredLanguages = _extractOrderedLanguagesFromMetadata(combinedMeta);
+              final inferredLanguages = _extractOrderedLanguagesFromMetadata(
+                combinedMeta,
+              );
               final List<HlsAudioTrack> probedTracks = [];
               for (int i = 0; i < audioStreams.length; i++) {
                 final s = audioStreams[i];
-                final rawLang = s.getProperty('language')?.toString() ?? s.getTags()?['language']?.toString() ?? '';
-                final rawTitle = s.getProperty('title')?.toString() ?? s.getTags()?['title']?.toString() ?? '';
+                final rawLang =
+                    s.getProperty('language')?.toString() ??
+                    s.getTags()?['language']?.toString() ??
+                    '';
+                final rawTitle =
+                    s.getProperty('title')?.toString() ??
+                    s.getTags()?['title']?.toString() ??
+                    '';
                 final codec = s.getCodec()?.toString().toUpperCase() ?? '';
                 final channels = s.getProperty('channels')?.toString() ?? '';
 
@@ -8469,22 +9930,33 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   channelLabel = ' (Mono)';
                 }
 
-                final fallbackLang = i < inferredLanguages.length ? inferredLanguages[i] : null;
-                String langFormatted = _formatLanguageName(rawTitle, rawLang, fallbackLanguage: fallbackLang);
+                final fallbackLang = i < inferredLanguages.length
+                    ? inferredLanguages[i]
+                    : null;
+                String langFormatted = _formatLanguageName(
+                  rawTitle,
+                  rawLang,
+                  fallbackLanguage: fallbackLang,
+                );
                 if (langFormatted == 'Audio Track') {
                   langFormatted = 'Audio Track ${i + 1}';
                 }
 
-                final fullLabel = "$langFormatted$channelLabel${codec.isNotEmpty ? ' [$codec]' : ''}";
-                probedTracks.add(HlsAudioTrack(
-                  rawName: rawTitle.isNotEmpty ? rawTitle : "Track ${i + 1}",
-                  displayName: fullLabel,
-                  language: rawLang.isNotEmpty ? rawLang : (fallbackLang ?? ''),
-                  uri: url,
-                  isDefault: i == 0,
-                  trackIndex: s.getIndex() ?? (i + 1),
-                  codec: codec,
-                ));
+                final fullLabel =
+                    "$langFormatted$channelLabel${codec.isNotEmpty ? ' [$codec]' : ''}";
+                probedTracks.add(
+                  HlsAudioTrack(
+                    rawName: rawTitle.isNotEmpty ? rawTitle : "Track ${i + 1}",
+                    displayName: fullLabel,
+                    language: rawLang.isNotEmpty
+                        ? rawLang
+                        : (fallbackLang ?? ''),
+                    uri: url,
+                    isDefault: i == 0,
+                    trackIndex: s.getIndex() ?? (i + 1),
+                    codec: codec,
+                  ),
+                );
               }
 
               if (probedTracks.isNotEmpty && mounted) {
@@ -8509,20 +9981,34 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           final l = t.language.toLowerCase();
           return d.contains("hindi") || l.contains("hin") || l == "hi";
         }).firstOrNull;
-        if (hindiTrack != null && _selectedAudioTrack != hindiTrack.displayName) {
+        if (hindiTrack != null &&
+            _selectedAudioTrack != hindiTrack.displayName) {
           _changeAudioTrack(hindiTrack);
         }
       } else {
         await PlaybackSettingsService.loadSettings();
-        final prefLang = PlaybackSettingsService.defaultAudioLanguage.toLowerCase();
+        final prefLang = PlaybackSettingsService.defaultAudioLanguage
+            .toLowerCase();
         if (prefLang != "default / auto") {
           for (final track in _parsedAudioTracks) {
             if (track.displayName.toLowerCase().contains(prefLang) ||
                 track.language.toLowerCase() == prefLang ||
-                (prefLang.contains("hindi") && (track.displayName.toLowerCase().contains("hindi") || track.language == "hi" || track.language == "hin")) ||
-                (prefLang.contains("telugu") && (track.displayName.toLowerCase().contains("telugu") || track.language == "te" || track.language == "tel")) ||
-                (prefLang.contains("tamil") && (track.displayName.toLowerCase().contains("tamil") || track.language == "ta" || track.language == "tam")) ||
-                (prefLang.contains("english") && (track.displayName.toLowerCase().contains("english") || track.language == "en" || track.language == "eng"))) {
+                (prefLang.contains("hindi") &&
+                    (track.displayName.toLowerCase().contains("hindi") ||
+                        track.language == "hi" ||
+                        track.language == "hin")) ||
+                (prefLang.contains("telugu") &&
+                    (track.displayName.toLowerCase().contains("telugu") ||
+                        track.language == "te" ||
+                        track.language == "tel")) ||
+                (prefLang.contains("tamil") &&
+                    (track.displayName.toLowerCase().contains("tamil") ||
+                        track.language == "ta" ||
+                        track.language == "tam")) ||
+                (prefLang.contains("english") &&
+                    (track.displayName.toLowerCase().contains("english") ||
+                        track.language == "en" ||
+                        track.language == "eng"))) {
               _changeAudioTrack(track);
               break;
             }
@@ -8535,10 +10021,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   Future<void> _fetchAndParseHlsAudioTracks(String m3u8Url) async {
     if (!m3u8Url.toLowerCase().contains('.m3u8')) return;
     try {
-      final res = await http.get(
-        Uri.parse(m3u8Url),
-        headers: _getDownloadHeaders(),
-      ).timeout(const Duration(seconds: 6));
+      final res = await http
+          .get(Uri.parse(m3u8Url), headers: _getDownloadHeaders())
+          .timeout(const Duration(seconds: 6));
 
       if (res.statusCode == 200) {
         String bodyText;
@@ -8555,45 +10040,72 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         final lines = bodyText.split('\n');
         for (final line in lines) {
           if (line.contains('#EXT-X-MEDIA') && line.contains('TYPE=AUDIO')) {
-            final nameMatch = RegExp(r'NAME="([^"]+)"', caseSensitive: false).firstMatch(line);
-            final langMatch = RegExp(r'LANGUAGE="([^"]+)"', caseSensitive: false).firstMatch(line);
-            final uriMatch = RegExp(r'URI="([^"]+)"', caseSensitive: false).firstMatch(line);
+            final nameMatch = RegExp(
+              r'NAME="([^"]+)"',
+              caseSensitive: false,
+            ).firstMatch(line);
+            final langMatch = RegExp(
+              r'LANGUAGE="([^"]+)"',
+              caseSensitive: false,
+            ).firstMatch(line);
+            final uriMatch = RegExp(
+              r'URI="([^"]+)"',
+              caseSensitive: false,
+            ).firstMatch(line);
             final isDef = line.contains('DEFAULT=YES');
 
             if (uriMatch != null) {
               String trackUri = uriMatch.group(1)!;
-              if (!trackUri.startsWith('http://') && !trackUri.startsWith('https://')) {
+              if (!trackUri.startsWith('http://') &&
+                  !trackUri.startsWith('https://')) {
                 final masterUri = Uri.parse(m3u8Url);
                 final pathSegments = List<String>.from(masterUri.pathSegments);
                 if (pathSegments.isNotEmpty) pathSegments.removeLast();
                 pathSegments.add(trackUri);
-                trackUri = masterUri.replace(pathSegments: pathSegments).toString();
+                trackUri = masterUri
+                    .replace(pathSegments: pathSegments)
+                    .toString();
               }
               final rawName = nameMatch?.group(1) ?? '';
               final lang = langMatch?.group(1) ?? '';
               final displayName = _formatLanguageName(rawName, lang);
 
-              _parsedAudioTracks.add(HlsAudioTrack(
-                rawName: rawName,
-                displayName: displayName,
-                language: lang,
-                uri: trackUri,
-                isDefault: isDef,
-              ));
+              _parsedAudioTracks.add(
+                HlsAudioTrack(
+                  rawName: rawName,
+                  displayName: displayName,
+                  language: lang,
+                  uri: trackUri,
+                  isDefault: isDef,
+                ),
+              );
             }
-          } else if (line.contains('#EXT-X-MEDIA') && line.contains('TYPE=SUBTITLES')) {
-            final nameMatch = RegExp(r'NAME="([^"]+)"', caseSensitive: false).firstMatch(line);
-            final langMatch = RegExp(r'LANGUAGE="([^"]+)"', caseSensitive: false).firstMatch(line);
-            final uriMatch = RegExp(r'URI="([^"]+)"', caseSensitive: false).firstMatch(line);
+          } else if (line.contains('#EXT-X-MEDIA') &&
+              line.contains('TYPE=SUBTITLES')) {
+            final nameMatch = RegExp(
+              r'NAME="([^"]+)"',
+              caseSensitive: false,
+            ).firstMatch(line);
+            final langMatch = RegExp(
+              r'LANGUAGE="([^"]+)"',
+              caseSensitive: false,
+            ).firstMatch(line);
+            final uriMatch = RegExp(
+              r'URI="([^"]+)"',
+              caseSensitive: false,
+            ).firstMatch(line);
 
             if (uriMatch != null) {
               String trackUri = uriMatch.group(1)!;
-              if (!trackUri.startsWith('http://') && !trackUri.startsWith('https://')) {
+              if (!trackUri.startsWith('http://') &&
+                  !trackUri.startsWith('https://')) {
                 final masterUri = Uri.parse(m3u8Url);
                 final pathSegments = List<String>.from(masterUri.pathSegments);
                 if (pathSegments.isNotEmpty) pathSegments.removeLast();
                 pathSegments.add(trackUri);
-                trackUri = masterUri.replace(pathSegments: pathSegments).toString();
+                trackUri = masterUri
+                    .replace(pathSegments: pathSegments)
+                    .toString();
               }
               final rawName = nameMatch?.group(1) ?? '';
               final lang = langMatch?.group(1) ?? '';
@@ -8612,21 +10124,35 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               final l = t.language.toLowerCase();
               return d.contains("hindi") || l.contains("hin") || l == "hi";
             }).firstOrNull;
-            if (hindiTrack != null && _selectedAudioTrack != hindiTrack.displayName) {
+            if (hindiTrack != null &&
+                _selectedAudioTrack != hindiTrack.displayName) {
               _changeAudioTrack(hindiTrack);
             }
           } else {
             // Auto-apply Default Audio Language setting if matching track exists
             await PlaybackSettingsService.loadSettings();
-            final prefLang = PlaybackSettingsService.defaultAudioLanguage.toLowerCase();
+            final prefLang = PlaybackSettingsService.defaultAudioLanguage
+                .toLowerCase();
             if (prefLang != "default / auto") {
               for (final track in _parsedAudioTracks) {
                 if (track.displayName.toLowerCase().contains(prefLang) ||
                     track.language.toLowerCase() == prefLang ||
-                    (prefLang.contains("hindi") && (track.displayName == "Hindi" || track.language == "hi" || track.language == "hin")) ||
-                    (prefLang.contains("telugu") && (track.displayName == "Telugu" || track.language == "te" || track.language == "tel")) ||
-                    (prefLang.contains("tamil") && (track.displayName == "Tamil" || track.language == "ta" || track.language == "tam")) ||
-                    (prefLang.contains("english") && (track.displayName == "English" || track.language == "en" || track.language == "eng"))) {
+                    (prefLang.contains("hindi") &&
+                        (track.displayName == "Hindi" ||
+                            track.language == "hi" ||
+                            track.language == "hin")) ||
+                    (prefLang.contains("telugu") &&
+                        (track.displayName == "Telugu" ||
+                            track.language == "te" ||
+                            track.language == "tel")) ||
+                    (prefLang.contains("tamil") &&
+                        (track.displayName == "Tamil" ||
+                            track.language == "ta" ||
+                            track.language == "tam")) ||
+                    (prefLang.contains("english") &&
+                        (track.displayName == "English" ||
+                            track.language == "en" ||
+                            track.language == "eng"))) {
                   _changeAudioTrack(track);
                   break;
                 }
@@ -8657,7 +10183,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             RegExp(r'URI="([^"]+)"', caseSensitive: false),
             (match) {
               final uriStr = match.group(1)!;
-              if (uriStr.startsWith('http://') || uriStr.startsWith('https://')) {
+              if (uriStr.startsWith('http://') ||
+                  uriStr.startsWith('https://')) {
                 return match.group(0)!;
               }
               final resolved = masterUri.resolve(uriStr).toString();
@@ -8692,19 +10219,25 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       setState(() {
         _selectedAudioTrack = selectedTrack.displayName;
         _isInitializing = true;
-        _statusMessage = "Switching audio language to ${selectedTrack.displayName}...";
+        _statusMessage =
+            "Switching audio language to ${selectedTrack.displayName}...";
       });
 
       _prepareForControllerSwitch();
       _disposeControllers();
 
-      final ok = await _tryPlay(selectedTrack.uri, startAtPosition: currentPosition);
+      final ok = await _tryPlay(
+        selectedTrack.uri,
+        startAtPosition: currentPosition,
+      );
       if (ok && mounted) {
         setState(() {
           _selectedAudioTrack = selectedTrack.displayName;
           _isInitializing = false;
         });
-        _showInPlayerToast("ðŸŽ§ Audio language set to: ${selectedTrack.displayName}");
+        _showInPlayerToast(
+          "ðŸŽ§ Audio language set to: ${selectedTrack.displayName}",
+        );
       }
       return;
     }
@@ -8713,11 +10246,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final mpvPlayer = AppMediaKitVideoPlayer.getPlayer(_videoPlayerController);
     if (mpvPlayer != null) {
       mk.AudioTrack? targetTrack;
-      if (selectedTrack.rawName == "auto" || selectedTrack.displayName.contains("Auto")) {
+      if (selectedTrack.rawName == "auto" ||
+          selectedTrack.displayName.contains("Auto")) {
         targetTrack = mk.AudioTrack.auto();
       } else {
         final currentAudioTracks = mpvPlayer.state.tracks.audio;
-        final nonAuto = currentAudioTracks.where((t) => t.id != 'auto' && t.id != 'no').toList();
+        final nonAuto = currentAudioTracks
+            .where((t) => t.id != 'auto' && t.id != 'no')
+            .toList();
 
         // 1. First priority: Exact match by MPV track ID
         for (final t in currentAudioTracks) {
@@ -8743,15 +10279,24 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         // 3. Third priority: Match by language or title
         if (targetTrack == null) {
           for (final t in currentAudioTracks) {
-            if ((t.language != null && t.language!.isNotEmpty && t.language == selectedTrack.language) ||
-                (t.title != null && t.title!.isNotEmpty && (t.title == selectedTrack.rawName || t.title == selectedTrack.displayName))) {
+            if ((t.language != null &&
+                    t.language!.isNotEmpty &&
+                    t.language == selectedTrack.language) ||
+                (t.title != null &&
+                    t.title!.isNotEmpty &&
+                    (t.title == selectedTrack.rawName ||
+                        t.title == selectedTrack.displayName))) {
               targetTrack = t;
               break;
             }
           }
         }
 
-        targetTrack ??= mk.AudioTrack(selectedTrack.rawName, selectedTrack.displayName, selectedTrack.language);
+        targetTrack ??= mk.AudioTrack(
+          selectedTrack.rawName,
+          selectedTrack.displayName,
+          selectedTrack.language,
+        );
       }
 
       await mpvPlayer.setAudioTrack(targetTrack);
@@ -8759,7 +10304,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         setState(() {
           _selectedAudioTrack = selectedTrack.displayName;
         });
-        _showInPlayerToast("ðŸŽ§ Audio switched to: ${selectedTrack.displayName}");
+        _showInPlayerToast(
+          "ðŸŽ§ Audio switched to: ${selectedTrack.displayName}",
+        );
       }
       return;
     }
@@ -8772,7 +10319,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     setState(() {
       _selectedAudioTrack = selectedTrack.displayName;
       _isInitializing = true;
-      _statusMessage = "Switching audio track to ${selectedTrack.displayName}...";
+      _statusMessage =
+          "Switching audio track to ${selectedTrack.displayName}...";
     });
 
     _prepareForControllerSwitch();
@@ -8789,21 +10337,31 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           for (var line in lines) {
             if (line.contains('#EXT-X-MEDIA') && line.contains('TYPE=AUDIO')) {
               bool isTarget = false;
-              if (selectedTrack.rawName.isNotEmpty && line.contains('NAME="${selectedTrack.rawName}"')) {
+              if (selectedTrack.rawName.isNotEmpty &&
+                  line.contains('NAME="${selectedTrack.rawName}"')) {
                 isTarget = true;
-              } else if (selectedTrack.language.isNotEmpty && line.contains('LANGUAGE="${selectedTrack.language}"')) {
+              } else if (selectedTrack.language.isNotEmpty &&
+                  line.contains('LANGUAGE="${selectedTrack.language}"')) {
                 isTarget = true;
               } else if (selectedTrack.uri.isNotEmpty) {
-                final uriMatch = RegExp(r'URI="([^"]+)"', caseSensitive: false).firstMatch(line);
-                if (uriMatch != null && selectedTrack.uri.contains(uriMatch.group(1)!)) {
+                final uriMatch = RegExp(
+                  r'URI="([^"]+)"',
+                  caseSensitive: false,
+                ).firstMatch(line);
+                if (uriMatch != null &&
+                    selectedTrack.uri.contains(uriMatch.group(1)!)) {
                   isTarget = true;
                 }
               }
 
               if (isTarget) {
-                line = line.replaceAll('DEFAULT=NO', 'DEFAULT=YES').replaceAll('AUTOSELECT=NO', 'AUTOSELECT=YES');
+                line = line
+                    .replaceAll('DEFAULT=NO', 'DEFAULT=YES')
+                    .replaceAll('AUTOSELECT=NO', 'AUTOSELECT=YES');
               } else {
-                line = line.replaceAll('DEFAULT=YES', 'DEFAULT=NO').replaceAll('AUTOSELECT=YES', 'AUTOSELECT=NO');
+                line = line
+                    .replaceAll('DEFAULT=YES', 'DEFAULT=NO')
+                    .replaceAll('AUTOSELECT=YES', 'AUTOSELECT=NO');
               }
             }
             newLines.add(line);
@@ -8811,9 +10369,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           modifiedM3u8 = newLines.join('\n');
         }
 
-        final absoluteM3u8 = _makeM3u8UrlsAbsolute(modifiedM3u8, _rawMasterM3u8Url!);
+        final absoluteM3u8 = _makeM3u8UrlsAbsolute(
+          modifiedM3u8,
+          _rawMasterM3u8Url!,
+        );
         final tempDir = await getTemporaryDirectory();
-        final file = File('${tempDir.path}/audio_${DateTime.now().millisecondsSinceEpoch}.m3u8');
+        final file = File(
+          '${tempDir.path}/audio_${DateTime.now().millisecondsSinceEpoch}.m3u8',
+        );
         await file.writeAsString(absoluteM3u8);
 
         final controller = VideoPlayerController.file(
@@ -8823,7 +10386,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         controller.addListener(_onVideoUpdate);
         await controller.initialize();
 
-        final chewie = _createChewieController(controller, startAt: currentPosition);
+        final chewie = _createChewieController(
+          controller,
+          startAt: currentPosition,
+        );
 
         if (mounted) {
           setState(() {
@@ -8840,21 +10406,30 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             ? selectedTrack.uri
             : (_activePlayingDirectUrl ?? _currentLink.originalUrl);
         final trackIndex = selectedTrack.trackIndex ?? 1;
-        final trackParam = "&audio_track=$trackIndex&lang=${selectedTrack.language}";
+        final trackParam =
+            "&audio_track=$trackIndex&lang=${selectedTrack.language}";
 
         final String audioStreamUrl;
         if (rawTargetStream.contains('/api/proxy?url=')) {
           audioStreamUrl = "$rawTargetStream$trackParam";
         } else {
-          final ref = _activeStreamHeaders?['Referer'] ?? (_currentLink.originalUrl.startsWith('http') ? _currentLink.originalUrl : null);
-          audioStreamUrl = "${BackendExtractorService.getProxiedStreamUrl(rawTargetStream, referer: ref)}$trackParam";
+          final ref =
+              _activeStreamHeaders?['Referer'] ??
+              (_currentLink.originalUrl.startsWith('http')
+                  ? _currentLink.originalUrl
+                  : null);
+          audioStreamUrl =
+              "${BackendExtractorService.getProxiedStreamUrl(rawTargetStream, referer: ref)}$trackParam";
         }
 
         final controller = _createVideoController(audioStreamUrl);
         controller.addListener(_onVideoUpdate);
         await controller.initialize();
 
-        final chewie = _createChewieController(controller, startAt: currentPosition);
+        final chewie = _createChewieController(
+          controller,
+          startAt: currentPosition,
+        );
 
         if (mounted) {
           setState(() {
@@ -8873,19 +10448,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (mounted) {
         setState(() {
           _isInitializing = false;
-          _errorMessage = "Failed to switch audio track to ${selectedTrack.displayName}.";
+          _errorMessage =
+              "Failed to switch audio track to ${selectedTrack.displayName}.";
         });
-        _showInPlayerToast("âš ï¸ Failed to switch audio track. Restoring playback.");
+        _showInPlayerToast(
+          "âš ï¸ Failed to switch audio track. Restoring playback.",
+        );
       }
       _initializePlayer();
     }
   }
 
-
-
   Widget _buildPlayerViewport() {
     if (_isWebPlayer && _webViewController != null) {
-      final isInstagram = _currentLink.originalUrl.contains('instagram.com') ||
+      final isInstagram =
+          _currentLink.originalUrl.contains('instagram.com') ||
           _currentLink.originalUrl.contains('instagr.am');
       final double playerHeight = isInstagram ? 380 : 250;
 
@@ -8946,16 +10523,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 Positioned.fill(
                   child: Opacity(
                     opacity: 0.35,
-                    child: Builder(builder: (context) {
-                      final thumbUrl = _sanitizeThumbnailUrl(_currentLink.thumbnailUrl);
-                      final thumbHeaders = _getNetworkImageHeaders(thumbUrl);
-                      return CachedNetworkImage(
-                        imageUrl: thumbUrl,
-                        httpHeaders: thumbHeaders ?? const {},
-                        fit: BoxFit.cover,
-                        errorWidget: (context, url, error) => const SizedBox(),
-                      );
-                    }),
+                    child: Builder(
+                      builder: (context) {
+                        final thumbUrl = _sanitizeThumbnailUrl(
+                          _currentLink.thumbnailUrl,
+                        );
+                        return FastNetworkImage(
+                          imageUrl: thumbUrl,
+                          fit: BoxFit.cover,
+                          placeholderColor: Colors.black,
+                        );
+                      },
+                    ),
                   ),
                 ),
               Center(
@@ -8974,7 +10553,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         _statusMessage,
                         textAlign: TextAlign.center,
                         style: const TextStyle(
-                            color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w500),
+                          color: Colors.white70,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
                   ],
@@ -8996,15 +10578,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             children: [
               Center(
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16.0,
+                    vertical: 8.0,
+                  ),
                   child: SingleChildScrollView(
                     physics: const BouncingScrollPhysics(),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.broken_image_outlined,
-                            color: AppColors.danger, size: 28),
+                        Icon(
+                          Icons.broken_image_outlined,
+                          color: AppColors.danger,
+                          size: 28,
+                        ),
                         const SizedBox(height: 6),
                         const Text(
                           "Video Playback Failed!\nPlease Retry.",
@@ -9012,7 +10600,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                              color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600),
+                            color: Colors.white70,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                         const SizedBox(height: 12),
                         Wrap(
@@ -9023,12 +10614,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                             if (!kIsWeb && Platform.isWindows)
                               ElevatedButton.icon(
                                 onPressed: _openInVlcOrExternalPlayer,
-                                icon: const Icon(Icons.play_circle_filled_rounded, size: 16),
+                                icon: const Icon(
+                                  Icons.play_circle_filled_rounded,
+                                  size: 16,
+                                ),
                                 label: const Text("Open in VLC Player"),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: const Color(0xFFFF8800),
                                   foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 8,
+                                  ),
                                 ),
                               ),
                             ElevatedButton.icon(
@@ -9038,7 +10635,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: AppColors.primary,
                                 foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
+                                ),
                               ),
                             ),
 
@@ -9046,15 +10646,33 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               OutlinedButton.icon(
                                 onPressed: () {
                                   launchUrl(
-                                    Uri.parse("https://codecguide.com/download_k-lite_codec_pack_basic.htm"),
+                                    Uri.parse(
+                                      "https://codecguide.com/download_k-lite_codec_pack_basic.htm",
+                                    ),
                                     mode: LaunchMode.externalApplication,
                                   );
                                 },
-                                icon: const Icon(Icons.download_for_offline_rounded, size: 16, color: Colors.orangeAccent),
-                                label: const Text("Get K-Lite Codecs", style: TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.w600, fontSize: 12)),
+                                icon: const Icon(
+                                  Icons.download_for_offline_rounded,
+                                  size: 16,
+                                  color: Colors.orangeAccent,
+                                ),
+                                label: const Text(
+                                  "Get K-Lite Codecs",
+                                  style: TextStyle(
+                                    color: Colors.orangeAccent,
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 12,
+                                  ),
+                                ),
                                 style: OutlinedButton.styleFrom(
-                                  side: const BorderSide(color: Colors.orangeAccent),
-                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                  side: const BorderSide(
+                                    color: Colors.orangeAccent,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 8,
+                                  ),
                                 ),
                               ),
                           ],
@@ -9085,8 +10703,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     CircularProgressIndicator(color: AppColors.primary),
                     const SizedBox(height: 12),
                     Text(
-                      _statusMessage.isNotEmpty ? _statusMessage : "Initializing video player...",
-                      style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w500),
+                      _statusMessage.isNotEmpty
+                          ? _statusMessage
+                          : "Initializing video player...",
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ],
                 ),
@@ -9097,15 +10721,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       );
     }
 
-    final isChewieFullscreen = _isFullScreenActive || _chewieController?.isFullScreen == true;
+    final isChewieFullscreen =
+        _isFullScreenActive || _chewieController?.isFullScreen == true;
     if (isChewieFullscreen) {
       return Container(
         color: Colors.black,
         width: double.infinity,
-        child: const AspectRatio(
-          aspectRatio: 16 / 9,
-          child: SizedBox.shrink(),
-        ),
+        child: const AspectRatio(aspectRatio: 16 / 9, child: SizedBox.shrink()),
       );
     }
 
@@ -9118,8 +10740,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       onHorizontalDragStart: _onHorizontalDragStart,
       onHorizontalDragUpdate: _onHorizontalDragUpdate,
       onHorizontalDragEnd: _onHorizontalDragEnd,
-      onVerticalDragStart: (details) => _onVerticalDragStart(details, screenSize.width),
-      onVerticalDragUpdate: (details) => _onVerticalDragUpdate(details, screenSize.height),
+      onVerticalDragStart: (details) =>
+          _onVerticalDragStart(details, screenSize.width),
+      onVerticalDragUpdate: (details) =>
+          _onVerticalDragUpdate(details, screenSize.height),
       onVerticalDragEnd: _onVerticalDragEnd,
       child: Container(
         color: Colors.black,
@@ -9147,7 +10771,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 child: IgnorePointer(
                   child: Center(
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.black.withValues(alpha: 0.78),
                         borderRadius: BorderRadius.circular(6),
@@ -9160,7 +10787,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           fontSize: 13.5,
                           fontWeight: FontWeight.w600,
                           shadows: [
-                            Shadow(offset: Offset(0, 1), blurRadius: 4, color: Colors.black),
+                            Shadow(
+                              offset: Offset(0, 1),
+                              blurRadius: 4,
+                              color: Colors.black,
+                            ),
                           ],
                         ),
                       ),
@@ -9169,367 +10800,422 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 ),
               ),
             if (_isLongPressBoosting)
-          Positioned(
-            top: 14,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                decoration: BoxDecoration(
-                  color: const Color(0xE614141E),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.25),
-                    width: 1,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.35),
-                      blurRadius: 10,
-                      offset: const Offset(0, 2),
+              Positioned(
+                top: 14,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 6,
                     ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.fast_forward_rounded,
-                      color: Colors.white.withValues(alpha: 0.95),
-                      size: 15,
+                    decoration: BoxDecoration(
+                      color: const Color(0xE614141E),
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.25),
+                        width: 1,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.35),
+                          blurRadius: 10,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 6),
-                    const Text(
-                      "2X Speed",
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 12,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        if (_showDoubleTapLeft)
-          Positioned(
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: screenSize.width * 0.4,
-            child: IgnorePointer(
-              child: AnimatedOpacity(
-                opacity: _showDoubleTapLeft ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 150),
-                child: Container(
-                  decoration: const BoxDecoration(
-                    color: Colors.transparent,
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: const [
-                      Icon(
-                        Icons.fast_rewind_rounded,
-                        color: Colors.white,
-                        size: 38,
-                        shadows: [Shadow(color: Colors.black54, blurRadius: 10)],
-                      ),
-                      SizedBox(height: 4),
-                      Text(
-                        "-10s",
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          shadows: [Shadow(color: Colors.black87, blurRadius: 8)],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        if (_showDoubleTapRight)
-          Positioned(
-            right: 0,
-            top: 0,
-            bottom: 0,
-            width: screenSize.width * 0.4,
-            child: IgnorePointer(
-              child: AnimatedOpacity(
-                opacity: _showDoubleTapRight ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 150),
-                child: Container(
-                  decoration: const BoxDecoration(
-                    color: Colors.transparent,
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: const [
-                      Icon(
-                        Icons.fast_forward_rounded,
-                        color: Colors.white,
-                        size: 38,
-                        shadows: [Shadow(color: Colors.black54, blurRadius: 10)],
-                      ),
-                      SizedBox(height: 4),
-                      Text(
-                        "+10s",
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          shadows: [Shadow(color: Colors.black87, blurRadius: 8)],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        if (_showBrightnessHUD)
-          Positioned(
-            left: 20,
-            top: 20,
-            bottom: 20,
-            child: IgnorePointer(
-              child: AnimatedOpacity(
-                opacity: _showBrightnessHUD ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 180),
-                child: Container(
-                  width: 46,
-                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.8),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.5), width: 1.2),
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Icon(
-                        _brightness > 0.6
-                            ? Icons.brightness_7_rounded
-                            : (_brightness > 0.3 ? Icons.brightness_6_rounded : Icons.brightness_4_rounded),
-                        color: Colors.amberAccent,
-                        size: 20,
-                      ),
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Stack(
-                            alignment: Alignment.bottomCenter,
-                            children: [
-                              Container(
-                                width: 6,
-                                decoration: BoxDecoration(
-                                  color: Colors.white24,
-                                  borderRadius: BorderRadius.circular(3),
-                                ),
-                              ),
-                              FractionallySizedBox(
-                                heightFactor: _brightness,
-                                child: Container(
-                                  width: 6,
-                                  decoration: BoxDecoration(
-                                    color: Colors.amberAccent,
-                                    borderRadius: BorderRadius.circular(3),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      Text(
-                        "${(_brightness * 100).toInt()}%",
-                        style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        if (_showVolumeHUD)
-          Positioned(
-            right: 20,
-            top: 20,
-            bottom: 20,
-            child: IgnorePointer(
-              child: AnimatedOpacity(
-                opacity: _showVolumeHUD ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 180),
-                child: Container(
-                  width: 46,
-                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.8),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.5), width: 1.2),
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Icon(
-                        _volume == 0
-                            ? Icons.volume_off_rounded
-                            : (_volume < 0.5 ? Icons.volume_down_rounded : Icons.volume_up_rounded),
-                        color: Colors.amberAccent,
-                        size: 20,
-                      ),
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Stack(
-                            alignment: Alignment.bottomCenter,
-                            children: [
-                              Container(
-                                width: 6,
-                                decoration: BoxDecoration(
-                                  color: Colors.white24,
-                                  borderRadius: BorderRadius.circular(3),
-                                ),
-                              ),
-                              FractionallySizedBox(
-                                heightFactor: _volume,
-                                child: Container(
-                                  width: 6,
-                                  decoration: BoxDecoration(
-                                    color: Colors.amberAccent,
-                                    borderRadius: BorderRadius.circular(3),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      Text(
-                        "${(_volume * 100).toInt()}%",
-                        style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        if (_showSwipeHUD)
-          IgnorePointer(
-            child: AnimatedOpacity(
-              opacity: _showSwipeHUD ? 1.0 : 0.0,
-              duration: const Duration(milliseconds: 180),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.82),
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.6), width: 1.2),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.5),
-                      blurRadius: 10,
-                      spreadRadius: 1,
-                    ),
-                  ],
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(_swipeHUDIcon, color: Colors.amberAccent, size: 24),
+                        Icon(
+                          Icons.fast_forward_rounded,
+                          color: Colors.white.withValues(alpha: 0.95),
+                          size: 15,
+                        ),
                         const SizedBox(width: 6),
-                        Text(
-                          _swipeHUDText,
-                          style: const TextStyle(
-                            color: Colors.amberAccent,
-                            fontSize: 17,
-                            fontWeight: FontWeight.w800,
+                        const Text(
+                          "2X Speed",
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
                             letterSpacing: 0.5,
                           ),
                         ),
                       ],
                     ),
-                    if (_swipeHUDSubtext.isNotEmpty) ...[
-                      const SizedBox(height: 3),
-                      Text(
-                        _swipeHUDSubtext,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ),
-        if (_playerToastMessage != null)
-          Positioned(
-            top: 10,
-            right: 10,
-            child: IgnorePointer(
-              child: AnimatedOpacity(
-                opacity: _showPlayerToast ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 280),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.82),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: Colors.amberAccent.withValues(alpha: 0.85),
-                      width: 1.0,
+            if (_showDoubleTapLeft)
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: screenSize.width * 0.4,
+                child: IgnorePointer(
+                  child: AnimatedOpacity(
+                    opacity: _showDoubleTapLeft ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 150),
+                    child: Container(
+                      decoration: const BoxDecoration(
+                        color: Colors.transparent,
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: const [
+                          Icon(
+                            Icons.fast_rewind_rounded,
+                            color: Colors.white,
+                            size: 38,
+                            shadows: [
+                              Shadow(color: Colors.black54, blurRadius: 10),
+                            ],
+                          ),
+                          SizedBox(height: 4),
+                          Text(
+                            "-10s",
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              shadows: [
+                                Shadow(color: Colors.black87, blurRadius: 8),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Colors.black45,
-                        blurRadius: 6,
-                        offset: Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.hd_rounded, color: Colors.amberAccent, size: 15),
-                      const SizedBox(width: 5),
-                      Text(
-                        _playerToastMessage!,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 10.5,
-                        ),
-                      ),
-                    ],
                   ),
                 ),
               ),
-            ),
-          ),
+            if (_showDoubleTapRight)
+              Positioned(
+                right: 0,
+                top: 0,
+                bottom: 0,
+                width: screenSize.width * 0.4,
+                child: IgnorePointer(
+                  child: AnimatedOpacity(
+                    opacity: _showDoubleTapRight ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 150),
+                    child: Container(
+                      decoration: const BoxDecoration(
+                        color: Colors.transparent,
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: const [
+                          Icon(
+                            Icons.fast_forward_rounded,
+                            color: Colors.white,
+                            size: 38,
+                            shadows: [
+                              Shadow(color: Colors.black54, blurRadius: 10),
+                            ],
+                          ),
+                          SizedBox(height: 4),
+                          Text(
+                            "+10s",
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              shadows: [
+                                Shadow(color: Colors.black87, blurRadius: 8),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (_showBrightnessHUD)
+              Positioned(
+                left: 20,
+                top: 20,
+                bottom: 20,
+                child: IgnorePointer(
+                  child: AnimatedOpacity(
+                    opacity: _showBrightnessHUD ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 180),
+                    child: Container(
+                      width: 46,
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 10,
+                        horizontal: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.8),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: Colors.amberAccent.withValues(alpha: 0.5),
+                          width: 1.2,
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Icon(
+                            _brightness > 0.6
+                                ? Icons.brightness_7_rounded
+                                : (_brightness > 0.3
+                                      ? Icons.brightness_6_rounded
+                                      : Icons.brightness_4_rounded),
+                            color: Colors.amberAccent,
+                            size: 20,
+                          ),
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Stack(
+                                alignment: Alignment.bottomCenter,
+                                children: [
+                                  Container(
+                                    width: 6,
+                                    decoration: BoxDecoration(
+                                      color: Colors.white24,
+                                      borderRadius: BorderRadius.circular(3),
+                                    ),
+                                  ),
+                                  FractionallySizedBox(
+                                    heightFactor: _brightness,
+                                    child: Container(
+                                      width: 6,
+                                      decoration: BoxDecoration(
+                                        color: Colors.amberAccent,
+                                        borderRadius: BorderRadius.circular(3),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          Text(
+                            "${(_brightness * 100).toInt()}%",
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (_showVolumeHUD)
+              Positioned(
+                right: 20,
+                top: 20,
+                bottom: 20,
+                child: IgnorePointer(
+                  child: AnimatedOpacity(
+                    opacity: _showVolumeHUD ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 180),
+                    child: Container(
+                      width: 46,
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 10,
+                        horizontal: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.8),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: Colors.amberAccent.withValues(alpha: 0.5),
+                          width: 1.2,
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Icon(
+                            _volume == 0
+                                ? Icons.volume_off_rounded
+                                : (_volume < 0.5
+                                      ? Icons.volume_down_rounded
+                                      : Icons.volume_up_rounded),
+                            color: Colors.amberAccent,
+                            size: 20,
+                          ),
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Stack(
+                                alignment: Alignment.bottomCenter,
+                                children: [
+                                  Container(
+                                    width: 6,
+                                    decoration: BoxDecoration(
+                                      color: Colors.white24,
+                                      borderRadius: BorderRadius.circular(3),
+                                    ),
+                                  ),
+                                  FractionallySizedBox(
+                                    heightFactor: _volume,
+                                    child: Container(
+                                      width: 6,
+                                      decoration: BoxDecoration(
+                                        color: Colors.amberAccent,
+                                        borderRadius: BorderRadius.circular(3),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          Text(
+                            "${(_volume * 100).toInt()}%",
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (_showSwipeHUD)
+              IgnorePointer(
+                child: AnimatedOpacity(
+                  opacity: _showSwipeHUD ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 180),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.82),
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(
+                        color: Colors.amberAccent.withValues(alpha: 0.6),
+                        width: 1.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.5),
+                          blurRadius: 10,
+                          spreadRadius: 1,
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              _swipeHUDIcon,
+                              color: Colors.amberAccent,
+                              size: 24,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              _swipeHUDText,
+                              style: const TextStyle(
+                                color: Colors.amberAccent,
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (_swipeHUDSubtext.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            _swipeHUDSubtext,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            if (_playerToastMessage != null)
+              Positioned(
+                top: 10,
+                right: 10,
+                child: IgnorePointer(
+                  child: AnimatedOpacity(
+                    opacity: _showPlayerToast ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 280),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.82),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: Colors.amberAccent.withValues(alpha: 0.85),
+                          width: 1.0,
+                        ),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Colors.black45,
+                            blurRadius: 6,
+                            offset: Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.hd_rounded,
+                            color: Colors.amberAccent,
+                            size: 15,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            _playerToastMessage!,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 10.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
 
-        // â”€â”€ â±ï¸ Resume / Start from 1st Prompt Banner â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-        if (_showResumePrompt && _savedResumePositionMs > 0)
-          Positioned(
-            bottom: 12,
-            left: 12,
-            right: 12,
-            child: Center(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                decoration: BoxDecoration(
-                  color: const Color(0xF2161622),
+            // â”€â”€ â±ï¸ Resume / Start from 1st Prompt Banner â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+            if (_showResumePrompt && _savedResumePositionMs > 0)
+              Positioned(
+                bottom: 12,
+                left: 12,
+                right: 12,
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xF2161622),
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
                         color: Colors.white.withValues(alpha: 0.22),
@@ -9546,7 +11232,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.history_toggle_off_rounded, color: Colors.amberAccent, size: 17),
+                        const Icon(
+                          Icons.history_toggle_off_rounded,
+                          color: Colors.amberAccent,
+                          size: 17,
+                        ),
                         const SizedBox(width: 7),
                         Flexible(
                           child: Text(
@@ -9566,16 +11256,26 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           onTap: () => _onResumePromptSelected(false),
                           borderRadius: BorderRadius.circular(8),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4.5),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4.5,
+                            ),
                             decoration: BoxDecoration(
                               color: Colors.white.withValues(alpha: 0.12),
                               borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: Colors.white24, width: 0.8),
+                              border: Border.all(
+                                color: Colors.white24,
+                                width: 0.8,
+                              ),
                             ),
                             child: const Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.replay_rounded, color: Colors.white70, size: 12),
+                                Icon(
+                                  Icons.replay_rounded,
+                                  color: Colors.white70,
+                                  size: 12,
+                                ),
                                 SizedBox(width: 3),
                                 Text(
                                   "Start 1st",
@@ -9595,7 +11295,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           onTap: () => _onResumePromptSelected(true),
                           borderRadius: BorderRadius.circular(8),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4.5,
+                            ),
                             decoration: BoxDecoration(
                               gradient: const LinearGradient(
                                 colors: [Color(0xFFE50914), Color(0xFFFF5252)],
@@ -9603,7 +11306,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               borderRadius: BorderRadius.circular(8),
                               boxShadow: [
                                 BoxShadow(
-                                  color: Colors.redAccent.withValues(alpha: 0.4),
+                                  color: Colors.redAccent.withValues(
+                                    alpha: 0.4,
+                                  ),
                                   blurRadius: 6,
                                 ),
                               ],
@@ -9611,7 +11316,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                             child: const Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.play_arrow_rounded, color: Colors.white, size: 13),
+                                Icon(
+                                  Icons.play_arrow_rounded,
+                                  color: Colors.white,
+                                  size: 13,
+                                ),
                                 SizedBox(width: 3),
                                 Text(
                                   "Resume",
@@ -9720,23 +11429,27 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             ),
 
             // Divider
-            Container(
-              width: 1,
-              color: AppColors.glassBorder,
-            ),
+            Container(width: 1, color: AppColors.glassBorder),
 
             // Right Sidebar (~32% width): Recommendations
             Expanded(
               flex: 32,
               child: SingleChildScrollView(
                 physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        Icon(Icons.video_library_rounded, color: AppColors.primary, size: 20),
+                        Icon(
+                          Icons.video_library_rounded,
+                          color: AppColors.primary,
+                          size: 20,
+                        ),
                         const SizedBox(width: 8),
                         Text(
                           "Recommendations",
@@ -9768,10 +11481,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               physics: const BouncingScrollPhysics(),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  metaSection,
-                  const SizedBox(height: 30),
-                ],
+                children: [metaSection, const SizedBox(height: 30)],
               ),
             ),
           ),
@@ -9797,18 +11507,25 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 playerWidget: Container(
                   color: Colors.black,
                   width: double.infinity,
-                  child: AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: player,
-                  ),
+                  child: AspectRatio(aspectRatio: 16 / 9, child: player),
                 ),
-                metaSection: _buildMetaSection(context, authUser.uid, linkProvider, isSaved),
+                metaSection: _buildMetaSection(
+                  context,
+                  authUser.uid,
+                  linkProvider,
+                  isSaved,
+                ),
               );
             },
           )
         : buildTheaterContent(
             playerWidget: _buildPlayerViewport(),
-            metaSection: _buildMetaSection(context, authUser.uid, linkProvider, isSaved),
+            metaSection: _buildMetaSection(
+              context,
+              authUser.uid,
+              linkProvider,
+              isSaved,
+            ),
           );
 
     return KeyboardListener(
@@ -9822,151 +11539,175 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           }
         },
         child: Scaffold(
-        backgroundColor: AppColors.background,
-        appBar: isDesktop
-            ? AppBar(
-                leading: IconButton(
-                  icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
-                  onPressed: _onBackButtonPressed,
-                ),
-                title: Text(
-                  _currentLink.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 16),
-                ),
-                actions: [
-                  IconButton(
-                    icon: const Icon(Icons.share_rounded, size: 20),
-                    tooltip: "Share Video Link",
-                    onPressed: _shareLink,
-                  ),
-                  const SizedBox(width: 6),
-                ],
-              )
-            : null,
-      body: SafeArea(
-        top: true,
-        bottom: false,
-        child: Stack(
-          children: [
-            GestureDetector(
-              onVerticalDragEnd: (details) {
-                if (details.primaryVelocity != null && details.primaryVelocity! > 350) {
-                  _onBackButtonPressed();
-                }
-              },
-              child: playerContent,
-            ),
-
-            // â”€â”€ Floating Live Download Progress & Cancel Notification Banner â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-            if (_isDownloading)
-              Positioned(
-                left: 12,
-                right: 12,
-                bottom: 12,
-                child: Material(
-                  elevation: 10,
-                  borderRadius: BorderRadius.circular(16),
-                  color: AppColors.surface,
-                  child: Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.primaryLight, width: 1.5),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.45),
-                          blurRadius: 14,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
+          backgroundColor: AppColors.background,
+          appBar: isDesktop
+              ? AppBar(
+                  leading: IconButton(
+                    icon: const Icon(
+                      Icons.arrow_back_ios_new_rounded,
+                      size: 20,
                     ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
+                    onPressed: _onBackButtonPressed,
+                  ),
+                  title: Text(
+                    _currentLink.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 16),
+                  ),
+                  actions: [
+                    IconButton(
+                      icon: const Icon(Icons.share_rounded, size: 20),
+                      tooltip: "Share Video Link",
+                      onPressed: _shareLink,
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                )
+              : null,
+          body: SafeArea(
+            top: true,
+            bottom: false,
+            child: Stack(
+              children: [
+                GestureDetector(
+                  onVerticalDragEnd: (details) {
+                    if (details.primaryVelocity != null &&
+                        details.primaryVelocity! > 350) {
+                      _onBackButtonPressed();
+                    }
+                  },
+                  child: playerContent,
+                ),
+
+                // â”€â”€ Floating Live Download Progress & Cancel Notification Banner â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+                if (_isDownloading)
+                  Positioned(
+                    left: 12,
+                    right: 12,
+                    bottom: 12,
+                    child: Material(
+                      elevation: 10,
+                      borderRadius: BorderRadius.circular(16),
+                      color: AppColors.surface,
+                      child: Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: AppColors.primaryLight,
+                            width: 1.5,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.45),
+                              blurRadius: 14,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: AppColors.primary.withValues(alpha: 0.2),
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(Icons.file_download_rounded,
-                                  color: AppColors.primaryLight, size: 18),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                _downloadStatusText,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: AppColors.textPrimary,
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.bold,
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(6),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.primary.withValues(
+                                      alpha: 0.2,
+                                    ),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Icon(
+                                    Icons.file_download_rounded,
+                                    color: AppColors.primaryLight,
+                                    size: 18,
+                                  ),
                                 ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            // Cancel Download Button
-                            InkWell(
-                              onTap: _cancelDownload,
-                              borderRadius: BorderRadius.circular(14),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 5),
-                                decoration: BoxDecoration(
-                                  color: AppColors.danger.withValues(alpha: 0.15),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    _downloadStatusText,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: AppColors.textPrimary,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                // Cancel Download Button
+                                InkWell(
+                                  onTap: _cancelDownload,
                                   borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(
-                                      color: AppColors.danger.withValues(alpha: 0.4)),
-                                ),
-                                child: const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.close_rounded,
-                                        color: AppColors.danger, size: 14),
-                                    SizedBox(width: 4),
-                                    Text(
-                                      "Cancel",
-                                      style: TextStyle(
-                                        color: AppColors.danger,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.danger.withValues(
+                                        alpha: 0.15,
+                                      ),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: AppColors.danger.withValues(
+                                          alpha: 0.4,
+                                        ),
                                       ),
                                     ),
-                                  ],
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.close_rounded,
+                                          color: AppColors.danger,
+                                          size: 14,
+                                        ),
+                                        SizedBox(width: 4),
+                                        Text(
+                                          "Cancel",
+                                          style: TextStyle(
+                                            color: AppColors.danger,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: LinearProgressIndicator(
+                                value: _downloadProgress > 0
+                                    ? _downloadProgress
+                                    : null,
+                                backgroundColor: AppColors.glassBorder,
+                                color: AppColors.primaryLight,
+                                minHeight: 6,
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 10),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(4),
-                          child: LinearProgressIndicator(
-                            value: _downloadProgress > 0 ? _downloadProgress : null,
-                            backgroundColor: AppColors.glassBorder,
-                            color: AppColors.primaryLight,
-                            minHeight: 6,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
-                ),
-              ),
-          ],
+              ],
+            ),
+          ),
         ),
       ),
-    ),
-  ),
-);
-}
+    );
+  }
 
   Future<void> _saveCurrentLinkToPrivateLibrary() async {
     final user = context.read<AuthProvider>().userModel;
@@ -9986,7 +11727,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         thumbnailUrl: _currentLink.thumbnailUrl,
         category: _currentLink.category.isNotEmpty
             ? _currentLink.category
-            : UrlExtractorService.detectCategory(_currentLink.originalUrl, _currentLink.title),
+            : UrlExtractorService.detectCategory(
+                _currentLink.originalUrl,
+                _currentLink.title,
+              ),
         isPublic: false, // Default: ALWAYS Private
         createdAt: DateTime.now(),
       );
@@ -10011,9 +11755,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   void _showFullTitleAndDescriptionModal(BuildContext context) {
-    final formattedUploadDate = (_currentLink.videoUploadDate != null && _currentLink.videoUploadDate!.isNotEmpty)
-        ? _currentLink.videoUploadDate!
-        : DateFormat('MMM dd, yyyy').format(_currentLink.createdAt);
+    final formattedUploadDate = _getDisplayUploadDate();
 
     showModalBottomSheet(
       context: context,
@@ -10027,7 +11769,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           decoration: BoxDecoration(
             color: AppColors.surface,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-            border: Border(top: BorderSide(color: AppColors.glassBorder, width: 1.2)),
+            border: Border(
+              top: BorderSide(color: AppColors.glassBorder, width: 1.2),
+            ),
             boxShadow: [
               BoxShadow(
                 color: AppColors.shadowColor,
@@ -10053,7 +11797,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               ),
               // Header Row: "Description" + Close Button
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 4,
+                ),
                 child: Row(
                   children: [
                     Text(
@@ -10067,7 +11814,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     ),
                     const Spacer(),
                     IconButton(
-                      icon: Icon(Icons.close_rounded, color: AppColors.textSecondary, size: 22),
+                      icon: Icon(
+                        Icons.close_rounded,
+                        color: AppColors.textSecondary,
+                        size: 22,
+                      ),
                       visualDensity: VisualDensity.compact,
                       onPressed: () => Navigator.pop(ctx),
                     ),
@@ -10106,7 +11857,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         builder: (context, _) {
                           return Container(
                             width: double.infinity,
-                            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 12,
+                              horizontal: 16,
+                            ),
                             decoration: BoxDecoration(
                               color: AppColors.surfaceLight,
                               borderRadius: BorderRadius.circular(14),
@@ -10122,11 +11876,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                     Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Icon(Icons.thumb_up_alt_rounded, size: 14, color: AppColors.textSecondary),
+                                        Icon(
+                                          Icons.thumb_up_alt_rounded,
+                                          size: 14,
+                                          color: AppColors.textSecondary,
+                                        ),
                                         const SizedBox(width: 4),
                                         Text(
                                           _currentLink.likes > 0
-                                              ? NumberFormat.compact().format(_currentLink.likes)
+                                              ? NumberFormat.compact().format(
+                                                  _currentLink.likes,
+                                                )
                                               : "Like",
                                           style: TextStyle(
                                             color: AppColors.textPrimary,
@@ -10146,7 +11906,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                     ),
                                   ],
                                 ),
-                                Container(width: 1, height: 26, color: AppColors.glassBorder),
+                                Container(
+                                  width: 1,
+                                  height: 26,
+                                  color: AppColors.glassBorder,
+                                ),
                                 // Views Stat
                                 Column(
                                   mainAxisSize: MainAxisSize.min,
@@ -10154,7 +11918,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                     Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Icon(Icons.remove_red_eye_outlined, size: 14, color: AppColors.textSecondary),
+                                        Icon(
+                                          Icons.remove_red_eye_outlined,
+                                          size: 14,
+                                          color: AppColors.textSecondary,
+                                        ),
                                         const SizedBox(width: 4),
                                         Text(
                                           _getDisplayViewsString(),
@@ -10176,7 +11944,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                     ),
                                   ],
                                 ),
-                                Container(width: 1, height: 26, color: AppColors.glassBorder),
+                                Container(
+                                  width: 1,
+                                  height: 26,
+                                  color: AppColors.glassBorder,
+                                ),
                                 // Upload Date
                                 Column(
                                   mainAxisSize: MainAxisSize.min,
@@ -10184,10 +11956,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                     Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Icon(Icons.calendar_today_rounded, size: 12, color: AppColors.textSecondary),
+                                        Icon(
+                                          Icons.calendar_today_rounded,
+                                          size: 12,
+                                          color: AppColors.textSecondary,
+                                        ),
                                         const SizedBox(width: 4),
                                         Text(
-                                          DateFormat('MMM d').format(_currentLink.createdAt),
+                                          formattedUploadDate,
                                           style: TextStyle(
                                             color: AppColors.textPrimary,
                                             fontWeight: FontWeight.w800,
@@ -10198,7 +11974,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      DateFormat('yyyy').format(_currentLink.createdAt),
+                                      "Upload Date",
                                       style: TextStyle(
                                         color: AppColors.textMuted,
                                         fontSize: 11,
@@ -10206,7 +11982,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                     ),
                                   ],
                                 ),
-                                Container(width: 1, height: 26, color: AppColors.glassBorder),
+                                Container(
+                                  width: 1,
+                                  height: 26,
+                                  color: AppColors.glassBorder,
+                                ),
                                 // Duration Stat
                                 Column(
                                   mainAxisSize: MainAxisSize.min,
@@ -10214,7 +11994,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                     Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Icon(Icons.timer_outlined, size: 14, color: AppColors.primaryLight),
+                                        Icon(
+                                          Icons.timer_outlined,
+                                          size: 14,
+                                          color: AppColors.primaryLight,
+                                        ),
                                         const SizedBox(width: 4),
                                         Text(
                                           _getDisplayDurationString(),
@@ -10254,7 +12038,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           },
                           child: Container(
                             constraints: const BoxConstraints(minHeight: 56),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
                             decoration: BoxDecoration(
                               color: AppColors.surfaceLight,
                               borderRadius: BorderRadius.circular(14),
@@ -10264,15 +12051,24 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               children: [
                                 CircleAvatar(
                                   radius: 19,
-                                  backgroundColor: AppColors.primary.withValues(alpha: 0.2),
-                                  backgroundImage: _currentLink.userAvatar.isNotEmpty
-                                      ? CachedNetworkImageProvider(_currentLink.userAvatar)
+                                  backgroundColor: AppColors.primary.withValues(
+                                    alpha: 0.2,
+                                  ),
+                                  backgroundImage:
+                                      _currentLink.userAvatar.isNotEmpty
+                                      ? CachedNetworkImageProvider(
+                                          _currentLink.userAvatar,
+                                        )
                                       : null,
-                                  onBackgroundImageError: _currentLink.userAvatar.isNotEmpty ? (_, _) {} : null,
+                                  onBackgroundImageError:
+                                      _currentLink.userAvatar.isNotEmpty
+                                      ? (_, _) {}
+                                      : null,
                                   child: _currentLink.userAvatar.isEmpty
                                       ? Text(
                                           _getEffectiveCreatorName().isNotEmpty
-                                              ? _getEffectiveCreatorName()[0].toUpperCase()
+                                              ? _getEffectiveCreatorName()[0]
+                                                    .toUpperCase()
                                               : "V",
                                           style: TextStyle(
                                             color: AppColors.primaryLight,
@@ -10285,7 +12081,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Row(
@@ -10303,7 +12100,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                             ),
                                           ),
                                           const SizedBox(width: 5),
-                                          Icon(Icons.check_circle_rounded, size: 14, color: AppColors.primaryLight),
+                                          Icon(
+                                            Icons.check_circle_rounded,
+                                            size: 14,
+                                            color: AppColors.primaryLight,
+                                          ),
                                         ],
                                       ),
                                       const SizedBox(height: 3),
@@ -10321,14 +12122,25 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                 ),
                                 const SizedBox(width: 8),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 4.5,
+                                  ),
                                   decoration: BoxDecoration(
-                                    color: AppColors.primary.withValues(alpha: 0.14),
+                                    color: AppColors.primary.withValues(
+                                      alpha: 0.14,
+                                    ),
                                     borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
+                                    border: Border.all(
+                                      color: AppColors.primary.withValues(
+                                        alpha: 0.25,
+                                      ),
+                                    ),
                                   ),
                                   child: Text(
-                                    _currentLink.category.isNotEmpty ? _currentLink.category : "Public",
+                                    _currentLink.category.isNotEmpty
+                                        ? _currentLink.category
+                                        : "Public",
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
@@ -10342,7 +12154,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                 Icon(
                                   Icons.chevron_right_rounded,
                                   size: 18,
-                                  color: AppColors.textMuted.withValues(alpha: 0.6),
+                                  color: AppColors.textMuted.withValues(
+                                    alpha: 0.6,
+                                  ),
                                 ),
                               ],
                             ),
@@ -10350,7 +12164,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         ),
                       ),
                       const SizedBox(height: 16),
-// 4. Video Description
+                      // 4. Video Description
                       if (_currentLink.description.trim().isNotEmpty) ...[
                         Text(
                           "About Video",
@@ -10395,7 +12209,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           children: [
                             Row(
                               children: [
-                                Icon(Icons.link_rounded, size: 16, color: AppColors.primaryLight),
+                                Icon(
+                                  Icons.link_rounded,
+                                  size: 16,
+                                  color: AppColors.primaryLight,
+                                ),
                                 const SizedBox(width: 6),
                                 Text(
                                   "Source & Stream Details",
@@ -10407,19 +12225,28 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                 ),
                                 const Spacer(),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
                                   decoration: BoxDecoration(
                                     color: _isYouTube
                                         ? Colors.red.withValues(alpha: 0.2)
-                                        : AppColors.primary.withValues(alpha: 0.2),
+                                        : AppColors.primary.withValues(
+                                            alpha: 0.2,
+                                          ),
                                     borderRadius: BorderRadius.circular(4),
                                   ),
                                   child: Text(
                                     _isYouTube
                                         ? "YouTube"
-                                        : (_currentLink.isExtracted ? "Stream HD" : "Web Stream"),
+                                        : (_currentLink.isExtracted
+                                              ? "Stream HD"
+                                              : "Web Stream"),
                                     style: TextStyle(
-                                      color: _isYouTube ? Colors.redAccent : AppColors.primaryLight,
+                                      color: _isYouTube
+                                          ? Colors.redAccent
+                                          : AppColors.primaryLight,
                                       fontSize: 10,
                                       fontWeight: FontWeight.bold,
                                     ),
@@ -10441,9 +12268,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               width: double.infinity,
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
-                                color: ThemeProvider.isCurrentLight ? AppColors.surface : Colors.black.withValues(alpha: 0.4),
+                                color: ThemeProvider.isCurrentLight
+                                    ? AppColors.surface
+                                    : Colors.black.withValues(alpha: 0.4),
                                 borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: AppColors.glassBorder),
+                                border: Border.all(
+                                  color: AppColors.glassBorder,
+                                ),
                               ),
                               child: SelectableText(
                                 _currentLink.originalUrl,
@@ -10463,36 +12294,86 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               children: [
                                 OutlinedButton.icon(
                                   onPressed: _copyOriginalUrl,
-                                  icon: const Icon(Icons.content_copy_rounded, size: 13),
-                                  label: const Text("Copy URL", style: TextStyle(fontSize: 11.5)),
+                                  icon: const Icon(
+                                    Icons.content_copy_rounded,
+                                    size: 13,
+                                  ),
+                                  label: const Text(
+                                    "Copy URL",
+                                    style: TextStyle(fontSize: 11.5),
+                                  ),
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: AppColors.textPrimary,
-                                    side: BorderSide(color: AppColors.glassBorder),
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                    side: BorderSide(
+                                      color: AppColors.glassBorder,
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 6,
+                                    ),
                                     visualDensity: VisualDensity.compact,
                                   ),
                                 ),
                                 OutlinedButton.icon(
                                   onPressed: _openInBrowser,
-                                  icon: Icon(Icons.open_in_browser_rounded, size: 15, color: AppColors.primary),
-                                  label: Text("Open in Browser", style: TextStyle(color: AppColors.primary, fontSize: 11.5)),
+                                  icon: Icon(
+                                    Icons.open_in_browser_rounded,
+                                    size: 15,
+                                    color: AppColors.primary,
+                                  ),
+                                  label: Text(
+                                    "Open in Browser",
+                                    style: TextStyle(
+                                      color: AppColors.primary,
+                                      fontSize: 11.5,
+                                    ),
+                                  ),
                                   style: OutlinedButton.styleFrom(
-                                    side: BorderSide(color: AppColors.primary.withValues(alpha: 0.4)),
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                    side: BorderSide(
+                                      color: AppColors.primary.withValues(
+                                        alpha: 0.4,
+                                      ),
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 6,
+                                    ),
                                     visualDensity: VisualDensity.compact,
                                   ),
                                 ),
-                                if (_currentLink.isExtracted && _currentLink.extractedMp4Url != null)
+                                if (_currentLink.isExtracted &&
+                                    _currentLink.extractedMp4Url != null)
                                   OutlinedButton.icon(
                                     onPressed: () {
-                                      Clipboard.setData(ClipboardData(text: _currentLink.extractedMp4Url!));
+                                      Clipboard.setData(
+                                        ClipboardData(
+                                          text: _currentLink.extractedMp4Url!,
+                                        ),
+                                      );
                                       _showInPlayerToast("Stream URL copied!");
                                     },
-                                    icon: const Icon(Icons.movie_outlined, size: 14, color: Colors.orangeAccent),
-                                    label: const Text("Direct Stream Link", style: TextStyle(color: Colors.orangeAccent, fontSize: 11.5)),
+                                    icon: const Icon(
+                                      Icons.movie_outlined,
+                                      size: 14,
+                                      color: Colors.orangeAccent,
+                                    ),
+                                    label: const Text(
+                                      "Direct Stream Link",
+                                      style: TextStyle(
+                                        color: Colors.orangeAccent,
+                                        fontSize: 11.5,
+                                      ),
+                                    ),
                                     style: OutlinedButton.styleFrom(
-                                      side: BorderSide(color: Colors.orangeAccent.withValues(alpha: 0.4)),
-                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                      side: BorderSide(
+                                        color: Colors.orangeAccent.withValues(
+                                          alpha: 0.4,
+                                        ),
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 6,
+                                      ),
                                       visualDensity: VisualDensity.compact,
                                     ),
                                   ),
@@ -10518,7 +12399,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     LinkProvider linkProvider,
     bool isSaved,
   ) {
-    final formattedDate = DateFormat('MMM dd, yyyy').format(_currentLink.createdAt);
+    final formattedDate = DateFormat(
+      'MMM dd, yyyy',
+    ).format(_currentLink.createdAt);
     // Show "Save Private" ONLY when playing via Instant Play (not from saved library)
     final bool showSavePrivateOption = widget.isTempPlayback;
     final creatorDisplayName = _getEffectiveCreatorName();
@@ -10605,143 +12488,164 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
             child: Row(
-            children: [
-              Text(
-                (_currentLink.videoUploadDate != null && _currentLink.videoUploadDate!.isNotEmpty)
-                    ? _currentLink.videoUploadDate!
-                    : formattedDate,
-                style: TextStyle(
-                  color: AppColors.textSecondary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Container(
-                  width: 3.5,
-                  height: 3.5,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: AppColors.textMuted.withValues(alpha: 0.7),
-                  ),
-                ),
-              ),
-              Text(
-                _currentLink.views > 0
-                    ? "${NumberFormat.compact().format(_currentLink.views)} views"
-                    : "0 views",
-                style: TextStyle(
-                  color: AppColors.textSecondary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Container(
-                  width: 3.5,
-                  height: 3.5,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: AppColors.textMuted.withValues(alpha: 0.7),
-                  ),
-                ),
-              ),
-              Text(
-                _getDisplayDurationString(),
-                style: TextStyle(
-                  color: AppColors.textSecondary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(5),
-                  border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
-                ),
-                child: Text(
-                  _isYouTube ? "YouTube" : (_currentLink.isExtracted ? "Stream HD" : "Web Stream"),
-                  style: TextStyle(
-                    color: _isYouTube ? Colors.redAccent : AppColors.primary,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
-                decoration: BoxDecoration(
-                  color: AppColors.cardBg,
-                  borderRadius: BorderRadius.circular(5),
-                  border: Border.all(color: AppColors.glassBorder),
-                ),
-                child: Text(
-                  _selectedQuality.replaceAll("Auto (Adaptive)", "Auto"),
+              children: [
+                Text(
+                  _getDisplayUploadDate(),
                   style: TextStyle(
                     color: AppColors.textSecondary,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
-              ),
-              if (_isFrameXTVMedia) ...[
-                const SizedBox(width: 6),
-                GestureDetector(
-                  onTap: () => _showFrameXTVServerSelector(context),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                    width: 3.5,
+                    height: 3.5,
                     decoration: BoxDecoration(
-                      color: const Color(0xFF6366F1).withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(5),
-                      border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.5)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.dns_rounded, size: 11, color: Color(0xFF818CF8)),
-                        const SizedBox(width: 4),
-                        Text(
-                          _frameXtvActiveServer ?? FrameXTVStreamExtractor.defaultServer.name,
-                          style: const TextStyle(
-                            color: Color(0xFF818CF8),
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
+                      shape: BoxShape.circle,
+                      color: AppColors.textMuted.withValues(alpha: 0.7),
                     ),
                   ),
                 ),
-              ],
-              // Quick '...more' pill button to expand description downward
-              if (!_isDescriptionExpanded) ...[
+                Text(
+                  _getDisplayViewsString(includeSuffix: true),
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Container(
+                    width: 3.5,
+                    height: 3.5,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: AppColors.textMuted.withValues(alpha: 0.7),
+                    ),
+                  ),
+                ),
+                Text(
+                  _getDisplayDurationString(),
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
                 const SizedBox(width: 8),
-                InkWell(
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    setState(() => _isDescriptionExpanded = true);
-                  },
-                  borderRadius: BorderRadius.circular(5),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2.5),
-                    child: Text(
-                      '...more',
-                      style: TextStyle(
-                        color: AppColors.primary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(5),
+                    border: Border.all(
+                      color: AppColors.primary.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: Text(
+                    _isYouTube
+                        ? "YouTube"
+                        : (_currentLink.isExtracted
+                              ? "Stream HD"
+                              : "Web Stream"),
+                    style: TextStyle(
+                      color: _isYouTube ? Colors.redAccent : AppColors.primary,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.cardBg,
+                    borderRadius: BorderRadius.circular(5),
+                    border: Border.all(color: AppColors.glassBorder),
+                  ),
+                  child: Text(
+                    _selectedQuality.replaceAll("Auto (Adaptive)", "Auto"),
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                if (_isFrameXTVMedia) ...[
+                  const SizedBox(width: 6),
+                  GestureDetector(
+                    onTap: () => _showFrameXTVServerSelector(context),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF6366F1).withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(5),
+                        border: Border.all(
+                          color: const Color(0xFF6366F1).withValues(alpha: 0.5),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.dns_rounded,
+                            size: 11,
+                            color: Color(0xFF818CF8),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            _frameXtvActiveServer ??
+                                FrameXTVStreamExtractor.defaultServer.name,
+                            style: const TextStyle(
+                              color: Color(0xFF818CF8),
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                ),
+                ],
+                // Quick '...more' pill button to expand description downward
+                if (!_isDescriptionExpanded) ...[
+                  const SizedBox(width: 8),
+                  InkWell(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => _isDescriptionExpanded = true);
+                    },
+                    borderRadius: BorderRadius.circular(5),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 2.5,
+                      ),
+                      child: Text(
+                        '...more',
+                        style: TextStyle(
+                          color: AppColors.primary,
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ],
-            ],
             ),
           ),
           const SizedBox(height: 8),
@@ -10756,7 +12660,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     padding: const EdgeInsets.only(top: 4, bottom: 8),
                     child: Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
                       decoration: BoxDecoration(
                         color: AppColors.cardBg,
                         borderRadius: BorderRadius.circular(14),
@@ -10772,7 +12679,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           ),
                         ],
                       ),
-                      child: _buildExpandedDescriptionContent(context, formattedDate),
+                      child: _buildExpandedDescriptionContent(
+                        context,
+                        formattedDate,
+                      ),
                     ),
                   )
                 : const SizedBox.shrink(),
@@ -10802,16 +12712,26 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     borderRadius: BorderRadius.circular(10),
                     onTap: _openCreatorProfile,
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 2,
+                      ),
                       child: Row(
                         children: [
                           CircleAvatar(
                             radius: 17,
-                            backgroundColor: AppColors.primary.withValues(alpha: 0.15),
+                            backgroundColor: AppColors.primary.withValues(
+                              alpha: 0.15,
+                            ),
                             backgroundImage: _currentLink.userAvatar.isNotEmpty
-                                ? CachedNetworkImageProvider(_currentLink.userAvatar)
+                                ? CachedNetworkImageProvider(
+                                    _currentLink.userAvatar,
+                                  )
                                 : null,
-                            onBackgroundImageError: _currentLink.userAvatar.isNotEmpty ? (_, _) {} : null,
+                            onBackgroundImageError:
+                                _currentLink.userAvatar.isNotEmpty
+                                ? (_, _) {}
+                                : null,
                             child: _currentLink.userAvatar.isEmpty
                                 ? Text(
                                     creatorDisplayName.isNotEmpty
@@ -10847,7 +12767,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                       ),
                                     ),
                                     const SizedBox(width: 4),
-                                    Icon(Icons.check_circle_rounded, size: 14, color: AppColors.primary),
+                                    Icon(
+                                      Icons.check_circle_rounded,
+                                      size: 14,
+                                      color: AppColors.primary,
+                                    ),
                                   ],
                                 ),
                                 const SizedBox(height: 1),
@@ -10897,7 +12821,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           : AppColors.cardBg,
                       borderRadius: BorderRadius.circular(18),
                       border: Border.all(
-                        color: isSaved ? AppColors.primary.withValues(alpha: 0.5) : AppColors.glassBorder,
+                        color: isSaved
+                            ? AppColors.primary.withValues(alpha: 0.5)
+                            : AppColors.glassBorder,
                       ),
                       boxShadow: [
                         BoxShadow(
@@ -10911,15 +12837,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          isSaved ? Icons.check_rounded : Icons.bookmark_add_rounded,
+                          isSaved
+                              ? Icons.check_rounded
+                              : Icons.bookmark_add_rounded,
                           size: 14,
-                          color: isSaved ? AppColors.primary : AppColors.textPrimary,
+                          color: isSaved
+                              ? AppColors.primary
+                              : AppColors.textPrimary,
                         ),
                         const SizedBox(width: 5),
                         Text(
                           isSaved ? "Saved" : "Save Link",
                           style: TextStyle(
-                            color: isSaved ? AppColors.primary : AppColors.textPrimary,
+                            color: isSaved
+                                ? AppColors.primary
+                                : AppColors.textPrimary,
                             fontWeight: FontWeight.w800,
                             fontSize: 12,
                           ),
@@ -10964,7 +12896,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 const SizedBox(width: 8),
                 _buildActionButton(
                   icon: Icons.hd_rounded,
-                  label: _selectedQuality.replaceAll("Auto (Adaptive)", "Quality"),
+                  label: _selectedQuality.replaceAll(
+                    "Auto (Adaptive)",
+                    "Quality",
+                  ),
                   onTap: () => _showQualitySelector(context),
                 ),
                 if (_isFrameXTVMedia) ...[
@@ -10993,7 +12928,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 const SizedBox(width: 8),
                 _buildActionButton(
                   icon: Icons.subtitles_rounded,
-                  label: _selectedSubtitle == "Off" ? "Subtitles (CC)" : "CC: $_selectedSubtitle",
+                  label: _selectedSubtitle == "Off"
+                      ? "Subtitles (CC)"
+                      : "CC: $_selectedSubtitle",
                   onTap: () => _showSubtitleSelector(context),
                 ),
 
@@ -11025,44 +12962,45 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     );
   }
 
-  Widget _buildExpandedDescriptionContent(BuildContext context, String formattedDate) {
-    final uploadDate = (_currentLink.videoUploadDate != null && _currentLink.videoUploadDate!.isNotEmpty)
-        ? _currentLink.videoUploadDate!
-        : formattedDate;
+  Widget _buildExpandedDescriptionContent(
+    BuildContext context, [
+    String? formattedDate,
+  ]) {
+    final uploadDate = _getDisplayUploadDate();
+    final viewsCompact = _getDisplayViewsString();
+    final durationFormatted = _getDisplayDurationString();
+    final hasValidUrl = _currentLink.originalUrl.trim().isNotEmpty;
+    final isDirectExtracted =
+        _currentLink.isExtracted &&
+        _currentLink.extractedMp4Url != null &&
+        _currentLink.extractedMp4Url!.isNotEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Header with Views, Date, Category and "Show less"
+        // 1. Header with Title & "Show less"
         Row(
           children: [
-            Text(
-              "${_currentLink.views > 0 ? '${NumberFormat.compact().format(_currentLink.views)} views' : '0 views'}  •  $uploadDate",
-              style: TextStyle(
-                color: AppColors.textPrimary,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
+            Container(
+              padding: const EdgeInsets.all(5),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(
+                Icons.info_outline_rounded,
+                size: 16,
+                color: AppColors.primary,
               ),
             ),
             const SizedBox(width: 8),
-            Flexible(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  _currentLink.category.isNotEmpty ? _currentLink.category : "Public",
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: AppColors.primary,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+            Text(
+              "Description & Details",
+              style: TextStyle(
+                color: AppColors.textPrimary,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
               ),
             ),
             const Spacer(),
@@ -11073,7 +13011,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               },
               borderRadius: BorderRadius.circular(8),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -11081,14 +13019,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       "Show less",
                       style: TextStyle(
                         color: AppColors.primary,
-                        fontSize: 11.5,
+                        fontSize: 12,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                     const SizedBox(width: 2),
                     Icon(
                       Icons.keyboard_arrow_up_rounded,
-                      size: 16,
+                      size: 18,
                       color: AppColors.primary,
                     ),
                   ],
@@ -11098,72 +13036,365 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           ],
         ),
 
-        const SizedBox(height: 10),
-        Divider(color: AppColors.glassBorder, height: 1),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
 
-        // Full Description text
-        if (_currentLink.description.trim().isNotEmpty) ...[
-          SelectableText(
-            _currentLink.description.trim(),
-            style: TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 12.5,
-              height: 1.45,
-            ),
+        // 2. Metadata Stats Row (Views, Upload Date, Likes, Duration)
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+          decoration: BoxDecoration(
+            color: AppColors.surfaceLight,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.glassBorder),
           ),
-          const SizedBox(height: 12),
-        ] else ...[
-          SelectableText(
-            _formatDisplayTitle(_currentLink.title),
-            style: TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 12.5,
-              height: 1.4,
-            ),
-          ),
-          const SizedBox(height: 12),
-        ],
-
-        // Quick Stats / Info Row (Likes, Duration, Quality, Copy Link)
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          children: [
-            if (_currentLink.likes > 0)
-              _buildDescriptionPill(
-                icon: Icons.thumb_up_alt_rounded,
-                text: "${NumberFormat.compact().format(_currentLink.likes)} Likes",
-              ),
-            if (_currentLink.duration != null && _currentLink.duration!.isNotEmpty)
-              _buildDescriptionPill(
-                icon: Icons.timer_outlined,
-                text: _currentLink.duration!,
-              ),
-            if (_selectedQuality.isNotEmpty && _selectedQuality != "Auto (Adaptive)")
-              _buildDescriptionPill(
-                icon: Icons.high_quality_rounded,
-                text: _selectedQuality,
-              ),
-            if (_currentLink.originalUrl.isNotEmpty)
-              InkWell(
-                onTap: () {
-                  Clipboard.setData(ClipboardData(text: _currentLink.originalUrl));
-                  _showInPlayerToast("Link copied to clipboard 📋");
-                },
-                borderRadius: BorderRadius.circular(6),
-                child: _buildDescriptionPill(
-                  icon: Icons.copy_rounded,
-                  text: "Copy Link",
-                  color: AppColors.primary,
+          child: Row(
+            children: [
+              // Views Stat
+              Expanded(
+                child: _buildMetaStatItem(
+                  icon: Icons.remove_red_eye_outlined,
+                  value: viewsCompact,
+                  label: "Views",
                 ),
               ),
-          ],
+              Container(width: 1, height: 26, color: AppColors.glassBorder),
+              // Date Stat
+              Expanded(
+                child: _buildMetaStatItem(
+                  icon: Icons.calendar_today_outlined,
+                  value: uploadDate,
+                  label: "Upload Date",
+                ),
+              ),
+              Container(width: 1, height: 26, color: AppColors.glassBorder),
+              // Likes Stat
+              Expanded(
+                child: _buildMetaStatItem(
+                  icon: Icons.thumb_up_alt_outlined,
+                  value: _currentLink.likes > 0
+                      ? NumberFormat.compact().format(_currentLink.likes)
+                      : "-----",
+                  label: "Likes",
+                ),
+              ),
+              Container(width: 1, height: 26, color: AppColors.glassBorder),
+              // Duration Stat
+              Expanded(
+                child: _buildMetaStatItem(
+                  icon: Icons.timer_outlined,
+                  value: durationFormatted.isNotEmpty
+                      ? durationFormatted
+                      : "-----",
+                  label: "Duration",
+                ),
+              ),
+            ],
+          ),
         ),
 
         const SizedBox(height: 10),
 
-        // Bottom "Show less" Bar
+        // 3. Badges Row (Category, Quality, Platform / Stream Mode)
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          physics: const BouncingScrollPhysics(),
+          child: Row(
+            children: [
+              _buildBadgePill(
+                icon: Icons.category_outlined,
+                text: _currentLink.category.isNotEmpty
+                    ? _currentLink.category
+                    : "Public",
+                color: AppColors.primary,
+                bgColor: AppColors.primary.withValues(alpha: 0.12),
+              ),
+              const SizedBox(width: 6),
+              _buildBadgePill(
+                icon: _isYouTube
+                    ? Icons.play_arrow_rounded
+                    : Icons.stream_rounded,
+                text: _isYouTube
+                    ? "YouTube"
+                    : (_currentLink.isExtracted ? "Stream HD" : "Web Stream"),
+                color: _isYouTube ? Colors.redAccent : AppColors.primary,
+                bgColor: _isYouTube
+                    ? Colors.red.withValues(alpha: 0.12)
+                    : AppColors.primary.withValues(alpha: 0.12),
+              ),
+              if (_selectedQuality.isNotEmpty &&
+                  _selectedQuality != "Auto (Adaptive)") ...[
+                const SizedBox(width: 6),
+                _buildBadgePill(
+                  icon: Icons.high_quality_rounded,
+                  text: _selectedQuality,
+                  color: Colors.amberAccent,
+                  bgColor: Colors.amber.withValues(alpha: 0.12),
+                ),
+              ],
+              if (_currentLink.userName.isNotEmpty &&
+                  _currentLink.userName != "User") ...[
+                const SizedBox(width: 6),
+                _buildBadgePill(
+                  icon: Icons.person_outline_rounded,
+                  text: _currentLink.userName,
+                  color: AppColors.textSecondary,
+                  bgColor: AppColors.surfaceLight,
+                ),
+              ],
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 12),
+
+        // 4. About Video / Description Box
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: AppColors.surfaceLight,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.glassBorder),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.subject_rounded,
+                    size: 15,
+                    color: AppColors.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    "About Video",
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (_currentLink.description.trim().isNotEmpty)
+                SelectableText(
+                  _currentLink.description.trim(),
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 12.5,
+                    height: 1.45,
+                  ),
+                )
+              else
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SelectableText(
+                      _formatDisplayTitle(_currentLink.title),
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 12.5,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      "(No description provided)",
+                      style: TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 11,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 12),
+
+        // 5. Original Source URL & Browser Actions Card
+        if (hasValidUrl)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceLight,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: AppColors.primary.withValues(alpha: 0.35),
+                width: 1.1,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.language_rounded,
+                      size: 16,
+                      color: AppColors.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      "Original Video URL",
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        "Source Link",
+                        style: TextStyle(
+                          color: AppColors.primary,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                // URL Monospace Container
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: ThemeProvider.isCurrentLight
+                        ? AppColors.surface
+                        : Colors.black.withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.glassBorder),
+                  ),
+                  child: SelectableText(
+                    _currentLink.originalUrl,
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      color: AppColors.primary,
+                      fontSize: 11.5,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                // Action Buttons: Open in Browser + Copy URL
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    // Open in Browser Button
+                    ElevatedButton.icon(
+                      onPressed: _openInBrowser,
+                      icon: const Icon(Icons.open_in_browser_rounded, size: 16),
+                      label: const Text(
+                        "Open in Browser",
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                    // Copy URL Button
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Clipboard.setData(
+                          ClipboardData(text: _currentLink.originalUrl),
+                        );
+                        _showInPlayerToast("URL copied to clipboard 📋");
+                      },
+                      icon: const Icon(Icons.copy_rounded, size: 14),
+                      label: const Text(
+                        "Copy URL",
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.textPrimary,
+                        side: BorderSide(color: AppColors.glassBorder),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                    // Direct Stream Link (if available)
+                    if (isDirectExtracted)
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          Clipboard.setData(
+                            ClipboardData(text: _currentLink.extractedMp4Url!),
+                          );
+                          _showInPlayerToast("Stream URL copied! 🎬");
+                        },
+                        icon: const Icon(
+                          Icons.movie_outlined,
+                          size: 14,
+                          color: Colors.orangeAccent,
+                        ),
+                        label: const Text(
+                          "Direct Stream Link",
+                          style: TextStyle(
+                            color: Colors.orangeAccent,
+                            fontSize: 12,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          side: BorderSide(
+                            color: Colors.orangeAccent.withValues(alpha: 0.4),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+
+        const SizedBox(height: 10),
+
+        // 6. Bottom "Show less" Bar
         Align(
           alignment: Alignment.centerRight,
           child: InkWell(
@@ -11181,7 +13412,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     "Show less",
                     style: TextStyle(
                       color: AppColors.primary,
-                      fontSize: 11.5,
+                      fontSize: 12,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -11200,30 +13431,68 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     );
   }
 
-  Widget _buildDescriptionPill({
+  Widget _buildMetaStatItem({
+    required IconData icon,
+    required String value,
+    required String label,
+  }) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: AppColors.textSecondary),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: AppColors.textPrimary,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 12.5,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: AppColors.textMuted, fontSize: 10.5),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBadgePill({
     required IconData icon,
     required String text,
-    Color? color,
+    required Color color,
+    required Color bgColor,
   }) {
-    final effectiveColor = color ?? AppColors.textSecondary;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3.5),
       decoration: BoxDecoration(
-        color: AppColors.surfaceLight,
+        color: bgColor,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: AppColors.glassBorder),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 12, color: effectiveColor),
+          Icon(icon, size: 12, color: color),
           const SizedBox(width: 4),
           Text(
             text,
             style: TextStyle(
-              color: effectiveColor,
+              color: color,
               fontSize: 11,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.bold,
             ),
           ),
         ],
@@ -11236,11 +13505,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   /// - YouTube horizontal filter pills (All, Related, Channel/Plugin, Recent, Popular)
   /// - Structured 16:9 cards with duration, channel avatar, verified badge, views, relative time
   /// - YouTube 3-dots actions bottom sheet (Play Next, Add to Queue, Save, Share)
-  Widget _buildRecommendedVideosSection(BuildContext context, LinkProvider linkProvider) {
+  Widget _buildRecommendedVideosSection(
+    BuildContext context,
+    LinkProvider linkProvider,
+  ) {
     final hdProvider = context.read<HdMoviesProvider>();
 
     if (_currentHdMediaItem != null) {
-      final isHdSeries = _currentHdMediaItem!.isSeries ||
+      final isHdSeries =
+          _currentHdMediaItem!.isSeries ||
           _currentHdMediaItem!.episodes.isNotEmpty ||
           _currentHdMediaItem!.category.toLowerCase().contains('series');
 
@@ -11251,25 +13524,30 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
     }
 
-    final isHotPic = _currentLink.id.contains('hotpic') ||
+    final isHotPic =
+        _currentLink.id.contains('hotpic') ||
         _currentLink.originalUrl.contains('hotpic') ||
         _currentLink.originalUrl.contains('kiwi') ||
         _currentLink.category.toLowerCase().contains('hotpic');
 
-    final isKamaBaba = _currentLink.id.startsWith('kb_') ||
+    final isKamaBaba =
+        _currentLink.id.startsWith('kb_') ||
         _currentLink.id.contains('kamababa') ||
         _currentLink.originalUrl.contains('kamababa') ||
         _currentLink.originalUrl.contains('mykamababa') ||
         _currentLink.category.toLowerCase().contains('kamababa');
 
-    final isVega = _currentLink.id.startsWith('vega_') ||
+    final isVega =
+        _currentLink.id.startsWith('vega_') ||
         _currentLink.originalUrl.contains('vegamovies') ||
         _currentLink.category.toLowerCase().contains('vegamovie');
 
     final isFrameXTV = _isFrameXTVMedia;
 
     // Trigger dynamic FrameXTV recommendation fetch if playing FrameXTV media
-    if (isFrameXTV && _lastFrameXTVRecVideoId != _currentLink.id && !_isFetchingFrameXTVRecs) {
+    if (isFrameXTV &&
+        _lastFrameXTVRecVideoId != _currentLink.id &&
+        !_isFetchingFrameXTVRecs) {
       _lastFrameXTVRecVideoId = _currentLink.id;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _fetchFrameXTVDynamicRecs();
@@ -11277,7 +13555,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     // Trigger dynamic KamaBaba recommendation fetch if playing a KamaBaba video
-    if (isKamaBaba && _lastKamaBabaRecVideoId != _currentLink.id && !_isFetchingKamaBabaRecs) {
+    if (isKamaBaba &&
+        _lastKamaBabaRecVideoId != _currentLink.id &&
+        !_isFetchingKamaBabaRecs) {
       _lastKamaBabaRecVideoId = _currentLink.id;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _fetchKamaBabaDynamicRecs();
@@ -11291,13 +13571,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       });
     }
 
-    final sessionKey = '${_currentLink.id}_${_playlist.length}_${_kamaBabaFetchedRecs.length}_${_hotPicFetchedRecs.length}_${_frameXtvFetchedRecs.length}';
-    if (_cachedRecommendations.isEmpty || _recommendationSessionKey != sessionKey) {
+    final sessionKey =
+        '${_currentLink.id}_${_playlist.length}_${_kamaBabaFetchedRecs.length}_${_hotPicFetchedRecs.length}_${_frameXtvFetchedRecs.length}';
+    if (_cachedRecommendations.isEmpty ||
+        _recommendationSessionKey != sessionKey) {
       _recommendationSessionKey = sessionKey;
 
       final currentCat = _currentLink.category.trim();
       final allOtherVideos = linkProvider.allRawLinks
-          .where((l) => l.id != _currentLink.id && !_playlist.any((p) => p.id == l.id))
+          .where(
+            (l) =>
+                l.id != _currentLink.id && !_playlist.any((p) => p.id == l.id),
+          )
           .fold<List<LinkModel>>([], (list, item) {
             if (!list.any((x) => x.id == item.id)) list.add(item);
             return list;
@@ -11320,7 +13605,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         for (final kbItem in _kamaBabaFetchedRecs) {
           if (kbItem.id != _currentLink.id &&
               kbItem.originalUrl != _currentLink.originalUrl &&
-              !recList.any((r) => r.id == kbItem.id || r.originalUrl == kbItem.originalUrl)) {
+              !recList.any(
+                (r) => r.id == kbItem.id || r.originalUrl == kbItem.originalUrl,
+              )) {
             recList.add(kbItem);
           }
         }
@@ -11329,7 +13616,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       // Add dynamic HotPic recommendations if available
       if (isHotPic && _hotPicFetchedRecs.isNotEmpty) {
         for (final hpItem in _hotPicFetchedRecs) {
-          if (hpItem.id != widget.link.id && !recList.any((r) => r.id == hpItem.id)) {
+          if (hpItem.id != widget.link.id &&
+              !recList.any((r) => r.id == hpItem.id)) {
             recList.add(hpItem);
           }
         }
@@ -11338,7 +13626,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       // Filter local links matching plugin / category
       final pluginMatched = allOtherVideos.where((l) {
         if (isFrameXTV) {
-          return l.id.startsWith('framextv_') || l.category.toLowerCase().contains('framextv');
+          return l.id.startsWith('framextv_') ||
+              l.category.toLowerCase().contains('framextv');
         }
         if (isHotPic) {
           return l.id.contains('hotpic') ||
@@ -11365,7 +13654,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         return false;
       }).toList();
 
-      final otherVideos = allOtherVideos.where((l) => !pluginMatched.contains(l) && !recList.contains(l)).toList()..shuffle();
+      final otherVideos =
+          allOtherVideos
+              .where((l) => !pluginMatched.contains(l) && !recList.contains(l))
+              .toList()
+            ..shuffle();
 
       recList.addAll(pluginMatched);
       recList.addAll(otherVideos);
@@ -11382,17 +13675,28 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
     } else if (filter == 'Related') {
       filteredVideos = filteredVideos.where((v) {
-        return v.category.toLowerCase() == _currentLink.category.toLowerCase() ||
+        return v.category.toLowerCase() ==
+                _currentLink.category.toLowerCase() ||
             (isFrameXTV && v.id.startsWith('framextv_')) ||
-            (isKamaBaba && (v.id.startsWith('kb_') || v.id.contains('kamababa'))) ||
+            (isKamaBaba &&
+                (v.id.startsWith('kb_') || v.id.contains('kamababa'))) ||
             (isHotPic && v.id.contains('hotpic'));
       }).toList();
-    } else if (filter == 'KamaBaba' || filter == 'HotPic' || filter == 'Vega' || filter == 'FrameXTV') {
+    } else if (filter == 'KamaBaba' ||
+        filter == 'HotPic' ||
+        filter == 'Vega' ||
+        filter == 'FrameXTV') {
       filteredVideos = filteredVideos.where((v) {
         if (filter == 'FrameXTV') return v.id.startsWith('framextv_');
-        if (filter == 'KamaBaba') return v.id.startsWith('kb_') || v.id.contains('kamababa') || v.originalUrl.contains('kamababa');
-        if (filter == 'HotPic') return v.id.contains('hotpic') || v.originalUrl.contains('kiwi');
-        if (filter == 'Vega') return v.id.startsWith('vega_') || v.originalUrl.contains('vegamovie');
+        if (filter == 'KamaBaba')
+          return v.id.startsWith('kb_') ||
+              v.id.contains('kamababa') ||
+              v.originalUrl.contains('kamababa');
+        if (filter == 'HotPic')
+          return v.id.contains('hotpic') || v.originalUrl.contains('kiwi');
+        if (filter == 'Vega')
+          return v.id.startsWith('vega_') ||
+              v.originalUrl.contains('vegamovie');
         return true;
       }).toList();
     } else if (filter == 'Recently Added') {
@@ -11410,17 +13714,29 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           _buildFrameXTVSeriesSection(context),
         ] else if (hasPlaylist) ...[
           const SizedBox(height: 14),
-          _buildYouTubePlaylistPanel(context, isHotPic: isHotPic, isKamaBaba: isKamaBaba),
+          _buildYouTubePlaylistPanel(
+            context,
+            isHotPic: isHotPic,
+            isKamaBaba: isKamaBaba,
+          ),
         ],
 
         // â”€â”€ 2. YouTube-style Category / Filter Pills Bar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         const SizedBox(height: 16),
-        _buildYouTubeFilterPillsBar(isHotPic: isHotPic, isKamaBaba: isKamaBaba, isVega: isVega, isFrameXTV: isFrameXTV),
+        _buildYouTubeFilterPillsBar(
+          isHotPic: isHotPic,
+          isKamaBaba: isKamaBaba,
+          isVega: isVega,
+          isFrameXTV: isFrameXTV,
+        ),
 
         const SizedBox(height: 14),
 
         // â”€â”€ 3. YouTube-style Video Feed List â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-        if ((_isFetchingKamaBabaRecs || _isFetchingHotPicRecs || _isFetchingFrameXTVRecs) && filteredVideos.isEmpty)
+        if ((_isFetchingKamaBabaRecs ||
+                _isFetchingHotPicRecs ||
+                _isFetchingFrameXTVRecs) &&
+            filteredVideos.isEmpty)
           Container(
             padding: const EdgeInsets.symmetric(vertical: 36),
             child: Center(
@@ -11431,13 +13747,24 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     height: 24,
                     child: CircularProgressIndicator(
                       strokeWidth: 2.2,
-                      color: isFrameXTV ? const Color(0xFF6366F1) : (isHotPic ? const Color(0xFFFF1744) : const Color(0xFFFF3D00)),
+                      color: isFrameXTV
+                          ? const Color(0xFF6366F1)
+                          : (isHotPic
+                                ? const Color(0xFFFF1744)
+                                : const Color(0xFFFF3D00)),
                     ),
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    isFrameXTV ? "Loading More Like This..." : (isHotPic ? "Loading HotPic Recommendations..." : "Loading KamaBaba Recommendations..."),
-                    style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
+                    isFrameXTV
+                        ? "Loading More Like This..."
+                        : (isHotPic
+                              ? "Loading HotPic Recommendations..."
+                              : "Loading KamaBaba Recommendations..."),
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 12.5,
+                    ),
                   ),
                 ],
               ),
@@ -11460,12 +13787,19 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             ),
             child: Row(
               children: [
-                Icon(Icons.video_library_outlined, color: AppColors.textMuted, size: 22),
+                Icon(
+                  Icons.video_library_outlined,
+                  color: AppColors.textMuted,
+                  size: 22,
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     "No more videos found for this filter.",
-                    style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 12.5,
+                    ),
                   ),
                 ),
               ],
@@ -11480,7 +13814,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             itemBuilder: (context, index) {
               final video = filteredVideos[index];
               final isPlaying = video.id == _currentLink.id;
-              return _buildYouTubeVideoCard(context, video, isPlaying: isPlaying);
+              return _buildYouTubeVideoCard(
+                context,
+                video,
+                isPlaying: isPlaying,
+              );
             },
           ),
       ],
@@ -11496,8 +13834,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         .toList();
 
     // Find next episode in the current season
-    final nextEpIndex = _frameXtvEpisodes.indexWhere((e) => e.episodeNumber == currentEpNum);
-    final FrameXTVEpisode? nextEp = (nextEpIndex != -1 && nextEpIndex + 1 < _frameXtvEpisodes.length)
+    final nextEpIndex = _frameXtvEpisodes.indexWhere(
+      (e) => e.episodeNumber == currentEpNum,
+    );
+    final FrameXTVEpisode? nextEp =
+        (nextEpIndex != -1 && nextEpIndex + 1 < _frameXtvEpisodes.length)
         ? _frameXtvEpisodes[nextEpIndex + 1]
         : null;
 
@@ -11522,7 +13863,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   color: themeColor.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Icon(Icons.playlist_play_rounded, color: Color(0xFF818CF8), size: 20),
+                child: const Icon(
+                  Icons.playlist_play_rounded,
+                  color: Color(0xFF818CF8),
+                  size: 20,
+                ),
               ),
               const SizedBox(width: 8),
               Text(
@@ -11538,11 +13883,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 const SizedBox(
                   width: 14,
                   height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF6366F1)),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Color(0xFF6366F1),
+                  ),
                 )
               else
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.surfaceLight,
                     borderRadius: BorderRadius.circular(6),
@@ -11567,7 +13918,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               onTap: () => _playFrameXTVEpisode(nextEp),
               borderRadius: BorderRadius.circular(10),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     colors: [
@@ -11586,7 +13940,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         color: themeColor,
                         borderRadius: BorderRadius.circular(6),
                       ),
-                      child: const Icon(Icons.skip_next_rounded, color: Colors.white, size: 18),
+                      child: const Icon(
+                        Icons.skip_next_rounded,
+                        color: Colors.white,
+                        size: 18,
+                      ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -11615,7 +13973,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         ],
                       ),
                     ),
-                    const Icon(Icons.play_arrow_rounded, color: Colors.white70, size: 22),
+                    const Icon(
+                      Icons.play_arrow_rounded,
+                      color: Colors.white70,
+                      size: 22,
+                    ),
                   ],
                 ),
               ),
@@ -11646,20 +14008,29 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     },
                     borderRadius: BorderRadius.circular(8),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
                       decoration: BoxDecoration(
                         color: isSelected ? themeColor : AppColors.surfaceLight,
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: isSelected ? const Color(0xFF818CF8) : AppColors.glassBorder,
+                          color: isSelected
+                              ? const Color(0xFF818CF8)
+                              : AppColors.glassBorder,
                         ),
                       ),
                       child: Text(
                         s.name.isNotEmpty ? s.name : "Season ${s.seasonNumber}",
                         style: TextStyle(
-                          color: isSelected ? Colors.white : AppColors.textSecondary,
+                          color: isSelected
+                              ? Colors.white
+                              : AppColors.textSecondary,
                           fontSize: 11.5,
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                          fontWeight: isSelected
+                              ? FontWeight.bold
+                              : FontWeight.w600,
                         ),
                       ),
                     ),
@@ -11689,20 +14060,29 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     },
                     borderRadius: BorderRadius.circular(8),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
                       decoration: BoxDecoration(
                         color: isSelected ? themeColor : AppColors.surfaceLight,
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: isSelected ? const Color(0xFF818CF8) : AppColors.glassBorder,
+                          color: isSelected
+                              ? const Color(0xFF818CF8)
+                              : AppColors.glassBorder,
                         ),
                       ),
                       child: Text(
                         "Season $sNum",
                         style: TextStyle(
-                          color: isSelected ? Colors.white : AppColors.textSecondary,
+                          color: isSelected
+                              ? Colors.white
+                              : AppColors.textSecondary,
                           fontSize: 11.5,
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                          fontWeight: isSelected
+                              ? FontWeight.bold
+                              : FontWeight.w600,
                         ),
                       ),
                     ),
@@ -11718,7 +14098,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 24.0),
               child: Center(
-                child: CircularProgressIndicator(color: Color(0xFF6366F1), strokeWidth: 2),
+                child: CircularProgressIndicator(
+                  color: Color(0xFF6366F1),
+                  strokeWidth: 2,
+                ),
               ),
             )
           else if (_frameXtvEpisodes.isEmpty)
@@ -11741,143 +14124,186 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 separatorBuilder: (context, index) => const SizedBox(height: 6),
                 itemBuilder: (context, index) {
                   final ep = _frameXtvEpisodes[index];
-                  final isPlaying = (ep.episodeNumber == currentEpNum && ep.seasonNumber == _frameXtvSelectedSeason);
+                  final isPlaying =
+                      (ep.episodeNumber == currentEpNum &&
+                      ep.seasonNumber == _frameXtvSelectedSeason);
 
                   return RepaintBoundary(
                     child: InkWell(
-                    onTap: () => _playFrameXTVEpisode(ep),
-                    borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: isPlaying ? themeColor.withValues(alpha: 0.16) : Colors.transparent,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: isPlaying ? themeColor.withValues(alpha: 0.5) : Colors.white10,
-                          width: isPlaying ? 1.4 : 1.0,
+                      onTap: () => _playFrameXTVEpisode(ep),
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: isPlaying
+                              ? themeColor.withValues(alpha: 0.16)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: isPlaying
+                                ? themeColor.withValues(alpha: 0.5)
+                                : Colors.white10,
+                            width: isPlaying ? 1.4 : 1.0,
+                          ),
                         ),
-                      ),
-                      child: Row(
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(6),
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                CachedNetworkImage(
-                                  imageUrl: ep.stillUrl,
-                                  width: 80,
-                                  height: 48,
-                                  fit: BoxFit.cover,
-                                  memCacheWidth: 160,
-                                  memCacheHeight: 96,
-                                  filterQuality: FilterQuality.low,
-                                  placeholder: (context, url) => Container(width: 80, height: 48, color: AppColors.surfaceLight),
-                                  errorWidget: (context, url, error) => Container(
+                        child: Row(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  CachedNetworkImage(
+                                    imageUrl: ep.stillUrl,
                                     width: 80,
                                     height: 48,
-                                    color: AppColors.surfaceLight,
-                                    child: const Icon(Icons.movie_rounded, color: Colors.white24, size: 18),
-                                  ),
-                                ),
-                                if (isPlaying)
-                                  Container(
-                                    width: 24,
-                                    height: 24,
-                                    decoration: const BoxDecoration(
-                                      color: Color(0xFF6366F1),
-                                      shape: BoxShape.circle,
+                                    fit: BoxFit.cover,
+                                    memCacheWidth: 160,
+                                    memCacheHeight: 96,
+                                    filterQuality: FilterQuality.low,
+                                    placeholder: (context, url) => Container(
+                                      width: 80,
+                                      height: 48,
+                                      color: AppColors.surfaceLight,
                                     ),
-                                    child: const Icon(Icons.equalizer_rounded, color: Colors.white, size: 14),
-                                  )
-                                else
-                                  Container(
-                                    width: 22,
-                                    height: 22,
-                                    decoration: BoxDecoration(
-                                      color: Colors.black.withValues(alpha: 0.65),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 14),
+                                    errorWidget: (context, url, error) =>
+                                        Container(
+                                          width: 80,
+                                          height: 48,
+                                          color: AppColors.surfaceLight,
+                                          child: const Icon(
+                                            Icons.movie_rounded,
+                                            color: Colors.white24,
+                                            size: 18,
+                                          ),
+                                        ),
                                   ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
+                                  if (isPlaying)
                                     Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFF6366F1).withValues(alpha: 0.2),
-                                        borderRadius: BorderRadius.circular(4),
+                                      width: 24,
+                                      height: 24,
+                                      decoration: const BoxDecoration(
+                                        color: Color(0xFF6366F1),
+                                        shape: BoxShape.circle,
                                       ),
-                                      child: Text(
-                                        "E${ep.episodeNumber}",
-                                        style: const TextStyle(
-                                          color: Color(0xFF818CF8),
-                                          fontSize: 9.5,
-                                          fontWeight: FontWeight.bold,
+                                      child: const Icon(
+                                        Icons.equalizer_rounded,
+                                        color: Colors.white,
+                                        size: 14,
+                                      ),
+                                    )
+                                  else
+                                    Container(
+                                      width: 22,
+                                      height: 22,
+                                      decoration: BoxDecoration(
+                                        color: Colors.black.withValues(
+                                          alpha: 0.65,
                                         ),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(
+                                        Icons.play_arrow_rounded,
+                                        color: Colors.white,
+                                        size: 14,
                                       ),
                                     ),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
-                                        ep.name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: isPlaying ? const Color(0xFF818CF8) : AppColors.textPrimary,
-                                          fontSize: 12,
-                                          fontWeight: isPlaying ? FontWeight.bold : FontWeight.w600,
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 1.5,
                                         ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(
+                                            0xFF6366F1,
+                                          ).withValues(alpha: 0.2),
+                                          borderRadius: BorderRadius.circular(
+                                            4,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          "E${ep.episodeNumber}",
+                                          style: const TextStyle(
+                                            color: Color(0xFF818CF8),
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          ep.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: isPlaying
+                                                ? const Color(0xFF818CF8)
+                                                : AppColors.textPrimary,
+                                            fontSize: 12,
+                                            fontWeight: isPlaying
+                                                ? FontWeight.bold
+                                                : FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  if (ep.overview.isNotEmpty) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      ep.overview,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: AppColors.textMuted,
+                                        fontSize: 10.5,
                                       ),
                                     ),
                                   ],
-                                ),
-                                if (ep.overview.isNotEmpty) ...[
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    ep.overview,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: AppColors.textMuted,
-                                      fontSize: 10.5,
-                                    ),
-                                  ),
                                 ],
-                              ],
-                            ),
-                          ),
-
-                          if (isPlaying)
-                            Padding(
-                              padding: const EdgeInsets.only(left: 4.0),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: themeColor,
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: const Text(
-                                  "PLAYING",
-                                  style: TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.bold),
-                                ),
                               ),
                             ),
-                        ],
+
+                            if (isPlaying)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 4.0),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: themeColor,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: const Text(
+                                    "PLAYING",
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 8.5,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
               ),
             ),
         ],
@@ -11923,7 +14349,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     ? (isLight ? Colors.white : const Color(0xFF101820))
                     : AppColors.textPrimary;
                 final pillBorder = isSelected
-                    ? Border.all(color: isLight ? AppColors.textPrimary : Colors.white, width: 1)
+                    ? Border.all(
+                        color: isLight ? AppColors.textPrimary : Colors.white,
+                        width: 1,
+                      )
                     : Border.all(color: AppColors.glassBorder, width: 1);
 
                 return Padding(
@@ -11938,7 +14367,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     borderRadius: BorderRadius.circular(8),
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 180),
-                      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6.5),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 13,
+                        vertical: 6.5,
+                      ),
                       decoration: BoxDecoration(
                         color: pillBg,
                         borderRadius: BorderRadius.circular(8),
@@ -11958,7 +14390,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                             Icon(
                               Icons.local_fire_department_rounded,
                               size: 13,
-                              color: isSelected ? const Color(0xFFFF3D00) : const Color(0xFFFF6D00),
+                              color: isSelected
+                                  ? const Color(0xFFFF3D00)
+                                  : const Color(0xFFFF6D00),
                             ),
                             const SizedBox(width: 4),
                           ],
@@ -11967,7 +14401,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                             style: TextStyle(
                               color: pillTextColor,
                               fontSize: 12,
-                              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                              fontWeight: isSelected
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
                               letterSpacing: 0.1,
                             ),
                           ),
@@ -12034,7 +14470,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       color: themeColor.withValues(alpha: 0.18),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: Icon(Icons.playlist_play_rounded, color: themeColor, size: 20),
+                    child: Icon(
+                      Icons.playlist_play_rounded,
+                      color: themeColor,
+                      size: 20,
+                    ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -12046,7 +14486,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                             Text(
                               isKamaBaba
                                   ? "KamaBaba Playlist"
-                                  : (isHotPic ? "HotPic Album" : "Playlist Queue"),
+                                  : (isHotPic
+                                        ? "HotPic Album"
+                                        : "Playlist Queue"),
                               style: TextStyle(
                                 color: AppColors.textPrimary,
                                 fontSize: 13.5,
@@ -12055,11 +14497,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                             ),
                             const SizedBox(width: 8),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
                               decoration: BoxDecoration(
                                 color: themeColor.withValues(alpha: 0.16),
                                 borderRadius: BorderRadius.circular(4),
-                                border: Border.all(color: themeColor.withValues(alpha: 0.35), width: 0.8),
+                                border: Border.all(
+                                  color: themeColor.withValues(alpha: 0.35),
+                                  width: 0.8,
+                                ),
                               ),
                               child: Text(
                                 "${_playlistIndex + 1}/${_playlist.length}",
@@ -12105,12 +14553,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               child: ListView.separated(
                 shrinkWrap: true,
                 physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
                 itemCount: _playlist.length,
                 separatorBuilder: (ctx, ix) => const SizedBox(height: 8),
                 itemBuilder: (context, index) {
                   final item = _playlist[index];
-                  final isCurrentPlaying = (index == _playlistIndex) || (item.id == _currentLink.id);
+                  final isCurrentPlaying =
+                      (index == _playlistIndex) || (item.id == _currentLink.id);
                   final itemTitle = _formatPlaylistItemTitle(
                     item,
                     index,
@@ -12123,7 +14575,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     borderRadius: BorderRadius.circular(10),
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 200),
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 7,
+                      ),
                       decoration: BoxDecoration(
                         color: isCurrentPlaying
                             ? themeColor.withValues(alpha: 0.14)
@@ -12142,7 +14597,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           SizedBox(
                             width: 22,
                             child: isCurrentPlaying
-                                ? Icon(Icons.equalizer_rounded, color: themeColor, size: 18)
+                                ? Icon(
+                                    Icons.equalizer_rounded,
+                                    color: themeColor,
+                                    size: 18,
+                                  )
                                 : Text(
                                     "${index + 1}",
                                     textAlign: TextAlign.center,
@@ -12159,14 +14618,23 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           Builder(
                             builder: (context) {
                               String rawThumb = item.thumbnailUrl.trim();
-                              if (rawThumb.isEmpty && _currentLink.thumbnailUrl.isNotEmpty) {
+                              if (rawThumb.isEmpty &&
+                                  _currentLink.thumbnailUrl.isNotEmpty) {
                                 rawThumb = _currentLink.thumbnailUrl;
                               }
-                              final sanitizedThumb = _sanitizeThumbnailUrl(rawThumb);
-                              final headers = _getNetworkImageHeaders(sanitizedThumb);
+                              final sanitizedThumb = _sanitizeThumbnailUrl(
+                                rawThumb,
+                              );
+                              final headers = _getNetworkImageHeaders(
+                                sanitizedThumb,
+                              );
                               final isItemPoster = _isPosterMedia(item);
-                              final itemThumbWidth = isItemPoster ? 58.0 : 120.0;
-                              final itemThumbHeight = isItemPoster ? 84.0 : 68.0;
+                              final itemThumbWidth = isItemPoster
+                                  ? 58.0
+                                  : 120.0;
+                              final itemThumbHeight = isItemPoster
+                                  ? 84.0
+                                  : 68.0;
 
                               return ClipRRect(
                                 borderRadius: BorderRadius.circular(8),
@@ -12179,7 +14647,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                     border: Border.all(
                                       color: isCurrentPlaying
                                           ? themeColor.withValues(alpha: 0.7)
-                                          : Colors.white.withValues(alpha: 0.08),
+                                          : Colors.white.withValues(
+                                              alpha: 0.08,
+                                            ),
                                       width: 1,
                                     ),
                                   ),
@@ -12187,27 +14657,32 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                     fit: StackFit.expand,
                                     children: [
                                       if (sanitizedThumb.isNotEmpty)
-                                        Image.network(
-                                          sanitizedThumb,
-                                          headers: headers,
+                                        FastNetworkImage(
+                                          imageUrl: sanitizedThumb,
                                           fit: BoxFit.cover,
-                                          cacheWidth: isItemPoster ? 160 : 280,
-                                          filterQuality: FilterQuality.low,
-                                          errorBuilder: (c, e, s) => Container(
-                                            color: const Color(0xFF20232A),
-                                            child: const Icon(Icons.movie_rounded, color: Colors.white24, size: 22),
+                                          memCacheWidth: isItemPoster
+                                              ? 160
+                                              : 360,
+                                          placeholderColor: const Color(
+                                            0xFF1E1E24,
                                           ),
                                         )
                                       else
                                         Container(
                                           color: const Color(0xFF20232A),
-                                          child: const Icon(Icons.movie_rounded, color: Colors.white24, size: 22),
+                                          child: const Icon(
+                                            Icons.movie_rounded,
+                                            color: Colors.white24,
+                                            size: 22,
+                                          ),
                                         ),
 
                                       // Playing dark tint
                                       if (isCurrentPlaying)
                                         Container(
-                                          color: Colors.black.withValues(alpha: 0.25),
+                                          color: Colors.black.withValues(
+                                            alpha: 0.25,
+                                          ),
                                         ),
 
                                       // Playing pill at top-left
@@ -12216,13 +14691,19 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                           top: 3.5,
                                           left: 3.5,
                                           child: Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1.5),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 4.5,
+                                              vertical: 1.5,
+                                            ),
                                             decoration: BoxDecoration(
                                               color: themeColor,
-                                              borderRadius: BorderRadius.circular(4),
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
                                               boxShadow: [
                                                 BoxShadow(
-                                                  color: themeColor.withValues(alpha: 0.5),
+                                                  color: themeColor.withValues(
+                                                    alpha: 0.5,
+                                                  ),
                                                   blurRadius: 4,
                                                   offset: const Offset(0, 1),
                                                 ),
@@ -12231,7 +14712,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                             child: Row(
                                               mainAxisSize: MainAxisSize.min,
                                               children: const [
-                                                Icon(Icons.play_arrow_rounded, color: Colors.white, size: 9),
+                                                Icon(
+                                                  Icons.play_arrow_rounded,
+                                                  color: Colors.white,
+                                                  size: 9,
+                                                ),
                                                 SizedBox(width: 1),
                                                 Text(
                                                   "PLAYING",
@@ -12252,11 +14737,23 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                         bottom: 3.5,
                                         right: 3.5,
                                         child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 5,
+                                            vertical: 1.5,
+                                          ),
                                           decoration: BoxDecoration(
-                                            color: Colors.black.withValues(alpha: 0.8),
-                                            borderRadius: BorderRadius.circular(4),
-                                            border: Border.all(color: Colors.white.withValues(alpha: 0.12), width: 0.5),
+                                            color: Colors.black.withValues(
+                                              alpha: 0.8,
+                                            ),
+                                            borderRadius: BorderRadius.circular(
+                                              4,
+                                            ),
+                                            border: Border.all(
+                                              color: Colors.white.withValues(
+                                                alpha: 0.12,
+                                              ),
+                                              width: 0.5,
+                                            ),
                                           ),
                                           child: Text(
                                             "Part ${index + 1}",
@@ -12288,9 +14785,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    color: isCurrentPlaying ? themeColor : AppColors.textPrimary,
+                                    color: isCurrentPlaying
+                                        ? themeColor
+                                        : AppColors.textPrimary,
                                     fontSize: 13,
-                                    fontWeight: isCurrentPlaying ? FontWeight.w700 : FontWeight.w600,
+                                    fontWeight: isCurrentPlaying
+                                        ? FontWeight.w700
+                                        : FontWeight.w600,
                                     height: 1.25,
                                   ),
                                 ),
@@ -12299,11 +14800,23 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                   children: [
                                     if (isCurrentPlaying) ...[
                                       Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 1.5,
+                                        ),
                                         decoration: BoxDecoration(
-                                          color: themeColor.withValues(alpha: 0.18),
-                                          borderRadius: BorderRadius.circular(4),
-                                          border: Border.all(color: themeColor.withValues(alpha: 0.35), width: 0.7),
+                                          color: themeColor.withValues(
+                                            alpha: 0.18,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            4,
+                                          ),
+                                          border: Border.all(
+                                            color: themeColor.withValues(
+                                              alpha: 0.35,
+                                            ),
+                                            width: 0.7,
+                                          ),
                                         ),
                                         child: Row(
                                           mainAxisSize: MainAxisSize.min,
@@ -12336,16 +14849,23 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          color: isCurrentPlaying ? AppColors.textPrimary : AppColors.textSecondary,
+                                          color: isCurrentPlaying
+                                              ? AppColors.textPrimary
+                                              : AppColors.textSecondary,
                                           fontSize: 11,
-                                          fontWeight: isCurrentPlaying ? FontWeight.w600 : FontWeight.normal,
+                                          fontWeight: isCurrentPlaying
+                                              ? FontWeight.w600
+                                              : FontWeight.normal,
                                         ),
                                       ),
                                     ),
                                     const SizedBox(width: 4),
                                     Text(
                                       "•",
-                                      style: TextStyle(color: AppColors.textMuted, fontSize: 10),
+                                      style: TextStyle(
+                                        color: AppColors.textMuted,
+                                        fontSize: 10,
+                                      ),
                                     ),
                                     const SizedBox(width: 4),
                                     Text(
@@ -12357,7 +14877,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                       ),
                                     ),
                                   ],
-                                )
+                                ),
                               ],
                             ),
                           ),
@@ -12416,12 +14936,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final channelName = _extractChannelName(video);
     final relativeTime = _formatRelativeTime(video);
     final viewCount = _formatVideoViews(video);
-    final isKb = video.id.startsWith('kb_') || video.id.contains('kamababa') || video.originalUrl.contains('kamababa');
-    final isHp = video.id.contains('hotpic') || video.originalUrl.contains('hotpic') || video.originalUrl.contains('kiwi');
+    final isKb =
+        video.id.startsWith('kb_') ||
+        video.id.contains('kamababa') ||
+        video.originalUrl.contains('kamababa');
+    final isHp =
+        video.id.contains('hotpic') ||
+        video.originalUrl.contains('hotpic') ||
+        video.originalUrl.contains('kiwi');
     final isPoster = _isPosterMedia(video);
     final sanitizedThumb = _sanitizeThumbnailUrl(video.thumbnailUrl);
     final thumbHeaders = _getNetworkImageHeaders(sanitizedThumb);
-    final displayTitle = _formatDisplayTitle(video.title.isNotEmpty ? video.title : "Untitled Stream", link: video);
+    final displayTitle = _formatDisplayTitle(
+      video.title.isNotEmpty ? video.title : "Untitled Stream",
+      link: video,
+    );
 
     // Dynamic sizing: Movie posters are ~2:3 portrait (76x112), standard videos are 16:9 landscape (144x82)
     final double thumbWidth = isPoster ? 76.0 : 144.0;
@@ -12446,31 +14975,20 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   fit: StackFit.expand,
                   children: [
                     if (sanitizedThumb.isNotEmpty)
-                      Image.network(
-                        sanitizedThumb,
-                        headers: thumbHeaders,
+                      FastNetworkImage(
+                        imageUrl: sanitizedThumb,
                         fit: BoxFit.cover,
-                        cacheWidth: isPoster ? 220 : 320,
-                        // NEVER pass cacheHeight together with cacheWidth in Flutter as it forcibly
-                        // squashes/stretches the image into fixed pixel dimensions!
-                        filterQuality: FilterQuality.medium,
-                        errorBuilder: (ctx, err, stack) => Container(
-                          color: const Color(0xFF242424),
-                          child: Center(
-                            child: Icon(
-                              isPoster ? Icons.movie_rounded : Icons.play_circle_outline_rounded,
-                              color: Colors.white24,
-                              size: isPoster ? 26 : 32,
-                            ),
-                          ),
-                        ),
+                        memCacheWidth: isPoster ? 220 : 360,
+                        placeholderColor: const Color(0xFF1E1E24),
                       )
                     else
                       Container(
                         color: const Color(0xFF242424),
                         child: Center(
                           child: Icon(
-                            isPoster ? Icons.movie_rounded : Icons.play_circle_outline_rounded,
+                            isPoster
+                                ? Icons.movie_rounded
+                                : Icons.play_circle_outline_rounded,
                             color: Colors.white24,
                             size: isPoster ? 26 : 32,
                           ),
@@ -12483,12 +15001,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         top: 5,
                         left: 5,
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
                               colors: isHp
                                   ? const [Color(0xFFFF1744), Color(0xFFFF8C00)]
-                                  : const [Color(0xFFFF3D00), Color(0xFFFF6D00)],
+                                  : const [
+                                      Color(0xFFFF3D00),
+                                      Color(0xFFFF6D00),
+                                    ],
                             ),
                             borderRadius: BorderRadius.circular(4),
                             boxShadow: [
@@ -12501,7 +15025,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.local_fire_department_rounded, color: Colors.white, size: 10),
+                              const Icon(
+                                Icons.local_fire_department_rounded,
+                                color: Colors.white,
+                                size: 10,
+                              ),
                               const SizedBox(width: 2.5),
                               Text(
                                 isHp ? "HOTPIC" : "KB",
@@ -12518,22 +15046,32 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       ),
 
                     // Bottom-Right Duration or HD Pill (Only if duration exists or for 16:9 videos)
-                    if (!isPlaying && ((video.duration != null && video.duration!.isNotEmpty) || !isPoster))
+                    if (!isPlaying &&
+                        ((video.duration != null &&
+                                video.duration!.isNotEmpty) ||
+                            !isPoster))
                       Positioned(
                         bottom: 5,
                         right: 5,
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5.5,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: Colors.black.withValues(alpha: 0.85),
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Text(
-                            (video.duration != null && video.duration!.isNotEmpty)
+                            (video.duration != null &&
+                                    video.duration!.isNotEmpty)
                                 ? video.duration!
-                                : (video.category.isNotEmpty && !video.category.contains('http')
-                                    ? (video.category.length > 10 ? 'HD' : video.category)
-                                    : "HD"),
+                                : (video.category.isNotEmpty &&
+                                          !video.category.contains('http')
+                                      ? (video.category.length > 10
+                                            ? 'HD'
+                                            : video.category)
+                                      : "HD"),
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 9.5,
@@ -12557,7 +15095,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                   Icons.equalizer_rounded,
                                   color: isHp
                                       ? const Color(0xFFFF1744)
-                                      : (isPoster ? const Color(0xFF6366F1) : const Color(0xFFFF3D00)),
+                                      : (isPoster
+                                            ? const Color(0xFF6366F1)
+                                            : const Color(0xFFFF3D00)),
                                   size: isPoster ? 22 : 24,
                                 ),
                                 const SizedBox(height: 2),
@@ -12597,22 +15137,36 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           style: TextStyle(
                             color: isPlaying
                                 ? (isHp
-                                    ? const Color(0xFFFF1744)
-                                    : (isPoster ? const Color(0xFF6366F1) : AppColors.primary))
+                                      ? const Color(0xFFFF1744)
+                                      : (isPoster
+                                            ? const Color(0xFF6366F1)
+                                            : AppColors.primary))
                                 : AppColors.textPrimary,
                             fontSize: 13,
-                            fontWeight: isPlaying ? FontWeight.w700 : FontWeight.w600,
+                            fontWeight: isPlaying
+                                ? FontWeight.w700
+                                : FontWeight.w600,
                             height: 1.25,
                             letterSpacing: 0.1,
                           ),
                         ),
                       ),
                       InkWell(
-                        onTap: () => _showYouTubeVideoOptionsSheet(context, video),
+                        onTap: () =>
+                            _showYouTubeVideoOptionsSheet(context, video),
                         borderRadius: BorderRadius.circular(16),
                         child: Padding(
-                          padding: const EdgeInsets.only(left: 4, top: 1, bottom: 4, right: 2),
-                          child: Icon(Icons.more_vert_rounded, size: 16, color: AppColors.textMuted),
+                          padding: const EdgeInsets.only(
+                            left: 4,
+                            top: 1,
+                            bottom: 4,
+                            right: 2,
+                          ),
+                          child: Icon(
+                            Icons.more_vert_rounded,
+                            size: 16,
+                            color: AppColors.textMuted,
+                          ),
                         ),
                       ),
                     ],
@@ -12624,15 +15178,32 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     Row(
                       children: [
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1.5,
+                          ),
                           decoration: BoxDecoration(
-                            color: (video.category.toLowerCase().contains('series') || video.category.toLowerCase().contains('tv'))
-                                ? const Color(0xFF6366F1).withValues(alpha: 0.18)
+                            color:
+                                (video.category.toLowerCase().contains(
+                                      'series',
+                                    ) ||
+                                    video.category.toLowerCase().contains('tv'))
+                                ? const Color(
+                                    0xFF6366F1,
+                                  ).withValues(alpha: 0.18)
                                 : AppColors.primary.withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(4),
                             border: Border.all(
-                              color: (video.category.toLowerCase().contains('series') || video.category.toLowerCase().contains('tv'))
-                                  ? const Color(0xFF6366F1).withValues(alpha: 0.35)
+                              color:
+                                  (video.category.toLowerCase().contains(
+                                        'series',
+                                      ) ||
+                                      video.category.toLowerCase().contains(
+                                        'tv',
+                                      ))
+                                  ? const Color(
+                                      0xFF6366F1,
+                                    ).withValues(alpha: 0.35)
                                   : AppColors.primary.withValues(alpha: 0.3),
                               width: 0.6,
                             ),
@@ -12640,7 +15211,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           child: Text(
                             video.category,
                             style: TextStyle(
-                              color: (video.category.toLowerCase().contains('series') || video.category.toLowerCase().contains('tv'))
+                              color:
+                                  (video.category.toLowerCase().contains(
+                                        'series',
+                                      ) ||
+                                      video.category.toLowerCase().contains(
+                                        'tv',
+                                      ))
                                   ? const Color(0xFF818CF8)
                                   : AppColors.primary,
                               fontSize: 9.5,
@@ -12649,10 +15226,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                             ),
                           ),
                         ),
-                        if (video.duration != null && video.duration!.isNotEmpty) ...[
+                        if (video.duration != null &&
+                            video.duration!.isNotEmpty) ...[
                           const SizedBox(width: 5),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1.5,
+                            ),
                             decoration: BoxDecoration(
                               color: AppColors.surfaceLight,
                               borderRadius: BorderRadius.circular(4),
@@ -12688,7 +15269,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         ),
                       ),
                       const SizedBox(width: 4),
-                      Icon(Icons.check_circle_rounded, size: 11, color: AppColors.textSecondary),
+                      Icon(
+                        Icons.check_circle_rounded,
+                        size: 11,
+                        color: AppColors.textSecondary,
+                      ),
                     ],
                   ),
                   const SizedBox(height: 2),
@@ -12723,12 +15308,20 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
       builder: (sheetContext) {
-        final isKb = video.id.startsWith('kb_') || video.id.contains('kamababa') || video.originalUrl.contains('kamababa');
-        final isHp = video.id.contains('hotpic') || video.originalUrl.contains('hotpic') || video.originalUrl.contains('kiwi');
+        final isKb =
+            video.id.startsWith('kb_') ||
+            video.id.contains('kamababa') ||
+            video.originalUrl.contains('kamababa');
+        final isHp =
+            video.id.contains('hotpic') ||
+            video.originalUrl.contains('hotpic') ||
+            video.originalUrl.contains('kiwi');
         final sheetThumb = _sanitizeThumbnailUrl(video.thumbnailUrl);
         final isPoster = _isPosterMedia(video);
         final sheetHeaders = _getNetworkImageHeaders(sheetThumb);
-        final sheetTitle = _formatDisplayTitle(video.title.isNotEmpty ? video.title : "Video Stream");
+        final sheetTitle = _formatDisplayTitle(
+          video.title.isNotEmpty ? video.title : "Video Stream",
+        );
 
         return SafeArea(
           child: Padding(
@@ -12749,7 +15342,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
                 // Video Mini Header
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 6,
+                  ),
                   child: Row(
                     children: [
                       ClipRRect(
@@ -12758,13 +15354,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           width: isPoster ? 30 : 52,
                           height: isPoster ? 44 : 30,
                           child: sheetThumb.isNotEmpty
-                              ? Image.network(
-                                  sheetThumb,
-                                  headers: sheetHeaders,
+                              ? FastNetworkImage(
+                                  imageUrl: sheetThumb,
                                   fit: BoxFit.cover,
-                                  cacheWidth: isPoster ? 100 : 120,
-                                  filterQuality: FilterQuality.low,
-                                  errorBuilder: (c, e, s) => Container(color: AppColors.surfaceLight),
+                                  memCacheWidth: isPoster ? 100 : 160,
+                                  placeholderColor: AppColors.surfaceLight,
                                 )
                               : Container(color: AppColors.surfaceLight),
                         ),
@@ -12788,8 +15382,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 Divider(color: AppColors.glassBorder, height: 16),
 
                 ListTile(
-                  leading: Icon(Icons.playlist_play_rounded, color: AppColors.textPrimary),
-                  title: Text("Play next in queue", style: TextStyle(color: AppColors.textPrimary, fontSize: 13.5)),
+                  leading: Icon(
+                    Icons.playlist_play_rounded,
+                    color: AppColors.textPrimary,
+                  ),
+                  title: Text(
+                    "Play next in queue",
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 13.5,
+                    ),
+                  ),
                   dense: true,
                   onTap: () {
                     Navigator.pop(sheetContext);
@@ -12802,8 +15405,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   },
                 ),
                 ListTile(
-                  leading: Icon(Icons.queue_music_rounded, color: AppColors.textPrimary),
-                  title: Text("Save to playlist / queue", style: TextStyle(color: AppColors.textPrimary, fontSize: 13.5)),
+                  leading: Icon(
+                    Icons.queue_music_rounded,
+                    color: AppColors.textPrimary,
+                  ),
+                  title: Text(
+                    "Save to playlist / queue",
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 13.5,
+                    ),
+                  ),
                   dense: true,
                   onTap: () {
                     Navigator.pop(sheetContext);
@@ -12816,8 +15428,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   },
                 ),
                 ListTile(
-                  leading: Icon(Icons.bookmark_border_rounded, color: AppColors.textPrimary),
-                  title: Text("Save to Library", style: TextStyle(color: AppColors.textPrimary, fontSize: 13.5)),
+                  leading: Icon(
+                    Icons.bookmark_border_rounded,
+                    color: AppColors.textPrimary,
+                  ),
+                  title: Text(
+                    "Save to Library",
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 13.5,
+                    ),
+                  ),
                   dense: true,
                   onTap: () {
                     Navigator.pop(sheetContext);
@@ -12826,8 +15447,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   },
                 ),
                 ListTile(
-                  leading: Icon(Icons.share_outlined, color: AppColors.textPrimary),
-                  title: Text("Share video", style: TextStyle(color: AppColors.textPrimary, fontSize: 13.5)),
+                  leading: Icon(
+                    Icons.share_outlined,
+                    color: AppColors.textPrimary,
+                  ),
+                  title: Text(
+                    "Share video",
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 13.5,
+                    ),
+                  ),
                   dense: true,
                   onTap: () {
                     Navigator.pop(sheetContext);
@@ -12835,8 +15465,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   },
                 ),
                 ListTile(
-                  leading: Icon(Icons.link_rounded, color: AppColors.textPrimary),
-                  title: Text("Copy stream link", style: TextStyle(color: AppColors.textPrimary, fontSize: 13.5)),
+                  leading: Icon(
+                    Icons.link_rounded,
+                    color: AppColors.textPrimary,
+                  ),
+                  title: Text(
+                    "Copy stream link",
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 13.5,
+                    ),
+                  ),
                   dense: true,
                   onTap: () {
                     Navigator.pop(sheetContext);
@@ -12846,8 +15485,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 ),
                 if (isKb)
                   ListTile(
-                    leading: const Icon(Icons.local_fire_department_rounded, color: Color(0xFFFF3D00)),
-                    title: const Text("View on KamaBaba Plugin", style: TextStyle(color: Color(0xFFFF6D00), fontSize: 13.5)),
+                    leading: const Icon(
+                      Icons.local_fire_department_rounded,
+                      color: Color(0xFFFF3D00),
+                    ),
+                    title: const Text(
+                      "View on KamaBaba Plugin",
+                      style: TextStyle(
+                        color: Color(0xFFFF6D00),
+                        fontSize: 13.5,
+                      ),
+                    ),
                     dense: true,
                     onTap: () {
                       Navigator.pop(sheetContext);
@@ -12856,12 +15504,23 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   ),
                 if (isHp)
                   ListTile(
-                    leading: const Icon(Icons.local_fire_department_rounded, color: Color(0xFFFF1744)),
-                    title: const Text("View on HotPic Plugin", style: TextStyle(color: Color(0xFFFF5252), fontSize: 13.5)),
+                    leading: const Icon(
+                      Icons.local_fire_department_rounded,
+                      color: Color(0xFFFF1744),
+                    ),
+                    title: const Text(
+                      "View on HotPic Plugin",
+                      style: TextStyle(
+                        color: Color(0xFFFF5252),
+                        fontSize: 13.5,
+                      ),
+                    ),
                     dense: true,
                     onTap: () {
                       Navigator.pop(sheetContext);
-                      _showInPlayerToast("HotPic Album / Video: ${video.title}");
+                      _showInPlayerToast(
+                        "HotPic Album / Video: ${video.title}",
+                      );
                     },
                   ),
               ],
@@ -12910,7 +15569,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     });
 
     try {
-      final recs = await HotPicService.instance.fetchRecommendedVideos(limit: 20, category: 'Trending');
+      final recs = await HotPicService.instance.fetchRecommendedVideos(
+        limit: 20,
+        category: 'Trending',
+      );
       if (mounted) {
         setState(() {
           _hotPicFetchedRecs = recs;
@@ -12965,19 +15627,25 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   /// Extract clean channel or provider name
   String _extractChannelName(LinkModel video) {
-    if (video.id.startsWith('kb_') || video.id.contains('kamababa') || video.originalUrl.contains('kamababa')) {
+    if (video.id.startsWith('kb_') ||
+        video.id.contains('kamababa') ||
+        video.originalUrl.contains('kamababa')) {
       return "KamaBaba Desi";
     }
     if (video.id.contains('hotpic') || video.originalUrl.contains('kiwi')) {
       return "HotPic Studio";
     }
-    if (video.id.startsWith('vega_') || video.originalUrl.contains('vegamovies')) {
+    if (video.id.startsWith('vega_') ||
+        video.originalUrl.contains('vegamovies')) {
       return "Vega HD";
     }
-    if (video.id.startsWith('gaia_') || video.originalUrl.contains('gaiaflix')) {
+    if (video.id.startsWith('gaia_') ||
+        video.originalUrl.contains('gaiaflix')) {
       return "GaiaFlix";
     }
-    if (video.id.startsWith('framextv_') || video.originalUrl.contains('framextv') || video.id.startsWith('tmdb_')) {
+    if (video.id.startsWith('framextv_') ||
+        video.originalUrl.contains('framextv') ||
+        video.id.startsWith('tmdb_')) {
       return "FrameXTV";
     }
     if (video.userName.isNotEmpty && video.userName != "Unknown") {
@@ -13054,29 +15722,49 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }) {
     if (isHotPic) {
       String albumName = '';
-      if (item.category.isNotEmpty && item.category.toLowerCase().contains('hotpic')) {
-        albumName = item.category.replaceAll(RegExp(r'^HotPic\s*/\s*', caseSensitive: false), '').trim();
+      if (item.category.isNotEmpty &&
+          item.category.toLowerCase().contains('hotpic')) {
+        albumName = item.category
+            .replaceAll(RegExp(r'^HotPic\s*/\s*', caseSensitive: false), '')
+            .trim();
       }
-      if (albumName.isEmpty && _currentLink.category.isNotEmpty && _currentLink.category.toLowerCase().contains('hotpic')) {
-        albumName = _currentLink.category.replaceAll(RegExp(r'^HotPic\s*/\s*', caseSensitive: false), '').trim();
+      if (albumName.isEmpty &&
+          _currentLink.category.isNotEmpty &&
+          _currentLink.category.toLowerCase().contains('hotpic')) {
+        albumName = _currentLink.category
+            .replaceAll(RegExp(r'^HotPic\s*/\s*', caseSensitive: false), '')
+            .trim();
       }
-      if (albumName.isEmpty && item.albumName != null && item.albumName!.isNotEmpty) {
+      if (albumName.isEmpty &&
+          item.albumName != null &&
+          item.albumName!.isNotEmpty) {
         albumName = item.albumName!.trim();
       }
-      if (albumName.isEmpty && _currentLink.albumName != null && _currentLink.albumName!.isNotEmpty) {
+      if (albumName.isEmpty &&
+          _currentLink.albumName != null &&
+          _currentLink.albumName!.isNotEmpty) {
         albumName = _currentLink.albumName!.trim();
       }
 
       int? partNum;
-      final explicitMatch = RegExp(r'(?:part|video|episode|ep|photo)\s*[-_#]?\s*(\d+)', caseSensitive: false).firstMatch(item.title);
+      final explicitMatch = RegExp(
+        r'(?:part|video|episode|ep|photo)\s*[-_#]?\s*(\d+)',
+        caseSensitive: false,
+      ).firstMatch(item.title);
       if (explicitMatch != null) {
         partNum = int.tryParse(explicitMatch.group(1)!);
       } else {
-        final zeroMatch = RegExp(r'(?:^|/)(\d+)[-_]video', caseSensitive: false).firstMatch(item.title);
+        final zeroMatch = RegExp(
+          r'(?:^|/)(\d+)[-_]video',
+          caseSensitive: false,
+        ).firstMatch(item.title);
         if (zeroMatch != null) {
           partNum = (int.tryParse(zeroMatch.group(1)!) ?? 0) + 1;
         } else if (item.originalUrl.isNotEmpty) {
-          final urlZeroMatch = RegExp(r'/(\d+)[-_]video', caseSensitive: false).firstMatch(item.originalUrl);
+          final urlZeroMatch = RegExp(
+            r'/(\d+)[-_]video',
+            caseSensitive: false,
+          ).firstMatch(item.originalUrl);
           if (urlZeroMatch != null) {
             partNum = (int.tryParse(urlZeroMatch.group(1)!) ?? 0) + 1;
           }
@@ -13105,13 +15793,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   /// Format video title cleanly to hide raw file names (e.g. torrent tags, codecs, rips, specs)
-  String _formatDisplayTitle(String rawTitle, {LinkModel? link, int? fallbackIndex}) {
+  String _formatDisplayTitle(
+    String rawTitle, {
+    LinkModel? link,
+    int? fallbackIndex,
+  }) {
     if (rawTitle.isEmpty) return "Streaming Video";
     String title = rawTitle.trim();
 
     final target = link ?? _currentLink;
     final cat = target.category.trim();
-    final isHp = cat.toLowerCase().contains('hotpic') ||
+    final isHp =
+        cat.toLowerCase().contains('hotpic') ||
         target.id.toLowerCase().contains('hotpic') ||
         target.originalUrl.toLowerCase().contains('hotpic') ||
         target.originalUrl.toLowerCase().contains('kiwi');
@@ -13119,25 +15812,42 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (isHp) {
       String albumName = '';
       if (cat.isNotEmpty && cat.toLowerCase().contains('hotpic')) {
-        albumName = cat.replaceAll(RegExp(r'^HotPic\s*/\s*', caseSensitive: false), '').trim();
+        albumName = cat
+            .replaceAll(RegExp(r'^HotPic\s*/\s*', caseSensitive: false), '')
+            .trim();
       }
-      if (albumName.isEmpty && target.albumName != null && target.albumName!.isNotEmpty) {
+      if (albumName.isEmpty &&
+          target.albumName != null &&
+          target.albumName!.isNotEmpty) {
         albumName = target.albumName!.trim();
       }
-      if (albumName.isEmpty && _currentLink.category.isNotEmpty && _currentLink.category.toLowerCase().contains('hotpic')) {
-        albumName = _currentLink.category.replaceAll(RegExp(r'^HotPic\s*/\s*', caseSensitive: false), '').trim();
+      if (albumName.isEmpty &&
+          _currentLink.category.isNotEmpty &&
+          _currentLink.category.toLowerCase().contains('hotpic')) {
+        albumName = _currentLink.category
+            .replaceAll(RegExp(r'^HotPic\s*/\s*', caseSensitive: false), '')
+            .trim();
       }
 
       int? partNum;
-      final explicitMatch = RegExp(r'(?:part|video|episode|ep|photo)\s*[-_#]?\s*(\d+)', caseSensitive: false).firstMatch(title);
+      final explicitMatch = RegExp(
+        r'(?:part|video|episode|ep|photo)\s*[-_#]?\s*(\d+)',
+        caseSensitive: false,
+      ).firstMatch(title);
       if (explicitMatch != null) {
         partNum = int.tryParse(explicitMatch.group(1)!);
       } else {
-        final zeroMatch = RegExp(r'(?:^|/)(\d+)[-_]video', caseSensitive: false).firstMatch(title);
+        final zeroMatch = RegExp(
+          r'(?:^|/)(\d+)[-_]video',
+          caseSensitive: false,
+        ).firstMatch(title);
         if (zeroMatch != null) {
           partNum = (int.tryParse(zeroMatch.group(1)!) ?? 0) + 1;
         } else if (target.originalUrl.isNotEmpty) {
-          final urlZeroMatch = RegExp(r'/(\d+)[-_]video', caseSensitive: false).firstMatch(target.originalUrl);
+          final urlZeroMatch = RegExp(
+            r'/(\d+)[-_]video',
+            caseSensitive: false,
+          ).firstMatch(target.originalUrl);
           if (urlZeroMatch != null) {
             partNum = (int.tryParse(urlZeroMatch.group(1)!) ?? 0) + 1;
           }
@@ -13147,7 +15857,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (partNum == null && fallbackIndex != null) {
         partNum = fallbackIndex + 1;
       }
-      if (partNum == null && target.id == _currentLink.id && _playlistIndex >= 0 && _playlist.isNotEmpty) {
+      if (partNum == null &&
+          target.id == _currentLink.id &&
+          _playlistIndex >= 0 &&
+          _playlist.isNotEmpty) {
         partNum = _playlistIndex + 1;
       }
 
@@ -13181,6 +15894,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (uploader.isNotEmpty && jid.isNotEmpty) {
         return 'https://videos.kiwi99.space/videos/$uploader/thumb/$jid.webp';
       }
+    }
+
+    if (u.contains('pimpbunny') ||
+        u.startsWith('/contents/') ||
+        u.startsWith('/videos_screenshots/')) {
+      return PimpbunnyService.sanitizePimpbunnyImageUrl(u);
     }
     return u;
   }
@@ -13222,18 +15941,28 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   /// ðŸŽ¬ Web Series Recommendation Widget:
   /// Displays Episode Playlist, "Up Next" Episode shortcut, and other recommended Web Series
-  Widget _buildHdSeriesRecommendations(BuildContext context, HdMoviesProvider hdProvider) {
+  Widget _buildHdSeriesRecommendations(
+    BuildContext context,
+    HdMoviesProvider hdProvider,
+  ) {
     final episodes = _currentHdMediaItem!.episodes;
     final currentEpNum = _currentHdEpisode?.episodeNumber ?? 1;
 
     // Find next episode
-    final nextEpIndex = episodes.indexWhere((e) => e.episodeNumber == currentEpNum);
-    final HdEpisodeItem? nextEp = (nextEpIndex != -1 && nextEpIndex + 1 < episodes.length)
+    final nextEpIndex = episodes.indexWhere(
+      (e) => e.episodeNumber == currentEpNum,
+    );
+    final HdEpisodeItem? nextEp =
+        (nextEpIndex != -1 && nextEpIndex + 1 < episodes.length)
         ? episodes[nextEpIndex + 1]
         : null;
 
     final otherSeries = hdProvider.catalog
-        .where((m) => m.id != _currentHdMediaItem!.id && (m.isSeries || m.category.toLowerCase().contains('series')))
+        .where(
+          (m) =>
+              m.id != _currentHdMediaItem!.id &&
+              (m.isSeries || m.category.toLowerCase().contains('series')),
+        )
         .take(8)
         .toList();
 
@@ -13251,7 +15980,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 color: AppColors.primary.withValues(alpha: 0.2),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Icon(Icons.playlist_play_rounded, color: AppColors.primaryLight, size: 18),
+              child: Icon(
+                Icons.playlist_play_rounded,
+                color: AppColors.primaryLight,
+                size: 18,
+              ),
             ),
             const SizedBox(width: 8),
             Text(
@@ -13269,7 +16002,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               const SizedBox(
                 width: 14,
                 height: 14,
-                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.cyanAccent),
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Colors.cyanAccent,
+                ),
               )
             else if (episodes.isNotEmpty)
               Container(
@@ -13309,12 +16045,20 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: [
-                    AppColors.primary.withValues(alpha: ThemeProvider.isCurrentLight ? 0.12 : 0.25),
-                    ThemeProvider.isCurrentLight ? AppColors.surfaceLight : const Color(0xFF1E293B),
+                    AppColors.primary.withValues(
+                      alpha: ThemeProvider.isCurrentLight ? 0.12 : 0.25,
+                    ),
+                    ThemeProvider.isCurrentLight
+                        ? AppColors.surfaceLight
+                        : const Color(0xFF1E293B),
                   ],
                 ),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.primary.withValues(alpha: ThemeProvider.isCurrentLight ? 0.35 : 0.4)),
+                border: Border.all(
+                  color: AppColors.primary.withValues(
+                    alpha: ThemeProvider.isCurrentLight ? 0.35 : 0.4,
+                  ),
+                ),
               ),
               child: Row(
                 children: [
@@ -13325,7 +16069,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       color: AppColors.primary,
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Icon(Icons.skip_next_rounded, color: Colors.white, size: 22),
+                    child: const Icon(
+                      Icons.skip_next_rounded,
+                      color: Colors.white,
+                      size: 22,
+                    ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -13368,11 +16116,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     ),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
                     decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: ThemeProvider.isCurrentLight ? 0.12 : 0.20),
+                      color: AppColors.primary.withValues(
+                        alpha: ThemeProvider.isCurrentLight ? 0.12 : 0.20,
+                      ),
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
+                      border: Border.all(
+                        color: AppColors.primary.withValues(alpha: 0.3),
+                      ),
                     ),
                     child: Text(
                       "Play Next",
@@ -13434,11 +16189,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 },
                 borderRadius: BorderRadius.circular(10),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
                   decoration: BoxDecoration(
                     color: isCurrentPlaying
-                        ? AppColors.primary.withValues(alpha: ThemeProvider.isCurrentLight ? 0.12 : 0.18)
-                        : (ThemeProvider.isCurrentLight ? AppColors.surface : AppColors.cardBg),
+                        ? AppColors.primary.withValues(
+                            alpha: ThemeProvider.isCurrentLight ? 0.12 : 0.18,
+                          )
+                        : (ThemeProvider.isCurrentLight
+                              ? AppColors.surface
+                              : AppColors.cardBg),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
                       color: isCurrentPlaying
@@ -13475,7 +16237,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           child: Text(
                             "EP ${ep.episodeNumber}",
                             style: TextStyle(
-                              color: isCurrentPlaying ? Colors.white : AppColors.textPrimary,
+                              color: isCurrentPlaying
+                                  ? Colors.white
+                                  : AppColors.textPrimary,
                               fontWeight: FontWeight.bold,
                               fontSize: 11,
                             ),
@@ -13492,20 +16256,28 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: isCurrentPlaying ? AppColors.primary : AppColors.textPrimary,
-                                fontWeight: isCurrentPlaying ? FontWeight.bold : FontWeight.w600,
+                                color: isCurrentPlaying
+                                    ? AppColors.primary
+                                    : AppColors.textPrimary,
+                                fontWeight: isCurrentPlaying
+                                    ? FontWeight.bold
+                                    : FontWeight.w600,
                                 fontSize: 13,
                               ),
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              isCurrentPlaying ? "Currently Playing" : "Tap to select quality",
+                              isCurrentPlaying
+                                  ? "Currently Playing"
+                                  : "Tap to select quality",
                               style: TextStyle(
                                 color: isCurrentPlaying
                                     ? AppColors.primary
                                     : AppColors.textMuted,
                                 fontSize: 11,
-                                fontWeight: isCurrentPlaying ? FontWeight.w600 : FontWeight.normal,
+                                fontWeight: isCurrentPlaying
+                                    ? FontWeight.w600
+                                    : FontWeight.normal,
                               ),
                             ),
                           ],
@@ -13513,16 +16285,25 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       ),
                       if (isCurrentPlaying)
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
                           decoration: BoxDecoration(
                             color: AppColors.primary.withValues(alpha: 0.16),
                             borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: AppColors.primary.withValues(alpha: 0.4)),
+                            border: Border.all(
+                              color: AppColors.primary.withValues(alpha: 0.4),
+                            ),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.equalizer_rounded, size: 14, color: AppColors.primary),
+                              Icon(
+                                Icons.equalizer_rounded,
+                                size: 14,
+                                color: AppColors.primary,
+                              ),
                               const SizedBox(width: 4),
                               Text(
                                 "PLAYING",
@@ -13554,7 +16335,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         if (otherSeries.isNotEmpty) ...[
           Row(
             children: [
-              const Icon(Icons.tv_rounded, color: Colors.purpleAccent, size: 18),
+              const Icon(
+                Icons.tv_rounded,
+                color: Colors.purpleAccent,
+                size: 18,
+              ),
               const SizedBox(width: 8),
               Text(
                 "More Web Series",
@@ -13584,7 +16369,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   /// ðŸ¿ Movie Recommendation Widget:
   /// Displays Related Movies & Category filter recommendations from HDHub
-  Widget _buildHdMovieRecommendations(BuildContext context, HdMoviesProvider hdProvider) {
+  Widget _buildHdMovieRecommendations(
+    BuildContext context,
+    HdMoviesProvider hdProvider,
+  ) {
     final relatedMedia = hdProvider.getRelatedMedia(_currentHdMediaItem!);
     final category = _currentHdMediaItem!.category;
 
@@ -13592,11 +16380,19 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (_hdRelatedCategoryFilter != 'All') {
       if (_hdRelatedCategoryFilter == 'Same Category') {
         filteredMedia = relatedMedia
-            .where((m) => m.category.trim().toLowerCase() == category.trim().toLowerCase())
+            .where(
+              (m) =>
+                  m.category.trim().toLowerCase() ==
+                  category.trim().toLowerCase(),
+            )
             .toList();
       } else if (_hdRelatedCategoryFilter == '4K UHD') {
         filteredMedia = relatedMedia
-            .where((m) => m.category.toLowerCase().contains('4k') || m.title.toLowerCase().contains('4k'))
+            .where(
+              (m) =>
+                  m.category.toLowerCase().contains('4k') ||
+                  m.title.toLowerCase().contains('4k'),
+            )
             .toList();
       }
       if (filteredMedia.isEmpty) filteredMedia = relatedMedia;
@@ -13610,7 +16406,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         // 1. Header Row
         Row(
           children: [
-            const Icon(Icons.movie_filter_rounded, color: Colors.amberAccent, size: 18),
+            const Icon(
+              Icons.movie_filter_rounded,
+              color: Colors.amberAccent,
+              size: 18,
+            ),
             const SizedBox(width: 8),
             Text(
               "Related Movies",
@@ -13637,14 +16437,22 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               }),
               const SizedBox(width: 8),
               if (category.isNotEmpty && category != 'General') ...[
-                _buildHdFilterChip("Same Category", _hdRelatedCategoryFilter == 'Same Category', () {
-                  setState(() => _hdRelatedCategoryFilter = 'Same Category');
-                }),
+                _buildHdFilterChip(
+                  "Same Category",
+                  _hdRelatedCategoryFilter == 'Same Category',
+                  () {
+                    setState(() => _hdRelatedCategoryFilter = 'Same Category');
+                  },
+                ),
                 const SizedBox(width: 8),
               ],
-              _buildHdFilterChip("4K UHD", _hdRelatedCategoryFilter == '4K UHD', () {
-                setState(() => _hdRelatedCategoryFilter = '4K UHD');
-              }),
+              _buildHdFilterChip(
+                "4K UHD",
+                _hdRelatedCategoryFilter == '4K UHD',
+                () {
+                  setState(() => _hdRelatedCategoryFilter = '4K UHD');
+                },
+              ),
             ],
           ),
         ),
@@ -13690,7 +16498,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         decoration: BoxDecoration(
           color: isSelected ? AppColors.primary : AppColors.cardBg,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: isSelected ? AppColors.primary : AppColors.glassBorder),
+          border: Border.all(
+            color: isSelected ? AppColors.primary : AppColors.glassBorder,
+          ),
         ),
         child: Text(
           label,
@@ -13743,12 +16553,20 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         filterQuality: FilterQuality.low,
                         errorBuilder: (ctx, err, stack) => Container(
                           color: AppColors.surface,
-                          child: Icon(Icons.movie_creation_outlined, color: AppColors.textMuted, size: 28),
+                          child: Icon(
+                            Icons.movie_creation_outlined,
+                            color: AppColors.textMuted,
+                            size: 28,
+                          ),
                         ),
                       )
                     : Container(
                         color: AppColors.surface,
-                        child: Icon(Icons.movie_creation_outlined, color: AppColors.textMuted, size: 28),
+                        child: Icon(
+                          Icons.movie_creation_outlined,
+                          color: AppColors.textMuted,
+                          size: 28,
+                        ),
                       ),
               ),
             ),
@@ -13773,7 +16591,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     children: [
                       // Rating badge
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
                           color: Colors.amber.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(4),
@@ -13781,7 +16602,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.star_rounded, color: Colors.amber, size: 12),
+                            const Icon(
+                              Icons.star_rounded,
+                              color: Colors.amber,
+                              size: 12,
+                            ),
                             const SizedBox(width: 2),
                             Text(
                               item.rating.isNotEmpty ? item.rating : "8.5",
@@ -13808,7 +16633,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       // Category tag
                       Flexible(
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: AppColors.surfaceLight,
                             borderRadius: BorderRadius.circular(4),
@@ -13844,16 +16672,25 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         ),
                       const Spacer(),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
                         decoration: BoxDecoration(
                           color: AppColors.primary.withValues(alpha: 0.2),
                           borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: AppColors.primary.withValues(alpha: 0.4)),
+                          border: Border.all(
+                            color: AppColors.primary.withValues(alpha: 0.4),
+                          ),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.play_arrow_rounded, size: 13, color: AppColors.primaryLight),
+                            Icon(
+                              Icons.play_arrow_rounded,
+                              size: 13,
+                              color: AppColors.primaryLight,
+                            ),
                             const SizedBox(width: 2),
                             Text(
                               item.isSeries ? "Episodes" : "Watch",
@@ -13898,13 +16735,20 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             SizedBox(
               width: 16,
               height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Colors.white,
+              ),
             ),
             SizedBox(width: 10),
             Expanded(
               child: Text(
                 "Creating Watch Party with Fresh Stream (0:00) 🎬...",
-                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                ),
                 overflow: TextOverflow.ellipsis,
               ),
             ),
@@ -13926,7 +16770,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       // 3. Smoothly crossfade replace with WatchPartyRoomScreen
       Navigator.of(context).pushReplacement(
         PageRouteBuilder(
-          pageBuilder: (context, animation, secondaryAnimation) => const WatchPartyRoomScreen(),
+          pageBuilder: (context, animation, secondaryAnimation) =>
+              const WatchPartyRoomScreen(),
           transitionsBuilder: (context, animation, secondaryAnimation, child) =>
               FadeTransition(opacity: animation, child: child),
           transitionDuration: const Duration(milliseconds: 250),
@@ -13937,8 +16782,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         SnackBar(
           backgroundColor: AppColors.danger,
           behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          content: const Text('Failed to start Watch Party room. Please check connection.'),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          content: const Text(
+            'Failed to start Watch Party room. Please check connection.',
+          ),
         ),
       );
     }
@@ -13970,11 +16819,7 @@ class _SubtitleCue {
   final Duration end;
   final String text;
 
-  _SubtitleCue({
-    required this.start,
-    required this.end,
-    required this.text,
-  });
+  _SubtitleCue({required this.start, required this.end, required this.text});
 }
 
 /// ⚡ YouTube-style compact switch that dynamically slides "Autoplay on/off" out from the button on toggle and then collapses back into it
@@ -13982,7 +16827,8 @@ class _AnimatedAutoPlayToggle extends StatefulWidget {
   const _AnimatedAutoPlayToggle();
 
   @override
-  State<_AnimatedAutoPlayToggle> createState() => _AnimatedAutoPlayToggleState();
+  State<_AnimatedAutoPlayToggle> createState() =>
+      _AnimatedAutoPlayToggleState();
 }
 
 class _AnimatedAutoPlayToggleState extends State<_AnimatedAutoPlayToggle>
@@ -14012,14 +16858,14 @@ class _AnimatedAutoPlayToggleState extends State<_AnimatedAutoPlayToggle>
       reverseCurve: const Interval(0.0, 0.5, curve: Curves.easeIn),
     );
     // Slides out directly from inside the switch button to the left, and retreats back into it
-    _slideAnimation = Tween<Offset>(
-      begin: const Offset(0.7, 0.0),
-      end: Offset.zero,
-    ).animate(CurvedAnimation(
-      parent: _animController,
-      curve: Curves.easeOutBack,
-      reverseCurve: Curves.easeInCubic,
-    ));
+    _slideAnimation =
+        Tween<Offset>(begin: const Offset(0.7, 0.0), end: Offset.zero).animate(
+          CurvedAnimation(
+            parent: _animController,
+            curve: Curves.easeOutBack,
+            reverseCurve: Curves.easeInCubic,
+          ),
+        );
   }
 
   @override
@@ -14070,8 +16916,8 @@ class _AnimatedAutoPlayToggleState extends State<_AnimatedAutoPlayToggle>
                   decoration: BoxDecoration(
                     color: isExpanded
                         ? (isAutoPlay
-                            ? AppColors.primary.withValues(alpha: 0.14)
-                            : AppColors.cardBg)
+                              ? AppColors.primary.withValues(alpha: 0.14)
+                              : AppColors.cardBg)
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(20),
                     border: isExpanded
@@ -14109,11 +16955,16 @@ class _AnimatedAutoPlayToggleState extends State<_AnimatedAutoPlayToggle>
                             child: SlideTransition(
                               position: _slideAnimation,
                               child: Padding(
-                                padding: const EdgeInsets.only(left: 4, right: 6),
+                                padding: const EdgeInsets.only(
+                                  left: 4,
+                                  right: 6,
+                                ),
                                 child: Text(
                                   isAutoPlay ? 'Autoplay on' : 'Autoplay off',
                                   style: TextStyle(
-                                    color: isAutoPlay ? AppColors.primary : AppColors.textSecondary,
+                                    color: isAutoPlay
+                                        ? AppColors.primary
+                                        : AppColors.textSecondary,
                                     fontSize: 11,
                                     fontWeight: FontWeight.w700,
                                     letterSpacing: 0.2,
@@ -14148,7 +16999,9 @@ class _AnimatedAutoPlayToggleState extends State<_AnimatedAutoPlayToggle>
                         child: AnimatedAlign(
                           duration: const Duration(milliseconds: 240),
                           curve: Curves.easeOutCubic,
-                          alignment: isAutoPlay ? Alignment.centerRight : Alignment.centerLeft,
+                          alignment: isAutoPlay
+                              ? Alignment.centerRight
+                              : Alignment.centerLeft,
                           child: Container(
                             width: 15.2,
                             height: 15.2,
@@ -14165,9 +17018,13 @@ class _AnimatedAutoPlayToggleState extends State<_AnimatedAutoPlayToggle>
                             ),
                             child: Center(
                               child: Icon(
-                                isAutoPlay ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                                isAutoPlay
+                                    ? Icons.play_arrow_rounded
+                                    : Icons.pause_rounded,
                                 size: 11,
-                                color: isAutoPlay ? AppColors.primary : const Color(0xFF616161),
+                                color: isAutoPlay
+                                    ? AppColors.primary
+                                    : const Color(0xFF616161),
                               ),
                             ),
                           ),
@@ -14228,7 +17085,8 @@ class AppChewieControls extends StatefulWidget {
   State<AppChewieControls> createState() => _AppChewieControlsState();
 }
 
-class _AppChewieControlsState extends State<AppChewieControls> with SingleTickerProviderStateMixin {
+class _AppChewieControlsState extends State<AppChewieControls>
+    with SingleTickerProviderStateMixin {
   bool _hideControls = false;
   Timer? _hideTimer;
   bool _isDragging = false;
@@ -14268,7 +17126,9 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
 
   void _startPositionTimer() {
     _positionUpdateTimer?.cancel();
-    _positionUpdateTimer = Timer.periodic(const Duration(milliseconds: 300), (_) {
+    _positionUpdateTimer = Timer.periodic(const Duration(milliseconds: 300), (
+      _,
+    ) {
       if (mounted && !_hideControls && !_isDragging) {
         setState(() {});
       }
@@ -14323,8 +17183,13 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
     _startHideTimer();
   }
 
-  void _safeSeekTo(VideoPlayerController controller, Duration target, Duration totalDur) {
-    if (totalDur > Duration.zero && controller.value.duration <= Duration.zero) {
+  void _safeSeekTo(
+    VideoPlayerController controller,
+    Duration target,
+    Duration totalDur,
+  ) {
+    if (totalDur > Duration.zero &&
+        controller.value.duration <= Duration.zero) {
       try {
         controller.value = controller.value.copyWith(duration: totalDur);
       } catch (_) {}
@@ -14342,13 +17207,15 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
     if (!controller.value.isInitialized) return;
 
     final livePos = AppMediaKitVideoPlayer.getLivePosition(controller);
-    final curPos = (livePos != null && livePos > Duration.zero) ? livePos : controller.value.position;
+    final curPos = (livePos != null && livePos > Duration.zero)
+        ? livePos
+        : controller.value.position;
     final liveDur = AppMediaKitVideoPlayer.getLiveDuration(controller);
     final totalDur = controller.value.duration > Duration.zero
         ? controller.value.duration
         : ((liveDur != null && liveDur > Duration.zero)
-            ? liveDur
-            : (widget.fallbackDuration ?? Duration.zero));
+              ? liveDur
+              : (widget.fallbackDuration ?? Duration.zero));
     final delta = const Duration(seconds: 10);
     final target = forward
         ? (curPos + delta > totalDur ? totalDur : curPos + delta)
@@ -14358,7 +17225,9 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
 
     setState(() {
       _isSeekingForward = forward;
-      _seekFeedbackSeconds = forward ? (_seekFeedbackSeconds + 10) : (_seekFeedbackSeconds - 10);
+      _seekFeedbackSeconds = forward
+          ? (_seekFeedbackSeconds + 10)
+          : (_seekFeedbackSeconds - 10);
     });
 
     _seekFeedbackTimer?.cancel();
@@ -14398,19 +17267,20 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
     final effectiveDuration = rawDuration > Duration.zero
         ? rawDuration
         : ((liveDuration != null && liveDuration > Duration.zero)
-            ? liveDuration
-            : (widget.fallbackDuration ?? Duration.zero));
+              ? liveDuration
+              : (widget.fallbackDuration ?? Duration.zero));
     final duration = effectiveDuration;
 
     final livePos = AppMediaKitVideoPlayer.getLivePosition(controller);
     final position = isInitialized
         ? (_isDragging
-            ? Duration(milliseconds: _dragPositionMs.toInt())
-            : ((livePos != null && livePos > Duration.zero)
-                ? livePos
-                : value.position))
+              ? Duration(milliseconds: _dragPositionMs.toInt())
+              : ((livePos != null && livePos > Duration.zero)
+                    ? livePos
+                    : value.position))
         : Duration.zero;
-    final isEnded = isInitialized && duration > Duration.zero && position >= duration;
+    final isEnded =
+        isInitialized && duration > Duration.zero && position >= duration;
 
     // ── Screen Lock View ──
     if (_isLocked) {
@@ -14444,11 +17314,17 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                       },
                       borderRadius: BorderRadius.circular(28),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 12,
+                        ),
                         decoration: BoxDecoration(
                           color: const Color(0xE61E1E2C),
                           borderRadius: BorderRadius.circular(28),
-                          border: Border.all(color: AppColors.primaryLight, width: 1.5),
+                          border: Border.all(
+                            color: AppColors.primaryLight,
+                            width: 1.5,
+                          ),
                           boxShadow: [
                             BoxShadow(
                               color: AppColors.primary.withValues(alpha: 0.35),
@@ -14460,7 +17336,11 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.lock_open_rounded, color: AppColors.primaryLight, size: 22),
+                            Icon(
+                              Icons.lock_open_rounded,
+                              color: AppColors.primaryLight,
+                              size: 22,
+                            ),
                             const SizedBox(width: 10),
                             const Text(
                               "Screen Locked • Tap to Unlock",
@@ -14509,7 +17389,9 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
         // 2. Animated Double-tap Seek Feedback Bubbles
         if (_seekFeedbackSeconds != 0)
           Align(
-            alignment: _isSeekingForward ? const Alignment(0.65, 0.0) : const Alignment(-0.65, 0.0),
+            alignment: _isSeekingForward
+                ? const Alignment(0.65, 0.0)
+                : const Alignment(-0.65, 0.0),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(
@@ -14527,7 +17409,9 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                    _isSeekingForward ? Icons.fast_forward_rounded : Icons.fast_rewind_rounded,
+                    _isSeekingForward
+                        ? Icons.fast_forward_rounded
+                        : Icons.fast_rewind_rounded,
                     color: Colors.white,
                     size: 20,
                   ),
@@ -14555,7 +17439,8 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
             ignoring: _hideControls,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: _hideControlsNow, // SINGLE CLICK ON OVERLAY HIDES IT IMMEDIATELY
+              onTap:
+                  _hideControlsNow, // SINGLE CLICK ON OVERLAY HIDES IT IMMEDIATELY
               onDoubleTapDown: (details) {
                 final width = MediaQuery.of(context).size.width;
                 if (details.localPosition.dx < width / 2) {
@@ -14584,7 +17469,10 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                     SafeArea(
                       bottom: false,
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
                         child: Align(
                           alignment: Alignment.centerRight,
                           child: SingleChildScrollView(
@@ -14592,68 +17480,69 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                             physics: const BouncingScrollPhysics(),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
-                          children: [
+                              children: [
+                                // 🟢 SERVER SELECTOR PILL (Beside Autoplay Toggle)
+                                _buildServerPill(),
 
-                            // 🟢 SERVER SELECTOR PILL (Beside Autoplay Toggle)
-                            _buildServerPill(),
+                                // DYNAMIC ISLAND AUTOPLAY PILL (See-through frosted glass)
+                                _buildAutoPlayIslandPill(),
 
-                            // DYNAMIC ISLAND AUTOPLAY PILL (See-through frosted glass)
-                            _buildAutoPlayIslandPill(),
+                                const SizedBox(width: 6),
 
-                            const SizedBox(width: 6),
+                                // SPEED PILL
+                                if (widget.onSpeedPressed != null) ...[
+                                  _buildSpeedPill(),
+                                  const SizedBox(width: 6),
+                                ],
 
-                            // SPEED PILL
-                            if (widget.onSpeedPressed != null) ...[
-                              _buildSpeedPill(),
-                              const SizedBox(width: 6),
-                            ],
+                                // QUALITY PILL
+                                if (widget.onQualityPressed != null) ...[
+                                  _buildQualityPill(),
+                                  const SizedBox(width: 6),
+                                ],
 
-                            // QUALITY PILL
-                            if (widget.onQualityPressed != null) ...[
-                              _buildQualityPill(),
-                              const SizedBox(width: 6),
-                            ],
+                                // PIP BUTTON
+                                if (widget.onPipPressed != null) ...[
+                                  _buildPipButton(),
+                                  const SizedBox(width: 6),
+                                ],
 
-                            // PIP BUTTON
-                            if (widget.onPipPressed != null) ...[
-                              _buildPipButton(),
-                              const SizedBox(width: 6),
-                            ],
-
-                            // OPTIONS / SETTINGS BUTTON (Frosted glass)
-                            if (widget.onOptionsPressed != null)
-                              Material(
-                                color: Colors.transparent,
-                                child: InkWell(
-                                  onTap: () {
-                                    _startHideTimer();
-                                    widget.onOptionsPressed?.call();
-                                  },
-                                  borderRadius: BorderRadius.circular(20),
-                                  child: Container(
-                                    width: 32,
-                                    height: 32,
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xB31E1E28),
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: Colors.white.withValues(alpha: 0.20),
-                                        width: 0.8,
+                                // OPTIONS / SETTINGS BUTTON (Frosted glass)
+                                if (widget.onOptionsPressed != null)
+                                  Material(
+                                    color: Colors.transparent,
+                                    child: InkWell(
+                                      onTap: () {
+                                        _startHideTimer();
+                                        widget.onOptionsPressed?.call();
+                                      },
+                                      borderRadius: BorderRadius.circular(20),
+                                      child: Container(
+                                        width: 32,
+                                        height: 32,
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xB31E1E28),
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: Colors.white.withValues(
+                                              alpha: 0.20,
+                                            ),
+                                            width: 0.8,
+                                          ),
+                                        ),
+                                        child: const Icon(
+                                          Icons.more_vert_rounded,
+                                          color: Colors.white,
+                                          size: 18,
+                                        ),
                                       ),
                                     ),
-                                    child: const Icon(
-                                      Icons.more_vert_rounded,
-                                      color: Colors.white,
-                                      size: 18,
-                                    ),
                                   ),
-                                ),
-                              ),
-                          ],
-                        ),
-                              ),
+                              ],
                             ),
                           ),
+                        ),
+                      ),
                     ),
 
                     // --- CENTER CONTROLS: Previous, Replay -10s, Play/Pause, Forward +10s, Next ---
@@ -14665,14 +17554,15 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                                 height: 48,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 3.2,
-                                  valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryLight),
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    AppColors.primaryLight,
+                                  ),
                                 ),
                               )
                             : Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 crossAxisAlignment: CrossAxisAlignment.center,
                                 children: [
-
                                   // REPLAY -10s BUTTON (Frosted glass circle)
                                   Material(
                                     color: Colors.transparent,
@@ -14680,24 +17570,42 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                                       onTap: () {
                                         _startHideTimer();
                                         final cur = position;
-                                        final target = cur - const Duration(seconds: 10);
-                                        _safeSeekTo(controller, target < Duration.zero ? Duration.zero : target, duration);
+                                        final target =
+                                            cur - const Duration(seconds: 10);
+                                        _safeSeekTo(
+                                          controller,
+                                          target < Duration.zero
+                                              ? Duration.zero
+                                              : target,
+                                          duration,
+                                        );
                                       },
                                       borderRadius: BorderRadius.circular(28),
                                       child: ClipRRect(
                                         borderRadius: BorderRadius.circular(28),
                                         child: BackdropFilter(
-                                          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                                          filter: ImageFilter.blur(
+                                            sigmaX: 8,
+                                            sigmaY: 8,
+                                          ),
                                           child: Container(
                                             width: 50,
                                             height: 50,
                                             decoration: BoxDecoration(
-                                              color: Colors.black.withValues(alpha: 0.45),
+                                              color: Colors.black.withValues(
+                                                alpha: 0.45,
+                                              ),
                                               shape: BoxShape.circle,
-                                              border: Border.all(color: Colors.white.withValues(alpha: 0.25), width: 1.2),
+                                              border: Border.all(
+                                                color: Colors.white.withValues(
+                                                  alpha: 0.25,
+                                                ),
+                                                width: 1.2,
+                                              ),
                                               boxShadow: [
                                                 BoxShadow(
-                                                  color: Colors.black.withValues(alpha: 0.4),
+                                                  color: Colors.black
+                                                      .withValues(alpha: 0.4),
                                                   blurRadius: 10,
                                                 ),
                                               ],
@@ -14722,7 +17630,11 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                                       onTap: () {
                                         _startHideTimer();
                                         if (isEnded) {
-                                          _safeSeekTo(controller, Duration.zero, duration);
+                                          _safeSeekTo(
+                                            controller,
+                                            Duration.zero,
+                                            duration,
+                                          );
                                           controller.play();
                                         } else if (isPlaying) {
                                           controller.pause();
@@ -14746,12 +17658,15 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                                           shape: BoxShape.circle,
                                           boxShadow: [
                                             BoxShadow(
-                                              color: AppColors.primary.withValues(alpha: 0.50),
+                                              color: AppColors.primary
+                                                  .withValues(alpha: 0.50),
                                               blurRadius: 20,
                                               spreadRadius: 2,
                                             ),
                                             BoxShadow(
-                                              color: Colors.black.withValues(alpha: 0.6),
+                                              color: Colors.black.withValues(
+                                                alpha: 0.6,
+                                              ),
                                               blurRadius: 12,
                                             ),
                                           ],
@@ -14760,8 +17675,8 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                                           isEnded
                                               ? Icons.replay_rounded
                                               : (isPlaying
-                                                  ? Icons.pause_rounded
-                                                  : Icons.play_arrow_rounded),
+                                                    ? Icons.pause_rounded
+                                                    : Icons.play_arrow_rounded),
                                           color: Colors.white,
                                           size: 38,
                                         ),
@@ -14779,24 +17694,42 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                                         _startHideTimer();
                                         final cur = position;
                                         final dur = duration;
-                                        final target = cur + const Duration(seconds: 10);
-                                        _safeSeekTo(controller, dur > Duration.zero && target > dur ? dur : target, dur);
+                                        final target =
+                                            cur + const Duration(seconds: 10);
+                                        _safeSeekTo(
+                                          controller,
+                                          dur > Duration.zero && target > dur
+                                              ? dur
+                                              : target,
+                                          dur,
+                                        );
                                       },
                                       borderRadius: BorderRadius.circular(28),
                                       child: ClipRRect(
                                         borderRadius: BorderRadius.circular(28),
                                         child: BackdropFilter(
-                                          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                                          filter: ImageFilter.blur(
+                                            sigmaX: 8,
+                                            sigmaY: 8,
+                                          ),
                                           child: Container(
                                             width: 50,
                                             height: 50,
                                             decoration: BoxDecoration(
-                                              color: Colors.black.withValues(alpha: 0.45),
+                                              color: Colors.black.withValues(
+                                                alpha: 0.45,
+                                              ),
                                               shape: BoxShape.circle,
-                                              border: Border.all(color: Colors.white.withValues(alpha: 0.25), width: 1.2),
+                                              border: Border.all(
+                                                color: Colors.white.withValues(
+                                                  alpha: 0.25,
+                                                ),
+                                                width: 1.2,
+                                              ),
                                               boxShadow: [
                                                 BoxShadow(
-                                                  color: Colors.black.withValues(alpha: 0.4),
+                                                  color: Colors.black
+                                                      .withValues(alpha: 0.4),
                                                   blurRadius: 10,
                                                 ),
                                               ],
@@ -14811,7 +17744,6 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                                       ),
                                     ),
                                   ),
-
                                 ],
                               ),
                       ),
@@ -14819,7 +17751,11 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
 
                     // --- BOTTOM BAR: Time Display, Volume, Lock, Fullscreen & Pink Scrubber Slider ---
                     Padding(
-                      padding: const EdgeInsets.only(left: 12, right: 12, bottom: 6),
+                      padding: const EdgeInsets.only(
+                        left: 12,
+                        right: 12,
+                        bottom: 6,
+                      ),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -14838,9 +17774,13 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                                   },
                                   borderRadius: BorderRadius.circular(8),
                                   child: Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                      vertical: 2,
+                                    ),
                                     child: Text(
-                                      _showRemainingTime && duration > Duration.zero
+                                      _showRemainingTime &&
+                                              duration > Duration.zero
                                           ? "${_formatTime(position)} / -${_formatTime(duration - position > Duration.zero ? duration - position : Duration.zero)}"
                                           : "${_formatTime(position)} / ${_formatTime(duration)}",
                                       style: const TextStyle(
@@ -14916,12 +17856,18 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                                     _startHideTimer();
                                     final ctrl = chewie.videoPlayerController;
                                     final val = ctrl.value;
-                                    final bool isPortrait = (val.isInitialized && val.size.width > 0 && val.size.height > 0)
+                                    final bool isPortrait =
+                                        (val.isInitialized &&
+                                            val.size.width > 0 &&
+                                            val.size.height > 0)
                                         ? (val.size.height > val.size.width)
-                                        : (val.isInitialized && val.aspectRatio > 0
-                                            ? val.aspectRatio < 0.98
-                                            : false);
-                                    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+                                        : (val.isInitialized &&
+                                                  val.aspectRatio > 0
+                                              ? val.aspectRatio < 0.98
+                                              : false);
+                                    if (!kIsWeb &&
+                                        (Platform.isAndroid ||
+                                            Platform.isIOS)) {
                                       if (isPortrait) {
                                         SystemChrome.setPreferredOrientations([
                                           DeviceOrientation.portraitUp,
@@ -14956,9 +17902,13 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                           LayoutBuilder(
                             builder: (context, constraints) {
                               double bufferedFraction = 0.0;
-                              if (duration > Duration.zero && value.buffered.isNotEmpty) {
+                              if (duration > Duration.zero &&
+                                  value.buffered.isNotEmpty) {
                                 final lastBuffered = value.buffered.last.end;
-                                bufferedFraction = (lastBuffered.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0);
+                                bufferedFraction =
+                                    (lastBuffered.inMilliseconds /
+                                            duration.inMilliseconds)
+                                        .clamp(0.0, 1.0);
                               }
 
                               return Stack(
@@ -14976,8 +17926,11 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                                           child: Container(
                                             height: 3.2,
                                             decoration: BoxDecoration(
-                                              color: Colors.white.withValues(alpha: 0.35),
-                                              borderRadius: BorderRadius.circular(2),
+                                              color: Colors.white.withValues(
+                                                alpha: 0.35,
+                                              ),
+                                              borderRadius:
+                                                  BorderRadius.circular(2),
                                             ),
                                           ),
                                         ),
@@ -14988,27 +17941,38 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                                     data: SliderTheme.of(context).copyWith(
                                       trackHeight: 3.2,
                                       activeTrackColor: AppColors.primary,
-                                      inactiveTrackColor: Colors.white.withValues(alpha: 0.20),
+                                      inactiveTrackColor: Colors.white
+                                          .withValues(alpha: 0.20),
                                       thumbColor: AppColors.primaryLight,
                                       thumbShape: const RoundSliderThumbShape(
                                         enabledThumbRadius: 6.0,
                                         pressedElevation: 4.0,
                                       ),
-                                      overlayColor: AppColors.primary.withValues(alpha: 0.25),
-                                      overlayShape: const RoundSliderOverlayShape(overlayRadius: 14.0),
+                                      overlayColor: AppColors.primary
+                                          .withValues(alpha: 0.25),
+                                      overlayShape:
+                                          const RoundSliderOverlayShape(
+                                            overlayRadius: 14.0,
+                                          ),
                                     ),
                                     child: Slider(
                                       min: 0.0,
-                                      max: duration.inMilliseconds.toDouble() > 0
+                                      max:
+                                          duration.inMilliseconds.toDouble() > 0
                                           ? duration.inMilliseconds.toDouble()
                                           : 1.0,
                                       value: isInitialized
-                                          ? position.inMilliseconds.toDouble().clamp(
-                                                0.0,
-                                                duration.inMilliseconds.toDouble() > 0
-                                                    ? duration.inMilliseconds.toDouble()
-                                                    : 1.0,
-                                              )
+                                          ? position.inMilliseconds
+                                                .toDouble()
+                                                .clamp(
+                                                  0.0,
+                                                  duration.inMilliseconds
+                                                              .toDouble() >
+                                                          0
+                                                      ? duration.inMilliseconds
+                                                            .toDouble()
+                                                      : 1.0,
+                                                )
                                           : 0.0,
                                       onChangeStart: (val) {
                                         _hideTimer?.cancel();
@@ -15026,7 +17990,11 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                                         setState(() {
                                           _isDragging = false;
                                         });
-                                        _safeSeekTo(controller, Duration(milliseconds: val.toInt()), duration);
+                                        _safeSeekTo(
+                                          controller,
+                                          Duration(milliseconds: val.toInt()),
+                                          duration,
+                                        );
                                         _startHideTimer();
                                       },
                                     ),
@@ -15131,7 +18099,11 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.high_quality_rounded, color: AppColors.primaryLight, size: 13),
+              Icon(
+                Icons.high_quality_rounded,
+                color: AppColors.primaryLight,
+                size: 13,
+              ),
               const SizedBox(width: 4),
               Text(
                 displayQ,
@@ -15232,7 +18204,11 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                     ),
                   ),
                   const SizedBox(width: 2),
-                  const Icon(Icons.arrow_drop_down_rounded, color: Colors.white70, size: 15),
+                  const Icon(
+                    Icons.arrow_drop_down_rounded,
+                    color: Colors.white70,
+                    size: 15,
+                  ),
                 ],
               ),
             ),
@@ -15246,7 +18222,8 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
         valueListenable: widget.serverNotifier!,
         builder: (context, activeName, _) {
           final effective = activeName ?? widget.serverName;
-          if (effective == null || effective.isEmpty) return const SizedBox.shrink();
+          if (effective == null || effective.isEmpty)
+            return const SizedBox.shrink();
           return buildContent(effective);
         },
       );
@@ -15323,7 +18300,9 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                     child: AnimatedAlign(
                       duration: const Duration(milliseconds: 220),
                       curve: Curves.easeOutCubic,
-                      alignment: isAutoPlay ? Alignment.centerRight : Alignment.centerLeft,
+                      alignment: isAutoPlay
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
                       child: Container(
                         width: 16,
                         height: 16,
@@ -15340,9 +18319,13 @@ class _AppChewieControlsState extends State<AppChewieControls> with SingleTicker
                         ),
                         child: Center(
                           child: Icon(
-                            isAutoPlay ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                            isAutoPlay
+                                ? Icons.play_arrow_rounded
+                                : Icons.pause_rounded,
                             size: 11.5,
-                            color: isAutoPlay ? AppColors.primary : const Color(0xFF424242),
+                            color: isAutoPlay
+                                ? AppColors.primary
+                                : const Color(0xFF424242),
                           ),
                         ),
                       ),

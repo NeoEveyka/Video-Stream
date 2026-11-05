@@ -5,6 +5,7 @@ import '../../../models/link_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../services/hotpic_service.dart';
 import '../../../utils/constants.dart';
+import '../../../utils/back_to_top_helper.dart';
 import '../../../widgets/fast_network_image.dart';
 import '../../../widgets/in_app_notification.dart';
 import '../../../widgets/skeleton_loader.dart';
@@ -233,16 +234,18 @@ class _HotPicUserVideosScreenState extends State<HotPicUserVideosScreen> {
       crossAxisCount = 3;
     }
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary, size: 22),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(
+          backgroundColor: AppColors.surface,
+          elevation: 0,
+          surfaceTintColor: Colors.transparent,
+          leading: IconButton(
+            icon: Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary, size: 22),
+            onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
+          ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -600,7 +603,8 @@ class _HotPicUserVideosScreenState extends State<HotPicUserVideosScreen> {
           ),
         ),
       ),
-    );
+    ),
+  );
   }
 
   Widget _buildVideoCard(HotPicAlbumItem video) {

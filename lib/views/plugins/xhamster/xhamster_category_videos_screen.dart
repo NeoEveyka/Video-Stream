@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../models/xhamster_model.dart';
 import '../../../services/xhamster_service.dart';
+import '../../../utils/back_to_top_helper.dart';
 import 'widgets/xhamster_video_card.dart';
 
 /// Screen displaying paginated videos for a specific xHamster category or tag
@@ -109,27 +110,60 @@ class _XHamsterCategoryVideosScreenState
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final effectiveBg = isDark ? bgDark : const Color(0xFFF6F6F6);
 
-    return Scaffold(
-      backgroundColor: effectiveBg,
-      appBar: AppBar(
-        backgroundColor: isDark ? const Color(0xFF181818) : Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(
-            Icons.arrow_back_ios_new_rounded,
-            color: isDark ? Colors.white : Colors.black87,
-            size: 20,
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: effectiveBg,
+        appBar: AppBar(
+          backgroundColor: isDark ? const Color(0xFF181818) : Colors.white,
+          elevation: 0,
+          centerTitle: false,
+          leading: IconButton(
+            icon: Icon(
+              Icons.arrow_back_ios_new_rounded,
+              color: isDark ? Colors.white : Colors.black87,
+              size: 20,
+            ),
+            onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
           ),
-          onPressed: () => Navigator.pop(context),
+          title: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: brandPrimary,
+                borderRadius: BorderRadius.circular(5),
+              ),
+              child: const Text(
+                "x",
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 17,
+                  height: 1.1,
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              widget.categoryName,
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+                color: isDark ? Colors.white : Colors.black87,
+              ),
+            ),
+          ],
         ),
-        title: Text(
-          widget.categoryName,
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.bold,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh_rounded, size: 20),
+            tooltip: "Refresh",
             color: isDark ? Colors.white : Colors.black87,
+            onPressed: () => _fetchVideos(refresh: true),
           ),
-        ),
+        ],
       ),
       body: _isLoading
           ? const Center(
@@ -200,6 +234,7 @@ class _XHamsterCategoryVideosScreenState
                       },
                     ),
             ),
+      ),
     );
   }
 }

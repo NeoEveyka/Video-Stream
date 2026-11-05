@@ -23,9 +23,14 @@ import '../albums/album_detail_screen.dart';
 import 'admin_hotpic_cdn_screen.dart';
 import 'admin_plugins_control_screen.dart';
 import 'admin_stickers_gifs_screen.dart';
+import 'admin_app_version_screen.dart';
+import '../../utils/back_to_top_helper.dart';
 
 /// Helper to pop screen safely without crashing if stack is empty
 void _safePop(BuildContext context) {
+  if (BackToTopHelper.maybeScrollToTop(context)) {
+    return;
+  }
   final navigator = Navigator.of(context);
   if (navigator.canPop()) {
     navigator.pop();
@@ -612,6 +617,37 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           MaterialPageRoute(
                             builder: (_) => const AdminStickersGifsScreen(),
                           ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  // 13. App Version & Force Update Control Card
+                  Expanded(
+                    child: FutureBuilder<Map<String, String>>(
+                      future: CloudflareDbService.instance.getAppSettings(),
+                      builder: (context, snapshot) {
+                        final minVer = (snapshot.data?['min_version_required'] ?? '1.0.0').trim();
+                        final latestVer = (snapshot.data?['latest_version'] ?? AppConstants.appVersion).trim();
+                        return _AdminBigCard(
+                          title: "App Version Control",
+                          subtitle: "Min: v$minVer • Latest: v$latestVer",
+                          icon: Icons.system_update_rounded,
+                          badgeText: "Force & Flexible",
+                          gradientColors: const [Color(0xFFF59E0B), Color(0xFFD97706)],
+                          onTap: () async {
+                            await Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const AdminAppVersionScreen(),
+                              ),
+                            );
+                            setState(() {});
+                          },
                         );
                       },
                     ),

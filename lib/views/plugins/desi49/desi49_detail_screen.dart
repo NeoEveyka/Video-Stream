@@ -7,6 +7,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../../../models/desi49_model.dart';
 import '../../../services/desi49_service.dart';
 import '../../../utils/responsive_util.dart';
+import '../../../utils/back_to_top_helper.dart';
 import 'desi49_category_videos_screen.dart';
 import 'widgets/desi49_video_card.dart';
 
@@ -28,6 +29,7 @@ class Desi49DetailScreen extends StatefulWidget {
 }
 
 class _Desi49DetailScreenState extends State<Desi49DetailScreen> {
+  final ScrollController _scrollController = ScrollController();
   Desi49VideoDetail? _detail;
   bool _isLoading = true;
   bool _isSaving = false;
@@ -41,6 +43,12 @@ class _Desi49DetailScreenState extends State<Desi49DetailScreen> {
   void initState() {
     super.initState();
     _loadDetail();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadDetail() async {
@@ -64,19 +72,21 @@ class _Desi49DetailScreenState extends State<Desi49DetailScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final effectiveBg = isDark ? bgDark : const Color(0xFFF5F5FA);
 
-    return Scaffold(
-      backgroundColor: effectiveBg,
-      appBar: AppBar(
-        backgroundColor: isDark ? const Color(0xFF141420) : Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(
-            Icons.arrow_back_ios_new_rounded,
-            color: isDark ? Colors.white : Colors.black87,
-            size: 20,
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: effectiveBg,
+        appBar: AppBar(
+          backgroundColor: isDark ? const Color(0xFF141420) : Colors.white,
+          elevation: 0,
+          leading: IconButton(
+            icon: Icon(
+              Icons.arrow_back_ios_new_rounded,
+              color: isDark ? Colors.white : Colors.black87,
+              size: 20,
+            ),
+            onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
           ),
-          onPressed: () => Navigator.pop(context),
-        ),
         title: Text(
           widget.video.title,
           maxLines: 1,
@@ -119,6 +129,7 @@ class _Desi49DetailScreenState extends State<Desi49DetailScreen> {
               child: CircularProgressIndicator(color: brandPrimary),
             )
           : SingleChildScrollView(
+              controller: _scrollController,
               padding: EdgeInsets.symmetric(
                 horizontal: ResponsiveUtil.horizontalPadding(context),
                 vertical: 16,
@@ -152,6 +163,7 @@ class _Desi49DetailScreenState extends State<Desi49DetailScreen> {
                 ],
               ),
             ),
+      ),
     );
   }
 

@@ -72,7 +72,9 @@ class PluginPlaybackHelper {
     if (cleanId.startsWith('xhamster_') || cleanId.contains('xhamster')) {
       return PluginService.xhamsterOfficialPlugin;
     }
-    if (cleanId.startsWith('livetv_') || cleanId.startsWith('channel_') || cleanId.contains('iptv')) {
+    if (cleanId.startsWith('livetv_') ||
+        cleanId.startsWith('channel_') ||
+        cleanId.contains('iptv')) {
       return PluginService.livetvOfficialPlugin;
     }
 
@@ -216,7 +218,9 @@ class PluginPlaybackHelper {
                             borderRadius: BorderRadius.circular(14),
                             boxShadow: [
                               BoxShadow(
-                                color: const Color(0xFFE50914).withValues(alpha: 0.35),
+                                color: const Color(
+                                  0xFFE50914,
+                                ).withValues(alpha: 0.35),
                                 blurRadius: 12,
                                 offset: const Offset(0, 4),
                               ),
@@ -281,7 +285,9 @@ class PluginPlaybackHelper {
                       children: [
                         Expanded(
                           child: OutlinedButton(
-                            onPressed: isInstalling ? null : () => Navigator.pop(sheetCtx, false),
+                            onPressed: isInstalling
+                                ? null
+                                : () => Navigator.pop(sheetCtx, false),
                             style: OutlinedButton.styleFrom(
                               foregroundColor: Colors.white70,
                               side: const BorderSide(color: Colors.white24),
@@ -303,7 +309,8 @@ class PluginPlaybackHelper {
                                     setModalState(() => isInstalling = true);
                                     HapticFeedback.mediumImpact();
                                     try {
-                                      final pluginProv = sheetCtx.read<PluginProvider>();
+                                      final pluginProv = sheetCtx
+                                          .read<PluginProvider>();
                                       await pluginProv.installPlugin(plugin);
                                       if (sheetCtx.mounted) {
                                         Navigator.pop(sheetCtx, true);
@@ -337,7 +344,9 @@ class PluginPlaybackHelper {
                                       SizedBox(width: 6),
                                       Text(
                                         "Install & Play Now",
-                                        style: TextStyle(fontWeight: FontWeight.bold),
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -381,11 +390,13 @@ class PluginPlaybackHelper {
     }
 
     // 3. Play EXACTLY as inside the plugin!
-    final cleanOriginalUrl = (extra?['originalUrl']?.toString() ?? link.originalUrl).trim();
+    final cleanOriginalUrl =
+        (extra?['originalUrl']?.toString() ?? link.originalUrl).trim();
     final effectiveLinkId = (extra?['linkId']?.toString() ?? link.id).trim();
 
     // ─── Playback Path A: HDHub4u ──────────────────────────────────────────
-    final isHd = (plugin?.isHdhub ?? false) ||
+    final isHd =
+        (plugin?.isHdhub ?? false) ||
         effectiveLinkId.startsWith('hd_') ||
         cleanOriginalUrl.contains('hubdrive') ||
         cleanOriginalUrl.contains('hubcloud') ||
@@ -404,24 +415,33 @@ class PluginPlaybackHelper {
       HdMediaItem? matchedItem;
       if (extra?['hdMediaItem'] != null && extra!['hdMediaItem'] is Map) {
         try {
-          matchedItem = HdMediaItem.fromJson(Map<String, dynamic>.from(extra['hdMediaItem']));
+          matchedItem = HdMediaItem.fromJson(
+            Map<String, dynamic>.from(extra['hdMediaItem']),
+          );
         } catch (_) {}
       }
 
-      matchedItem ??= hdProvider.catalog.where((m) =>
-          effectiveLinkId.contains(m.id) ||
-          m.title.toLowerCase().contains(link.title.toLowerCase()) ||
-          link.title.toLowerCase().contains(m.title.toLowerCase())
-      ).firstOrNull;
+      matchedItem ??= hdProvider.catalog
+          .where(
+            (m) =>
+                effectiveLinkId.contains(m.id) ||
+                m.title.toLowerCase().contains(link.title.toLowerCase()) ||
+                link.title.toLowerCase().contains(m.title.toLowerCase()),
+          )
+          .firstOrNull;
 
       // If still not matched, synthesize clean item so full player features work
       matchedItem ??= HdMediaItem(
-        id: effectiveLinkId.replaceFirst(RegExp(r'^hd_'), '').replaceFirst(RegExp(r'_\d+$'), ''),
+        id: effectiveLinkId
+            .replaceFirst(RegExp(r'^hd_'), '')
+            .replaceFirst(RegExp(r'_\d+$'), ''),
         title: link.title,
         category: link.category.isNotEmpty ? link.category : 'Bollywood',
         posterUrl: link.thumbnailUrl,
         postUrl: cleanOriginalUrl,
-        qualities: (cleanOriginalUrl.contains('hubdrive') || cleanOriginalUrl.contains('hubcloud'))
+        qualities:
+            (cleanOriginalUrl.contains('hubdrive') ||
+                cleanOriginalUrl.contains('hubcloud'))
             ? [
                 HdQualityOption(
                   quality: 'HD Stream',
@@ -444,12 +464,17 @@ class PluginPlaybackHelper {
       }
 
       final finalItem = matchedItem!;
-      final primaryStream = (finalItem.qualities.isNotEmpty && !cleanOriginalUrl.contains('hubdrive') && !cleanOriginalUrl.contains('hubcloud'))
+      final primaryStream =
+          (finalItem.qualities.isNotEmpty &&
+              !cleanOriginalUrl.contains('hubdrive') &&
+              !cleanOriginalUrl.contains('hubcloud'))
           ? finalItem.qualities.first.url
           : cleanOriginalUrl;
 
       final cleanLink = link.copyWith(
-        id: effectiveLinkId.startsWith('hd_') ? effectiveLinkId : 'hd_${finalItem.id}',
+        id: effectiveLinkId.startsWith('hd_')
+            ? effectiveLinkId
+            : 'hd_${finalItem.id}',
         userId: 'system_hd_movies',
         userName: 'HD Hub Movies',
         originalUrl: primaryStream,
@@ -468,19 +493,28 @@ class PluginPlaybackHelper {
     }
 
     // ─── Playback Path B: FrameXTV ─────────────────────────────────────────
-    final isFrameX = (plugin?.isFrameXTV ?? false) ||
+    final isFrameX =
+        (plugin?.isFrameXTV ?? false) ||
         effectiveLinkId.startsWith('framextv_') ||
         cleanOriginalUrl.contains('framextv');
 
     if (isFrameX) {
-      final tmdbMatch = RegExp(r'(?:framextv_|/(?:movie|tv)/|[?&]id=)(\d+)').firstMatch('$effectiveLinkId $cleanOriginalUrl');
-      final tmdbId = tmdbMatch != null ? int.tryParse(tmdbMatch.group(1)!) : null;
-      final isTv = cleanOriginalUrl.contains('/tv/') || link.category.toLowerCase().contains('series');
+      final tmdbMatch = RegExp(
+        r'(?:framextv_|/(?:movie|tv)/|[?&]id=)(\d+)',
+      ).firstMatch('$effectiveLinkId $cleanOriginalUrl');
+      final tmdbId = tmdbMatch != null
+          ? int.tryParse(tmdbMatch.group(1)!)
+          : null;
+      final isTv =
+          cleanOriginalUrl.contains('/tv/') ||
+          link.category.toLowerCase().contains('series');
 
       FrameXTVItem? fxItem;
       if (extra?['frameXTVItem'] != null && extra!['frameXTVItem'] is Map) {
         try {
-          fxItem = FrameXTVItem.fromJson(Map<String, dynamic>.from(extra['frameXTVItem']));
+          fxItem = FrameXTVItem.fromJson(
+            Map<String, dynamic>.from(extra['frameXTVItem']),
+          );
         } catch (_) {}
       }
 
@@ -494,7 +528,9 @@ class PluginPlaybackHelper {
       }
 
       final cleanLink = link.copyWith(
-        id: effectiveLinkId.startsWith('framextv_') ? effectiveLinkId : 'framextv_${tmdbId ?? 0}',
+        id: effectiveLinkId.startsWith('framextv_')
+            ? effectiveLinkId
+            : 'framextv_${tmdbId ?? 0}',
         originalUrl: cleanOriginalUrl,
       );
 
@@ -511,7 +547,8 @@ class PluginPlaybackHelper {
     }
 
     // ─── Playback Path C: WowMovie ─────────────────────────────────────────
-    final isWow = (plugin?.isWowMovie ?? false) ||
+    final isWow =
+        (plugin?.isWowMovie ?? false) ||
         effectiveLinkId.startsWith('wowmovie_') ||
         cleanOriginalUrl.contains('wowmovie') ||
         cleanOriginalUrl.contains('ultrashow.club') ||
@@ -523,67 +560,75 @@ class PluginPlaybackHelper {
 
     if (isWow) {
       final cleanLink = link.copyWith(
-        id: effectiveLinkId.startsWith('wowmovie_') ? effectiveLinkId : 'wowmovie_${DateTime.now().millisecondsSinceEpoch}',
+        id: effectiveLinkId.startsWith('wowmovie_')
+            ? effectiveLinkId
+            : 'wowmovie_${DateTime.now().millisecondsSinceEpoch}',
         originalUrl: cleanOriginalUrl,
       );
 
       Navigator.push(
         context,
-        VideoPlayerScreen.route(
-          link: cleanLink,
-          isTempPlayback: true,
-        ),
+        VideoPlayerScreen.route(link: cleanLink, isTempPlayback: true),
       );
       return;
     }
 
     // ─── Playback Path D: VegaMovies ───────────────────────────────────────
-    final isVega = (plugin?.isVegaMovies ?? false) ||
+    final isVega =
+        (plugin?.isVegaMovies ?? false) ||
         effectiveLinkId.startsWith('vm_') ||
         cleanOriginalUrl.contains('vegamovies') ||
         cleanOriginalUrl.contains('nexdrive');
 
     if (isVega) {
       final cleanLink = link.copyWith(
-        id: effectiveLinkId.startsWith('vm_') ? effectiveLinkId : 'vm_${DateTime.now().millisecondsSinceEpoch}',
+        id: effectiveLinkId.startsWith('vm_')
+            ? effectiveLinkId
+            : 'vm_${DateTime.now().millisecondsSinceEpoch}',
         originalUrl: cleanOriginalUrl,
       );
 
       Navigator.push(
         context,
-        VideoPlayerScreen.route(
-          link: cleanLink,
-          isTempPlayback: true,
-        ),
+        VideoPlayerScreen.route(link: cleanLink, isTempPlayback: true),
       );
       return;
     }
 
     // ─── Playback Path E: Dedicated Plugin Handlers (PimpBunny, Desi49, KamaBaba, etc.) ───
     String finalId = effectiveLinkId;
-    final det = plugin ?? detectPlugin(url: cleanOriginalUrl, linkId: effectiveLinkId, category: link.category, title: link.title);
+    final det =
+        plugin ??
+        detectPlugin(
+          url: cleanOriginalUrl,
+          linkId: effectiveLinkId,
+          category: link.category,
+          title: link.title,
+        );
     if (det != null) {
-      if (det.isDesi49 && !finalId.startsWith('desi49_')) finalId = 'desi49_$finalId';
-      else if (det.isKamaBaba && !finalId.startsWith('kb_')) finalId = 'kb_$finalId';
-      else if (det.isPimpbunny && !finalId.startsWith('pimpbunny_')) finalId = 'pimpbunny_$finalId';
-      else if (det.isPornhub && !finalId.startsWith('pornhub_')) finalId = 'pornhub_$finalId';
-      else if (det.isXHamster && !finalId.startsWith('xhamster_')) finalId = 'xhamster_$finalId';
-      else if (det.isGaiaFlix && !finalId.startsWith('gaia_')) finalId = 'gaia_$finalId';
-      else if (det.isVegaMovies && !finalId.startsWith('vm_')) finalId = 'vm_$finalId';
+      if (det.isDesi49 && !finalId.startsWith('desi49_')) {
+        finalId = 'desi49_$finalId';
+      } else if (det.isKamaBaba && !finalId.startsWith('kb_')) {
+        finalId = 'kb_$finalId';
+      } else if (det.isPimpbunny && !finalId.startsWith('pimpbunny_')) {
+        finalId = 'pimpbunny_$finalId';
+      } else if (det.isPornhub && !finalId.startsWith('pornhub_')) {
+        finalId = 'pornhub_$finalId';
+      } else if (det.isXHamster && !finalId.startsWith('xhamster_')) {
+        finalId = 'xhamster_$finalId';
+      } else if (det.isGaiaFlix && !finalId.startsWith('gaia_')) {
+        finalId = 'gaia_$finalId';
+      } else if (det.isVegaMovies && !finalId.startsWith('vm_')) {
+        finalId = 'vm_$finalId';
+      }
     }
 
-    final cleanLink = link.copyWith(
-      id: finalId,
-      originalUrl: cleanOriginalUrl,
-    );
+    final cleanLink = link.copyWith(id: finalId, originalUrl: cleanOriginalUrl);
 
     if (!context.mounted) return;
     Navigator.push(
       context,
-      VideoPlayerScreen.route(
-        link: cleanLink,
-        isTempPlayback: true,
-      ),
+      VideoPlayerScreen.route(link: cleanLink, isTempPlayback: true),
     );
   }
 }

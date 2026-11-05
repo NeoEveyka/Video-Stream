@@ -29,6 +29,18 @@ class DirectCallProvider extends ChangeNotifier {
       _currentCall?.status == DirectCallStatus.ringing ||
       callService.activeCall?.status == DirectCallStatus.ringing;
 
+  bool get isCalling =>
+      !isConnected &&
+      !isRinging &&
+      (_currentCall?.status == DirectCallStatus.calling ||
+          callService.activeCall?.status == DirectCallStatus.calling);
+
+  String get callStatusText {
+    if (isConnected) return formatDuration();
+    if (isRinging) return "Ringing...";
+    return "Calling...";
+  }
+
   bool _isPipActive = false;
   bool get isPipActive => _isPipActive;
   void setPipActive(bool active) {

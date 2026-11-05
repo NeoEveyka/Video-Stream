@@ -10,6 +10,7 @@ import '../../../providers/watch_party_provider.dart';
 import '../../../services/vegamovies_service.dart';
 import '../../../services/watch_history_service.dart';
 import '../../../utils/constants.dart';
+import '../../../utils/back_to_top_helper.dart';
 import '../../player/video_player_screen.dart';
 import '../../watch_party/watch_party_room_screen.dart';
 
@@ -23,6 +24,7 @@ class VegaMovieDetailScreen extends StatefulWidget {
 }
 
 class _VegaMovieDetailScreenState extends State<VegaMovieDetailScreen> {
+  final ScrollController _scrollController = ScrollController();
   VegaMovieDetail? _detail;
   bool _isLoading = true;
   bool _isSaving = false;
@@ -31,6 +33,12 @@ class _VegaMovieDetailScreenState extends State<VegaMovieDetailScreen> {
   void initState() {
     super.initState();
     _loadDetail();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadDetail() async {
@@ -247,27 +255,30 @@ class _VegaMovieDetailScreenState extends State<VegaMovieDetailScreen> {
     final movie = widget.movie;
     final detail = _detail;
 
-    return Scaffold(
-      backgroundColor: theme.backgroundColor,
-      body: CustomScrollView(
-        slivers: [
-          // ── Sliver App Bar with Backdrop Poster ───────────────────────────
-          SliverAppBar(
-            expandedHeight: 340,
-            pinned: true,
-            backgroundColor: theme.cardBgColor,
-            elevation: 0,
-            leading: IconButton(
-              icon: Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.5),
-                  shape: BoxShape.circle,
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: theme.backgroundColor,
+        body: CustomScrollView(
+          controller: _scrollController,
+          slivers: [
+            // ── Sliver App Bar with Backdrop Poster ───────────────────────────
+            SliverAppBar(
+              expandedHeight: 340,
+              pinned: true,
+              backgroundColor: theme.cardBgColor,
+              elevation: 0,
+              leading: IconButton(
+                icon: Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.5),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 20),
                 ),
-                child: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 20),
+                onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
               ),
-              onPressed: () => Navigator.pop(context),
-            ),
             actions: [
               IconButton(
                 icon: Container(
@@ -832,7 +843,8 @@ class _VegaMovieDetailScreenState extends State<VegaMovieDetailScreen> {
           ),
         ],
       ),
-    );
+    ),
+  );
   }
 
   Widget _buildQualityCard(VegaMovieQualityLink q, ThemeProvider theme) {

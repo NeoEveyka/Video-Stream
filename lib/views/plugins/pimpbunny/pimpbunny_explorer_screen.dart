@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../../widgets/fast_network_image.dart';
 import '../../../models/pimpbunny_model.dart';
 import '../../../services/pimpbunny_service.dart';
+import '../../../utils/back_to_top_helper.dart';
 import 'pimpbunny_creators_screen.dart';
 import 'widgets/pimpbunny_video_card.dart';
 
@@ -175,29 +176,26 @@ class _PimpbunnyExplorerScreenState extends State<PimpbunnyExplorerScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final effectiveBg = isDark ? bgDark : const Color(0xFFF7F8FA);
+    final canPop = Navigator.canPop(context);
 
-    return Scaffold(
-      backgroundColor: effectiveBg,
-      appBar: AppBar(
-        backgroundColor: isDark ? const Color(0xFF141620) : Colors.white,
-        elevation: 0,
-        // BACK BUTTON:
-        // Removed from the main explorer screen as requested!
-        // Only shown when opened from a nested filter/creator view and Navigator can pop.
-        leading: ((widget.titleOverride != null ||
-                    widget.initialCategorySlug != null ||
-                    widget.initialSearchQuery != null) &&
-                Navigator.canPop(context))
-            ? IconButton(
-                icon: Icon(
-                  Icons.arrow_back_ios_new_rounded,
-                  color: isDark ? Colors.white : Colors.black87,
-                  size: 19,
-                ),
-                onPressed: () => Navigator.pop(context),
-              )
-            : null,
-        automaticallyImplyLeading: false,
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: effectiveBg,
+        appBar: AppBar(
+          backgroundColor: isDark ? const Color(0xFF141620) : Colors.white,
+          elevation: 0,
+          leading: canPop
+              ? IconButton(
+                  icon: Icon(
+                    Icons.arrow_back_ios_new_rounded,
+                    color: isDark ? Colors.white : Colors.black87,
+                    size: 19,
+                  ),
+                  onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
+                )
+              : null,
+          automaticallyImplyLeading: false,
         title: _isSearchOpen
             ? Container(
                 height: 40,
@@ -309,6 +307,7 @@ class _PimpbunnyExplorerScreenState extends State<PimpbunnyExplorerScreen> {
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -812,7 +811,7 @@ class _PimpbunnyExplorerScreenState extends State<PimpbunnyExplorerScreen> {
           controller: _scrollController,
           physics: const BouncingScrollPhysics(),
           // ignore: deprecated_member_use
-          cacheExtent: 1000.0,
+          cacheExtent: 350.0,
           slivers: [
             // OnlyFans Creators Row (Now scrolls naturally with the video feed)
             if (showCreators)
@@ -841,7 +840,7 @@ class _PimpbunnyExplorerScreenState extends State<PimpbunnyExplorerScreen> {
                       );
                     },
                     childCount: _videos.length,
-                    addAutomaticKeepAlives: true,
+                    addAutomaticKeepAlives: false,
                     addRepaintBoundaries: true,
                   ),
                 ),
@@ -862,7 +861,7 @@ class _PimpbunnyExplorerScreenState extends State<PimpbunnyExplorerScreen> {
                       );
                     },
                     childCount: _videos.length,
-                    addAutomaticKeepAlives: true,
+                    addAutomaticKeepAlives: false,
                     addRepaintBoundaries: true,
                   ),
                   ),

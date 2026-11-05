@@ -168,6 +168,10 @@ class DomainResolverService {
     if (idx != -1) {
       return urlOrPath.substring(idx);
     }
+    final int vidIdx = urlOrPath.indexOf('/videos/');
+    if (vidIdx != -1) {
+      return urlOrPath.substring(vidIdx);
+    }
     if (urlOrPath.startsWith('/')) {
       return urlOrPath;
     }
@@ -178,10 +182,18 @@ class DomainResolverService {
   static String buildHotPicFullUrl(String urlOrPath, {String? overrideDomain}) {
     if (urlOrPath.isEmpty) return '';
 
-    // If an explicit override domain was requested, apply it
-    if (overrideDomain != null && overrideDomain.isNotEmpty) {
-      final baseDomain = _normalizeDomain(overrideDomain);
-      final rel = extractHotPicRelativePath(urlOrPath);
+    final rel = extractHotPicRelativePath(urlOrPath);
+
+    // Creator video feeds (/videos/...) are always hosted directly on videos.kiwi99.space
+    if (rel.startsWith('/videos/')) {
+      return 'https://videos.kiwi99.space$rel';
+    }
+
+    // Album uploads (/uploads/...) are hosted on activeCdnDomain (e.g. cdn3.kiwi99.space)
+    if (rel.startsWith('/uploads/')) {
+      final baseDomain = (overrideDomain != null && overrideDomain.isNotEmpty)
+          ? _normalizeDomain(overrideDomain)
+          : _normalizeDomain(activeCdnDomain);
       final cleanRel = rel.startsWith('/') ? rel : '/$rel';
       return '$baseDomain$cleanRel';
     }
@@ -189,32 +201,59 @@ class DomainResolverService {
     // If already a full HTTP(S) URL
     if (urlOrPath.startsWith('http://') || urlOrPath.startsWith('https://')) {
       final lower = urlOrPath.toLowerCase();
+
+      // If hotpic web domain is incorrectly attached to /videos/ or /uploads/, heal to proper CDN
+      if (lower.contains('hotpic') && (lower.contains('/videos/') || lower.contains('/uploads/'))) {
+        if (lower.contains('/videos/')) {
+          final int vIdx = urlOrPath.indexOf('/videos/');
+          if (vIdx != -1) return 'https://videos.kiwi99.space${urlOrPath.substring(vIdx)}';
+        } else if (lower.contains('/uploads/')) {
+          final int uIdx = urlOrPath.indexOf('/uploads/');
+          if (uIdx != -1) return '${_normalizeDomain(activeCdnDomain)}${urlOrPath.substring(uIdx)}';
+        }
+      }
+
       // If it contains known dead/unresolvable hosts, heal to active CDN domain
       if (lower.contains('kiwi100.') ||
           lower.contains('kiwi101.') ||
           lower.contains('kiwi102.') ||
           lower.contains('cdn1.kiwi99.') ||
           lower.contains('cdn2.kiwi99.')) {
-        final rel = extractHotPicRelativePath(urlOrPath);
         if (rel.isNotEmpty) {
           final baseDomain = _normalizeDomain(activeCdnDomain);
           final cleanRel = rel.startsWith('/') ? rel : '/$rel';
           return '$baseDomain$cleanRel';
         }
       }
-      // Otherwise keep working live URL intact (e.g. cdn3.kiwi99.space, videos.kiwi99.space, hotpic2.cc)
       return urlOrPath;
     }
 
-    // Relative path (e.g. /uploads/... or uploads/...)
+    // Fallback relative path
     final baseDomain = _normalizeDomain(activeCdnDomain);
-    final relativePath = extractHotPicRelativePath(urlOrPath);
-    if (relativePath.isNotEmpty) {
-      final cleanRel = relativePath.startsWith('/') ? relativePath : '/$relativePath';
-      return '$baseDomain$cleanRel';
-    }
+    final cleanRel = rel.startsWith('/') ? rel : '/$rel';
+    return '$baseDomain$cleanRel';
+  }
 
-    return '$baseDomain/$urlOrPath';
+  /// Builds a CDN-direct thumbnail URL from any HotPic / Kiwi media URL
+  static String buildHotPicThumbnailUrl(String mediaUrl) {
+    if (mediaUrl.isEmpty) return '';
+    final fullUrl = buildHotPicFullUrl(mediaUrl);
+    if (fullUrl.contains('/thumb/')) return fullUrl;
+
+    if (fullUrl.contains('/videos/')) {
+      final m = RegExp(r'/videos/([^/]+)/([^/]+)\.[a-zA-Z0-9]+', caseSensitive: false).firstMatch(fullUrl);
+      if (m != null) {
+        return 'https://videos.kiwi99.space/videos/${m.group(1)}/thumb/${m.group(2)}.webp';
+      }
+    } else if (fullUrl.contains('/uploads/')) {
+      final lastSlash = fullUrl.lastIndexOf('/');
+      if (lastSlash != -1) {
+        final dir = fullUrl.substring(0, lastSlash);
+        final file = fullUrl.substring(lastSlash + 1).replaceAll(RegExp(r'\.[a-zA-Z0-9]+$'), '.webp');
+        return '$dir/thumb/$file';
+      }
+    }
+    return fullUrl.replaceAll('.mp4', '.webp');
   }
 
   /// Checks if any URL has domain fallback capability

@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../../../utils/constants.dart';
 import '../../plugins/plugins_screen.dart';
 import '../../profile/sub_screens/extracted_links_screen.dart';
 import '../../watch_party/watch_party_lobby_screen.dart';
+import '../../watch_party/watch_party_room_screen.dart';
+import '../liked_videos_screen.dart';
 
-/// Reusable individual metric tile with icon, title, subtitle, count, and status badge
+/// Systematic, ultra-compact metric card for the Library dashboard
 class LibraryMetricCard extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -43,21 +44,21 @@ class LibraryMetricCard extends StatelessWidget {
           HapticFeedback.selectionClick();
           onTap();
         },
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(
             color: AppColors.cardBg,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: AppColors.glassBorder,
-              width: 1.2,
+              width: 1.0,
             ),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.04),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
+                color: Colors.black.withValues(alpha: 0.03),
+                blurRadius: 5,
+                offset: const Offset(0, 1),
               ),
             ],
           ),
@@ -65,115 +66,85 @@ class LibraryMetricCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Icon & Badge Header Row
+              // Top Row: Icon + Value/Badge
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Container(
-                    width: 36,
-                    height: 36,
+                    width: 28,
+                    height: 28,
                     decoration: BoxDecoration(
                       color: accentColor.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(8),
                       border: Border.all(
-                        color: accentColor.withValues(alpha: 0.25),
+                        color: accentColor.withValues(alpha: 0.22),
                         width: 1,
                       ),
                     ),
                     child: Center(
-                      child: Icon(icon, color: accentColor, size: 19),
+                      child: Icon(icon, color: accentColor, size: 15),
                     ),
                   ),
-                  if (badgeText != null)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2.5,
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: (badgeColor ?? accentColor).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: (badgeColor ?? accentColor).withValues(alpha: 0.22),
+                        width: 1,
                       ),
-                      decoration: BoxDecoration(
-                        color: (badgeColor ?? accentColor).withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: (badgeColor ?? accentColor).withValues(alpha: 0.25),
-                          width: 1,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (isLive) ...[
-                            Container(
-                              width: 6,
-                              height: 6,
-                              margin: const EdgeInsets.only(right: 4),
-                              decoration: const BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: AppColors.onlineGreen,
-                              ),
-                            ),
-                          ],
-                          Text(
-                            badgeText!,
-                            style: TextStyle(
-                              color: badgeColor ?? accentColor,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.3,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (isLive) ...[
+                          Container(
+                            width: 5,
+                            height: 5,
+                            margin: const EdgeInsets.only(right: 3),
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: AppColors.onlineGreen,
                             ),
                           ),
                         ],
-                      ),
+                        Text(
+                          badgeText ?? value,
+                          style: TextStyle(
+                            color: badgeColor ?? accentColor,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
                     ),
-                ],
-              ),
-              const SizedBox(height: 10),
-
-              // Value & Forward Arrow
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Text(
-                    value,
-                    style: GoogleFonts.outfit(
-                      color: isStatus && isLive
-                          ? AppColors.onlineGreen
-                          : AppColors.textPrimary,
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: -0.2,
-                    ),
-                  ),
-                  const Spacer(),
-                  Icon(
-                    Icons.arrow_forward_ios_rounded,
-                    size: 11,
-                    color: AppColors.textMuted.withValues(alpha: 0.6),
                   ),
                 ],
               ),
-              const SizedBox(height: 2),
-
-              // Main Label
+              const SizedBox(height: 6),
+              // Label
               Text(
                 label,
                 style: TextStyle(
                   color: AppColors.textPrimary,
-                  fontSize: 13,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w700,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
               const SizedBox(height: 1),
-
               // Subtitle
               Text(
                 subtitle,
                 style: TextStyle(
                   color: AppColors.textSecondary,
-                  fontSize: 10.5,
+                  fontSize: 10,
                   fontWeight: FontWeight.w400,
                 ),
                 maxLines: 1,
@@ -187,10 +158,160 @@ class LibraryMetricCard extends StatelessWidget {
   }
 }
 
-/// Systematic 2:2 Grid of metrics for Library Dashboard
+/// Compact horizontal banner strip for Watch Party
+class LibraryWatchPartyStrip extends StatelessWidget {
+  final bool hasPartyRoom;
+  final VoidCallback onTap;
+
+  const LibraryWatchPartyStrip({
+    super.key,
+    required this.hasPartyRoom,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final accentColor =
+        hasPartyRoom ? AppColors.onlineGreen : const Color(0xFFF59E0B);
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            color: AppColors.cardBg,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: hasPartyRoom
+                  ? accentColor.withValues(alpha: 0.35)
+                  : AppColors.glassBorder,
+              width: 1.0,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.03),
+                blurRadius: 5,
+                offset: const Offset(0, 1),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: accentColor.withValues(alpha: 0.22),
+                    width: 1,
+                  ),
+                ),
+                child: Center(
+                  child: Icon(
+                    Icons.group_work_rounded,
+                    color: accentColor,
+                    size: 15,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          "Watch Party",
+                          style: TextStyle(
+                            color: AppColors.textPrimary,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        if (hasPartyRoom) ...[
+                          const SizedBox(width: 5),
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: AppColors.onlineGreen,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      hasPartyRoom
+                          ? "Active room in progress • Tap to join"
+                          : "Synchronized playback & voice lobby",
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w400,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: accentColor.withValues(alpha: 0.22),
+                    width: 1,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      hasPartyRoom ? "LIVE" : "LOBBY",
+                      style: TextStyle(
+                        color: accentColor,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 13,
+                      color: accentColor,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Systematic Metric Grid for Library Dashboard
 class LibraryMetricsGrid extends StatelessWidget {
   final int savedCount;
   final int recentCount;
+  final int likedCount;
   final int pluginsCount;
   final bool hasPartyRoom;
 
@@ -198,6 +319,7 @@ class LibraryMetricsGrid extends StatelessWidget {
     super.key,
     required this.savedCount,
     required this.recentCount,
+    this.likedCount = 0,
     required this.pluginsCount,
     required this.hasPartyRoom,
   });
@@ -205,47 +327,48 @@ class LibraryMetricsGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
       child: Column(
         children: [
+          // Row 1: Saved & Liked Videos
           Row(
             children: [
               Expanded(
                 child: LibraryMetricCard(
                   icon: Icons.bookmark_rounded,
                   label: "Saved Videos",
-                  subtitle: "Pinned & bookmarked",
+                  subtitle: "Pinned bookmarks",
                   value: "$savedCount",
-                  badgeText: savedCount > 0 ? "Saved" : null,
-                  badgeColor: AppColors.primary,
+                  badgeText: "$savedCount",
                   accentColor: AppColors.primary,
                   onTap: () {
                     HapticFeedback.lightImpact();
                     Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => const ExtractedLinksScreen(mode: 'Saved'),
+                        builder: (_) =>
+                            const ExtractedLinksScreen(mode: 'Saved'),
                       ),
                     );
                   },
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Expanded(
                 child: LibraryMetricCard(
-                  icon: Icons.video_collection_rounded,
-                  label: "Recent Videos",
-                  subtitle: "Extracted collection",
-                  value: "$recentCount",
-                  badgeText: recentCount > 0 ? "Videos" : null,
-                  badgeColor: const Color(0xFF2AABEE),
-                  accentColor: const Color(0xFF2AABEE),
+                  icon: Icons.thumb_up_alt_rounded,
+                  label: "Liked Videos",
+                  subtitle: "Your favorites",
+                  value: "$likedCount",
+                  badgeText: "$likedCount",
+                  badgeColor: const Color(0xFFEF4444),
+                  accentColor: const Color(0xFFEF4444),
                   onTap: () {
                     HapticFeedback.lightImpact();
                     Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => const ExtractedLinksScreen(mode: 'All'),
+                        builder: (_) => const LikedVideosScreen(),
                       ),
                     );
                   },
@@ -253,9 +376,33 @@ class LibraryMetricsGrid extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
+
+          // Row 2: Recent Videos & Plugins
           Row(
             children: [
+              Expanded(
+                child: LibraryMetricCard(
+                  icon: Icons.video_collection_rounded,
+                  label: "Recent Videos",
+                  subtitle: "History collection",
+                  value: "$recentCount",
+                  badgeText: "$recentCount",
+                  badgeColor: const Color(0xFF2AABEE),
+                  accentColor: const Color(0xFF2AABEE),
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            const ExtractedLinksScreen(mode: 'All'),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: LibraryMetricCard(
                   icon: Icons.extension_rounded,
@@ -276,30 +423,24 @@ class LibraryMetricsGrid extends StatelessWidget {
                   },
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: LibraryMetricCard(
-                  icon: Icons.group_work_rounded,
-                  label: "Watch Party",
-                  subtitle: hasPartyRoom ? "Room in progress" : "Sync play lobby",
-                  value: hasPartyRoom ? "Live" : "Ready",
-                  isStatus: true,
-                  isLive: hasPartyRoom,
-                  badgeText: hasPartyRoom ? "LIVE" : "LOBBY",
-                  badgeColor: hasPartyRoom ? AppColors.onlineGreen : const Color(0xFFF59E0B),
-                  accentColor: hasPartyRoom ? AppColors.onlineGreen : const Color(0xFFF59E0B),
-                  onTap: () {
-                    HapticFeedback.lightImpact();
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const WatchPartyLobbyScreen(),
-                      ),
-                    );
-                  },
-                ),
-              ),
             ],
+          ),
+          const SizedBox(height: 8),
+
+          // Watch Party Compact Bar
+          LibraryWatchPartyStrip(
+            hasPartyRoom: hasPartyRoom,
+            onTap: () {
+              HapticFeedback.lightImpact();
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => hasPartyRoom
+                      ? const WatchPartyRoomScreen()
+                      : const WatchPartyLobbyScreen(),
+                ),
+              );
+            },
           ),
         ],
       ),

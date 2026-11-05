@@ -97,7 +97,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
         elevation: 0,
         leading: IconButton(
           icon: Icon(Icons.arrow_back_ios_new_rounded, color: AppColors.textPrimary),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Navigator.maybePop(context),
         ),
         title: Text(
           widget.userName.isNotEmpty ? "${widget.userName}'s Profile" : "Creator Profile",

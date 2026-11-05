@@ -378,32 +378,72 @@ class LinkProvider extends ChangeNotifier {
     }
   }
 
+  // Check if a link is saved by the user (checks both model list and _savedLinks cache)
+  bool isLinkSaved(String userId, LinkModel? link) {
+    if (link == null) return false;
+    if (userId.isNotEmpty && link.isSavedBy(userId)) return true;
+    final normOrig = _normalizeUrlForComparison(link.originalUrl);
+    final normExt = (link.extractedMp4Url != null && link.extractedMp4Url!.isNotEmpty)
+        ? _normalizeUrlForComparison(link.extractedMp4Url!)
+        : '';
+    return _savedLinks.any((item) {
+      if (item.id.isNotEmpty && item.id == link.id) return true;
+      if (normOrig.isNotEmpty) {
+        if (_normalizeUrlForComparison(item.originalUrl) == normOrig) return true;
+        if (item.extractedMp4Url != null && _normalizeUrlForComparison(item.extractedMp4Url!) == normOrig) return true;
+      }
+      if (normExt.isNotEmpty) {
+        if (item.extractedMp4Url != null && _normalizeUrlForComparison(item.extractedMp4Url!) == normExt) return true;
+        if (_normalizeUrlForComparison(item.originalUrl) == normExt) return true;
+      }
+      return false;
+    });
+  }
+
   // Toggle Bookmark / Save Link Action
   Future<void> toggleBookmarkLink(String userId, LinkModel link) async {
-    final isSaved = link.isSavedBy(userId);
+    final alreadySaved = isLinkSaved(userId, link);
+
+    final matchedSaved = _savedLinks.where(
+      (item) =>
+          item.id == link.id ||
+          (item.originalUrl.isNotEmpty && item.originalUrl == link.originalUrl) ||
+          (item.extractedMp4Url != null &&
+              item.extractedMp4Url!.isNotEmpty &&
+              link.extractedMp4Url != null &&
+              link.extractedMp4Url!.isNotEmpty &&
+              item.extractedMp4Url == link.extractedMp4Url),
+    ).firstOrNull;
+
+    final targetId = matchedSaved?.id ?? link.id;
     final updatedSavedList = List<String>.from(link.savedByUsers);
 
-    if (isSaved) {
+    if (alreadySaved) {
       updatedSavedList.remove(userId);
-      _savedLinks.removeWhere((item) => item.id == link.id);
+      _savedLinks.removeWhere((item) =>
+          item.id == link.id ||
+          item.id == targetId ||
+          (item.originalUrl.isNotEmpty && item.originalUrl == link.originalUrl));
     } else {
-      updatedSavedList.add(userId);
-      if (!_savedLinks.any((item) => item.id == link.id)) {
-        _savedLinks.insert(0, link.copyWith(savedByUsers: updatedSavedList));
+      if (!updatedSavedList.contains(userId)) {
+        updatedSavedList.add(userId);
+      }
+      if (!_savedLinks.any((item) => item.id == link.id || item.id == targetId)) {
+        _savedLinks.insert(0, link.copyWith(id: targetId, savedByUsers: updatedSavedList));
       }
     }
 
     final updatedLink = link.copyWith(savedByUsers: updatedSavedList);
 
-    final pIdx = _publicLinks.indexWhere((item) => item.id == link.id);
+    final pIdx = _publicLinks.indexWhere((item) => item.id == link.id || item.id == targetId);
     if (pIdx != -1) _publicLinks[pIdx] = updatedLink;
 
-    final uIdx = _uploadedLinks.indexWhere((item) => item.id == link.id);
+    final uIdx = _uploadedLinks.indexWhere((item) => item.id == link.id || item.id == targetId);
     if (uIdx != -1) _uploadedLinks[uIdx] = updatedLink;
 
     notifyListeners();
 
-    await _dbService.toggleBookmark(link.id, userId, isSaved);
+    await _dbService.toggleBookmark(targetId, userId, alreadySaved);
   }
 
   // Add Link

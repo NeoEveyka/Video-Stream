@@ -766,11 +766,23 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                     physics: const BouncingScrollPhysics(),
                     child: Row(
                       children: [
-                        _buildFilterChip("All", count: connectedFriends.length, isLight: isLight),
+                        _buildFilterChip(
+                          "All",
+                          count: connectedFriends.length,
+                          isLight: isLight,
+                        ),
                         const SizedBox(width: 8),
-                        _buildFilterChip("Unread", count: unreadCount, isLight: isLight),
+                        _buildFilterChip(
+                          "Unread",
+                          count: unreadCount,
+                          isLight: isLight,
+                        ),
                         const SizedBox(width: 8),
-                        _buildFilterChip("Online", count: onlineCount, isLight: isLight),
+                        _buildFilterChip(
+                          "Online",
+                          count: onlineCount,
+                          isLight: isLight,
+                        ),
                       ],
                     ),
                   ),
@@ -791,8 +803,8 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                         color: _searchQuery.isNotEmpty
                             ? AppColors.primary
                             : (isLight
-                                ? const Color(0xFFE5E7EB)
-                                : AppColors.glassBorder),
+                                  ? const Color(0xFFE5E7EB)
+                                  : AppColors.glassBorder),
                         width: 1.0,
                       ),
                     ),
@@ -1060,16 +1072,18 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
     }
 
     // Direct synchronization with actual messages inside the chat
-    final memoryMsgs = DirectChatService.instance.getMemoryMessages(conn.connectionId) ??
+    final memoryMsgs =
+        DirectChatService.instance.getMemoryMessages(conn.connectionId) ??
         DirectChatService.instance.getMemoryMessages(
           DirectConnectionModel.getCanonicalId(conn.user1Id, conn.user2Id),
         );
 
-    final DirectChatMessageModel? latestMessage = (memoryMsgs != null && memoryMsgs.isNotEmpty)
-        ? memoryMsgs.last
-        : null;
+    final DirectChatMessageModel? latestMessage =
+        (memoryMsgs != null && memoryMsgs.isNotEmpty) ? memoryMsgs.last : null;
 
-    final bool hasNoMessages = memoryMsgs != null ? memoryMsgs.isEmpty : conn.lastMessage.trim().isEmpty;
+    final bool hasNoMessages = memoryMsgs != null
+        ? memoryMsgs.isEmpty
+        : conn.lastMessage.trim().isEmpty;
 
     final String lastMsg = latestMessage != null
         ? latestMessage.text.trim()
@@ -1138,10 +1152,13 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
     // Canonical WhatsApp / Telegram tick system: Faithful mirror of inner chat
     Widget? tickIcon;
     if (isMeSender && lastMsg.isNotEmpty) {
-      final MessageDeliveryStatus status = latestMessage?.status ??
+      final MessageDeliveryStatus status =
+          latestMessage?.status ??
           (conn.getOtherUserUnreadCount(myUid) == 0
               ? MessageDeliveryStatus.read
-              : (isOnline ? MessageDeliveryStatus.delivered : MessageDeliveryStatus.sent));
+              : (isOnline
+                    ? MessageDeliveryStatus.delivered
+                    : MessageDeliveryStatus.sent));
 
       switch (status) {
         case MessageDeliveryStatus.sending:
@@ -1189,9 +1206,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
           Icon(
             mediaIcon,
             size: 15,
-            color: unread > 0
-                ? AppColors.textPrimary
-                : AppColors.textSecondary,
+            color: unread > 0 ? AppColors.textPrimary : AppColors.textSecondary,
           ),
           const SizedBox(width: 4),
         ],
@@ -1219,9 +1234,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
     final selectedBg = isLight
         ? const Color(0xFFD6EBFF)
         : AppColors.primary.withValues(alpha: 0.22);
-    final unselectedBg = isLight
-        ? const Color(0xFFF3F4F6)
-        : AppColors.cardBg;
+    final unselectedBg = isLight ? const Color(0xFFF3F4F6) : AppColors.cardBg;
     final selectedBorder = isLight
         ? const Color(0xFF0070F3).withValues(alpha: 0.3)
         : AppColors.primaryLight.withValues(alpha: 0.5);
@@ -1267,14 +1280,16 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                   color: isSelected
                       ? AppColors.primary
                       : (isLight
-                          ? const Color(0xFF9CA3AF)
-                          : AppColors.surfaceLight),
+                            ? const Color(0xFF9CA3AF)
+                            : AppColors.surfaceLight),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
                   count > 99 ? '99+' : '$count',
                   style: TextStyle(
-                    color: isSelected || isLight ? Colors.white : AppColors.textSecondary,
+                    color: isSelected || isLight
+                        ? Colors.white
+                        : AppColors.textSecondary,
                     fontSize: 9.5,
                     fontWeight: FontWeight.w700,
                   ),
@@ -1430,14 +1445,16 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
     final otherUid = conn.getOtherUserId(myUid);
     final unread = conn.getUnreadCount(myUid);
     final isOnline = conn.isOtherUserOnline(myUid);
-    final memoryMsgs = DirectChatService.instance.getMemoryMessages(conn.connectionId) ??
+    final memoryMsgs =
+        DirectChatService.instance.getMemoryMessages(conn.connectionId) ??
         DirectChatService.instance.getMemoryMessages(
           DirectConnectionModel.getCanonicalId(conn.user1Id, conn.user2Id),
         );
-    final DirectChatMessageModel? latestMsg = (memoryMsgs != null && memoryMsgs.isNotEmpty)
-        ? memoryMsgs.last
-        : null;
-    final bool hasNoMsgs = memoryMsgs != null ? memoryMsgs.isEmpty : conn.lastMessage.trim().isEmpty;
+    final DirectChatMessageModel? latestMsg =
+        (memoryMsgs != null && memoryMsgs.isNotEmpty) ? memoryMsgs.last : null;
+    final bool hasNoMsgs = memoryMsgs != null
+        ? memoryMsgs.isEmpty
+        : conn.lastMessage.trim().isEmpty;
     final timeStr = hasNoMsgs
         ? ''
         : _formatMessageTime(latestMsg?.timestamp ?? conn.lastMessageTime);
@@ -1456,17 +1473,22 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
             color: Colors.transparent,
             child: InkWell(
               borderRadius: BorderRadius.circular(14),
-              onTap: () {
+              onTap: () async {
                 HapticFeedback.selectionClick();
+                // ⚡ Instant 0ms clear unread on tap
+                chatProvider.markConversationAsRead(conn.connectionId);
                 if (isDesktop) {
                   setState(() => _selectedConnection = conn);
-                  chatProvider.markConversationAsRead(conn.connectionId);
                 } else {
-                  Navigator.of(context).push(
+                  await Navigator.of(context).push(
                     SmoothChatPageRoute(
                       page: DirectChatScreen(connection: conn),
                     ),
                   );
+                  if (mounted) {
+                    chatProvider.markConversationAsRead(conn.connectionId);
+                    setState(() {});
+                  }
                 }
               },
               onLongPress: () {
@@ -1492,7 +1514,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                     // 2. Name & Subtitle Preview
                     Expanded(
                       child: Column(
-                         crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Row(
@@ -1621,6 +1643,9 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) {
+        final chatProvider = context.read<DirectChatProvider>();
+        final authProvider = context.read<AuthProvider>();
+        final myUid = authProvider.userModel.uid;
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
@@ -1693,15 +1718,38 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  onTap: () {
+                  onTap: () async {
                     Navigator.of(ctx).pop();
-                    Navigator.of(context).push(
+                    chatProvider.markConversationAsRead(conn.connectionId);
+                    await Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (_) => DirectChatScreen(connection: conn),
                       ),
                     );
+                    if (mounted) {
+                      chatProvider.markConversationAsRead(conn.connectionId);
+                      setState(() {});
+                    }
                   },
                 ),
+                if (conn.getUnreadCount(myUid) > 0)
+                  ListTile(
+                    leading: const Icon(
+                      Icons.mark_chat_read_rounded,
+                      color: Color(0xFF38BDF8),
+                    ),
+                    title: Text(
+                      "Mark as read",
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      chatProvider.markConversationAsRead(conn.connectionId);
+                    },
+                  ),
                 ListTile(
                   leading: const Icon(
                     Icons.call_rounded,

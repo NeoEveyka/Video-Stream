@@ -42,6 +42,8 @@ class XHamsterService {
     'https://xhopen.com',
     'https://xhamster.gold',
     'https://xhamster.pet',
+    'https://xhvid.com',
+    'https://xhamster.desi',
   ];
 
   static const Map<String, String> requestHeaders = {
@@ -118,7 +120,7 @@ class XHamsterService {
     String? categorySlug,
     String? customUrl,
   }) async {
-    final cacheKey = '||';
+    final cacheKey = 'videos|$page|${categorySlug ?? ''}|${customUrl ?? ''}';
     final cached = _catalogCache[cacheKey];
     if (cached != null && !cached.isExpired && cached.data.isNotEmpty) {
       return cached.data;
@@ -169,7 +171,7 @@ class XHamsterService {
     final cleanQuery = query.trim();
     if (cleanQuery.isEmpty) return [];
 
-    final cacheKey = 'search||';
+    final cacheKey = 'search|$page|$cleanQuery';
     final cached = _catalogCache[cacheKey];
     if (cached != null && !cached.isExpired && cached.data.isNotEmpty) {
       return cached.data;

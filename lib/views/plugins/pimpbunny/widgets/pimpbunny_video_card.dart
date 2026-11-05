@@ -29,21 +29,21 @@ class PimpbunnyVideoCard extends StatefulWidget {
 }
 
 class _PimpbunnyVideoCardState extends State<PimpbunnyVideoCard> {
-  bool _isHovered = false;
   bool _isSaved = false;
 
   static const Color brandPrimary = Color(0xFFFF1B79); // Vibrant PimpBunny Pink
   static const Color brandAccent = Color(0xFFFF4081);
 
-  void _openUploader(BuildContext context) {
-    if (widget.video.uploader.trim().isEmpty) return;
+  void _openUploader(BuildContext context, [String? name]) {
+    final creator = (name ?? widget.video.uploader).trim();
+    if (creator.isEmpty) return;
     HapticFeedback.lightImpact();
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => PimpbunnyExplorerScreen(
-          initialSearchQuery: widget.video.uploader.trim(),
-          titleOverride: widget.video.uploader.trim(),
+          initialSearchQuery: creator,
+          titleOverride: creator,
         ),
       ),
     );
@@ -95,38 +95,28 @@ class _PimpbunnyVideoCardState extends State<PimpbunnyVideoCard> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardBg = isDark ? const Color(0xFF16181F) : Colors.white;
     final borderColor = isDark
-        ? Colors.white.withValues(alpha: _isHovered ? 0.25 : 0.08)
-        : Colors.black.withValues(alpha: _isHovered ? 0.20 : 0.07);
+        ? Colors.white.withValues(alpha: 0.08)
+        : Colors.black.withValues(alpha: 0.07);
 
     return RepaintBoundary(
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _isHovered = true),
-        onExit: (_) => setState(() => _isHovered = false),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOutCubic,
-          transform: Matrix4.translationValues(0, _isHovered ? -3 : 0, 0),
-          decoration: BoxDecoration(
-            color: cardBg,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: _isHovered
-                  ? brandPrimary.withValues(alpha: 0.6)
-                  : borderColor,
-              width: _isHovered ? 1.5 : 1.0,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: _isHovered
-                    ? brandPrimary.withValues(alpha: 0.22)
-                    : Colors.black.withValues(alpha: isDark ? 0.45 : 0.06),
-                blurRadius: _isHovered ? 18 : 10,
-                offset: const Offset(0, 4),
-              ),
-            ],
+      child: Container(
+        decoration: BoxDecoration(
+          color: cardBg,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: borderColor,
+            width: 1.0,
           ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(16),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.06),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
             child: Material(
               color: Colors.transparent,
               child: InkWell(
@@ -169,60 +159,110 @@ class _PimpbunnyVideoCardState extends State<PimpbunnyVideoCard> {
                           ),
                           SizedBox(height: widget.isCompactGrid ? 5 : 7),
 
-                          // 2. Dedicated Creator / Model Pill (Full Width & Clear Visibility)
-                          if (widget.video.uploader.isNotEmpty)
-                            Material(
-                              color: Colors.transparent,
-                              child: InkWell(
-                                onTap: () => _openUploader(context),
-                                borderRadius: BorderRadius.circular(8),
-                                child: Container(
-                                  height: widget.isCompactGrid ? 24 : 28,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 7,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: brandPrimary.withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color: brandPrimary.withValues(alpha: 0.35),
-                                      width: 0.7,
-                                    ),
-                                  ),
+                          // 2. Dedicated Creator / Model Pills (Single line, separated for multiple creators)
+                          Builder(
+                            builder: (context) {
+                              final creators = widget.video.uploaderList;
+                              if (creators.isEmpty) {
+                                return SizedBox(height: widget.isCompactGrid ? 24 : 28);
+                              }
+                              final displayCreators = creators.length > 2 ? creators.take(2).toList() : creators;
+                              return SizedBox(
+                                height: widget.isCompactGrid ? 24 : 28,
+                                child: ClipRect(
                                   child: Row(
+                                    mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      const Icon(
-                                        Icons.person_rounded,
-                                        size: 12,
-                                        color: brandPrimary,
-                                      ),
-                                      const SizedBox(width: 4.5),
-                                      Expanded(
-                                        child: Text(
-                                          widget.video.uploader,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: widget.isCompactGrid ? 11 : 12,
-                                            fontWeight: FontWeight.w700,
-                                            color: brandPrimary,
+                                      for (int i = 0; i < displayCreators.length; i++) ...[
+                                        if (i > 0) const SizedBox(width: 5),
+                                        Flexible(
+                                          child: Material(
+                                            color: Colors.transparent,
+                                            child: InkWell(
+                                              onTap: () => _openUploader(context, displayCreators[i]),
+                                              borderRadius: BorderRadius.circular(8),
+                                              child: Container(
+                                                padding: const EdgeInsets.symmetric(
+                                                  horizontal: 7,
+                                                  vertical: 3,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: brandPrimary.withValues(alpha: 0.12),
+                                                  borderRadius: BorderRadius.circular(8),
+                                                  border: Border.all(
+                                                    color: brandPrimary.withValues(alpha: 0.35),
+                                                    width: 0.7,
+                                                  ),
+                                                ),
+                                                child: Row(
+                                                  mainAxisSize: MainAxisSize.min,
+                                                  children: [
+                                                    const Icon(
+                                                      Icons.person_rounded,
+                                                      size: 11.5,
+                                                      color: brandPrimary,
+                                                    ),
+                                                    const SizedBox(width: 4),
+                                                    Flexible(
+                                                      child: Text(
+                                                        displayCreators[i],
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow.ellipsis,
+                                                        style: TextStyle(
+                                                          fontSize: widget.isCompactGrid ? 11 : 12,
+                                                          fontWeight: FontWeight.w700,
+                                                          color: brandPrimary,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 3),
+                                                    const Icon(
+                                                      Icons.arrow_forward_ios_rounded,
+                                                      size: 8,
+                                                      color: brandPrimary,
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 3),
-                                      const Icon(
-                                        Icons.arrow_forward_ios_rounded,
-                                        size: 8.5,
-                                        color: brandPrimary,
-                                      ),
+                                      ],
+                                      if (creators.length > 2) ...[
+                                        const SizedBox(width: 4),
+                                        Material(
+                                          color: Colors.transparent,
+                                          child: InkWell(
+                                            onTap: () => _openUploader(context, creators[2]),
+                                            borderRadius: BorderRadius.circular(8),
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+                                              decoration: BoxDecoration(
+                                                color: brandPrimary.withValues(alpha: 0.12),
+                                                borderRadius: BorderRadius.circular(8),
+                                                border: Border.all(
+                                                  color: brandPrimary.withValues(alpha: 0.35),
+                                                  width: 0.7,
+                                                ),
+                                              ),
+                                              child: Text(
+                                                "+${creators.length - 2}",
+                                                style: TextStyle(
+                                                  fontSize: widget.isCompactGrid ? 10 : 11,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: brandPrimary,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 ),
-                              ),
-                            )
-                          else
-                            SizedBox(height: widget.isCompactGrid ? 24 : 28),
+                              );
+                            },
+                          ),
                           SizedBox(height: widget.isCompactGrid ? 5 : 7),
 
                           // 3. Action Bar: Stream Badge & Views (Left) + Save, Share, More (Right)
@@ -351,8 +391,7 @@ class _PimpbunnyVideoCardState extends State<PimpbunnyVideoCard> {
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 
   /// 16:9 Thumbnail Image with Quality & Duration Badges
@@ -464,35 +503,6 @@ class _PimpbunnyVideoCardState extends State<PimpbunnyVideoCard> {
                       ),
                     ),
                   ],
-                ),
-              ),
-            ),
-
-          // Play Center Button on Hover
-          if (_isHovered)
-            Center(
-              child: Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [brandPrimary, brandAccent],
-                  ),
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: brandPrimary.withValues(alpha: 0.5),
-                      blurRadius: 16,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: const Center(
-                  child: Icon(
-                    Icons.play_arrow_rounded,
-                    color: Colors.white,
-                    size: 30,
-                  ),
                 ),
               ),
             ),
@@ -632,17 +642,17 @@ class _PimpbunnyVideoCardState extends State<PimpbunnyVideoCard> {
               ),
 
               // 5. Creator Profile / More by Uploader
-              if (widget.video.uploader.isNotEmpty)
+              for (final creator in widget.video.uploaderList)
                 ListTile(
                   leading: const Icon(
                     Icons.person_pin_rounded,
                     color: brandPrimary,
                   ),
-                  title: Text("More by ${widget.video.uploader}"),
+                  title: Text("More by $creator"),
                   subtitle: const Text("Explore all videos from this creator"),
                   onTap: () {
                     Navigator.pop(ctx);
-                    _openUploader(context);
+                    _openUploader(context, creator);
                   },
                 ),
 

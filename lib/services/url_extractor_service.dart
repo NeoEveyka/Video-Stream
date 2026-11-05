@@ -665,11 +665,15 @@ class UrlExtractorService {
         path.endsWith('.webm') ||
         path.endsWith('.mov') ||
         path.endsWith('.mkv')) {
+      final isHotPic = DomainResolverService.isHotPicUrl(clean) || clean.contains('hotpic');
+      final directThumbnail = isHotPic
+          ? DomainResolverService.buildHotPicThumbnailUrl(uri.toString())
+          : getYouTubeThumbnail(clean);
       return ExtractionResult(
         success: true,
         extractedMp4Url: uri.toString(),
         title: extractTitleFromUrl(clean),
-        thumbnailUrl: getYouTubeThumbnail(clean),
+        thumbnailUrl: directThumbnail,
         message: "Direct video stream detected! Saved for instant play.",
       );
     }
@@ -684,15 +688,19 @@ class UrlExtractorService {
       debugPrint("Community plugin extraction note: $e");
     }
 
-    // 1c. HotPic / Kiwi Light-Speed Fast-Path (Go Backend Microservice + Local Fallback)
+    // 1c. HotPic / Kiwi Light-Speed Fast-Path (Instant Direct Stream + Local Scrape + Backend Fallback)
     if (DomainResolverService.isHotPicUrl(clean) || clean.contains('hotpic')) {
       // Direct stream link (0ms)
-      if (clean.toLowerCase().endsWith('.mp4') || clean.toLowerCase().contains('.mp4?')) {
+      if (clean.toLowerCase().endsWith('.mp4') ||
+          clean.toLowerCase().contains('.mp4?') ||
+          clean.startsWith('/videos/') ||
+          clean.startsWith('/uploads/')) {
+        final directUrl = DomainResolverService.buildHotPicFullUrl(clean);
         return ExtractionResult(
           success: true,
-          extractedMp4Url: clean,
-          title: extractTitleFromUrl(clean).isNotEmpty ? extractTitleFromUrl(clean) : "HotPic Video",
-          thumbnailUrl: DomainResolverService.buildHotPicFullUrl(clean).replaceAll('.mp4', '.webp'),
+          extractedMp4Url: directUrl,
+          title: extractTitleFromUrl(directUrl).isNotEmpty ? extractTitleFromUrl(directUrl) : "HotPic Video",
+          thumbnailUrl: DomainResolverService.buildHotPicThumbnailUrl(directUrl),
           category: "18+ / Adult",
           headers: const {
             'Referer': 'https://hotpic2.cc/',
@@ -704,10 +712,20 @@ class UrlExtractorService {
         );
       }
 
-      // Priority 1: High-Performance Go Backend Engine
+      // Priority 1: High-Speed Client-side HotPicService single video extraction (< 1s, direct device scraping)
+      try {
+        final localResult = await HotPicService.instance.extractSingleVideo(clean);
+        if (localResult != null && localResult.success) {
+          return localResult;
+        }
+      } catch (e) {
+        debugPrint("Local HotPic extraction fallback: $e");
+      }
+
+      // Priority 2: Go Backend Engine fallback (quick 2.5s timeout)
       try {
         final backendResult = await BackendExtractorService.extract(clean, forceRefresh: forceRefresh)
-            .timeout(const Duration(seconds: 4));
+            .timeout(const Duration(milliseconds: 2500));
         if (backendResult.success &&
             backendResult.extractedMp4Url != null &&
             backendResult.extractedMp4Url!.isNotEmpty) {
@@ -715,16 +733,6 @@ class UrlExtractorService {
         }
       } catch (e) {
         debugPrint("Go Backend HotPic extraction error: $e");
-      }
-
-      // Priority 2: Client-side HotPicService single video extraction
-      try {
-        final localResult = await HotPicService.instance.extractSingleVideo(clean);
-        if (localResult != null && localResult.success) {
-          return localResult;
-        }
-      } catch (e) {
-        debugPrint("Local HotPic extraction error: $e");
       }
     }
 
@@ -1523,6 +1531,21 @@ class UrlExtractorService {
     String url, {
     bool forceRefresh = false,
   }) async {
+    // 1. Direct client-side scrape: generates IP-matched token directly on device (<1.5s)
+    try {
+      final direct = await _extractPimpBunny(url);
+      if (direct != null &&
+          direct.success &&
+          direct.hasDirectStream &&
+          !direct.extractedMp4Url!.contains('upgrade=true') &&
+          !direct.extractedMp4Url!.contains('/upgrade/')) {
+        return direct;
+      }
+    } catch (e) {
+      debugPrint("Direct client PimpBunny extraction note: $e");
+    }
+
+    // 2. Race client retry with Go backend relay as fallback
     final completer = Completer<ExtractionResult?>();
     var pending = 2;
 
@@ -1531,11 +1554,14 @@ class UrlExtractorService {
       if (result != null &&
           result.success &&
           (result.hasDirectStream || result.hasRelayStream)) {
-        completer.complete(result);
-        return;
+        final stream = result.extractedMp4Url ?? '';
+        if (!stream.contains('upgrade=true') && !stream.contains('/upgrade/')) {
+          completer.complete(result);
+          return;
+        }
       }
       pending--;
-      if (pending <= 0) completer.complete(null);
+      if (pending <= 0 && !completer.isCompleted) completer.complete(null);
     }
 
     BackendExtractorService.extractPimpBunnyRelay(
@@ -1554,7 +1580,7 @@ class UrlExtractorService {
     });
 
     return completer.future.timeout(
-      const Duration(seconds: 80),
+      const Duration(seconds: 25),
       onTimeout: () => null,
     );
   }
@@ -1566,28 +1592,48 @@ class UrlExtractorService {
   static ExtractionResult _preferPimpbunnyRelay(ExtractionResult res) {
     if (!res.success) return res;
     final relay = res.relayUrl;
-    if (relay == null || relay.isEmpty) return res;
+    var direct = res.extractedMp4Url;
+    if (direct != null &&
+        (direct.contains('upgrade=true') || direct.contains('/upgrade/'))) {
+      direct = null;
+    }
+    final effectiveStream = (direct != null &&
+            direct.isNotEmpty &&
+            !direct.contains('/api/pb-stream'))
+        ? direct
+        : (relay != null && relay.isNotEmpty ? relay : (direct ?? ''));
 
-    final relayQualities = res.relayQualities;
     final qualities = <String, String>{};
-    if (relayQualities != null && relayQualities.isNotEmpty) {
-      qualities.addAll(relayQualities);
-    } else {
+    if (res.qualities != null && res.qualities!.isNotEmpty) {
+      res.qualities!.forEach((k, v) {
+        if (!v.contains('upgrade=true') && !v.contains('/upgrade/')) {
+          qualities[k] = v;
+        }
+      });
+    }
+    if (qualities.isEmpty && res.relayQualities != null && res.relayQualities!.isNotEmpty) {
+      qualities.addAll(res.relayQualities!);
+    } else if (qualities.isEmpty && relay != null && relay.isNotEmpty) {
       qualities['HD (Relay)'] = relay;
     }
 
     return ExtractionResult(
       success: true,
-      extractedMp4Url: relay,
+      extractedMp4Url: effectiveStream,
       qualities: qualities,
       title: res.title,
       thumbnailUrl: res.thumbnailUrl,
       category: res.category,
       duration: res.duration,
-      headers: res.headers,
+      headers: res.headers ?? {
+        'Referer': 'https://pimpbunny.com/',
+        'Origin': 'https://pimpbunny.com',
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      },
       needsProxy: false,
       relayUrl: relay,
-      relayQualities: relayQualities,
+      relayQualities: res.relayQualities,
       message: res.message,
     );
   }
@@ -1645,6 +1691,8 @@ class UrlExtractorService {
         if (sUrl.startsWith('//')) {
           sUrl = 'https:$sUrl';
         }
+        // Skip upgrade landing page
+        if (sUrl.contains('upgrade=true') || sUrl.contains('/upgrade/')) return;
         final l = (label != null && label.trim().isNotEmpty) ? label.trim() : 'Default';
         qualities[l] = sUrl;
       }
@@ -1697,7 +1745,10 @@ class UrlExtractorService {
           break;
         }
       }
-      primaryStream ??= qualities.values.last;
+      primaryStream ??= qualities.values.firstWhere(
+        (u) => !u.contains('upgrade=true') && !u.contains('/upgrade/'),
+        orElse: () => qualities.values.isNotEmpty ? qualities.values.last : '',
+      );
 
       // 4. Extract Title
       String title = extractTitleFromUrl(clean);
@@ -1770,8 +1821,35 @@ class UrlExtractorService {
         }
       }
 
-      // Direct CDN URLs return 403 on client playback.
-      // Use the Go same-host relay (/api/pb-stream) which is the working playback mechanism.
+      // 7. Resolve direct MP4 stream for instant playback (<400ms)
+      // Follow the 302 redirect from /get_file/ to direct storage node (st*.pimpbunny.com)
+      // so the player connects with zero redirects.
+      String directStream = primaryStream;
+      if (directStream.contains('/get_file/')) {
+        try {
+          final redirReq = http.Request('GET', Uri.parse(directStream))
+            ..followRedirects = false
+            ..headers.addAll({
+              'User-Agent':
+                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+              'Referer': 'https://pimpbunny.com/',
+            });
+          final streamed = await http.Client().send(redirReq).timeout(const Duration(seconds: 3));
+          final loc = streamed.headers['location'];
+          if (streamed.statusCode == 302 && loc != null && loc.isNotEmpty) {
+            final oldTarget = directStream;
+            directStream = loc;
+            for (final entry in qualities.entries) {
+              if (entry.value == oldTarget) {
+                qualities[entry.key] = loc;
+                break;
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      // Pre-compute same-host relay URLs as fallback if device network encounters ISP blocks
       final relayQualities = <String, String>{};
       for (final qKey in qualities.keys) {
         relayQualities[qKey] = BackendExtractorService.buildPimpBunnyRelayUrl(rawUrl, quality: qKey);
@@ -1789,17 +1867,17 @@ class UrlExtractorService {
 
       return ExtractionResult(
         success: true,
-        extractedMp4Url: relayPrimary,
+        extractedMp4Url: directStream.isNotEmpty ? directStream : relayPrimary,
         title: title,
         thumbnailUrl: thumb,
         category: '18+ / Adult',
         duration: duration,
-        qualities: relayQualities.isNotEmpty ? relayQualities : qualities,
+        qualities: qualities,
         headers: {
-          'Referer': siteReferer,
-          'Origin': 'https://$host',
+          'Referer': 'https://pimpbunny.com/',
+          'Origin': 'https://pimpbunny.com',
           'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
         },
         needsProxy: false,
         relayUrl: relayPrimary,

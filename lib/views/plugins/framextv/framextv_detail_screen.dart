@@ -10,6 +10,7 @@ import '../../../services/framextv_service.dart';
 import '../../../services/framextv_stream_extractor.dart';
 import '../../../services/watch_history_service.dart';
 import '../../../utils/constants.dart';
+import '../../../utils/back_to_top_helper.dart';
 import '../../player/video_player_screen.dart';
 import '../../chat/widgets/direct_media_share_sheet.dart';
 
@@ -30,6 +31,7 @@ class FrameXTVDetailScreen extends StatefulWidget {
 }
 
 class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
+  final ScrollController _scrollController = ScrollController();
   late FrameXTVItem _item;
   bool _isLoadingDetails = true;
   bool _isLoadingEpisodes = false;
@@ -52,6 +54,12 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
     _cast = widget.item.cast;
     _recommendations = widget.item.recommendations;
     _fetchDetails();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   Future<void> _fetchDetails() async {
@@ -386,28 +394,31 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      body: CustomScrollView(
-        physics: const BouncingScrollPhysics(),
-        slivers: [
-          // 1. Sliver AppBar with Hero Backdrop
-          SliverAppBar(
-            expandedHeight: 280,
-            pinned: true,
-            backgroundColor: AppColors.surface,
-            leading: IconButton(
-              icon: Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: Colors.black54,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white24),
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        body: CustomScrollView(
+          controller: _scrollController,
+          physics: const BouncingScrollPhysics(),
+          slivers: [
+            // 1. Sliver AppBar with Hero Backdrop
+            SliverAppBar(
+              expandedHeight: 280,
+              pinned: true,
+              backgroundColor: AppColors.surface,
+              leading: IconButton(
+                icon: Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white24),
+                  ),
+                  child: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 16),
                 ),
-                child: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 16),
+                onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
               ),
-              onPressed: () => Navigator.pop(context),
-            ),
             actions: [
               IconButton(
                 icon: Container(
@@ -1112,7 +1123,8 @@ class _FrameXTVDetailScreenState extends State<FrameXTVDetailScreen> {
           ),
         ],
       ),
-    );
+    ),
+  );
   }
 
   /// Builds TV Show Seasons Tabs and Episode List

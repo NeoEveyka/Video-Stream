@@ -7,6 +7,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../../../models/pornhub_model.dart';
 import '../../../services/pornhub_service.dart';
 import '../../../utils/constants.dart';
+import '../../../utils/back_to_top_helper.dart';
 import 'pornhub_category_videos_screen.dart';
 import 'widgets/pornhub_video_card.dart';
 
@@ -28,6 +29,7 @@ class PornhubDetailScreen extends StatefulWidget {
 }
 
 class _PornhubDetailScreenState extends State<PornhubDetailScreen> {
+  final ScrollController _scrollController = ScrollController();
   PornhubVideoDetail? _detail;
   bool _isLoading = true;
   bool _isSaving = false;
@@ -41,6 +43,12 @@ class _PornhubDetailScreenState extends State<PornhubDetailScreen> {
   void initState() {
     super.initState();
     _loadDetail();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadDetail() async {
@@ -78,20 +86,22 @@ class _PornhubDetailScreenState extends State<PornhubDetailScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final effectiveBg = isDark ? bgDark : const Color(0xFFF6F6F6);
 
-    return Scaffold(
-      backgroundColor: effectiveBg,
-      appBar: AppBar(
-        backgroundColor: isDark ? const Color(0xFF181818) : Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(
-            Icons.arrow_back_ios_new_rounded,
-            color: isDark ? Colors.white : Colors.black87,
-            size: 20,
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: effectiveBg,
+        appBar: AppBar(
+          backgroundColor: isDark ? const Color(0xFF181818) : Colors.white,
+          elevation: 0,
+          leading: IconButton(
+            icon: Icon(
+              Icons.arrow_back_ios_new_rounded,
+              color: isDark ? Colors.white : Colors.black87,
+              size: 20,
+            ),
+            onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
           ),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text(
+          title: Text(
           widget.video.title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -122,6 +132,7 @@ class _PornhubDetailScreenState extends State<PornhubDetailScreen> {
               ),
             )
           : SingleChildScrollView(
+              controller: _scrollController,
               physics: const BouncingScrollPhysics(),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Center(
@@ -171,6 +182,7 @@ class _PornhubDetailScreenState extends State<PornhubDetailScreen> {
                 ),
               ),
             ),
+      ),
     );
   }
 

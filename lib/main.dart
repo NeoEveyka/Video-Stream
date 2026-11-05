@@ -22,6 +22,7 @@ import 'providers/hd_movies_provider.dart';
 import 'providers/study_course_provider.dart';
 import 'providers/update_provider.dart';
 import 'providers/plugin_provider.dart';
+import 'providers/liked_videos_provider.dart';
 import 'models/direct_connection_model.dart';
 import 'models/call_session_model.dart';
 import 'services/local_db_cache_service.dart';
@@ -254,11 +255,42 @@ void _handleNotificationPayload(String payload) async {
 }
 
 
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+void main() {
+  runZonedGuarded(() async {
+    WidgetsFlutterBinding.ensureInitialized();
 
-  // Enable touch event resampling to match 90Hz/120Hz display refresh rates, eliminating micro-stutters
-  GestureBinding.instance.resamplingEnabled = true;
+    // Guard against asynchronous teardown race conditions (e.g., media_kit Android surface destruction)
+    final originalFlutterOnError = FlutterError.onError;
+    FlutterError.onError = (FlutterErrorDetails details) {
+      final str = details.exceptionAsString();
+      if (str.contains('[Player] has been disposed') ||
+          str.contains('Check if its disposed') ||
+          str.contains('MEDIA_KIT_ERROR') ||
+          str.contains('VideoPlayer for textureId')) {
+        debugPrint("🛡️ Handled benign MediaKit teardown error: ${details.exception}");
+        return;
+      }
+      if (originalFlutterOnError != null) {
+        originalFlutterOnError(details);
+      } else {
+        FlutterError.presentError(details);
+      }
+    };
+
+    PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+      final str = error.toString();
+      if (str.contains('[Player] has been disposed') ||
+          str.contains('Check if its disposed') ||
+          str.contains('MEDIA_KIT_ERROR') ||
+          str.contains('VideoPlayer for textureId')) {
+        debugPrint("🛡️ Handled benign MediaKit teardown assertion in dispatcher: $error");
+        return true; // Mark as handled to prevent crashing Flutter runner
+      }
+      return false;
+    };
+
+    // Enable touch event resampling to match 90Hz/120Hz display refresh rates, eliminating micro-stutters
+    GestureBinding.instance.resamplingEnabled = true;
 
   // Boost image cache capacity for butter-smooth scrolling & instant rendering
   try {
@@ -388,6 +420,17 @@ void main() async {
   DeepLinkService.init();
 
   runApp(const LinkSaverApp());
+  }, (error, stack) {
+    final str = error.toString();
+    if (str.contains('[Player] has been disposed') ||
+        str.contains('Check if its disposed') ||
+        str.contains('MEDIA_KIT_ERROR') ||
+        str.contains('VideoPlayer for textureId')) {
+      debugPrint("🛡️ Handled benign async MediaKit error in root zone: $error");
+      return;
+    }
+    debugPrint("Uncaught asynchronous zone error: $error\n$stack");
+  });
 }
 
 /// Global bouncy scroll everywhere with desktop mouse & trackpad dragging support
@@ -441,6 +484,7 @@ class LinkSaverApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => StudyCourseProvider()),
         ChangeNotifierProvider(create: (_) => UpdateProvider()),
         ChangeNotifierProvider(create: (_) => PluginProvider()),
+        ChangeNotifierProvider(create: (_) => LikedVideosProvider()),
       ],
       child: Consumer<ThemeProvider>(
         builder: (context, themeProvider, _) {
@@ -609,6 +653,12 @@ class AuthWrapper extends StatelessWidget {
       if (!favs.isLoaded) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           favs.load(auth.userModel.uid);
+        });
+      }
+      final liked = context.read<LikedVideosProvider>();
+      if (!liked.isLoaded) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          liked.load(auth.userModel.uid);
         });
       }
       return const MainLayoutScreen();

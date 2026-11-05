@@ -5,6 +5,7 @@ import '../../../models/vegamovies_model.dart';
 import '../../../providers/theme_provider.dart';
 import '../../../services/vegamovies_service.dart';
 import '../../../utils/constants.dart';
+import '../../../utils/back_to_top_helper.dart';
 import 'vegamovies_detail_screen.dart';
 
 class VegaMoviesExplorerScreen extends StatefulWidget {
@@ -158,14 +159,23 @@ class _VegaMoviesExplorerScreenState extends State<VegaMoviesExplorerScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = context.watch<ThemeProvider>();
+    final canPop = Navigator.canPop(context);
 
-    return Scaffold(
-      backgroundColor: theme.backgroundColor,
-      appBar: AppBar(
-        backgroundColor: theme.cardBgColor,
-        elevation: 0,
-        titleSpacing: 0,
-        title: Row(
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: theme.backgroundColor,
+        appBar: AppBar(
+          backgroundColor: theme.cardBgColor,
+          elevation: 0,
+          leading: canPop
+              ? IconButton(
+                  icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
+                  onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
+                )
+              : null,
+          titleSpacing: canPop ? 0 : 16,
+          title: Row(
           children: [
             Container(
               padding: const EdgeInsets.all(6),
@@ -387,6 +397,7 @@ class _VegaMoviesExplorerScreenState extends State<VegaMoviesExplorerScreen> {
           ],
         ),
       ),
+    ),
     );
   }
 

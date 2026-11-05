@@ -5,9 +5,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:cached_network_image/cached_network_image.dart';
+import '../../../widgets/fast_network_image.dart';
 import '../../../models/pimpbunny_model.dart';
 import '../../../services/pimpbunny_service.dart';
+import '../../../utils/back_to_top_helper.dart';
 import 'pimpbunny_explorer_screen.dart';
 import 'widgets/pimpbunny_video_card.dart';
 
@@ -49,9 +50,35 @@ class PimpbunnyDetailScreen extends StatefulWidget {
 }
 
 class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
+  final ScrollController _scrollController = ScrollController();
   PimpbunnyVideoDetail? _detail;
   bool _isLoading = true;
   bool _isSaving = false;
+  bool _isSaved = false;
+
+  String get _effectivePosterUrl {
+    // Prefer the card poster (same URL used on the main/explorer screen) so the
+    // detail screen always shows the same working thumbnail as the main screen.
+    final cardPoster = PimpbunnyService.sanitizePimpbunnyImageUrl(
+      widget.video.posterUrl,
+    );
+    if (cardPoster.isNotEmpty &&
+        !cardPoster.endsWith('.mp4') &&
+        !cardPoster.contains('.mp4?')) {
+      return cardPoster;
+    }
+    // Fall back to the detail page poster (og:image / watch-page poster) if available.
+    final detailPoster = PimpbunnyService.sanitizePimpbunnyImageUrl(
+      _detail?.video.posterUrl ?? '',
+    );
+    if (detailPoster.isNotEmpty &&
+        !detailPoster.endsWith('.mp4') &&
+        !detailPoster.contains('.mp4?')) {
+      return detailPoster;
+    }
+    return '';
+  }
+
   bool _isTagsExpanded = false;
 
   static const Color brandPrimary = Color(0xFFFF1B79); // Vibrant PimpBunny Pink
@@ -68,6 +95,14 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
     _loadDetail();
   }
 
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  bool _isAutoPlayTriggered = false;
+
   Future<void> _loadDetail() async {
     setState(() => _isLoading = true);
     try {
@@ -79,6 +114,10 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
           _detail = detail;
           _isLoading = false;
         });
+        if (_isAutoPlayTriggered && _detail != null) {
+          _isAutoPlayTriggered = false;
+          _playVideo(context);
+        }
       }
     } catch (e) {
       debugPrint("Error loading PimpBunny video detail: $e");
@@ -88,7 +127,10 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
 
   void _shareVideo() {
     final authUser = context.read<AuthProvider>().userModel;
-    final link = widget.video.toLinkModel(authUser.uid, streamUrl: _detail?.streamUrl);
+    final link = widget.video.toLinkModel(
+      authUser.uid,
+      streamUrl: _detail?.streamUrl,
+    );
     DirectMediaShareSheet.showForLink(
       context,
       link,
@@ -134,65 +176,88 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Scaffold(
-      backgroundColor: isDark ? bgDark : bgLight,
-      appBar: _buildAppBar(context, isDark),
-      body: SafeArea(
-        top: false,
-        child: _isLoading
-            ? const Center(
-                child: SizedBox(
-                  width: 40,
-                  height: 40,
-                  child: CircularProgressIndicator(
-                    color: brandPrimary,
-                    strokeWidth: 2.5,
-                  ),
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: isDark ? bgDark : bgLight,
+        appBar: _buildAppBar(context, isDark),
+        body: SafeArea(
+          top: false,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final contentWidth = math.max(
+                0.0,
+                math.min(
+                  constraints.maxWidth - _Metrics.pagePadding * 2,
+                  _Metrics.maxContentWidth,
                 ),
-              )
-            : LayoutBuilder(
-                builder: (context, constraints) {
-                  final contentWidth = math.max(
-                    0.0,
-                    math.min(
-                      constraints.maxWidth - _Metrics.pagePadding * 2,
-                      _Metrics.maxContentWidth,
-                    ),
-                  );
+              );
 
-                  return SingleChildScrollView(
-                    physics: const BouncingScrollPhysics(
-                      parent: AlwaysScrollableScrollPhysics(),
-                    ),
-                    padding: const EdgeInsets.fromLTRB(
-                      _Metrics.pagePadding,
-                      12,
-                      _Metrics.pagePadding,
-                      28,
-                    ),
-                    child: Center(
-                      child: SizedBox(
-                        width: contentWidth,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            // 1. Fixed 16:9 hero player
-                            _buildHeroBanner(context),
+              return SingleChildScrollView(
+                controller: _scrollController,
+                physics: const BouncingScrollPhysics(
+                  parent: AlwaysScrollableScrollPhysics(),
+                ),
+              padding: const EdgeInsets.fromLTRB(
+                _Metrics.pagePadding,
+                12,
+                _Metrics.pagePadding,
+                28,
+              ),
+              child: Center(
+                child: SizedBox(
+                  width: contentWidth,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // 1. Fixed 16:9 hero player (Renders INSTANTLY with widget.video poster)
+                      _buildHeroBanner(context),
 
-                            // 2. Title + fixed-height metadata pills
-                            const SizedBox(height: _Metrics.sectionGap),
-                            _buildInfoCard(isDark),
+                      // 2. Title + fixed-height metadata pills (Renders INSTANTLY)
+                      const SizedBox(height: _Metrics.sectionGap),
+                      _buildInfoCard(isDark),
 
-                            // 3. Two equal fixed-height action buttons
-                            const SizedBox(height: _Metrics.sectionGap),
-                            _buildActionButtons(context),
+                      // 3. Two equal fixed-height action buttons (Renders INSTANTLY)
+                      const SizedBox(height: _Metrics.sectionGap),
+                      _buildActionButtons(context),
 
-                            // 4. Direct qualities -> fixed uniform grid
-                            if (_detail != null &&
-                                _detail!.qualities.isNotEmpty) ...[
-                              const SizedBox(height: _Metrics.sectionGap),
-                              _buildQualitiesSection(isDark),
+                      // Subtle non-blocking indicator while metadata finishes resolving
+                      if (_isLoading && _detail == null) ...[
+                        const SizedBox(height: _Metrics.sectionGap),
+                        Container(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          alignment: Alignment.center,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  color: brandPrimary,
+                                  strokeWidth: 2.0,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Text(
+                                "Resolving HD qualities & related videos...",
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark ? Colors.white60 : Colors.black54,
+                                ),
+                              ),
                             ],
+                          ),
+                        ),
+                      ],
+
+                      // 4. Direct qualities -> fixed uniform grid
+                      if (_detail != null &&
+                          _detail!.qualities.isNotEmpty) ...[
+                        const SizedBox(height: _Metrics.sectionGap),
+                        _buildQualitiesSection(isDark),
+                      ],
 
                             // 5. Description
                             if (_detail != null &&
@@ -222,63 +287,186 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
                   );
                 },
               ),
-      ),
-    );
+            ),
+          ),
+        );
   }
 
   // ── App bar ────────────────────────────────────────────────────────────────
 
   PreferredSizeWidget _buildAppBar(BuildContext context, bool isDark) {
+    final fg = _fg(isDark);
+
     return AppBar(
-      backgroundColor: isDark ? const Color(0xFF141620) : Colors.white,
+      backgroundColor: isDark ? const Color(0xFF13151D) : Colors.white,
       surfaceTintColor: Colors.transparent,
       shadowColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
-      toolbarHeight: 56,
-      centerTitle: true,
-      leadingWidth: 52,
-      iconTheme: IconThemeData(color: _fg(isDark), size: 20),
-      leading: IconButton(
-        onPressed: () => Navigator.pop(context),
-        tooltip: 'Back',
-        icon: const Icon(Icons.arrow_back_ios_new_rounded),
-        style: IconButton.styleFrom(
-          minimumSize: const Size(40, 40),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
+      toolbarHeight: 64,
+      automaticallyImplyLeading: false,
+      titleSpacing: 16,
+      title: Row(
+        children: [
+          // 1. Structured Back Button
+          _buildHeaderIconButton(
+            context,
+            icon: Icons.arrow_back_ios_new_rounded,
+            iconSize: 15,
+            tooltip: 'Back',
+            onTap: () => BackToTopHelper.pop(context, controller: _scrollController),
+            isDark: isDark,
+          ),
+          const SizedBox(width: 12),
+
+          // 2. Structured Center Title & Brand Subtitle
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: const BoxDecoration(
+                        color: brandPrimary,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: brandPrimary,
+                            blurRadius: 6,
+                            spreadRadius: 1,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'PIMPBUNNY',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.2,
+                        color: brandPrimary.withValues(alpha: 0.95),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  widget.video.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
+                    color: fg,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+
+          // 3. Structured Action Icons
+          _buildHeaderIconButton(
+            context,
+            icon: Icons.share_rounded,
+            iconSize: 17,
+            tooltip: 'Share',
+            onTap: _shareVideo,
+            isDark: isDark,
+          ),
+          const SizedBox(width: 8),
+
+          _buildHeaderIconButton(
+            context,
+            icon: _isSaved
+                ? Icons.bookmark_added_rounded
+                : Icons.bookmark_add_outlined,
+            iconSize: 18,
+            iconColor: _isSaved ? brandPrimary : null,
+            borderColor: _isSaved ? brandPrimary.withValues(alpha: 0.45) : null,
+            bgColor: _isSaved ? brandPrimary.withValues(alpha: 0.12) : null,
+            tooltip: _isSaved ? 'Saved' : 'Save',
+            onTap: _isSaving ? null : () => _saveToLibrary(context),
+            isDark: isDark,
+          ),
+          const SizedBox(width: 8),
+
+          _buildHeaderIconButton(
+            context,
+            icon: Icons.open_in_browser_rounded,
+            iconSize: 18,
+            tooltip: 'Open in browser',
+            onTap: () =>
+                PimpbunnyService.instance.openExternalUrl(widget.video.url),
+            isDark: isDark,
+          ),
+        ],
       ),
-      title: Text(
-        widget.video.title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.w700,
-          letterSpacing: -0.2,
-          color: _fg(isDark),
-        ),
-      ),
-      actions: [
-        IconButton(
-          onPressed: _shareVideo,
-          tooltip: 'Share',
-          icon: const Icon(Icons.share_rounded),
-        ),
-        IconButton(
-          onPressed: () =>
-              PimpbunnyService.instance.openExternalUrl(widget.video.url),
-          tooltip: 'Open in browser',
-          icon: const Icon(Icons.open_in_browser_rounded),
-        ),
-        const SizedBox(width: 4),
-      ],
       bottom: PreferredSize(
         preferredSize: const Size.fromHeight(1),
         child: Container(
           height: 1,
-          color: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.06),
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : Colors.black.withValues(alpha: 0.06),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeaderIconButton(
+    BuildContext context, {
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback? onTap,
+    required bool isDark,
+    double iconSize = 18,
+    Color? iconColor,
+    Color? borderColor,
+    Color? bgColor,
+  }) {
+    final effectiveBorder =
+        borderColor ??
+        (isDark
+            ? Colors.white.withValues(alpha: 0.10)
+            : Colors.black.withValues(alpha: 0.08));
+    final effectiveBg =
+        bgColor ??
+        (isDark
+            ? Colors.white.withValues(alpha: 0.06)
+            : Colors.black.withValues(alpha: 0.04));
+    final effectiveIconColor = iconColor ?? _fg(isDark);
+
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap != null
+              ? () {
+                  HapticFeedback.lightImpact();
+                  onTap();
+                }
+              : null,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            width: 38,
+            height: 38,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: effectiveBg,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: effectiveBorder, width: 1.0),
+            ),
+            child: Icon(icon, size: iconSize, color: effectiveIconColor),
+          ),
         ),
       ),
     );
@@ -287,8 +475,9 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
   // ── 1. Hero ────────────────────────────────────────────────────────────────
 
   Widget _buildHeroBanner(BuildContext context) {
-    final poster = _detail?.video.posterUrl ?? widget.video.posterUrl;
+    final poster = _effectivePosterUrl;
     final duration = (_detail?.video.duration ?? widget.video.duration).trim();
+    final quality = (_detail?.video.quality ?? widget.video.quality).trim();
 
     return Container(
       decoration: BoxDecoration(
@@ -310,23 +499,18 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
             children: [
               const ColoredBox(color: Color(0xFF0B0C12)),
               if (poster.isNotEmpty)
-                CachedNetworkImage(
+                FastNetworkImage(
                   imageUrl: poster,
                   fit: BoxFit.cover,
-                  fadeInDuration: const Duration(milliseconds: 180),
-                  httpHeaders: const {
-                    'User-Agent':
-                        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-                    'Referer': 'https://pimpbunny.com/',
-                  },
-                  placeholder: (context, url) =>
-                      const ColoredBox(color: Color(0xFF0B0C12)),
-                  errorWidget: (context, url, error) => const Center(
-                    child: Icon(
-                      Icons.play_circle_outline_rounded,
-                      size: 48,
-                      color: Colors.white24,
-                    ),
+                  memCacheWidth: 720,
+                  placeholderColor: const Color(0xFF0B0C12),
+                )
+              else
+                const Center(
+                  child: Icon(
+                    Icons.movie_creation_outlined,
+                    size: 48,
+                    color: Colors.white24,
                   ),
                 ),
               DecoratedBox(
@@ -335,11 +519,11 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     colors: [
-                      Colors.black.withValues(alpha: 0.18),
+                      Colors.black.withValues(alpha: 0.20),
                       Colors.transparent,
-                      Colors.black.withValues(alpha: 0.72),
+                      Colors.black.withValues(alpha: 0.75),
                     ],
-                    stops: const [0, 0.52, 1],
+                    stops: const [0, 0.45, 1],
                   ),
                 ),
               ),
@@ -377,7 +561,48 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
                 ),
               ),
 
-              // Fixed-size duration badge
+              // Left: HD/4K quality badge if present
+              if (quality.isNotEmpty)
+                Positioned(
+                  left: 10,
+                  bottom: 10,
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 26),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.75),
+                      borderRadius: BorderRadius.circular(7),
+                      border: Border.all(
+                        color: brandPrimary.withValues(alpha: 0.45),
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.hd_rounded,
+                          size: 13,
+                          color: brandPrimary,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          quality,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+              // Right: Fixed-size duration badge
               if (duration.isNotEmpty)
                 Positioned(
                   right: 10,
@@ -412,8 +637,6 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
     );
   }
 
-  // ── 2. Title + metadata ────────────────────────────────────────────────────
-
   Widget _buildInfoCard(bool isDark) {
     final title = _detail?.video.title ?? widget.video.title;
     final uploader = _detail?.uploader ?? widget.video.uploader;
@@ -442,14 +665,14 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              if (uploader.isNotEmpty)
+              for (final creator in (_detail?.uploaders.isNotEmpty == true ? _detail!.uploaders : widget.video.uploaderList.isNotEmpty ? widget.video.uploaderList : (uploader.isNotEmpty ? [uploader] : const <String>[])))
                 _MetaPill(
                   icon: Icons.person_rounded,
-                  label: uploader,
+                  label: creator,
                   accent: brandPrimary,
                   isDark: isDark,
-                  maxWidth: 220,
-                  onTap: () => _openUploader(uploader),
+                  maxWidth: 200,
+                  onTap: () => _openUploader(creator),
                   showChevron: true,
                 ),
               if (views.isNotEmpty)
@@ -551,11 +774,16 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
                       ),
                     )
                   else
-                    const Icon(Icons.bookmark_add_outlined, size: 18),
+                    Icon(
+                      _isSaved
+                          ? Icons.bookmark_added_rounded
+                          : Icons.bookmark_add_outlined,
+                      size: 18,
+                    ),
                   const SizedBox(width: 4),
                   Flexible(
                     child: Text(
-                      _isSaving ? "Saving..." : "Save",
+                      _isSaving ? "Saving..." : (_isSaved ? "Saved" : "Save"),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -577,7 +805,9 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
             child: OutlinedButton(
               onPressed: _shareVideo,
               style: OutlinedButton.styleFrom(
-                foregroundColor: isDark ? Colors.white70 : const Color(0xFF374151),
+                foregroundColor: isDark
+                    ? Colors.white70
+                    : const Color(0xFF374151),
                 side: BorderSide(
                   color: isDark ? Colors.white24 : Colors.black12,
                   width: 1.2,
@@ -651,9 +881,12 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
                               HapticFeedback.lightImpact();
                               PimpbunnyService.instance.playVideo(
                                 context,
-                                video: _detail!.video,
+                                video: _detail!.video.copyWith(
+                                  directStreamUrl: entry.value,
+                                  qualities: _detail!.qualities,
+                                ),
                                 chosenQuality: entry.key,
-                                playlist: widget.playlist,
+                                playlist: widget.playlist ?? _detail?.relatedVideos,
                                 playlistIndex: widget.playlistIndex,
                               );
                             },
@@ -683,9 +916,12 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
                             HapticFeedback.lightImpact();
                             PimpbunnyService.instance.playVideo(
                               context,
-                              video: _detail!.video,
+                              video: _detail!.video.copyWith(
+                                directStreamUrl: entry.value,
+                                qualities: _detail!.qualities,
+                              ),
                               chosenQuality: entry.key,
-                              playlist: widget.playlist,
+                              playlist: widget.playlist ?? _detail?.relatedVideos,
                               playlistIndex: widget.playlistIndex,
                             );
                           },
@@ -764,7 +1000,9 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
                 alignment: Alignment.topCenter,
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
-                    maxHeight: _isTagsExpanded || !hasMoreTags ? double.infinity : 106,
+                    maxHeight: _isTagsExpanded || !hasMoreTags
+                        ? double.infinity
+                        : 106,
                   ),
                   child: ClipRect(
                     child: Wrap(
@@ -777,14 +1015,19 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
                             onTap: () => _openCategoryOrTag(tag),
                             borderRadius: BorderRadius.circular(16),
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
                               decoration: BoxDecoration(
                                 color: isDark
                                     ? Colors.white.withValues(alpha: 0.05)
                                     : const Color(0xFFF3F4F8),
                                 borderRadius: BorderRadius.circular(16),
                                 border: Border.all(
-                                  color: isDark ? Colors.white12 : Colors.black12,
+                                  color: isDark
+                                      ? Colors.white12
+                                      : Colors.black12,
                                   width: 0.7,
                                 ),
                               ),
@@ -832,7 +1075,9 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
                           colors: [
-                            (isDark ? cardDark : Colors.white).withValues(alpha: 0.0),
+                            (isDark ? cardDark : Colors.white).withValues(
+                              alpha: 0.0,
+                            ),
                             isDark ? cardDark : Colors.white,
                           ],
                         ),
@@ -942,21 +1187,63 @@ class _PimpbunnyDetailScreenState extends State<PimpbunnyDetailScreen> {
 
   void _playVideo(BuildContext context) {
     HapticFeedback.lightImpact();
+    if (_isLoading && _detail == null) {
+      setState(() => _isAutoPlayTriggered = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Row(
+            children: [
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Colors.white,
+                ),
+              ),
+              SizedBox(width: 10),
+              Text("Resolving HD stream... Opening player momentarily"),
+            ],
+          ),
+          duration: Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    final currentVid = _detail?.video ?? widget.video;
+    final stream = (_detail?.streamUrl.isNotEmpty ?? false)
+        ? _detail!.streamUrl
+        : currentVid.directStreamUrl;
+    final quals = (_detail?.qualities.isNotEmpty ?? false)
+        ? _detail!.qualities
+        : (currentVid.qualities ?? const {});
+
     PimpbunnyService.instance.playVideo(
       context,
-      video: _detail?.video ?? widget.video,
+      video: currentVid.copyWith(
+        directStreamUrl: stream,
+        qualities: quals.isNotEmpty ? quals : null,
+      ),
       playlist: widget.playlist ?? _detail?.relatedVideos,
       playlistIndex: widget.playlistIndex,
     );
   }
 
   Future<void> _saveToLibrary(BuildContext context) async {
+    if (_isSaving) return;
     setState(() => _isSaving = true);
-    await PimpbunnyService.instance.saveToSavedLinks(
+    HapticFeedback.lightImpact();
+    final ok = await PimpbunnyService.instance.saveToSavedLinks(
       context,
       _detail?.video ?? widget.video,
     );
-    if (mounted) setState(() => _isSaving = false);
+    if (mounted) {
+      setState(() {
+        _isSaving = false;
+        if (ok) _isSaved = true;
+      });
+    }
   }
 }
 
@@ -1082,7 +1369,10 @@ class _MetaPill extends StatelessWidget {
 
     final pill = Container(
       constraints: const BoxConstraints(minHeight: _Metrics.pillHeight),
-      padding: EdgeInsets.symmetric(horizontal: showChevron ? 10 : 9, vertical: 4),
+      padding: EdgeInsets.symmetric(
+        horizontal: showChevron ? 10 : 9,
+        vertical: 4,
+      ),
       decoration: BoxDecoration(
         color: accent != null
             ? accent!.withValues(alpha: 0.12)

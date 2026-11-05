@@ -42,6 +42,7 @@ class LinkCard extends StatefulWidget {
   final List<LinkModel>? playlist;
   final int playlistIndex;
   final bool inGrid;
+  final bool inPortraitGrid;
 
   const LinkCard({
     super.key,
@@ -65,6 +66,7 @@ class LinkCard extends StatefulWidget {
     this.playlist,
     this.playlistIndex = 0,
     this.inGrid = false,
+    this.inPortraitGrid = false,
   });
 
   @override
@@ -372,7 +374,8 @@ class _LinkCardState extends State<LinkCard> {
     final isDemo = widget.isDemo;
 
     final theme = context.watch<ThemeProvider>();
-    final isBookmarked = link.isSavedBy(currentUserId);
+    final linkProv = context.watch<LinkProvider>();
+    final isBookmarked = linkProv.isLinkSaved(currentUserId, link);
 
     final VoidCallback effectiveExtractTap =
         widget.onExtractTap ?? () => _handleDefaultReExtract(context, link);
@@ -513,6 +516,49 @@ class _LinkCardState extends State<LinkCard> {
                             spacing: 5,
                             runSpacing: 4,
                             children: [
+                              if (isBookmarked)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 3.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    gradient: const LinearGradient(
+                                      colors: [
+                                        Color(0xFFFFB800),
+                                        Color(0xFFFF8C00),
+                                      ],
+                                    ),
+                                    borderRadius: BorderRadius.circular(7),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Colors.black45,
+                                        blurRadius: 4,
+                                        offset: Offset(0, 1),
+                                      ),
+                                    ],
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.bookmark_rounded,
+                                        color: Colors.black,
+                                        size: 11,
+                                      ),
+                                      SizedBox(width: 3),
+                                      Text(
+                                        "SAVED",
+                                        style: TextStyle(
+                                          color: Colors.black,
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w900,
+                                          letterSpacing: 0.3,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               if (widget.isPublicPinned &&
                                   widget.showPublicPinOption)
                                 Container(
@@ -654,56 +700,90 @@ class _LinkCardState extends State<LinkCard> {
                                       : NotificationType.success,
                                 );
                               },
-                              child: Container(
-                                width: 32,
-                                height: 32,
-                                decoration: BoxDecoration(
-                                  gradient: isBookmarked
-                                      ? LinearGradient(
-                                          colors: [
-                                            AppColors.primary,
-                                            AppColors.primaryLight,
-                                          ],
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                        )
-                                      : null,
-                                  color: isBookmarked
-                                      ? null
-                                      : Colors.black.withValues(alpha: 0.65),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: isBookmarked
-                                        ? AppColors.primaryLight
-                                        : Colors.white.withValues(alpha: 0.35),
-                                    width: 1.0,
-                                  ),
-                                  boxShadow: [
-                                    if (isBookmarked)
-                                      BoxShadow(
-                                        color: AppColors.primary.withValues(
-                                          alpha: 0.45,
+                              child: Tooltip(
+                                message: isBookmarked
+                                    ? "Saved in Library (Tap to remove)"
+                                    : "Save to Library",
+                                child: isBookmarked
+                                    ? Container(
+                                        height: 32,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
                                         ),
-                                        blurRadius: 8,
-                                        offset: const Offset(0, 2),
+                                        decoration: BoxDecoration(
+                                          gradient: const LinearGradient(
+                                            colors: [
+                                              Color(0xFFFFB800),
+                                              Color(0xFFFF8C00),
+                                            ],
+                                            begin: Alignment.topLeft,
+                                            end: Alignment.bottomRight,
+                                          ),
+                                          borderRadius:
+                                              BorderRadius.circular(16),
+                                          border: Border.all(
+                                            color: Colors.white,
+                                            width: 1.5,
+                                          ),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: const Color(0xFFFF9100)
+                                                  .withValues(alpha: 0.65),
+                                              blurRadius: 10,
+                                              spreadRadius: 1,
+                                              offset: const Offset(0, 2),
+                                            ),
+                                          ],
+                                        ),
+                                        child: const Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.bookmark_rounded,
+                                              color: Colors.black,
+                                              size: 16,
+                                            ),
+                                            SizedBox(width: 4),
+                                            Text(
+                                              "SAVED",
+                                              style: TextStyle(
+                                                color: Colors.black,
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w900,
+                                                letterSpacing: 0.4,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       )
-                                    else
-                                      const BoxShadow(
-                                        color: Colors.black45,
-                                        blurRadius: 5,
-                                        offset: Offset(0, 1.5),
+                                    : Container(
+                                        width: 32,
+                                        height: 32,
+                                        decoration: BoxDecoration(
+                                          color: Colors.black
+                                              .withValues(alpha: 0.65),
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: Colors.white
+                                                .withValues(alpha: 0.35),
+                                            width: 1.0,
+                                          ),
+                                          boxShadow: const [
+                                            BoxShadow(
+                                              color: Colors.black45,
+                                              blurRadius: 5,
+                                              offset: Offset(0, 1.5),
+                                            ),
+                                          ],
+                                        ),
+                                        child: const Center(
+                                          child: Icon(
+                                            Icons.bookmark_add_outlined,
+                                            color: Colors.white,
+                                            size: 17,
+                                          ),
+                                        ),
                                       ),
-                                  ],
-                                ),
-                                child: Center(
-                                  child: Icon(
-                                    isBookmarked
-                                        ? Icons.bookmark_rounded
-                                        : Icons.bookmark_border_rounded,
-                                    color: Colors.white,
-                                    size: 16.5,
-                                  ),
-                                ),
                               ),
                             ),
                             const SizedBox(width: 6),
@@ -942,22 +1022,25 @@ class _LinkCardState extends State<LinkCard> {
                                             Icon(
                                               isBookmarked
                                                   ? Icons.bookmark_rounded
-                                                  : Icons
-                                                        .bookmark_outline_rounded,
+                                                  : Icons.bookmark_add_outlined,
                                               color: isBookmarked
-                                                  ? AppColors.primaryLight
+                                                  ? const Color(0xFFFFB800)
                                                   : AppColors.textSecondary,
                                               size: 18,
                                             ),
                                             const SizedBox(width: 10),
                                             Text(
                                               isBookmarked
-                                                  ? 'Remove Bookmark'
-                                                  : 'Save / Bookmark Link',
+                                                  ? 'Saved in Library (Tap to remove)'
+                                                  : 'Save to Library',
                                               style: TextStyle(
-                                                color: AppColors.textPrimary,
+                                                color: isBookmarked
+                                                    ? const Color(0xFFFFB800)
+                                                    : AppColors.textPrimary,
                                                 fontSize: 13,
-                                                fontWeight: FontWeight.w600,
+                                                fontWeight: isBookmarked
+                                                    ? FontWeight.bold
+                                                    : FontWeight.w600,
                                               ),
                                             ),
                                           ],

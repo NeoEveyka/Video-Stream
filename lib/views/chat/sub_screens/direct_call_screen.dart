@@ -319,38 +319,32 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                       left: 0,
                       right: 0,
                       child: Center(
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(20),
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 18,
-                                vertical: 8,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xEB000000),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: Colors.white24,
+                              width: 0.8,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.4),
+                                blurRadius: 12,
                               ),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.8),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color: Colors.white24,
-                                  width: 0.8,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.4),
-                                    blurRadius: 12,
-                                  ),
-                                ],
-                              ),
-                              child: Text(
-                                _toastMessage!,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  letterSpacing: 0.2,
-                                ),
-                              ),
+                            ],
+                          ),
+                          child: Text(
+                            _toastMessage!,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.2,
                             ),
                           ),
                         ),
@@ -392,32 +386,38 @@ class _DirectCallScreenState extends State<DirectCallScreen>
     return Stack(
       fit: StackFit.expand,
       children: [
-        // ── 1. Blurred Background Portrait ─────────────────────────────────
+        // ── 1. Blurred Background Portrait (Pre-filtered with ImageFiltered in RepaintBoundary for 60/120fps smooth call) ──
         Positioned.fill(
-          child: otherUserPhoto.isNotEmpty
-              ? CachedNetworkImage(
-                  imageUrl: otherUserPhoto,
-                  fit: BoxFit.cover,
-                  errorWidget: (_, _, _) => _buildSolidDarkBackground(),
-                )
-              : _buildSolidDarkBackground(),
+          child: RepaintBoundary(
+            child: otherUserPhoto.isNotEmpty
+                ? ImageFiltered(
+                    imageFilter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                    child: Transform.scale(
+                      scale: 1.15,
+                      child: CachedNetworkImage(
+                        imageUrl: otherUserPhoto,
+                        fit: BoxFit.cover,
+                        memCacheWidth: 200,
+                        errorWidget: (_, _, _) => _buildSolidDarkBackground(),
+                      ),
+                    ),
+                  )
+                : _buildSolidDarkBackground(),
+          ),
         ),
-        // Frosted Glass Blur + Dark Warm Vignette
+        // Dark Warm Vignette (Direct solid gradient, zero GPU blur stall)
         Positioned.fill(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 45, sigmaY: 45),
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black.withValues(alpha: 0.55),
-                    const Color(0xFF140F0D).withValues(alpha: 0.65),
-                    Colors.black.withValues(alpha: 0.85),
-                  ],
-                  stops: const [0.0, 0.5, 1.0],
-                ),
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.black.withValues(alpha: 0.55),
+                  const Color(0xFF140F0D).withValues(alpha: 0.65),
+                  Colors.black.withValues(alpha: 0.85),
+                ],
+                stops: const [0.0, 0.5, 1.0],
               ),
             ),
           ),
@@ -432,30 +432,26 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                 const SizedBox(height: 10),
 
                 // Systematic Structured Top Navigation Bar (Collapse Arrow | Home Screen CNEVOZ Logo | 3 Dots)
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(22),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10.0,
-                        vertical: 6.0,
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10.0,
+                    vertical: 6.0,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.14),
+                      width: 1.0,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.25),
+                        blurRadius: 16,
+                        offset: const Offset(0, 4),
                       ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(22),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.14),
-                          width: 1.0,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.25),
-                            blurRadius: 16,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
+                    ],
+                  ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -525,8 +521,6 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                           ),
                         ],
                       ),
-                    ),
-                  ),
                 ),
 
                 const Spacer(flex: 2),
@@ -859,30 +853,26 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                 horizontal: 14.0,
                 vertical: 8.0,
               ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(22),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10.0,
-                      vertical: 8.0,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10.0,
+                  vertical: 8.0,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.65),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.14),
+                    width: 1.0,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.35),
+                      blurRadius: 18,
+                      offset: const Offset(0, 4),
                     ),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.40),
-                      borderRadius: BorderRadius.circular(22),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.14),
-                        width: 1.0,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.35),
-                          blurRadius: 18,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
+                  ],
+                ),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
@@ -974,7 +964,7 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                                           ? "${callProvider.formatDuration()} • HD"
                                           : (isRinging
                                                 ? "Ringing..."
-                                                : "Connecting..."),
+                                                : "Calling..."),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
@@ -993,23 +983,41 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                           ),
                         ),
 
-                        const SizedBox(width: 8),
+                        // C. Camera Switch Button (Properly structured on right side of header)
+                        if (isMobile && hasLocalVideo) ...[
+                          const SizedBox(width: 10),
+                          Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              onTap: () {
+                                HapticFeedback.lightImpact();
+                                callProvider.switchCamera();
+                              },
+                              borderRadius: BorderRadius.circular(20),
+                              child: Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Colors.white.withValues(alpha: 0.10),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.15),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.flip_camera_ios_rounded,
+                                  color: Colors.white,
+                                  size: 19,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
 
-                        // C. Systematic CNEVOZ Brand Logo with Real App Icon on the Right
-                        const CnevozBrandHeader(
-                          iconSize: 28,
-                          fontSize: 14.5,
-                          showBadge: true,
-                          showTag: true,
-                          tagText: "CALL",
-                          brandColor: Colors.white,
-                          useAppIconAsset: true,
-                        ),
                       ],
                     ),
-                  ),
                 ),
-              ),
             ),
           ),
         ),
@@ -1223,56 +1231,6 @@ class _DirectCallScreenState extends State<DirectCallScreen>
           ),
         ),
       ),
-
-        // ── 3B. Pre-Connect Camera Flip Button (Only visible while calling/ringing) ──
-        if (isMobile && hasLocalVideo)
-          AnimatedPositioned(
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeOutCubic,
-            top: _showControls ? (!isConnected ? 88 : -60) : -60,
-            right: 18,
-            child: AnimatedOpacity(
-              duration: const Duration(milliseconds: 200),
-              opacity: !isConnected ? 1.0 : 0.0,
-              child: IgnorePointer(
-                ignoring: isConnected,
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      callProvider.switchCamera();
-                    },
-                    borderRadius: BorderRadius.circular(24),
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.black.withValues(alpha: 0.55),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.28),
-                          width: 1.2,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.40),
-                            blurRadius: 10,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
-                      ),
-                      child: const Icon(
-                        Icons.flip_camera_ios_rounded,
-                        color: Colors.white,
-                        size: 21,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
 
         // ── 4. Left Vertical Floating Quick Action Bar (Beauty | Blur | Filters)
         AnimatedPositioned(
@@ -1699,17 +1657,13 @@ class _DirectCallScreenState extends State<DirectCallScreen>
       {"name": "Vivid", "color": const Color(0xFFF472B6)},
     ];
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(24),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.75),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: Colors.white24, width: 1),
-          ),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xF014141E),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Colors.white24, width: 1),
+      ),
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -1762,8 +1716,6 @@ class _DirectCallScreenState extends State<DirectCallScreen>
               }),
             ),
           ),
-        ),
-      ),
     );
   }
 
@@ -1936,11 +1888,40 @@ class _DirectCallScreenState extends State<DirectCallScreen>
       );
     }
 
-    // 3. Background / Camera Blur Filter
+    // 3. Smart Portrait Background Blur (Keeps face & subject sharp, blurs surrounding background)
     if (isBlurOn) {
-      filtered = ImageFiltered(
-        imageFilter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-        child: filtered,
+      filtered = Stack(
+        fit: StackFit.expand,
+        children: [
+          // Base: Crystal clear original video feed
+          filtered,
+
+          // Portrait Bokeh Mask: Face & torso center remain 100% sharp, outer room is smoothly blurred
+          Positioned.fill(
+            child: ShaderMask(
+              shaderCallback: (bounds) {
+                return RadialGradient(
+                  center: const Alignment(0, -0.15),
+                  radius: 0.75,
+                  colors: [
+                    Colors.transparent,
+                    Colors.transparent,
+                    Colors.black.withValues(alpha: 0.45),
+                    Colors.black,
+                  ],
+                  stops: const [0.0, 0.42, 0.68, 1.0],
+                ).createShader(bounds);
+              },
+              blendMode: BlendMode.dstIn,
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                child: Container(
+                  color: Colors.black.withValues(alpha: 0.04),
+                ),
+              ),
+            ),
+          ),
+        ],
       );
     }
 
@@ -2030,14 +2011,10 @@ class _DirectCallScreenState extends State<DirectCallScreen>
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
-        return ClipRRect(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1E1D24).withValues(alpha: 0.95),
+        return Container(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+          decoration: BoxDecoration(
+            color: const Color(0xFF1E1D24).withValues(alpha: 0.95),
                 borderRadius: const BorderRadius.vertical(
                   top: Radius.circular(28),
                 ),
@@ -2132,8 +2109,6 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                   ),
                 ],
               ),
-            ),
-          ),
         );
       },
     );
@@ -2156,14 +2131,10 @@ class _DirectCallScreenState extends State<DirectCallScreen>
           padding: EdgeInsets.only(
             bottom: MediaQuery.of(ctx).viewInsets.bottom,
           ),
-          child: ClipRRect(
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1E1D24).withValues(alpha: 0.95),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+            decoration: BoxDecoration(
+              color: const Color(0xFF1E1D24).withValues(alpha: 0.95),
                   borderRadius: const BorderRadius.vertical(
                     top: Radius.circular(28),
                   ),
@@ -2255,8 +2226,6 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                   ],
                 ),
               ),
-            ),
-          ),
         );
       },
     );
@@ -2288,14 +2257,10 @@ class _DirectCallScreenState extends State<DirectCallScreen>
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (ctx) {
-        return ClipRRect(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1E1D24).withValues(alpha: 0.96),
+        return Container(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+          decoration: BoxDecoration(
+            color: const Color(0xFF1E1D24).withValues(alpha: 0.96),
                 borderRadius: const BorderRadius.vertical(
                   top: Radius.circular(28),
                 ),
@@ -2414,8 +2379,6 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                   ),
                 ],
               ),
-            ),
-          ),
         );
       },
     );

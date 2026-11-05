@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../models/kamababa_model.dart';
 import '../../../services/kamababa_service.dart';
 import '../../../utils/constants.dart';
 import '../../../utils/responsive_util.dart';
+import '../../../utils/back_to_top_helper.dart';
 import 'kamababa_category_videos_screen.dart';
 import 'widgets/kamababa_video_card.dart';
 
@@ -63,10 +65,14 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
   List<KamaBabaCategory> _categories = [];
   bool _isLoading = true;
   bool _isLoadingMore = false;
+  bool _isRefreshing = false;
   int _currentPage = 1;
   String _selectedFilter = 'latest';
   String _selectedCategorySlug = '';
   String _activeSearchQuery = '';
+  bool _isSearchOpen = false;
+  bool _isGridView =
+      false; // false = Immersive Feed View, true = 2-Column Grid View
 
   @override
   void initState() {
@@ -86,7 +92,7 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
 
   void _onScroll() {
     if (_scrollController.position.pixels >=
-            _scrollController.position.maxScrollExtent - 350 &&
+            _scrollController.position.maxScrollExtent - 400 &&
         !_isLoading &&
         !_isLoadingMore) {
       _loadMore();
@@ -103,21 +109,30 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
   }
 
   Future<void> _fetchVideos({bool refresh = false}) async {
-    if (refresh) _currentPage = 1;
-    setState(() => _isLoading = true);
+    if (refresh) {
+      _currentPage = 1;
+      if (mounted) setState(() => _isRefreshing = true);
+    }
+    if (_videos.isEmpty) {
+      setState(() => _isLoading = true);
+    }
 
     try {
       List<KamaBabaVideoItem> results;
       if (_activeSearchQuery.isNotEmpty) {
         results = await KamaBabaService.instance.searchVideos(
           _activeSearchQuery,
-          page: _currentPage,
+          page: 1,
+          forceRefresh: refresh,
         );
       } else {
         results = await KamaBabaService.instance.fetchVideos(
-          page: _currentPage,
+          page: 1,
           filter: _selectedFilter,
-          categorySlug: _selectedCategorySlug.isNotEmpty ? _selectedCategorySlug : null,
+          categorySlug: _selectedCategorySlug.isNotEmpty
+              ? _selectedCategorySlug
+              : null,
+          forceRefresh: refresh,
         );
       }
 
@@ -125,36 +140,51 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
         setState(() {
           _videos = results;
           _isLoading = false;
+          _isRefreshing = false;
+          _currentPage = 1;
         });
       }
     } catch (e) {
       debugPrint("Error fetching KamaBaba videos: $e");
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _isRefreshing = false;
+        });
+      }
     }
   }
 
   Future<void> _loadMore() async {
+    if (_isLoadingMore || _isLoading) return;
     setState(() => _isLoadingMore = true);
-    _currentPage++;
 
     try {
+      final nextPage = _currentPage + 1;
       List<KamaBabaVideoItem> results;
       if (_activeSearchQuery.isNotEmpty) {
         results = await KamaBabaService.instance.searchVideos(
           _activeSearchQuery,
-          page: _currentPage,
+          page: nextPage,
         );
       } else {
         results = await KamaBabaService.instance.fetchVideos(
-          page: _currentPage,
+          page: nextPage,
           filter: _selectedFilter,
-          categorySlug: _selectedCategorySlug.isNotEmpty ? _selectedCategorySlug : null,
+          categorySlug: _selectedCategorySlug.isNotEmpty
+              ? _selectedCategorySlug
+              : null,
         );
       }
 
       if (mounted) {
         setState(() {
-          _videos.addAll(results);
+          _currentPage = nextPage;
+          final existingUrls = _videos.map((v) => v.url).toSet();
+          final uniqueMore = results
+              .where((v) => !existingUrls.contains(v.url))
+              .toList();
+          _videos.addAll(uniqueMore);
           _isLoadingMore = false;
         });
       }
@@ -166,7 +196,7 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
 
   void _onSearchChanged(String val) {
     _debounceTimer?.cancel();
-    _debounceTimer = Timer(const Duration(milliseconds: 450), () {
+    _debounceTimer = Timer(const Duration(milliseconds: 400), () {
       if (_activeSearchQuery != val.trim()) {
         setState(() {
           _activeSearchQuery = val.trim();
@@ -180,6 +210,7 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
     _searchController.clear();
     setState(() {
       _activeSearchQuery = '';
+      _isSearchOpen = false;
     });
     _fetchVideos(refresh: true);
   }
@@ -187,141 +218,430 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final canPop = Navigator.canPop(context);
 
-    return Scaffold(
-      backgroundColor: isDark ? bgDark : const Color(0xFFF5F5FA),
-      appBar: AppBar(
-        backgroundColor: isDark ? const Color(0xFF141420) : Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back_ios_new_rounded,
-              color: isDark ? Colors.white : Colors.black87, size: 20),
-          onPressed: () => Navigator.pop(context),
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: isDark ? bgDark : const Color(0xFFF5F5FA),
+        appBar: AppBar(
+          backgroundColor: isDark ? const Color(0xFF141420) : Colors.white,
+          elevation: 0,
+          automaticallyImplyLeading: false,
+          leading: canPop
+              ? IconButton(
+                  icon: Icon(
+                    Icons.arrow_back_ios_new_rounded,
+                    color: isDark ? Colors.white : Colors.black87,
+                    size: 20,
+                  ),
+                  onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
+                )
+              : null,
+          titleSpacing: canPop ? 0 : 16,
+          title: _buildBrandHeaderTitle(isDark),
+          actions: [_buildStructuredHeaderActions(isDark)],
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(1),
+            child: Container(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.06)
+                  : Colors.black.withValues(alpha: 0.05),
+              height: 1,
+            ),
+          ),
         ),
-        title: Row(
+        body: Column(
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFFFF3D00), Color(0xFFFF6D00)],
-                ),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: const Text(
-                "KamaBaba",
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w900,
-                  fontSize: 14,
-                  letterSpacing: 0.5,
-                ),
-              ),
-            ),
-            const SizedBox(width: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFFFF1744), Color(0xFFFF5252)],
-                ),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: const Text(
-                "18+",
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w900,
-                  fontSize: 10,
-                  letterSpacing: 0.5,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                "Desi MMS & Streams",
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: isDark ? Colors.white70 : Colors.black87,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
+            // Smooth Animated Search Bar when active
+            _buildAnimatedSearchBar(isDark),
+
+            // Active Search Chip Banner if search is active
+            if (_activeSearchQuery.isNotEmpty) _buildActiveSearchBanner(isDark),
+
+            // Filter & Categories Header (Visible when not actively searching)
+            if (_activeSearchQuery.isEmpty) ...[
+              _buildFiltersBar(isDark),
+              _buildCategoriesCarousel(isDark),
+            ],
+
+            // Main Videos Feed Grid
+            Expanded(
+              child: _isLoading
+                  ? _buildLoadingGrid(context, isDark)
+                  : _videos.isEmpty
+                  ? _buildEmptyState(isDark)
+                  : RefreshIndicator(
+                      color: brandPrimary,
+                      onRefresh: () => _fetchVideos(refresh: true),
+                      child: _buildVideosGrid(context),
+                    ),
             ),
           ],
         ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.category_rounded, color: brandPrimary),
-            tooltip: "Browse All Categories",
-            onPressed: () => _showAllCategoriesSheet(context, isDark),
-          ),
-          IconButton(
-            icon: Icon(Icons.open_in_browser_rounded, color: isDark ? Colors.white70 : Colors.black87),
-            tooltip: "Open mykamababa.com in Browser",
-            onPressed: () => KamaBabaService.instance.openExternalUrl('https://www.mykamababa.com/'),
-          ),
-        ],
       ),
-      body: Column(
-        children: [
-          // 1. Search Bar
-          _buildSearchBar(isDark),
+    );
+  }
 
-          // 2. Filter & Categories Header (Hidden during search)
-          if (_activeSearchQuery.isEmpty) ...[
-            _buildFiltersBar(isDark),
-            _buildCategoriesCarousel(isDark),
-          ],
+  /// Modern Brand Header Title with KamaBaba flame badge and category indicator
+  Widget _buildBrandHeaderTitle(bool isDark) {
+    String currentCategoryName = '';
+    if (_selectedCategorySlug.isNotEmpty) {
+      final matched = _quickCategories.firstWhere(
+        (c) => c['slug'] == _selectedCategorySlug,
+        orElse: () => {'name': _selectedCategorySlug},
+      );
+      currentCategoryName = matched['name']!;
+    }
 
-          // 3. Main Videos Feed Grid
-          Expanded(
-            child: _isLoading
-                ? _buildLoadingGrid(context, isDark)
-                : _videos.isEmpty
-                    ? _buildEmptyState(isDark)
-                    : RefreshIndicator(
-                        color: brandPrimary,
-                        onRefresh: () => _fetchVideos(refresh: true),
-                        child: _buildVideosGrid(context),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Flame Icon Badge
+        Container(
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFFFF3D00), Color(0xFFFF6D00)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(9),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFFFF6D00).withValues(alpha: 0.35),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: const Icon(
+            Icons.local_fire_department_rounded,
+            color: Colors.white,
+            size: 16,
+          ),
+        ),
+        const SizedBox(width: 8),
+
+        // Brand Text and Tag
+        Flexible(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    "KamaBaba",
+                    style: TextStyle(
+                      color: isDark ? Colors.white : Colors.black87,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 16,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1.5,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFFFF1744), Color(0xFFFF5252)],
                       ),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: const Text(
+                      "18+",
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 9.5,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 1),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 5.5,
+                    height: 5.5,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF00E676),
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF00E676).withValues(alpha: 0.6),
+                          blurRadius: 4,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      currentCategoryName.isNotEmpty
+                          ? currentCategoryName
+                          : "Desi MMS & HD Streams",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: isDark ? Colors.white60 : Colors.black54,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Animated search input bar with smooth expansion
+  Widget _buildAnimatedSearchBar(bool isDark) {
+    final showBar = _isSearchOpen || _activeSearchQuery.isNotEmpty;
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeInOutCubic,
+      child: showBar
+          ? Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: ResponsiveUtil.horizontalPadding(context),
+                vertical: 8,
+              ),
+              color: isDark ? const Color(0xFF141420) : Colors.white,
+              child: Container(
+                height: 42,
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.07)
+                      : const Color(0xFFF0F0F5),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: brandPrimary.withValues(alpha: 0.5),
+                    width: 1,
+                  ),
+                ),
+                child: TextField(
+                  controller: _searchController,
+                  autofocus: _isSearchOpen && _activeSearchQuery.isEmpty,
+                  onChanged: _onSearchChanged,
+                  style: TextStyle(
+                    color: isDark ? Colors.white : Colors.black87,
+                    fontSize: 13.5,
+                  ),
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(
+                      Icons.search_rounded,
+                      size: 19,
+                      color: brandPrimary,
+                    ),
+                    suffixIcon: _searchController.text.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear_rounded, size: 16),
+                            color: isDark ? Colors.white54 : Colors.black54,
+                            onPressed: _clearSearch,
+                          )
+                        : null,
+                    hintText: "Search KamaBaba videos (e.g. Desi, Bhabhi, MMS)...",
+                    hintStyle: TextStyle(
+                      color: isDark ? Colors.white38 : Colors.black38,
+                      fontSize: 12.5,
+                    ),
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      vertical: 10,
+                      horizontal: 8,
+                    ),
+                  ),
+                ),
+              ),
+            )
+          : const SizedBox.shrink(),
+    );
+  }
+
+  /// Proper structured action icons bar in the header
+  Widget _buildStructuredHeaderActions(bool isDark) {
+    return Container(
+      margin: const EdgeInsets.only(right: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+      decoration: BoxDecoration(
+        color: isDark
+            ? Colors.white.withValues(alpha: 0.06)
+            : Colors.black.withValues(alpha: 0.04),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : Colors.black.withValues(alpha: 0.06),
+          width: 0.8,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // 1. Search Toggle
+          _buildStructuredIconBtn(
+            tooltip: _isSearchOpen ? "Close Search" : "Search Videos",
+            icon: Icon(
+              _isSearchOpen ? Icons.close_rounded : Icons.search_rounded,
+              size: 18,
+              color: _isSearchOpen || _activeSearchQuery.isNotEmpty
+                  ? brandPrimary
+                  : (isDark ? Colors.white : Colors.black87),
+            ),
+            isActive: _isSearchOpen || _activeSearchQuery.isNotEmpty,
+            onTap: () {
+              setState(() {
+                _isSearchOpen = !_isSearchOpen;
+                if (!_isSearchOpen && _activeSearchQuery.isNotEmpty) {
+                  _clearSearch();
+                }
+              });
+            },
+          ),
+          _buildActionDivider(isDark),
+
+          // 2. Feed vs Grid View Toggle
+          _buildStructuredIconBtn(
+            tooltip: _isGridView ? "Feed View" : "Grid View",
+            icon: Icon(
+              _isGridView ? Icons.view_agenda_rounded : Icons.grid_view_rounded,
+              size: 18,
+              color: _isGridView
+                  ? brandPrimary
+                  : (isDark ? Colors.white : Colors.black87),
+            ),
+            isActive: _isGridView,
+            onTap: () {
+              setState(() => _isGridView = !_isGridView);
+            },
+          ),
+          _buildActionDivider(isDark),
+
+          // 3. All Categories
+          _buildStructuredIconBtn(
+            tooltip: "All Categories",
+            icon: const Icon(
+              Icons.category_rounded,
+              size: 18,
+              color: brandPrimary,
+            ),
+            onTap: () => _showAllCategoriesSheet(context, isDark),
+          ),
+          _buildActionDivider(isDark),
+
+          // 4. Refresh Feed
+          _buildStructuredIconBtn(
+            tooltip: "Refresh Feed",
+            icon: _isRefreshing
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: brandPrimary,
+                    ),
+                  )
+                : Icon(
+                    Icons.refresh_rounded,
+                    size: 18,
+                    color: isDark ? Colors.white70 : Colors.black54,
+                  ),
+            onTap: () => _fetchVideos(refresh: true),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildSearchBar(bool isDark) {
+  Widget _buildStructuredIconBtn({
+    required Widget icon,
+    required String tooltip,
+    required VoidCallback onTap,
+    bool isActive = false,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () {
+          HapticFeedback.lightImpact();
+          onTap();
+        },
+        child: Container(
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(
+            color: isActive
+                ? brandPrimary.withValues(alpha: 0.18)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          alignment: Alignment.center,
+          child: icon,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActionDivider(bool isDark) {
     return Container(
+      height: 14,
+      width: 1,
+      margin: const EdgeInsets.symmetric(horizontal: 2),
+      color: isDark
+          ? Colors.white.withValues(alpha: 0.08)
+          : Colors.black.withValues(alpha: 0.06),
+    );
+  }
+
+  /// Banner displayed when search results are filtered
+  Widget _buildActiveSearchBanner(bool isDark) {
+    return Container(
+      width: double.infinity,
       padding: EdgeInsets.symmetric(
         horizontal: ResponsiveUtil.horizontalPadding(context),
         vertical: 8,
       ),
-      color: isDark ? const Color(0xFF141420) : Colors.white,
-      child: TextField(
-        controller: _searchController,
-        onChanged: _onSearchChanged,
-        style: TextStyle(color: isDark ? Colors.white : Colors.black87, fontSize: 14),
-        decoration: InputDecoration(
-          hintText: "Search KamaBaba videos, MMS clips, actresses...",
-          hintStyle: TextStyle(color: isDark ? Colors.white38 : Colors.black38, fontSize: 13),
-          prefixIcon: const Icon(Icons.search_rounded, color: brandPrimary, size: 20),
-          suffixIcon: _activeSearchQuery.isNotEmpty
-              ? IconButton(
-                  icon: const Icon(Icons.clear_rounded, size: 18),
-                  onPressed: _clearSearch,
-                )
-              : null,
-          filled: true,
-          fillColor: isDark ? cardDark : Colors.grey.shade100,
-          contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppConstants.borderRadius),
-            borderSide: BorderSide.none,
+      color: brandPrimary.withValues(alpha: 0.1),
+      child: Row(
+        children: [
+          const Icon(Icons.search_rounded, size: 15, color: brandPrimary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Search: "$_activeSearchQuery"',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: brandPrimary,
+              ),
+            ),
           ),
-        ),
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: _clearSearch,
+            child: const Padding(
+              padding: EdgeInsets.all(4),
+              child: Icon(Icons.close_rounded, size: 16, color: brandPrimary),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -329,15 +649,19 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
   Widget _buildFiltersBar(bool isDark) {
     return Container(
       height: 44,
-      padding: EdgeInsets.symmetric(horizontal: ResponsiveUtil.horizontalPadding(context)),
+      padding: EdgeInsets.symmetric(
+        horizontal: ResponsiveUtil.horizontalPadding(context),
+      ),
       color: isDark ? const Color(0xFF141420) : Colors.white,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
         itemCount: _filterOptions.length,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (context, idx) {
           final opt = _filterOptions[idx];
-          final isSelected = _selectedFilter == opt['id'] && _selectedCategorySlug.isEmpty;
+          final isSelected =
+              _selectedFilter == opt['id'] && _selectedCategorySlug.isEmpty;
 
           return Center(
             child: InkWell(
@@ -352,11 +676,16 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
               },
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: isSelected
                       ? brandPrimary
-                      : (isDark ? Colors.white.withValues(alpha: 0.06) : Colors.grey.shade200),
+                      : (isDark
+                            ? Colors.white.withValues(alpha: 0.06)
+                            : Colors.grey.shade200),
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Row(
@@ -367,9 +696,13 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
                     Text(
                       opt['label']!,
                       style: TextStyle(
-                        color: isSelected ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
+                        color: isSelected
+                            ? Colors.white
+                            : (isDark ? Colors.white70 : Colors.black87),
                         fontSize: 12,
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                        fontWeight: isSelected
+                            ? FontWeight.bold
+                            : FontWeight.w500,
                       ),
                     ),
                   ],
@@ -385,17 +718,22 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
   Widget _buildCategoriesCarousel(bool isDark) {
     return Container(
       height: 42,
-      padding: EdgeInsets.symmetric(horizontal: ResponsiveUtil.horizontalPadding(context)),
+      padding: EdgeInsets.symmetric(
+        horizontal: ResponsiveUtil.horizontalPadding(context),
+      ),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF141420) : Colors.white,
         border: Border(
           bottom: BorderSide(
-            color: isDark ? Colors.white.withValues(alpha: 0.06) : Colors.black.withValues(alpha: 0.06),
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.06)
+                : Colors.black.withValues(alpha: 0.06),
           ),
         ),
       ),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
         itemCount: _quickCategories.length,
         separatorBuilder: (_, _) => const SizedBox(width: 6),
         itemBuilder: (context, idx) {
@@ -413,11 +751,16 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
                 _fetchVideos(refresh: true);
               },
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 5,
+                ),
                 decoration: BoxDecoration(
                   color: isSelected
                       ? brandDark
-                      : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.shade100),
+                      : (isDark
+                            ? Colors.white.withValues(alpha: 0.04)
+                            : Colors.grey.shade100),
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
                     color: isSelected ? brandPrimary : Colors.transparent,
@@ -426,9 +769,13 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
                 child: Text(
                   cat['name']!,
                   style: TextStyle(
-                    color: isSelected ? Colors.white : (isDark ? Colors.white60 : Colors.black54),
+                    color: isSelected
+                        ? Colors.white
+                        : (isDark ? Colors.white70 : Colors.black87),
                     fontSize: 11.5,
-                    fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                    fontWeight: isSelected
+                        ? FontWeight.bold
+                        : FontWeight.normal,
                   ),
                 ),
               ),
@@ -442,37 +789,48 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
   Widget _buildVideosGrid(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final cols = constraints.maxWidth > 1300
-            ? 4
-            : (constraints.maxWidth > 850
-                ? 3
-                : (constraints.maxWidth > 550 ? 2 : 1));
+        final width = constraints.maxWidth;
+        int cols;
+        if (_isGridView) {
+          cols = width > 1300 ? 4 : (width > 850 ? 3 : (width > 550 ? 2 : 2));
+        } else {
+          // Immersive Feed View: 1 card wide on phones, 2 on tablets, 3 on large desktop
+          cols = width > 1100 ? 3 : (width > 700 ? 2 : 1);
+        }
+        final childAspectRatio = cols == 1 ? 1.25 : 1.10;
 
         return CustomScrollView(
+          scrollCacheExtent: ScrollCacheExtent.pixels(800.0),
           controller: _scrollController,
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
           slivers: [
             SliverPadding(
               padding: EdgeInsets.symmetric(
                 horizontal: ResponsiveUtil.horizontalPadding(context),
-                vertical: 14,
+                vertical: 12,
               ),
               sliver: SliverGrid(
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: cols,
-                  crossAxisSpacing: 14,
-                  mainAxisSpacing: 14,
-                  childAspectRatio: cols == 1 ? 1.25 : 1.12,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                  childAspectRatio: childAspectRatio,
                 ),
                 delegate: SliverChildBuilderDelegate(
                   (ctx, idx) {
                     final vid = _videos[idx];
                     return KamaBabaVideoCard(
+                      key: ValueKey(vid.url),
                       video: vid,
                       playlist: _videos,
                       playlistIndex: idx,
                     );
                   },
                   childCount: _videos.length,
+                  addAutomaticKeepAlives: true,
+                  addRepaintBoundaries: true,
                 ),
               ),
             ),
@@ -481,7 +839,10 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
                 child: Padding(
                   padding: EdgeInsets.symmetric(vertical: 24),
                   child: Center(
-                    child: CircularProgressIndicator(color: brandPrimary),
+                    child: CircularProgressIndicator(
+                      color: brandPrimary,
+                      strokeWidth: 2.5,
+                    ),
                   ),
                 ),
               ),
@@ -497,8 +858,8 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
         final cols = constraints.maxWidth > 1300
             ? 4
             : (constraints.maxWidth > 850
-                ? 3
-                : (constraints.maxWidth > 550 ? 2 : 1));
+                  ? 3
+                  : (constraints.maxWidth > 550 ? 2 : 1));
 
         return GridView.builder(
           padding: EdgeInsets.symmetric(
@@ -523,7 +884,9 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
                 AspectRatio(
                   aspectRatio: 16 / 9,
                   child: Container(
-                    color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.shade200,
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.04)
+                        : Colors.grey.shade200,
                   ),
                 ),
                 Padding(
@@ -534,13 +897,17 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
                       Container(
                         height: 14,
                         width: double.infinity,
-                        color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.grey.shade200,
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.05)
+                            : Colors.grey.shade200,
                       ),
                       const SizedBox(height: 6),
                       Container(
                         height: 12,
                         width: 120,
-                        color: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.grey.shade200,
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.03)
+                            : Colors.grey.shade200,
                       ),
                     ],
                   ),
@@ -558,7 +925,11 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.video_library_outlined, size: 64, color: isDark ? Colors.white24 : Colors.black26),
+          Icon(
+            Icons.video_library_outlined,
+            size: 64,
+            color: isDark ? Colors.white24 : Colors.black26,
+          ),
           const SizedBox(height: 16),
           Text(
             _activeSearchQuery.isNotEmpty
@@ -587,7 +958,9 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
 
   void _showAllCategoriesSheet(BuildContext context, bool isDark) {
     HapticFeedback.lightImpact();
-    final allCats = _categories.isNotEmpty ? _categories : KamaBabaService.defaultCategories;
+    final allCats = _categories.isNotEmpty
+        ? _categories
+        : KamaBabaService.defaultCategories;
     String catFilter = '';
 
     showModalBottomSheet(
@@ -602,10 +975,12 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
           final displayCats = catFilter.isEmpty
               ? allCats
               : allCats
-                  .where((c) =>
-                      c.title.toLowerCase().contains(catFilter) ||
-                      c.slug.toLowerCase().contains(catFilter))
-                  .toList();
+                    .where(
+                      (c) =>
+                          c.title.toLowerCase().contains(catFilter) ||
+                          c.slug.toLowerCase().contains(catFilter),
+                    )
+                    .toList();
 
           return DraggableScrollableSheet(
             initialChildSize: 0.8,
@@ -630,7 +1005,11 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
                   const SizedBox(height: 12),
                   Row(
                     children: [
-                      const Icon(Icons.category_rounded, color: brandPrimary, size: 22),
+                      const Icon(
+                        Icons.category_rounded,
+                        color: brandPrimary,
+                        size: 22,
+                      ),
                       const SizedBox(width: 8),
                       Text(
                         "All Categories (${displayCats.length})",
@@ -648,14 +1027,27 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
                     onChanged: (val) {
                       setSheetState(() => catFilter = val.trim().toLowerCase());
                     },
-                    style: TextStyle(color: isDark ? Colors.white : Colors.black87, fontSize: 13.5),
+                    style: TextStyle(
+                      color: isDark ? Colors.white : Colors.black87,
+                      fontSize: 13.5,
+                    ),
                     decoration: InputDecoration(
                       hintText: "Search categories...",
-                      hintStyle: TextStyle(color: isDark ? Colors.white38 : Colors.black38, fontSize: 13),
-                      prefixIcon: const Icon(Icons.search_rounded, color: brandPrimary, size: 18),
+                      hintStyle: TextStyle(
+                        color: isDark ? Colors.white38 : Colors.black38,
+                        fontSize: 13,
+                      ),
+                      prefixIcon: const Icon(
+                        Icons.search_rounded,
+                        color: brandPrimary,
+                        size: 18,
+                      ),
                       filled: true,
                       fillColor: isDark ? cardDark : Colors.grey.shade100,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 14),
+                      contentPadding: const EdgeInsets.symmetric(
+                        vertical: 0,
+                        horizontal: 14,
+                      ),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
                         borderSide: BorderSide.none,
@@ -676,31 +1068,37 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
                           )
                         : GridView.builder(
                             controller: scrollController,
-                            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 2,
-                              crossAxisSpacing: 12,
-                              mainAxisSpacing: 12,
-                              childAspectRatio: 1.4,
-                            ),
+                            gridDelegate:
+                                const SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: 2,
+                                  crossAxisSpacing: 12,
+                                  mainAxisSpacing: 12,
+                                  childAspectRatio: 1.4,
+                                ),
                             itemCount: displayCats.length,
                             itemBuilder: (ctx, idx) {
                               final cat = displayCats[idx];
                               return InkWell(
-                                borderRadius: BorderRadius.circular(AppConstants.borderRadius),
+                                borderRadius: BorderRadius.circular(
+                                  AppConstants.borderRadius,
+                                ),
                                 onTap: () {
                                   Navigator.pop(ctx);
                                   Navigator.push(
                                     context,
                                     MaterialPageRoute(
-                                      builder: (_) => KamaBabaCategoryVideosScreen(
-                                        title: cat.title,
-                                        categorySlug: cat.slug,
-                                      ),
+                                      builder: (_) =>
+                                          KamaBabaCategoryVideosScreen(
+                                            title: cat.title,
+                                            categorySlug: cat.slug,
+                                          ),
                                     ),
                                   );
                                 },
                                 child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(AppConstants.borderRadius),
+                                  borderRadius: BorderRadius.circular(
+                                    AppConstants.borderRadius,
+                                  ),
                                   child: Stack(
                                     fit: StackFit.expand,
                                     children: [
@@ -708,7 +1106,8 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
                                         CachedNetworkImage(
                                           imageUrl: cat.thumbnailUrl,
                                           fit: BoxFit.cover,
-                                          errorWidget: (context, url, error) => Container(color: cardDark),
+                                          errorWidget: (context, url, error) =>
+                                              Container(color: cardDark),
                                         )
                                       else
                                         Container(color: cardDark),
@@ -720,8 +1119,12 @@ class _KamaBabaExplorerScreenState extends State<KamaBabaExplorerScreen> {
                                             begin: Alignment.topCenter,
                                             end: Alignment.bottomCenter,
                                             colors: [
-                                              Colors.black.withValues(alpha: 0.2),
-                                              Colors.black.withValues(alpha: 0.75),
+                                              Colors.black.withValues(
+                                                alpha: 0.2,
+                                              ),
+                                              Colors.black.withValues(
+                                                alpha: 0.75,
+                                              ),
                                             ],
                                           ),
                                         ),

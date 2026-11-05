@@ -6,6 +6,7 @@ import '../../providers/plugin_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/plugin_service.dart';
 import '../../utils/constants.dart';
+import '../../utils/back_to_top_helper.dart';
 import 'hotpic/hotpic_explorer_screen.dart';
 import 'hotpic/hotpic_album_detail_screen.dart';
 import 'vegamovies/vegamovies_detail_screen.dart';
@@ -277,12 +278,20 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
     final rawCats = widget.plugin.config['categories'] as List? ?? ['All'];
     final categories = rawCats.map((e) => e.toString()).toList();
 
-    return Scaffold(
-      backgroundColor: theme.backgroundColor,
-      appBar: AppBar(
-        backgroundColor: theme.cardBgColor,
-        elevation: 0,
-        title: Column(
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: theme.backgroundColor,
+        appBar: AppBar(
+          backgroundColor: theme.cardBgColor,
+          elevation: 0,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back_rounded, size: 22),
+            color: AppColors.textPrimary,
+            tooltip: "Back",
+            onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
+          ),
+          title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
@@ -587,7 +596,8 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
           ),
         ],
       ),
-    );
+    ),
+  );
   }
 
   void _showDirectUrlStreamDialog(BuildContext context) {

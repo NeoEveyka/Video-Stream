@@ -340,6 +340,8 @@ class BackendExtractorService {
         lower.contains('luluvido') ||
         lower.contains('luluvdo') ||
         lower.contains('lulustream') ||
+        lower.contains('kiwi') ||
+        lower.contains('hotpic') ||
                 lower.contains('hybrows.workers.dev')) {
       String defaultRef = referer ?? '';
       if (defaultRef.isEmpty) {
@@ -355,6 +357,8 @@ class BackendExtractorService {
           defaultRef = 'https://www.eporner.com/';
         } else if (lower.contains('gaiaflix') || lower.contains('media.bin') || lower.contains('rousav')) {
           defaultRef = 'https://gaiaflix.live/';
+        } else if (lower.contains('kiwi') || lower.contains('hotpic')) {
+          defaultRef = 'https://hotpic2.cc/';
         } else if (lower.contains('framextv') ||
             lower.contains('dragonballzfans') ||
             lower.contains('fcxmb') ||

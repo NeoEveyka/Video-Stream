@@ -5,6 +5,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../../models/wowmovie_model.dart';
 import '../../../services/wowmovie_service.dart';
+import '../../../utils/back_to_top_helper.dart';
 import 'wowmovie_detail_screen.dart';
 
 /// Categories supported in WowMovie Explorer
@@ -212,32 +213,44 @@ class _WowMovieExplorerScreenState extends State<WowMovieExplorerScreen> {
   @override
   Widget build(BuildContext context) {
     final list = _isSearching ? _searchResults : _items;
+    final canPop = Navigator.canPop(context);
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF070B14),
-      body: SafeArea(
-        child: RefreshIndicator(
-          color: const Color(0xFFE50914),
-          backgroundColor: const Color(0xFF131D31),
-          onRefresh: () async {
-            if (_isSearching) {
-              _onSearchChanged(_searchController.text);
-            } else {
-              await _loadCategoryData(refresh: true);
-            }
-          },
-          child: CustomScrollView(
-            controller: _scrollController,
-            physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-            slivers: [
-              // ─── 1. Header (Back button removed, clean official branding & refresh) ─
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-                  child: Row(
-                    children: [
-                      // WOW Badge
-                      Container(
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: const Color(0xFF070B14),
+        body: SafeArea(
+          child: RefreshIndicator(
+            color: const Color(0xFFE50914),
+            backgroundColor: const Color(0xFF131D31),
+            onRefresh: () async {
+              if (_isSearching) {
+                _onSearchChanged(_searchController.text);
+              } else {
+                await _loadCategoryData(refresh: true);
+              }
+            },
+            child: CustomScrollView(
+              controller: _scrollController,
+              physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+              slivers: [
+                // ─── 1. Header with safe back navigation ─────────────────────
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                    child: Row(
+                      children: [
+                        if (canPop) ...[
+                          IconButton(
+                            icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 19),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                            onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
+                          ),
+                          const SizedBox(width: 12),
+                        ],
+                        // WOW Badge
+                        Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
                         decoration: BoxDecoration(
                           gradient: const LinearGradient(
@@ -682,6 +695,7 @@ class _WowMovieExplorerScreenState extends State<WowMovieExplorerScreen> {
           ),
         ),
       ),
+    ),
     );
   }
 

@@ -1154,10 +1154,158 @@ class HotPicService {
     final clean = rawUrl.trim();
     if (clean.isEmpty) return null;
 
-    // 1. High-Performance Go Backend Extractor (Priority 1)
+    // ── FAST-PATH 0: Direct Playable Media Stream (.mp4 / /videos/ / /uploads/) -> 0ms INSTANT
+    final lower = clean.toLowerCase();
+    if (lower.endsWith('.mp4') || lower.contains('.mp4?') || clean.startsWith('/videos/') || clean.startsWith('/uploads/')) {
+      final streamUrl = DomainResolverService.buildHotPicFullUrl(clean);
+      final uploaderMatch = RegExp(r'/videos/([^/]+)/').firstMatch(streamUrl);
+      final uploader = uploaderMatch?.group(1) ?? 'HotPic';
+      final fileName = streamUrl.split('/').last.split('?').first;
+      final jid = fileName.replaceAll(RegExp(r'\.[a-zA-Z0-9]+$'), '');
+      final thumb = uploader != 'HotPic' && jid.isNotEmpty
+          ? 'https://videos.kiwi99.space/videos/$uploader/thumb/$jid.webp'
+          : streamUrl.replaceAll('.mp4', '.webp');
+
+      return ExtractionResult(
+        success: true,
+        extractedMp4Url: streamUrl,
+        title: '$uploader - $jid',
+        thumbnailUrl: thumb,
+        category: '18+ / Adult',
+        headers: const {
+          'Referer': 'https://hotpic2.cc/',
+          'Origin': 'https://hotpic2.cc',
+          'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        },
+        message: 'HotPic stream ready in 0ms ⚡',
+      );
+    }
+
+    // ── PRIORITY 1: High-Speed Local In-Memory HTML Extraction (< 1s, direct device scraping, zero cloud delay)
+    try {
+      final headers = {
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Referer': 'https://hotpic2.cc/',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      };
+      final uri = Uri.parse(clean);
+      final response =
+          await http.get(uri, headers: headers).timeout(const Duration(seconds: 4));
+      if (response.statusCode == 200) {
+        final html = response.body;
+
+        // Extract video tag
+        final vMatch =
+            RegExp(r"""<video\b[^>]*>""", caseSensitive: false).firstMatch(html);
+        String streamSrc = '';
+        String jid = '';
+        String title = '';
+        String poster = '';
+
+        if (vMatch != null) {
+          final vTag = vMatch.group(0) ?? '';
+          final srcM =
+              RegExp(r"""src=["']([^"'\s]+)["']""", caseSensitive: false).firstMatch(vTag);
+          final jidM =
+              RegExp(r"""data-jid=["']([^"'\s]+)["']""", caseSensitive: false).firstMatch(vTag);
+          final vtM =
+              RegExp(r"""data-vt=["']([^"']+)["']""", caseSensitive: false).firstMatch(vTag);
+          final posterM =
+              RegExp(r"""poster=["']([^"'\s]+)["']""", caseSensitive: false).firstMatch(vTag);
+
+          streamSrc = _normalizeUrl(srcM?.group(1) ?? '');
+          jid = jidM?.group(1) ?? '';
+          title = _sanitizeHtml(vtM?.group(1) ?? '');
+          poster = _normalizeUrl(posterM?.group(1) ?? '');
+        }
+
+        if (poster.isEmpty) {
+          final postImgM = RegExp(
+            r"""<img[^>]*class=["'][^"']*post_thumbnail[^"']*["'][^>]*src=["']([^"'\s]+)["']""",
+            caseSensitive: false,
+          ).firstMatch(html);
+          if (postImgM != null) {
+            poster = _normalizeUrl(postImgM.group(1) ?? '');
+          }
+        }
+
+        if (title.isEmpty) {
+          final overlayM = RegExp(
+            r"""class=["'][^"']*overlay_content[^"']*["'][^>]*>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>""",
+            caseSensitive: false,
+          ).firstMatch(html);
+          if (overlayM != null) {
+            title = _sanitizeHtml(overlayM.group(1) ?? '');
+          }
+        }
+
+        if (title.isEmpty) {
+          final titleTagM = RegExp(r"""<title[^>]*>(.*?)<\/title>""", caseSensitive: false)
+              .firstMatch(html);
+          if (titleTagM != null) {
+            title = _sanitizeHtml(titleTagM.group(1) ?? '')
+                .replaceAll(RegExp(r'\s*[-|–]\s*HotPic.*$', caseSensitive: false), '');
+          }
+        }
+
+        // Fallback: direct media URL in page
+        if (streamSrc.isEmpty) {
+          final directM = RegExp(
+            r"""https?:\/\/[^\s"'<>]+\.(?:mp4|m3u8)(?:\?[^\s"'<>]*)?""",
+            caseSensitive: false,
+          ).firstMatch(html);
+          if (directM != null) {
+            streamSrc = directM.group(0) ?? '';
+          }
+        }
+
+        if (streamSrc.isNotEmpty) {
+          streamSrc = _normalizeUrl(streamSrc);
+
+          final uploaderMatch = RegExp(r'/videos/([^/]+)/').firstMatch(streamSrc);
+          final uploader = uploaderMatch?.group(1) ?? '';
+
+          if (jid.isEmpty) {
+            final lastSlash = streamSrc.lastIndexOf('/');
+            final fileName =
+                lastSlash != -1 ? streamSrc.substring(lastSlash + 1) : streamSrc;
+            jid = fileName.replaceAll(RegExp(r'\.[a-zA-Z0-9]+$'), '');
+          }
+
+          if (poster.isEmpty && uploader.isNotEmpty && jid.isNotEmpty) {
+            poster = 'https://videos.kiwi99.space/videos/$uploader/thumb/$jid.webp';
+          }
+
+          if (title.isEmpty) {
+            title = uploader.isNotEmpty ? '$uploader - $jid' : 'HotPic Video $jid';
+          }
+
+          return ExtractionResult(
+            success: true,
+            extractedMp4Url: streamSrc,
+            title: title,
+            thumbnailUrl: poster.isNotEmpty ? poster : streamSrc,
+            category: '18+ / Adult',
+            headers: const {
+              'Referer': 'https://hotpic2.cc/',
+              'Origin': 'https://hotpic2.cc',
+              'User-Agent':
+                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            },
+            message: 'HotPic video extracted in 0.5s ⚡',
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint("extractSingleVideo local extraction fallback: $e");
+    }
+
+    // ── PRIORITY 2: Go Backend Extractor Fallback (Quick 2.5s timeout)
     try {
       final backendRes = await BackendExtractorService.extract(clean)
-          .timeout(const Duration(milliseconds: 3500));
+          .timeout(const Duration(milliseconds: 2500));
       if (backendRes.success &&
           backendRes.extractedMp4Url != null &&
           backendRes.extractedMp4Url!.isNotEmpty) {
@@ -1174,160 +1322,10 @@ class HotPicService {
         );
       }
     } catch (e) {
-      debugPrint("HotPic Go backend extraction fallback: $e");
+      debugPrint("HotPic Go backend extraction error: $e");
     }
 
-    // 2. If it's already a direct video stream (.mp4 / .m3u8)
-    final lower = clean.toLowerCase();
-    if (lower.endsWith('.mp4') || lower.contains('.mp4?')) {
-      final uploaderMatch = RegExp(r'/videos/([^/]+)/').firstMatch(clean);
-      final uploader = uploaderMatch?.group(1) ?? 'HotPic';
-      final fileName = clean.split('/').last.split('?').first;
-      final jid = fileName.replaceAll(RegExp(r'\.[a-zA-Z0-9]+$'), '');
-      final thumb = uploader != 'HotPic' && jid.isNotEmpty
-          ? 'https://videos.kiwi99.space/videos/$uploader/thumb/$jid.webp'
-          : clean.replaceAll('.mp4', '.webp');
-
-      return ExtractionResult(
-        success: true,
-        extractedMp4Url: clean,
-        title: '$uploader - $jid',
-        thumbnailUrl: thumb,
-        category: '18+ / Adult',
-        headers: const {
-          'Referer': 'https://hotpic2.cc/',
-          'Origin': 'https://hotpic2.cc',
-          'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-        },
-        message: 'HotPic direct stream ready',
-      );
-    }
-
-    // 2. Fetch page HTML with quick 4-second timeout
-    try {
-      final headers = {
-        'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-        'Referer': 'https://hotpic2.cc/',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      };
-      final uri = Uri.parse(clean);
-      final response =
-          await http.get(uri, headers: headers).timeout(const Duration(seconds: 4));
-      if (response.statusCode != 200) return null;
-      final html = response.body;
-
-      // Extract video tag
-      final vMatch =
-          RegExp(r"""<video\b[^>]*>""", caseSensitive: false).firstMatch(html);
-      String streamSrc = '';
-      String jid = '';
-      String title = '';
-      String poster = '';
-
-      if (vMatch != null) {
-        final vTag = vMatch.group(0) ?? '';
-        final srcM =
-            RegExp(r"""src=["']([^"'\s]+)["']""", caseSensitive: false).firstMatch(vTag);
-        final jidM =
-            RegExp(r"""data-jid=["']([^"'\s]+)["']""", caseSensitive: false).firstMatch(vTag);
-        final vtM =
-            RegExp(r"""data-vt=["']([^"']+)["']""", caseSensitive: false).firstMatch(vTag);
-        final posterM =
-            RegExp(r"""poster=["']([^"'\s]+)["']""", caseSensitive: false).firstMatch(vTag);
-
-        streamSrc = _normalizeUrl(srcM?.group(1) ?? '');
-        jid = jidM?.group(1) ?? '';
-        title = _sanitizeHtml(vtM?.group(1) ?? '');
-        poster = _normalizeUrl(posterM?.group(1) ?? '');
-      }
-
-      if (poster.isEmpty) {
-        final postImgM = RegExp(
-          r"""<img[^>]*class=["'][^"']*post_thumbnail[^"']*["'][^>]*src=["']([^"'\s]+)["']""",
-          caseSensitive: false,
-        ).firstMatch(html);
-        if (postImgM != null) {
-          poster = _normalizeUrl(postImgM.group(1) ?? '');
-        }
-      }
-
-      if (title.isEmpty) {
-        final overlayM = RegExp(
-          r"""class=["'][^"']*overlay_content[^"']*["'][^>]*>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>""",
-          caseSensitive: false,
-        ).firstMatch(html);
-        if (overlayM != null) {
-          title = _sanitizeHtml(overlayM.group(1) ?? '');
-        }
-      }
-
-      if (title.isEmpty) {
-        final titleTagM = RegExp(r"""<title[^>]*>(.*?)<\/title>""", caseSensitive: false)
-            .firstMatch(html);
-        if (titleTagM != null) {
-          title = _sanitizeHtml(titleTagM.group(1) ?? '')
-              .replaceAll(RegExp(r'\s*[-|–]\s*HotPic.*$', caseSensitive: false), '');
-        }
-      }
-
-      // Fallback: any direct media URL
-      if (streamSrc.isEmpty) {
-        final directM = RegExp(
-          r"""https?:\/\/[^\s"'<>]+\.(?:mp4|m3u8)(?:\?[^\s"'<>]*)?""",
-          caseSensitive: false,
-        ).firstMatch(html);
-        if (directM != null) {
-          streamSrc = directM.group(0) ?? '';
-        }
-      }
-
-      if (streamSrc.isEmpty) return null;
-
-      // Ensure proper domain on streamSrc
-      if (streamSrc.startsWith('/videos/')) {
-        streamSrc = 'https://videos.kiwi99.space$streamSrc';
-      } else if (streamSrc.startsWith('/uploads/')) {
-        streamSrc = 'https://cdn3.kiwi99.space$streamSrc';
-      }
-
-      final uploaderMatch = RegExp(r'/videos/([^/]+)/').firstMatch(streamSrc);
-      final uploader = uploaderMatch?.group(1) ?? '';
-
-      if (jid.isEmpty) {
-        final lastSlash = streamSrc.lastIndexOf('/');
-        final fileName =
-            lastSlash != -1 ? streamSrc.substring(lastSlash + 1) : streamSrc;
-        jid = fileName.replaceAll(RegExp(r'\.[a-zA-Z0-9]+$'), '');
-      }
-
-      if (poster.isEmpty && uploader.isNotEmpty && jid.isNotEmpty) {
-        poster = 'https://videos.kiwi99.space/videos/$uploader/thumb/$jid.webp';
-      }
-
-      if (title.isEmpty) {
-        title = uploader.isNotEmpty ? '$uploader - $jid' : 'HotPic Video $jid';
-      }
-
-      return ExtractionResult(
-        success: true,
-        extractedMp4Url: streamSrc,
-        title: title,
-        thumbnailUrl: poster.isNotEmpty ? poster : streamSrc,
-        category: '18+ / Adult',
-        headers: const {
-          'Referer': 'https://hotpic2.cc/',
-          'Origin': 'https://hotpic2.cc',
-          'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-        },
-        message: 'HotPic video extracted at light speed ⚡',
-      );
-    } catch (e) {
-      debugPrint("extractSingleVideo error: $e");
-      return null;
-    }
+    return null;
   }
 
   // ── 5. UTILITY & NORMALIZATION ─────────────────────────────────────────────
@@ -1336,18 +1334,40 @@ class HotPicService {
     String u = url.trim();
     if (u.isEmpty) return '';
     if (u.startsWith('//')) return 'https:$u';
+    // Creator video feeds (/videos/...) are hosted directly on videos.kiwi99.space
+    if (u.startsWith('/videos/')) return 'https://videos.kiwi99.space$u';
+    // Album uploads (/uploads/...) are hosted on activeCdnDomain
+    if (u.startsWith('/uploads/')) return '${DomainResolverService.activeCdnDomain}$u';
+    if (u.startsWith('http://') || u.startsWith('https://')) {
+      final lower = u.toLowerCase();
+      if (lower.contains('hotpic') && lower.contains('/videos/')) {
+        final vIdx = u.indexOf('/videos/');
+        if (vIdx != -1) return 'https://videos.kiwi99.space${u.substring(vIdx)}';
+      }
+      if (lower.contains('hotpic') && lower.contains('/uploads/')) {
+        final uIdx = u.indexOf('/uploads/');
+        if (uIdx != -1) return '${DomainResolverService.activeCdnDomain}${u.substring(uIdx)}';
+      }
+      return u;
+    }
     if (u.startsWith('/')) return '$activeBaseUrl$u';
     return u;
   }
 
   String _sanitizeHtml(String text) {
+    if (text.isEmpty) return '';
     return text
-        .replaceAll(RegExp(r'<[^>]*>'), '')
+        .replaceAll(RegExp(r'&lt;iframe[\s\S]*?&gt;', caseSensitive: false), '')
+        .replaceAll(RegExp(r'<iframe[\s\S]*?<\/iframe>', caseSensitive: false), '')
+        .replaceAll(RegExp(r'&lt;[^&]*&gt;', caseSensitive: false), '')
+        .replaceAll(RegExp(r'<[^>]*>', caseSensitive: false), '')
         .replaceAll('&amp;', '&')
         .replaceAll('&quot;', '"')
         .replaceAll('&#039;', "'")
+        .replaceAll('&apos;', "'")
         .replaceAll('&lt;', '<')
         .replaceAll('&gt;', '>')
+        .replaceAll(RegExp(r'<[^>]*>', caseSensitive: false), '')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
   }

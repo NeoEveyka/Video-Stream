@@ -23,6 +23,7 @@ import 'pimpbunny/pimpbunny_explorer_screen.dart';
 import '../study/study_home_screen.dart';
 import '../profile/sub_screens/adult_content_settings_screen.dart';
 import '../hd_movies/hd_movies_screen.dart';
+import '../../utils/back_to_top_helper.dart';
 
 class PluginsScreen extends StatefulWidget {
   const PluginsScreen({super.key});
@@ -776,13 +777,22 @@ class _PluginsScreenState extends State<PluginsScreen>
       return true;
     }).toList();
 
-    return Scaffold(
-      backgroundColor: theme.backgroundColor,
-      appBar: AppBar(
-        backgroundColor: theme.cardBgColor,
-        elevation: 0,
-        titleSpacing: 0,
-        title: Row(
+    return AutoScrollBackScope(
+      child: Scaffold(
+        backgroundColor: theme.backgroundColor,
+        appBar: AppBar(
+          backgroundColor: theme.cardBgColor,
+          elevation: 0,
+          titleSpacing: 0,
+          leading: Navigator.canPop(context)
+              ? IconButton(
+                  icon: const Icon(Icons.arrow_back_rounded, size: 22),
+                  color: AppColors.textPrimary,
+                  tooltip: "Back",
+                  onPressed: () => BackToTopHelper.pop(context),
+                )
+              : null,
+          title: Row(
           children: [
             const SizedBox(width: 4),
             Container(
@@ -910,7 +920,8 @@ class _PluginsScreenState extends State<PluginsScreen>
           _buildRepositoriesTab(context, pluginProv, theme),
         ],
       ),
-    );
+    ),
+  );
   }
 
   // ═══════════════════════════════════════════════════════════════════════════

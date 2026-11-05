@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'back_to_top_helper.dart';
 
 /// Centralized smooth navigation helpers.
 /// Use these instead of raw [Navigator.push] for consistent animations.
@@ -37,8 +38,11 @@ class AppRouter {
     );
   }
 
-  /// Go back with haptic
+  /// Go back with haptic; scrolls to top first if content is scrolled down
   static void pop(BuildContext context, [dynamic result]) {
+    if (BackToTopHelper.maybeScrollToTop(context)) {
+      return;
+    }
     if (Navigator.canPop(context)) {
       Navigator.pop(context, result);
     }

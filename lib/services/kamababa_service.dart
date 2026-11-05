@@ -36,6 +36,18 @@ class KamaBabaService {
         .any((p) => (p.id == pluginId || p.id.contains('kamababa')) && p.isInstalled);
   }
 
+  // ── IN-MEMORY CACHE FOR ULTRA-FAST NAVIGATION & SMOOTH WORKING ─────────────
+  final Map<String, List<KamaBabaVideoItem>> _catalogCache = {};
+  final Map<String, DateTime> _catalogCacheTime = {};
+  static const Duration _cacheTtl = Duration(minutes: 10);
+  List<KamaBabaCategory>? _cachedCategories;
+
+  void clearCache() {
+    _catalogCache.clear();
+    _catalogCacheTime.clear();
+    _cachedCategories = null;
+  }
+
   // ── 1. VIDEO CATALOG & FILTERED LISTING ───────────────────────────────────
 
   /// Fetches videos list with pagination, filters, category or tag
@@ -45,6 +57,7 @@ class KamaBabaService {
     String? categorySlug,
     String? tagSlug,
     String? customUrl,
+    bool forceRefresh = false,
   }) async {
     String endpointUrl;
 
@@ -77,13 +90,26 @@ class KamaBabaService {
           : '$defaultBaseUrl/page/$page/?filter=$effectiveFilter';
     }
 
+    final cacheKey = endpointUrl;
+    if (!forceRefresh && _catalogCache.containsKey(cacheKey)) {
+      final cachedAt = _catalogCacheTime[cacheKey];
+      if (cachedAt != null && DateTime.now().difference(cachedAt) < _cacheTtl) {
+        return List<KamaBabaVideoItem>.from(_catalogCache[cacheKey]!);
+      }
+    }
+
     try {
       final res = await http
           .get(Uri.parse(endpointUrl), headers: requestHeaders)
           .timeout(const Duration(seconds: 14));
 
       if (res.statusCode == 200) {
-        return _parseVideoCards(res.body);
+        final items = _parseVideoCards(res.body);
+        if (items.isNotEmpty) {
+          _catalogCache[cacheKey] = items;
+          _catalogCacheTime[cacheKey] = DateTime.now();
+        }
+        return items;
       } else {
         debugPrint("KamaBaba fetchVideos failed status: ${res.statusCode} for $endpointUrl");
       }
@@ -99,14 +125,23 @@ class KamaBabaService {
   Future<List<KamaBabaVideoItem>> searchVideos(
     String query, {
     int page = 1,
+    bool forceRefresh = false,
   }) async {
     final cleanQuery = query.trim();
-    if (cleanQuery.isEmpty) return fetchVideos(page: page);
+    if (cleanQuery.isEmpty) return fetchVideos(page: page, forceRefresh: forceRefresh);
 
     final encoded = Uri.encodeComponent(cleanQuery);
     final searchUrl = page == 1
         ? '$defaultBaseUrl/?s=$encoded'
         : '$defaultBaseUrl/page/$page/?s=$encoded';
+
+    final cacheKey = 'search:$searchUrl';
+    if (!forceRefresh && _catalogCache.containsKey(cacheKey)) {
+      final cachedAt = _catalogCacheTime[cacheKey];
+      if (cachedAt != null && DateTime.now().difference(cachedAt) < _cacheTtl) {
+        return List<KamaBabaVideoItem>.from(_catalogCache[cacheKey]!);
+      }
+    }
 
     try {
       final res = await http
@@ -114,7 +149,12 @@ class KamaBabaService {
           .timeout(const Duration(seconds: 14));
 
       if (res.statusCode == 200) {
-        return _parseVideoCards(res.body);
+        final items = _parseVideoCards(res.body);
+        if (items.isNotEmpty) {
+          _catalogCache[cacheKey] = items;
+          _catalogCacheTime[cacheKey] = DateTime.now();
+        }
+        return items;
       }
     } catch (e) {
       debugPrint("KamaBabaService searchVideos error: $e");
@@ -568,7 +608,11 @@ class KamaBabaService {
   // ── 5. CATEGORIES & TAGS LISTING ──────────────────────────────────────────
 
   /// Fetches all available categories from KamaBaba
-  Future<List<KamaBabaCategory>> fetchCategories() async {
+  Future<List<KamaBabaCategory>> fetchCategories({bool forceRefresh = false}) async {
+    if (!forceRefresh && _cachedCategories != null && _cachedCategories!.isNotEmpty) {
+      return _cachedCategories!;
+    }
+
     const url = '$defaultBaseUrl/categories/';
     try {
       final res = await http
@@ -608,13 +652,17 @@ class KamaBabaService {
           ));
         }
 
-        if (cats.isNotEmpty) return cats;
+        if (cats.isNotEmpty) {
+          _cachedCategories = cats;
+          return cats;
+        }
       }
     } catch (e) {
       debugPrint("KamaBabaService fetchCategories error: $e");
     }
 
     // Default Fallback Categories
+    _cachedCategories = defaultCategories;
     return defaultCategories;
   }
 

@@ -19,6 +19,7 @@ import '../../services/youtube_downloader_service.dart';
 import '../player/fullscreen_video_player.dart';
 import '../chat/widgets/direct_media_share_sheet.dart';
 import '../../services/global_playback_manager.dart';
+import '../../utils/back_to_top_helper.dart';
 import '../../main.dart';
 
 class LiveTvPlayerScreen extends StatefulWidget {
@@ -528,6 +529,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   }
 
   void _handleBackPress() {
+    if (BackToTopHelper.maybeScrollToTop(context)) {
+      return;
+    }
     _disposeControllers();
     if (mounted) {
       Navigator.of(context).pop();

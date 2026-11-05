@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import '../../../models/pornhub_model.dart';
 import '../../../services/pornhub_service.dart';
+import '../../../utils/back_to_top_helper.dart';
 import 'widgets/pornhub_video_card.dart';
 
 /// Central Explorer Screen for Pornhub Streams Plugin
@@ -86,11 +87,13 @@ class _PornhubExplorerScreenState extends State<PornhubExplorerScreen> {
         results = await PornhubService.instance.searchVideos(
           _activeSearchQuery,
           page: _currentPage,
+          baseUrl: PornhubService.deBaseUrl,
         );
       } else {
         results = await PornhubService.instance.fetchVideos(
           page: _currentPage,
           categorySlug: _selectedCategorySlug.isNotEmpty ? _selectedCategorySlug : null,
+          baseUrl: PornhubService.deBaseUrl,
         );
       }
 
@@ -118,11 +121,13 @@ class _PornhubExplorerScreenState extends State<PornhubExplorerScreen> {
         moreResults = await PornhubService.instance.searchVideos(
           _activeSearchQuery,
           page: nextPage,
+          baseUrl: PornhubService.deBaseUrl,
         );
       } else {
         moreResults = await PornhubService.instance.fetchVideos(
           page: nextPage,
           categorySlug: _selectedCategorySlug.isNotEmpty ? _selectedCategorySlug : null,
+          baseUrl: PornhubService.deBaseUrl,
         );
       }
 
@@ -158,21 +163,26 @@ class _PornhubExplorerScreenState extends State<PornhubExplorerScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final effectiveBg = isDark ? bgDark : const Color(0xFFF6F6F6);
+    final canPop = Navigator.canPop(context);
 
-    return Scaffold(
-      backgroundColor: effectiveBg,
-      appBar: AppBar(
-        backgroundColor: isDark ? const Color(0xFF181818) : Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(
-            Icons.arrow_back_ios_new_rounded,
-            color: isDark ? Colors.white : Colors.black87,
-            size: 20,
-          ),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: _isSearchOpen
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: effectiveBg,
+        appBar: AppBar(
+          backgroundColor: isDark ? const Color(0xFF181818) : Colors.white,
+          elevation: 0,
+          leading: canPop
+              ? IconButton(
+                  icon: Icon(
+                    Icons.arrow_back_ios_new_rounded,
+                    color: isDark ? Colors.white : Colors.black87,
+                    size: 20,
+                  ),
+                  onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
+                )
+              : null,
+          title: _isSearchOpen
             ? TextField(
                 controller: _searchController,
                 autofocus: true,
@@ -244,6 +254,7 @@ class _PornhubExplorerScreenState extends State<PornhubExplorerScreen> {
             : _videos.isEmpty
                 ? _buildEmptyState(isDark)
                 : _buildVideoList(context),
+        ),
       ),
     );
   }

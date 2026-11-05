@@ -8,6 +8,7 @@ import '../../../providers/auth_provider.dart';
 import '../../../services/gaiaflix_service.dart';
 import '../../../services/watch_history_service.dart';
 import '../../../utils/responsive_util.dart';
+import '../../../utils/back_to_top_helper.dart';
 import '../../player/video_player_screen.dart';
 import 'gaiaflix_detail_screen.dart';
 import 'package:provider/provider.dart';
@@ -285,15 +286,17 @@ class _GaiaFlixExplorerScreenState extends State<GaiaFlixExplorerScreen>
   Widget build(BuildContext context) {
     final isDesktop = ResponsiveUtil.isDesktop(context);
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF08090C),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF0D0F15),
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 20),
-          onPressed: () => Navigator.pop(context),
-        ),
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: const Color(0xFF08090C),
+        appBar: AppBar(
+          backgroundColor: const Color(0xFF0D0F15),
+          elevation: 0,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 20),
+            onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
+          ),
         title: Row(
           children: [
             Container(
@@ -495,6 +498,7 @@ class _GaiaFlixExplorerScreenState extends State<GaiaFlixExplorerScreen>
                       ],
                     ),
             ),
+    ),
     );
   }
 

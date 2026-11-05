@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../models/desi49_model.dart';
 import '../../../services/desi49_service.dart';
 import '../../../utils/responsive_util.dart';
+import '../../../utils/back_to_top_helper.dart';
 import 'widgets/desi49_video_card.dart';
 
 /// Screen displaying paginated videos for a specific Desi49 category or tag
+/// Virtualized sliver grid with high-speed caching and structured header UI
 class Desi49CategoryVideosScreen extends StatefulWidget {
   final String categoryTitle;
   final String? categorySlug;
@@ -30,9 +33,11 @@ class _Desi49CategoryVideosScreenState extends State<Desi49CategoryVideosScreen>
   List<Desi49VideoItem> _videos = [];
   bool _isLoading = true;
   bool _isLoadingMore = false;
+  bool _isRefreshing = false;
   int _currentPage = 1;
 
   static const Color brandPrimary = Color(0xFFE91E63);
+  static const Color brandGradientEnd = Color(0xFFFF4081);
   static const Color bgDark = Color(0xFF0F0F18);
 
   @override
@@ -49,8 +54,9 @@ class _Desi49CategoryVideosScreenState extends State<Desi49CategoryVideosScreen>
   }
 
   void _onScroll() {
-    if (_scrollController.position.pixels >=
-            _scrollController.position.maxScrollExtent - 350 &&
+    if (_scrollController.hasClients &&
+        _scrollController.position.pixels >=
+            _scrollController.position.maxScrollExtent - 400 &&
         !_isLoading &&
         !_isLoadingMore) {
       _loadMore();
@@ -58,8 +64,12 @@ class _Desi49CategoryVideosScreenState extends State<Desi49CategoryVideosScreen>
   }
 
   Future<void> _fetchVideos({bool refresh = false}) async {
-    if (refresh) _currentPage = 1;
-    setState(() => _isLoading = true);
+    if (refresh) {
+      _currentPage = 1;
+      setState(() => _isRefreshing = true);
+    } else {
+      setState(() => _isLoading = true);
+    }
 
     try {
       final results = await Desi49Service.instance.fetchVideos(
@@ -67,17 +77,24 @@ class _Desi49CategoryVideosScreenState extends State<Desi49CategoryVideosScreen>
         categorySlug: widget.categorySlug,
         tagSlug: widget.tagSlug,
         customUrl: widget.customUrl,
+        refresh: refresh,
       );
 
       if (mounted) {
         setState(() {
           _videos = results;
           _isLoading = false;
+          _isRefreshing = false;
         });
       }
     } catch (e) {
       debugPrint("Error fetching category videos: $e");
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _isRefreshing = false;
+        });
+      }
     }
   }
 
@@ -112,27 +129,33 @@ class _Desi49CategoryVideosScreenState extends State<Desi49CategoryVideosScreen>
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hPadding = ResponsiveUtil.horizontalPadding(context);
 
-    return Scaffold(
-      backgroundColor: isDark ? bgDark : const Color(0xFFF5F5FA),
-      appBar: AppBar(
-        backgroundColor: isDark ? const Color(0xFF141420) : Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(
-            Icons.arrow_back_ios_new_rounded,
-            color: isDark ? Colors.white : Colors.black87,
-            size: 20,
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: isDark ? bgDark : const Color(0xFFF5F5FA),
+        appBar: AppBar(
+          backgroundColor: isDark ? const Color(0xFF141420) : Colors.white,
+          elevation: 0,
+          leading: IconButton(
+            icon: Icon(
+              Icons.arrow_back_ios_new_rounded,
+              color: isDark ? Colors.white : Colors.black87,
+              size: 20,
+            ),
+            onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
           ),
-          onPressed: () => Navigator.pop(context),
-        ),
+        titleSpacing: 0,
         title: Row(
           children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
               decoration: BoxDecoration(
-                color: brandPrimary,
-                borderRadius: BorderRadius.circular(4),
+                gradient: const LinearGradient(
+                  colors: [brandPrimary, brandGradientEnd],
+                ),
+                borderRadius: BorderRadius.circular(6),
               ),
               child: const Text(
                 "18+",
@@ -140,6 +163,7 @@ class _Desi49CategoryVideosScreenState extends State<Desi49CategoryVideosScreen>
                   color: Colors.white,
                   fontSize: 10,
                   fontWeight: FontWeight.w900,
+                  letterSpacing: 0.5,
                 ),
               ),
             ),
@@ -159,12 +183,50 @@ class _Desi49CategoryVideosScreenState extends State<Desi49CategoryVideosScreen>
           ],
         ),
         actions: [
-          IconButton(
-            icon: Icon(
-              Icons.refresh_rounded,
-              color: isDark ? Colors.white70 : Colors.black87,
+          Padding(
+            padding: const EdgeInsets.only(right: 14),
+            child: Tooltip(
+              message: "Refresh Category",
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: _isRefreshing
+                      ? () {}
+                      : () {
+                          HapticFeedback.lightImpact();
+                          _fetchVideos(refresh: true);
+                        },
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF1E1E2C) : const Color(0xFFEFEFF4),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: isDark ? Colors.white12 : Colors.black12,
+                        width: 0.8,
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: _isRefreshing
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: brandPrimary,
+                            ),
+                          )
+                        : Icon(
+                            Icons.refresh_rounded,
+                            color: isDark ? Colors.white70 : Colors.black87,
+                            size: 20,
+                          ),
+                  ),
+                ),
+              ),
             ),
-            onPressed: () => _fetchVideos(refresh: true),
           ),
         ],
       ),
@@ -177,38 +239,44 @@ class _Desi49CategoryVideosScreenState extends State<Desi49CategoryVideosScreen>
               : RefreshIndicator(
                   color: brandPrimary,
                   onRefresh: () => _fetchVideos(refresh: true),
-                  child: SingleChildScrollView(
+                  child: CustomScrollView(
                     controller: _scrollController,
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: EdgeInsets.symmetric(
-                      horizontal: ResponsiveUtil.horizontalPadding(context),
-                      vertical: 16,
+                    physics: const AlwaysScrollableScrollPhysics(
+                      parent: BouncingScrollPhysics(),
                     ),
-                    child: Column(
-                      children: [
-                        _buildVideoGrid(context),
-                        if (_isLoadingMore) ...[
-                          const SizedBox(height: 24),
-                          const Center(
-                            child: SizedBox(
-                              width: 28,
-                              height: 28,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.5,
-                                color: brandPrimary,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 24),
-                        ],
-                      ],
-                    ),
+                    slivers: [
+                      SliverPadding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: hPadding,
+                          vertical: 14,
+                        ),
+                        sliver: _buildSliverGrid(context),
+                      ),
+                      SliverToBoxAdapter(
+                        child: _isLoadingMore
+                            ? const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 24),
+                                child: Center(
+                                  child: SizedBox(
+                                    width: 28,
+                                    height: 28,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.5,
+                                      color: brandPrimary,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : const SizedBox(height: 28),
+                      ),
+                    ],
                   ),
                 ),
+      ),
     );
   }
 
-  Widget _buildVideoGrid(BuildContext context) {
+  Widget _buildSliverGrid(BuildContext context) {
     final screenWidth = MediaQuery.of(context).size.width;
     int crossAxisCount = 2;
     if (screenWidth > 1100) {
@@ -216,25 +284,28 @@ class _Desi49CategoryVideosScreenState extends State<Desi49CategoryVideosScreen>
     } else if (screenWidth > 680) {
       crossAxisCount = 3;
     }
+    final double childAspectRatio = screenWidth < 400 ? 0.95 : 1.15;
 
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: _videos.length,
+    return SliverGrid(
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: crossAxisCount,
         mainAxisSpacing: 12,
         crossAxisSpacing: 12,
-        childAspectRatio: 0.88,
+        childAspectRatio: childAspectRatio,
       ),
-      itemBuilder: (context, index) {
-        final video = _videos[index];
-        return Desi49VideoCard(
-          video: video,
-          playlist: _videos,
-          playlistIndex: index,
-        );
-      },
+      delegate: SliverChildBuilderDelegate(
+        (context, index) {
+          final video = _videos[index];
+          return Desi49VideoCard(
+            key: ValueKey(video.id),
+            video: video,
+            playlist: _videos,
+            playlistIndex: index,
+            isCompactGrid: true,
+          );
+        },
+        childCount: _videos.length,
+      ),
     );
   }
 
@@ -267,6 +338,9 @@ class _Desi49CategoryVideosScreenState extends State<Desi49CategoryVideosScreen>
               style: ElevatedButton.styleFrom(
                 backgroundColor: brandPrimary,
                 foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
               ),
             ),
           ],

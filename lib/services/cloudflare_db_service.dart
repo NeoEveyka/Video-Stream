@@ -492,6 +492,32 @@ class CloudflareDbService {
     }
   }
 
+  Future<bool> saveAppSettings(Map<String, String> settings) async {
+    _settingsCache.addAll(settings);
+    final uri = Uri.parse("$_baseUrl/api/admin/settings/update");
+    try {
+      final res = await http.post(
+        uri,
+        headers: _headers,
+        body: jsonEncode({'settings': settings}),
+      ).timeout(const Duration(seconds: 10));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        return true;
+      }
+    } catch (e) {
+      debugPrint("CloudflareDbService saveAppSettings error: $e");
+    }
+    // Fallback: save individually
+    try {
+      for (final entry in settings.entries) {
+        await saveAppSetting(entry.key, entry.value);
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   // ── Chat & FCM Messaging Cloud Service ────────────────────────────────────
 
   /// Register User's FCM Token in Cloudflare D1

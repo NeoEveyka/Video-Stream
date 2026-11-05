@@ -592,7 +592,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       elevation: 0,
       leading: IconButton(
         icon: Icon(Icons.arrow_back_ios_new_rounded, color: AppColors.textPrimary, size: 18),
-        onPressed: () => Navigator.pop(context),
+        onPressed: () => Navigator.maybePop(context),
       ),
       title: _isSearchOpen
           ? TextField(

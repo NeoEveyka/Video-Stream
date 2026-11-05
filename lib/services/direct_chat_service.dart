@@ -15,6 +15,7 @@ import 'cloudflare_db_service.dart';
 import 'go_relay_service.dart';
 import 'app_notification_service.dart';
 import 'chat_privacy_service.dart';
+import 'chat_seed_service.dart';
 
 /// High-Speed Direct Chat Engine powered strictly by Go Server Relay & Local Phone Storage
 /// 1. Messages are End-to-End Encrypted (E2EE)
@@ -45,6 +46,7 @@ class DirectChatService {
   StreamSubscription? _messageStatusSub;
   StreamSubscription? _presenceSub;
   final Map<String, Timer> _typingTimers = {};
+  final Map<String, Timer> _presenceOfflineTimers = {};
   Timer? _outboxTimer;
   Timer? _disappearingPurgeTimer;
   bool _isSyncingOutbox = false;
@@ -85,12 +87,20 @@ class DirectChatService {
     if (!_isAppInForeground || !_isViewingLatestMessages || _activeChatId == null) {
       return false;
     }
+    if (_activeChatId == chatId) return true;
+    final activeCanon = DirectConnectionModel.canonicalize(_activeChatId!);
+    final targetCanon = DirectConnectionModel.canonicalize(chatId);
+    if (activeCanon.isNotEmpty && activeCanon == targetCanon) return true;
+
     final myUid = _relay.currentUser?.uid ?? '';
-    final canonicalId = (myUid.isNotEmpty && senderId != null && senderId.isNotEmpty)
-        ? DirectConnectionModel.getCanonicalId(myUid, senderId)
-        : '';
-    return _activeChatId == chatId ||
-        (canonicalId.isNotEmpty && _activeChatId == canonicalId);
+    if (myUid.isNotEmpty && senderId != null && senderId.isNotEmpty) {
+      final canonicalId = DirectConnectionModel.getCanonicalId(myUid, senderId);
+      if (_activeChatId == canonicalId || activeCanon == canonicalId) return true;
+    }
+    if (senderId != null && senderId.isNotEmpty && _activeChatId!.contains(senderId)) {
+      return true;
+    }
+    return false;
   }
 
   /// Sets or clears the active chat screen currently viewed by the user
@@ -117,6 +127,10 @@ class DirectChatService {
       timer.cancel();
     }
     _typingTimers.clear();
+    for (final timer in _presenceOfflineTimers.values) {
+      timer.cancel();
+    }
+    _presenceOfflineTimers.clear();
   }
 
   void _onRelayConnectionChange() {
@@ -657,27 +671,43 @@ class DirectChatService {
         }
       }
 
-      if (_connectionsCache.isEmpty) {
-        final loaded = await ChatLocalStorageService.loadLocalCachedConnections();
-        _connectionsCache.addAll(loaded);
-      }
+      Future<void> applyPresence(bool onlineVal, DateTime? seenVal) async {
+        if (_connectionsCache.isEmpty) {
+          final loaded = await ChatLocalStorageService.loadLocalCachedConnections();
+          _connectionsCache.addAll(loaded);
+        }
 
-      bool updated = false;
-      for (int i = 0; i < _connectionsCache.length; i++) {
-        final c = _connectionsCache[i];
-        if (c.user1Id == userId || c.user2Id == userId) {
-          _connectionsCache[i] = c.copyWithUserOnline(
-            userId: userId,
-            isOnline: isOnline,
-            lastSeen: lastSeen,
-          );
-          updated = true;
+        bool updated = false;
+        for (int i = 0; i < _connectionsCache.length; i++) {
+          final c = _connectionsCache[i];
+          if (c.user1Id == userId || c.user2Id == userId) {
+            _connectionsCache[i] = c.copyWithUserOnline(
+              userId: userId,
+              isOnline: onlineVal,
+              lastSeen: seenVal,
+            );
+            updated = true;
+          }
+        }
+
+        if (updated) {
+          await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
+          _connectionsStreamController.add(List.of(_connectionsCache));
         }
       }
 
-      if (updated) {
-        await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
-        _connectionsStreamController.add(List.of(_connectionsCache));
+      if (isOnline) {
+        // User came online: cancel pending offline flap timer immediately
+        _presenceOfflineTimers[userId]?.cancel();
+        _presenceOfflineTimers.remove(userId);
+        await applyPresence(true, lastSeen);
+      } else {
+        // User reported offline: apply 1000ms delay grace period to eliminate rapid on/off flickering
+        _presenceOfflineTimers[userId]?.cancel();
+        _presenceOfflineTimers[userId] = Timer(const Duration(milliseconds: 1000), () async {
+          _presenceOfflineTimers.remove(userId);
+          await applyPresence(false, lastSeen);
+        });
       }
     });
   }
@@ -1040,11 +1070,11 @@ class DirectChatService {
             final isChatActive = _activeChatId != null &&
                 (_activeChatId == c.connectionId || _activeChatId == key);
 
-            // If chat is active or local unread is 0, keep 0
-            final unread1 = (c.unreadCountUser1 == 0 || (isChatActive && c.user1Id == userId))
+            // If chat is active or either local/existing unread is 0, systematically keep 0 unread!
+            final unread1 = (c.unreadCountUser1 == 0 || existing.unreadCountUser1 == 0 || (isChatActive && c.user1Id == userId))
                 ? 0
                 : (c.lastMessageTime.isAfter(existing.lastMessageTime) ? c.unreadCountUser1 : existing.unreadCountUser1);
-            final unread2 = (c.unreadCountUser2 == 0 || (isChatActive && c.user2Id == userId))
+            final unread2 = (c.unreadCountUser2 == 0 || existing.unreadCountUser2 == 0 || (isChatActive && c.user2Id == userId))
                 ? 0
                 : (c.lastMessageTime.isAfter(existing.lastMessageTime) ? c.unreadCountUser2 : existing.unreadCountUser2);
 
@@ -1297,11 +1327,20 @@ class DirectChatService {
     );
 
     // Reconcile connection lastMessage and unreadCount with ground truth messages on disk/in memory
-    final myUid = _relay.currentUser?.uid ?? '';
+    String myUid = _relay.currentUser?.uid ?? '';
+    if (myUid.isEmpty) {
+      myUid = await _getMyUid();
+    }
     bool anyReconciled = false;
     for (int i = 0; i < _connectionsCache.length; i++) {
       var conn = _connectionsCache[i];
-      final msgs = await ChatLocalStorageService.loadLocalCachedMessages(conn.connectionId);
+      final canon = (conn.user1Id.isNotEmpty && conn.user2Id.isNotEmpty)
+          ? DirectConnectionModel.getCanonicalId(conn.user1Id, conn.user2Id)
+          : DirectConnectionModel.canonicalize(conn.connectionId);
+      var msgs = await ChatLocalStorageService.loadLocalCachedMessages(conn.connectionId);
+      if (msgs.isEmpty && canon.isNotEmpty && canon != conn.connectionId) {
+        msgs = await ChatLocalStorageService.loadLocalCachedMessages(canon);
+      }
       if (msgs.isNotEmpty) {
         final lastMsg = msgs.last;
         bool changed = false;
@@ -2893,71 +2932,118 @@ class DirectChatService {
     final matchingIndices = <int>[];
     String targetConnId = connectionId;
     String otherUserId = '';
+    final canonicalConnId = DirectConnectionModel.canonicalize(connectionId);
+    final extractedPeer = currentUserId.isNotEmpty
+        ? DirectConnectionModel.extractPeerId(connectionId, currentUserId)
+        : '';
 
     for (int i = 0; i < _connectionsCache.length; i++) {
       final c = _connectionsCache[i];
+      final cCanon = (c.user1Id.isNotEmpty && c.user2Id.isNotEmpty)
+          ? DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id)
+          : DirectConnectionModel.canonicalize(c.connectionId);
+      final cOther = currentUserId.isNotEmpty ? c.getOtherUserId(currentUserId) : '';
       if (c.connectionId == connectionId ||
-          DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id) == connectionId ||
+          c.connectionId == canonicalConnId ||
+          cCanon == connectionId ||
+          cCanon == canonicalConnId ||
           c.user1Id == connectionId ||
           c.user2Id == connectionId ||
-          c.getOtherUserId(currentUserId) == connectionId ||
-          connectionId.contains(c.getOtherUserId(currentUserId))) {
+          (cOther.isNotEmpty &&
+              (cOther == connectionId ||
+                  cOther == extractedPeer ||
+                  connectionId.contains(cOther)))) {
         matchingIndices.add(i);
         targetConnId = c.connectionId;
-        if (otherUserId.isEmpty) {
-          otherUserId = c.getOtherUserId(currentUserId);
+        if (otherUserId.isEmpty && cOther.isNotEmpty) {
+          otherUserId = cOther;
         }
       }
     }
 
-    if (matchingIndices.isEmpty) return false;
+    if (otherUserId.isEmpty && extractedPeer.isNotEmpty) {
+      otherUserId = extractedPeer;
+    }
 
     bool hadUnread = false;
     for (final i in matchingIndices) {
       final conn = _connectionsCache[i];
-      if (conn.getUnreadCount(currentUserId) > 0) {
-        hadUnread = true;
-        _connectionsCache[i] = conn.copyWithResetUnread(currentUserId);
+      final user1Match = isUser1 == true || (currentUserId.isNotEmpty && conn.user1Id == currentUserId);
+      final user2Match = isUser1 == false || (currentUserId.isNotEmpty && conn.user2Id == currentUserId);
+
+      int newUnread1 = conn.unreadCountUser1;
+      int newUnread2 = conn.unreadCountUser2;
+
+      if (user1Match) {
+        if (conn.unreadCountUser1 > 0) hadUnread = true;
+        newUnread1 = 0;
       }
+      if (user2Match) {
+        if (conn.unreadCountUser2 > 0) hadUnread = true;
+        newUnread2 = 0;
+      }
+      if (!user1Match && !user2Match) {
+        if (conn.getUnreadCount(currentUserId) > 0) hadUnread = true;
+        newUnread1 = 0;
+        newUnread2 = 0;
+      }
+
+      _connectionsCache[i] = conn.copyWith(
+        unreadCountUser1: newUnread1,
+        unreadCountUser2: newUnread2,
+      );
     }
 
-    // Mark all incoming messages as read in chat memory & local cache
-    final messages = await _getOrLoadMessages(targetConnId);
+    // Collect all candidate chat IDs where messages might be cached
+    final chatIdsToUpdate = <String>{
+      targetConnId,
+      connectionId,
+      canonicalConnId,
+      if (otherUserId.isNotEmpty && currentUserId.isNotEmpty)
+        DirectConnectionModel.getCanonicalId(currentUserId, otherUserId),
+    }..removeWhere((id) => id.isEmpty);
+
     bool msgChanged = false;
     final readIds = <String>[];
-    for (int i = 0; i < messages.length; i++) {
-      if (messages[i].receiverId == currentUserId &&
-          messages[i].status != MessageDeliveryStatus.read) {
-        messages[i] = messages[i].copyWith(
-          status: MessageDeliveryStatus.read,
-          readAt: DateTime.now(),
-        );
-        readIds.add(messages[i].id);
-        msgChanged = true;
+
+    for (final cId in chatIdsToUpdate) {
+      final messages = await _getOrLoadMessages(cId);
+      bool thisChatChanged = false;
+
+      for (int i = 0; i < messages.length; i++) {
+        final m = messages[i];
+        final isIncoming = (currentUserId.isNotEmpty && m.senderId != currentUserId) ||
+            (m.receiverId == currentUserId) ||
+            (otherUserId.isNotEmpty && m.senderId == otherUserId);
+
+        if (isIncoming && m.status != MessageDeliveryStatus.read && !m.isDeleted) {
+          messages[i] = m.copyWith(
+            status: MessageDeliveryStatus.read,
+            readAt: DateTime.now(),
+          );
+          readIds.add(m.id);
+          thisChatChanged = true;
+          msgChanged = true;
+        }
+      }
+
+      if (thisChatChanged) {
+        _chatMemoryCache[cId] = messages;
+        _getChatController(cId).add(List.of(messages));
+        unawaited(ChatLocalStorageService.cacheMessagesLocally(
+          chatId: cId,
+          messages: messages,
+        ));
       }
     }
 
-    if (!hadUnread && !msgChanged) {
-      return false; // Nothing changed, skip disk writes & network
-    }
-
-    if (hadUnread) {
+    if (matchingIndices.isNotEmpty || hadUnread || msgChanged) {
       await ChatLocalStorageService.cacheConnectionsLocally(_connectionsCache);
       _connectionsStreamController.add(List.of(_connectionsCache));
     }
 
-    if (msgChanged) {
-      _chatMemoryCache[targetConnId] = messages;
-      // ⚡ 0ms Instant UI update
-      _getChatController(targetConnId).add(List.of(messages));
-      unawaited(ChatLocalStorageService.cacheMessagesLocally(
-        chatId: targetConnId,
-        messages: messages,
-      ));
-    }
-
     // Notify peer over WebSocket that all messages in this chat are read
-    if (otherUserId.isNotEmpty) {
+    if (otherUserId.isNotEmpty && currentUserId.isNotEmpty) {
       _relay.sendMessageStatus('message_read', {
         'chatId': targetConnId,
         'connectionId': targetConnId,
@@ -2975,12 +3061,20 @@ class DirectChatService {
       ));
     }
 
-    if (currentUserId.isNotEmpty && hadUnread) {
+    if (currentUserId.isNotEmpty && (hadUnread || msgChanged || matchingIndices.isNotEmpty)) {
       unawaited(_backupConnectionsToCloud(currentUserId));
     }
 
-    // Clear any active notifications and conversation history for this chat
-    unawaited(AppNotificationService.clearChatNotification(targetConnId));
+    // Clear any active notifications for all candidate chat IDs
+    for (final cId in chatIdsToUpdate) {
+      unawaited(AppNotificationService.clearChatNotification(cId));
+    }
+
+    // Also update seed service if applicable
+    ChatSeedService.instance.markAsRead(connectionId);
+    if (targetConnId != connectionId) {
+      ChatSeedService.instance.markAsRead(targetConnId);
+    }
 
     return true;
   }
@@ -3744,6 +3838,10 @@ class DirectChatService {
       timer.cancel();
     }
     _typingTimers.clear();
+    for (final timer in _presenceOfflineTimers.values) {
+      timer.cancel();
+    }
+    _presenceOfflineTimers.clear();
     _connectionsStreamController.close();
     for (final ctrl in _chatStreamControllers.values) {
       ctrl.close();

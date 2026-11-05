@@ -33,13 +33,13 @@ class LibraryVideoTile extends StatelessWidget {
           HapticFeedback.lightImpact();
           Navigator.push(context, VideoPlayerScreen.route(link: link));
         },
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         child: Container(
-          height: 84, // Uniform fixed height for systematic vertical pacing
-          padding: const EdgeInsets.all(8),
+          height: 76,
+          padding: const EdgeInsets.all(7),
           decoration: BoxDecoration(
             color: AppColors.cardBg,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: AppColors.glassBorder,
               width: 1.0,
@@ -47,8 +47,8 @@ class LibraryVideoTile extends StatelessWidget {
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.03),
-                blurRadius: 6,
-                offset: const Offset(0, 2),
+                blurRadius: 5,
+                offset: const Offset(0, 1),
               ),
             ],
           ),
@@ -57,13 +57,13 @@ class LibraryVideoTile extends StatelessWidget {
             children: [
               // 1. Fixed Aspect Ratio Video Thumbnail
               SizedBox(
-                width: 104,
-                height: 68,
+                width: 96,
+                height: 62,
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(8),
                       child: Container(
                         color: AppColors.surfaceLight,
                         child: link.thumbnailUrl.isNotEmpty
@@ -77,7 +77,7 @@ class LibraryVideoTile extends StatelessWidget {
                                   color: AppColors.textMuted.withValues(
                                     alpha: 0.6,
                                   ),
-                                  size: 26,
+                                  size: 22,
                                 ),
                               ),
                       ),
@@ -85,8 +85,8 @@ class LibraryVideoTile extends StatelessWidget {
                     // Micro Play Overlay Icon
                     Center(
                       child: Container(
-                        width: 28,
-                        height: 28,
+                        width: 24,
+                        height: 24,
                         decoration: BoxDecoration(
                           color: Colors.black.withValues(alpha: 0.58),
                           shape: BoxShape.circle,
@@ -98,7 +98,7 @@ class LibraryVideoTile extends StatelessWidget {
                         child: const Icon(
                           Icons.play_arrow_rounded,
                           color: Colors.white,
-                          size: 18,
+                          size: 15,
                         ),
                       ),
                     ),
@@ -106,22 +106,22 @@ class LibraryVideoTile extends StatelessWidget {
                     if (link.duration != null &&
                         link.duration!.trim().isNotEmpty)
                       Positioned(
-                        bottom: 4,
-                        right: 4,
+                        bottom: 3,
+                        right: 3,
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 4.5,
-                            vertical: 1.5,
+                            horizontal: 4,
+                            vertical: 1,
                           ),
                           decoration: BoxDecoration(
                             color: Colors.black.withValues(alpha: 0.8),
-                            borderRadius: BorderRadius.circular(4),
+                            borderRadius: BorderRadius.circular(3),
                           ),
                           child: Text(
                             link.duration!,
                             style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 9.5,
+                              fontSize: 9,
                               fontWeight: FontWeight.w700,
                               letterSpacing: 0.2,
                             ),
@@ -131,7 +131,7 @@ class LibraryVideoTile extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 9),
 
               // 2. Info Column (Title + Structured Metadata)
               Expanded(
@@ -147,24 +147,24 @@ class LibraryVideoTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.outfit(
                         color: AppColors.textPrimary,
-                        fontSize: 13.5,
+                        fontSize: 12.5,
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.1,
                       ),
                     ),
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 4),
                     Row(
                       children: [
                         // Category Tag
                         Flexible(
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
+                              horizontal: 5,
+                              vertical: 1.5,
                             ),
                             decoration: BoxDecoration(
                               color: AppColors.primary.withValues(alpha: 0.08),
-                              borderRadius: BorderRadius.circular(5),
+                              borderRadius: BorderRadius.circular(4),
                               border: Border.all(
                                 color: AppColors.primary.withValues(alpha: 0.18),
                                 width: 0.8,
@@ -178,22 +178,22 @@ class LibraryVideoTile extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: AppColors.primary,
-                                fontSize: 10,
+                                fontSize: 9.5,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 5),
                         // Privacy indicator badge
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 5,
-                            vertical: 2,
+                            horizontal: 4.5,
+                            vertical: 1.5,
                           ),
                           decoration: BoxDecoration(
                             color: AppColors.surfaceLight,
-                            borderRadius: BorderRadius.circular(5),
+                            borderRadius: BorderRadius.circular(4),
                             border: Border.all(
                               color: AppColors.glassBorder,
                               width: 0.8,
@@ -206,19 +206,19 @@ class LibraryVideoTile extends StatelessWidget {
                                 link.isPublic
                                     ? Icons.public_rounded
                                     : Icons.lock_outline_rounded,
-                                size: 10,
+                                size: 9,
                                 color: link.isPublic
                                     ? AppColors.onlineGreen
                                     : AppColors.textMuted,
                               ),
-                              const SizedBox(width: 3),
+                              const SizedBox(width: 2.5),
                               Text(
                                 link.isPublic ? "Public" : "Private",
                                 style: TextStyle(
                                   color: link.isPublic
                                       ? AppColors.onlineGreen
                                       : AppColors.textMuted,
-                                  fontSize: 9.5,
+                                  fontSize: 9,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -233,20 +233,20 @@ class LibraryVideoTile extends StatelessWidget {
 
               // 3. Bookmark Action Button (Non-overlapping)
               Container(
-                margin: const EdgeInsets.only(left: 4),
+                margin: const EdgeInsets.only(left: 2),
                 child: IconButton(
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
+                    minWidth: 28,
+                    minHeight: 28,
                   ),
                   icon: Icon(
                     isBookmarked
                         ? Icons.bookmark_rounded
                         : Icons.bookmark_border_rounded,
                     color: isBookmarked ? AppColors.primary : AppColors.textMuted,
-                    size: 21,
+                    size: 19,
                   ),
                   onPressed: () {
                     HapticFeedback.selectionClick();

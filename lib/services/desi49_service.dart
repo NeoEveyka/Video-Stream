@@ -31,6 +31,17 @@ class Desi49Service {
     'Accept-Language': 'en-US,en;q=0.9',
   };
 
+  // In-memory response cache for lightning-fast (0ms) category navigation & smooth scrolling
+  final Map<String, List<Desi49VideoItem>> _videoCache = {};
+  final Map<String, DateTime> _cacheTimestamps = {};
+  static const Duration _cacheDuration = Duration(minutes: 10);
+
+  /// Clears in-memory video cache
+  void clearCache() {
+    _videoCache.clear();
+    _cacheTimestamps.clear();
+  }
+
   /// Check whether Desi49 plugin is installed in PluginService
   bool isInstalled() {
     return PluginService.instance.installedPlugins
@@ -39,12 +50,13 @@ class Desi49Service {
 
   // ── 1. VIDEO CATALOG & FILTERED LISTING ───────────────────────────────────
 
-  /// Fetches videos list with pagination, category or tag
+  /// Fetches videos list with pagination, category or tag with smart caching
   Future<List<Desi49VideoItem>> fetchVideos({
     int page = 1,
     String? categorySlug,
     String? tagSlug,
     String? customUrl,
+    bool refresh = false,
   }) async {
     String endpointUrl;
 
@@ -77,28 +89,45 @@ class Desi49Service {
           : '$defaultBaseUrl/page/$page/';
     }
 
+    final cacheKey = 'cat_${endpointUrl}_p$page';
+    if (!refresh && _videoCache.containsKey(cacheKey)) {
+      final cachedTime = _cacheTimestamps[cacheKey];
+      if (cachedTime != null && DateTime.now().difference(cachedTime) < _cacheDuration) {
+        return List<Desi49VideoItem>.from(_videoCache[cacheKey]!);
+      }
+    }
+
     try {
       final res = await http
           .get(Uri.parse(endpointUrl), headers: requestHeaders)
-          .timeout(const Duration(seconds: 14));
+          .timeout(const Duration(seconds: 12));
 
       if (res.statusCode == 200) {
-        return _parseVideoCards(res.body);
+        final items = _parseVideoCards(res.body);
+        if (items.isNotEmpty) {
+          _videoCache[cacheKey] = items;
+          _cacheTimestamps[cacheKey] = DateTime.now();
+        }
+        return items;
       } else {
         debugPrint("Desi49 fetchVideos failed status: ${res.statusCode} for $endpointUrl");
       }
     } catch (e) {
       debugPrint("Desi49Service fetchVideos error: $e");
+      if (_videoCache.containsKey(cacheKey)) {
+        return List<Desi49VideoItem>.from(_videoCache[cacheKey]!);
+      }
     }
     return [];
   }
 
   // ── 2. SEARCH VIDEOS ───────────────────────────────────────────────────────
 
-  /// Searches Desi49 by query keyword
+  /// Searches Desi49 by query keyword with fast response caching
   Future<List<Desi49VideoItem>> searchVideos(
     String query, {
     int page = 1,
+    bool refresh = false,
   }) async {
     final cleanQuery = query.trim();
     if (cleanQuery.isEmpty) return [];
@@ -108,16 +137,32 @@ class Desi49Service {
         ? '$defaultBaseUrl/?s=$encoded'
         : '$defaultBaseUrl/page/$page/?s=$encoded';
 
+    final cacheKey = 'search_${cleanQuery.toLowerCase()}_p$page';
+    if (!refresh && _videoCache.containsKey(cacheKey)) {
+      final cachedTime = _cacheTimestamps[cacheKey];
+      if (cachedTime != null && DateTime.now().difference(cachedTime) < _cacheDuration) {
+        return List<Desi49VideoItem>.from(_videoCache[cacheKey]!);
+      }
+    }
+
     try {
       final res = await http
           .get(Uri.parse(endpointUrl), headers: requestHeaders)
-          .timeout(const Duration(seconds: 14));
+          .timeout(const Duration(seconds: 12));
 
       if (res.statusCode == 200) {
-        return _parseVideoCards(res.body);
+        final items = _parseVideoCards(res.body);
+        if (items.isNotEmpty) {
+          _videoCache[cacheKey] = items;
+          _cacheTimestamps[cacheKey] = DateTime.now();
+        }
+        return items;
       }
     } catch (e) {
       debugPrint("Desi49Service searchVideos error: $e");
+      if (_videoCache.containsKey(cacheKey)) {
+        return List<Desi49VideoItem>.from(_videoCache[cacheKey]!);
+      }
     }
     return [];
   }

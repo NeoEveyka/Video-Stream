@@ -52,7 +52,7 @@ class _WithdrawalTrackingScreenState extends State<WithdrawalTrackingScreen>
         leading: IconButton(
           icon:
               Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Navigator.maybePop(context),
         ),
         title: Row(
           children: [

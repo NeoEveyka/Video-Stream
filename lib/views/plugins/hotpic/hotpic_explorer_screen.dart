@@ -8,6 +8,7 @@ import '../../../providers/auth_provider.dart';
 import '../../../providers/theme_provider.dart';
 import '../../../services/hotpic_service.dart';
 import '../../../utils/constants.dart';
+import '../../../utils/back_to_top_helper.dart';
 import '../../../widgets/animated_pressable.dart';
 import '../../../widgets/fast_network_image.dart';
 
@@ -113,7 +114,9 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
       if (mounted) {
         setState(() {
           _albums = results;
-          _cachedUserFolders = HotPicService.instance.groupVideosIntoUserFolders(results);
+          if (_selectedCategory == 'Videos Only') {
+            _cachedUserFolders = HotPicService.instance.groupVideosIntoUserFolders(results);
+          }
           _isLoading = false;
         });
 
@@ -170,7 +173,9 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
               existingIds.add(it.id);
             }
           }
-          _cachedUserFolders = HotPicService.instance.groupVideosIntoUserFolders(_albums);
+          if (_selectedCategory == 'Videos Only') {
+            _cachedUserFolders = HotPicService.instance.groupVideosIntoUserFolders(_albums);
+          }
           _isLoadingMore = false;
         });
       }
@@ -199,24 +204,34 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
   }
 
   void _openAlbum(HotPicAlbumItem album) {
-    // ⚡ Light-Speed Instant Playback for Videos Only or Single Video Posts
-    if (album.hasVideo && (album.photosCount == 0 || _selectedCategory == 'Videos Only') && album.videoUrl.isNotEmpty) {
+    // An album (/album/...) should ALWAYS open the full Album Detail view
+    final bool isAlbum = album.url.contains('/album/');
+    final bool isPureVideoPost = !isAlbum &&
+        (album.url.contains('/video/') ||
+            album.url.contains('/videos/') ||
+            _selectedCategory == 'Videos Only');
+
+    if (isPureVideoPost) {
       final user = context.read<AuthProvider>().userModel;
-      final videoAlbums = _albums.where((a) => a.hasVideo && a.videoUrl.isNotEmpty).toList();
-      final playlist = videoAlbums.map((a) => LinkModel(
-        id: 'hotpic_${a.id}',
-        userId: user.uid,
-        userName: a.uploader.isNotEmpty ? a.uploader : 'HotPic',
-        title: a.title.isNotEmpty ? a.title : 'HotPic Video',
-        originalUrl: a.videoUrl,
-        extractedMp4Url: a.videoUrl,
-        thumbnailUrl: a.coverUrl,
-        category: 'HotPic / ${_selectedCategory.isNotEmpty ? _selectedCategory : "Videos"}',
-        createdAt: DateTime.now(),
-        isImage: false,
-      )).toList();
+      final videoAlbums = _albums.where((a) => a.hasVideo || a.videoUrl.isNotEmpty).toList();
+      final playlist = videoAlbums.map((a) {
+        final streamUrl = a.videoUrl.isNotEmpty ? a.videoUrl : a.url;
+        return LinkModel(
+          id: 'hotpic_${a.id}',
+          userId: user.uid,
+          userName: a.uploader.isNotEmpty ? a.uploader : 'HotPic',
+          title: a.title.isNotEmpty ? a.title : 'HotPic Video',
+          originalUrl: streamUrl,
+          extractedMp4Url: a.videoUrl.isNotEmpty ? a.videoUrl : null,
+          thumbnailUrl: a.coverUrl,
+          category: 'HotPic / ${_selectedCategory.isNotEmpty ? _selectedCategory : "Videos"}',
+          createdAt: DateTime.now(),
+          isImage: false,
+        );
+      }).toList();
 
       final currentIndex = videoAlbums.indexWhere((a) => a.id == album.id);
+      final streamUrl = album.videoUrl.isNotEmpty ? album.videoUrl : album.url;
       final link = currentIndex >= 0 && currentIndex < playlist.length
           ? playlist[currentIndex]
           : LinkModel(
@@ -224,8 +239,8 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
               userId: user.uid,
               userName: album.uploader.isNotEmpty ? album.uploader : 'HotPic',
               title: album.title.isNotEmpty ? album.title : 'HotPic Video',
-              originalUrl: album.videoUrl,
-              extractedMp4Url: album.videoUrl,
+              originalUrl: streamUrl,
+              extractedMp4Url: album.videoUrl.isNotEmpty ? album.videoUrl : null,
               thumbnailUrl: album.coverUrl,
               category: 'HotPic / ${_selectedCategory.isNotEmpty ? _selectedCategory : "Videos"}',
               createdAt: DateTime.now(),
@@ -244,6 +259,7 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
       return;
     }
 
+    // Default: Open the full Album Detail view with all photos & videos
     _openAlbumDetail(album);
   }
 
@@ -297,6 +313,19 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             child: Row(
               children: [
+                if (Navigator.canPop(context)) ...[
+                  IconButton(
+                    icon: Icon(
+                      Icons.arrow_back_ios_new_rounded,
+                      color: isDark ? Colors.white : Colors.black87,
+                      size: 20,
+                    ),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
+                  ),
+                  const SizedBox(width: 10),
+                ],
                 // HotPic Fire Brand Badge with Radiant Glow
                 Container(
                   width: 38,
@@ -910,9 +939,11 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
     final themeProv = context.watch<ThemeProvider>();
     final isDark = themeProv.isDarkMode;
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: _buildScreenAppBar(isDark),
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: _buildScreenAppBar(isDark),
       body: SafeArea(
         bottom: false,
         child: RefreshIndicator(
@@ -1147,6 +1178,7 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
             ),
           ),
         ),
+      ),
     );
   }
 
@@ -1482,6 +1514,12 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
   }
 
   Widget _buildAlbumCard(HotPicAlbumItem album, bool isDark) {
+    final bool isAlbum = album.url.contains('/album/');
+    final bool isPureVideoPost = !isAlbum &&
+        (album.url.contains('/video/') ||
+            album.url.contains('/videos/') ||
+            _selectedCategory == 'Videos Only');
+
     return AnimatedPressable(
       scaleFactor: 0.96,
       borderRadius: BorderRadius.circular(16),
@@ -1582,8 +1620,8 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
               ),
             ),
 
-            // Center Play Icon if album has video
-            if (album.hasVideo)
+            // Center Play Icon ONLY for standalone video posts
+            if (isPureVideoPost)
               Center(
                 child: Container(
                   width: 38,
@@ -1719,6 +1757,7 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
 
   /// Builds a compact, structured badge indicating Image and Video counts without expensive blur filters
   Widget _buildMediaCountBadge(HotPicAlbumItem album) {
+    final bool isAlbum = album.url.contains('/album/') || _selectedCategory != 'Videos Only';
     final hasVid = album.hasVideo || album.videosCount > 0;
     final int vidCount = album.videosCount > 0 ? album.videosCount : (hasVid ? 1 : 0);
     final int photoCount = album.photosCount;
@@ -1744,16 +1783,16 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          // Photos indication
-          if (photoCount > 0 || !hasVid) ...[
+          // Album / Photos indication
+          if (isAlbum || photoCount > 0 || !hasVid) ...[
             const Icon(
               Icons.photo_library_outlined,
               size: 10.5,
               color: Colors.white,
             ),
-            const SizedBox(width: 3),
+            const SizedBox(width: 3.5),
             Text(
-              photoCount > 0 ? "$photoCount" : "1",
+              photoCount > 0 ? "$photoCount" : (isAlbum ? "Album" : "1"),
               style: const TextStyle(
                 color: Colors.white,
                 fontSize: 10,
@@ -1764,7 +1803,7 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
           ],
 
           // Subtle divider between Photos and Videos
-          if ((photoCount > 0 || !hasVid) && hasVid) ...[
+          if ((isAlbum || photoCount > 0 || !hasVid) && hasVid) ...[
             Container(
               margin: const EdgeInsets.symmetric(horizontal: 5),
               width: 1,

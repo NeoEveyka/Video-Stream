@@ -8,6 +8,7 @@ import '../../../models/wowmovie_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../services/watch_history_service.dart';
 import '../../../services/wowmovie_service.dart';
+import '../../../utils/back_to_top_helper.dart';
 import '../../player/video_player_screen.dart';
 import '../../chat/widgets/direct_media_share_sheet.dart';
 
@@ -22,6 +23,7 @@ class WowMovieDetailScreen extends StatefulWidget {
 }
 
 class _WowMovieDetailScreenState extends State<WowMovieDetailScreen> {
+  final ScrollController _scrollController = ScrollController();
   late WowMovieItem _item;
   String _selectedServerKey = WowMovieService.defaultServer.key;
   int _selectedSeason = 1;
@@ -37,6 +39,12 @@ class _WowMovieDetailScreenState extends State<WowMovieDetailScreen> {
     if (_item.isTv) {
       _loadSeasonEpisodes(1);
     }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadFullDetails() async {
@@ -342,31 +350,34 @@ class _WowMovieDetailScreenState extends State<WowMovieDetailScreen> {
       orElse: () => WowMovieService.defaultServer,
     );
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF0B0F19),
-      body: CustomScrollView(
-        slivers: [
-          // ─── Backdrop Header ─────────────────────────────────────────────
-          SliverAppBar(
-            expandedHeight: 340,
-            pinned: true,
-            backgroundColor: const Color(0xFF0B0F19),
-            elevation: 0,
-            leading: IconButton(
-              icon: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.5),
-                  shape: BoxShape.circle,
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: const Color(0xFF0B0F19),
+        body: CustomScrollView(
+          controller: _scrollController,
+          slivers: [
+            // ─── Backdrop Header ─────────────────────────────────────────────
+            SliverAppBar(
+              expandedHeight: 340,
+              pinned: true,
+              backgroundColor: const Color(0xFF0B0F19),
+              elevation: 0,
+              leading: IconButton(
+                icon: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.5),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.arrow_back_ios_new_rounded,
+                    color: Colors.white,
+                    size: 18,
+                  ),
                 ),
-                child: const Icon(
-                  Icons.arrow_back_ios_new_rounded,
-                  color: Colors.white,
-                  size: 18,
-                ),
+                onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
               ),
-              onPressed: () => Navigator.pop(context),
-            ),
             actions: [
               IconButton(
                 icon: Container(
@@ -1041,6 +1052,7 @@ class _WowMovieDetailScreenState extends State<WowMovieDetailScreen> {
           ),
         ],
       ),
-    );
+    ),
+  );
   }
 }

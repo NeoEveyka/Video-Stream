@@ -32,25 +32,28 @@ class LibraryBookmarksSection extends StatelessWidget {
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(7),
+                  width: 26,
+                  height: 26,
                   decoration: BoxDecoration(
                     color: AppColors.primary.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(7),
                   ),
-                  child: Icon(
-                    Icons.bookmark_rounded,
-                    color: AppColors.primary,
-                    size: 18,
+                  child: Center(
+                    child: Icon(
+                      Icons.bookmark_rounded,
+                      color: AppColors.primary,
+                      size: 15,
+                    ),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       "Bookmarked Videos",
                       style: GoogleFonts.outfit(
-                        fontSize: 16,
+                        fontSize: 13.5,
                         fontWeight: FontWeight.bold,
                         color: AppColors.textPrimary,
                       ),
@@ -58,7 +61,7 @@ class LibraryBookmarksSection extends StatelessWidget {
                     Text(
                       "${bookmarks.length} Saved items",
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 10.5,
                         color: AppColors.textSecondary,
                       ),
                     ),
@@ -76,13 +79,21 @@ class LibraryBookmarksSection extends StatelessWidget {
                   ),
                 );
               },
-              icon: const Icon(Icons.open_in_new_rounded, size: 14),
-              label: const Text("Manage Full", style: TextStyle(fontSize: 12)),
-              style: TextButton.styleFrom(foregroundColor: AppColors.primary),
+              icon: const Icon(Icons.open_in_new_rounded, size: 12),
+              label: const Text(
+                "Manage Full",
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+              ),
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.primary,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
 
         if (bookmarks.isEmpty) ...[
           LibraryEmptyState(
@@ -102,7 +113,7 @@ class LibraryBookmarksSection extends StatelessWidget {
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: bookmarks.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
             itemBuilder: (ctx, idx) =>
                 LibraryVideoTile(link: bookmarks[idx], isRecent: false),
           ),

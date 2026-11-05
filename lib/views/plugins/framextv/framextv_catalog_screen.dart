@@ -5,6 +5,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../../../models/framextv_model.dart';
 import '../../../services/framextv_service.dart';
 import '../../../utils/constants.dart';
+import '../../../utils/back_to_top_helper.dart';
 import 'framextv_detail_screen.dart';
 
 /// Primary Category Mode for FrameXTV catalog
@@ -462,15 +463,17 @@ class _FrameXTVCatalogScreenState extends State<FrameXTVCatalogScreen> {
     final crossAxisCount = _getCrossAxisCount(width);
     final accent = _categoryAccentColor;
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
-          onPressed: () => Navigator.pop(context),
-        ),
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(
+          backgroundColor: AppColors.surface,
+          elevation: 0,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
+            onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
+          ),
         titleSpacing: 0,
         title: Row(
           children: [
@@ -664,6 +667,7 @@ class _FrameXTVCatalogScreenState extends State<FrameXTVCatalogScreen> {
                 ? _buildSearchResultsView(crossAxisCount)
                 : _buildStructuredContentView(crossAxisCount),
       ),
+    ),
     );
   }
 

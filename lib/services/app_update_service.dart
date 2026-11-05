@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/app_update_model.dart';
 import '../utils/constants.dart';
+import 'cloudflare_db_service.dart';
 
 class AppUpdateService {
   static final AppUpdateService instance = AppUpdateService._internal();
@@ -25,36 +26,51 @@ class AppUpdateService {
   http.Client? _activeClient;
   bool _isCancelled = false;
 
-  /// Compares semantic versions e.g. "1.0.1" > "1.0.0" -> true
-  static bool isVersionNewer(String currentVersion, String newVersion) {
+  /// Compares semantic versions e.g. "1.4.0" vs "1.4.8".
+  /// Returns:
+  ///   < 0 if v1 < v2
+  ///   == 0 if v1 == v2
+  ///   > 0 if v1 > v2
+  static int compareVersions(String v1, String v2) {
     try {
-      final curParts = currentVersion
-          .replaceAll(RegExp(r'[^0-9.]'), '')
-          .split('.')
-          .map((e) => int.tryParse(e) ?? 0)
-          .toList();
-      final newParts = newVersion
-          .replaceAll(RegExp(r'[^0-9.]'), '')
-          .split('.')
-          .map((e) => int.tryParse(e) ?? 0)
-          .toList();
+      List<int> parseParts(String v) {
+        String clean = v.trim();
+        if (clean.toLowerCase().startsWith('v')) {
+          clean = clean.substring(1).trim();
+        }
+        if (clean.contains('+')) {
+          clean = clean.split('+').first.trim();
+        }
+        final parts = clean
+            .split('.')
+            .map((e) => int.tryParse(e.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0)
+            .toList();
+        while (parts.length < 3) {
+          parts.add(0);
+        }
+        return parts;
+      }
 
-      while (curParts.length < 3) {
-        curParts.add(0);
-      }
-      while (newParts.length < 3) {
-        newParts.add(0);
-      }
+      final p1 = parseParts(v1);
+      final p2 = parseParts(v2);
 
-      for (int i = 0; i < 3; i++) {
-        if (newParts[i] > curParts[i]) return true;
-        if (newParts[i] < curParts[i]) return false;
+      final maxLen = p1.length > p2.length ? p1.length : p2.length;
+      for (int i = 0; i < maxLen; i++) {
+        final val1 = i < p1.length ? p1[i] : 0;
+        final val2 = i < p2.length ? p2[i] : 0;
+        if (val1 < val2) return -1;
+        if (val1 > val2) return 1;
       }
-      return false;
+      return 0;
     } catch (e) {
       debugPrint("Version compare error: $e");
-      return false;
+      return 0;
     }
+  }
+
+  /// Returns true if newVersion is strictly higher than currentVersion
+  static bool isVersionNewer(String currentVersion, String newVersion) {
+    return compareVersions(currentVersion, newVersion) < 0;
   }
 
   /// Get last checked timestamp
@@ -84,42 +100,142 @@ class AppUpdateService {
     await prefs.setBool(_autoCheckEnabledKey, enabled);
   }
 
-  /// Check GitHub Releases REST API for any newly published version
+  /// Check remote version requirement from Cloudflare DB + GitHub Releases API
   Future<AppUpdateModel?> checkForUpdate({bool force = false}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt(_lastCheckTimeKey, DateTime.now().millisecondsSinceEpoch);
 
-      final uri = Uri.parse(AppConstants.githubReleasesApiUrl);
-      final response = await http.get(
-        uri,
-        headers: {
-          'Accept': 'application/vnd.github.v3+json',
-          'User-Agent': 'EV-App-Updater/${AppConstants.appVersion}',
-        },
-      ).timeout(const Duration(seconds: 10));
+      final String currentVersion = AppConstants.appVersion;
 
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body) as Map<String, dynamic>;
-        final update = AppUpdateModel.fromGithubRelease(data);
+      // 1. Fetch Remote Admin Settings from Cloudflare D1
+      Map<String, String> remoteSettings = {};
+      try {
+        remoteSettings = await CloudflareDbService.instance.getAppSettings();
+      } catch (e) {
+        debugPrint("Cloudflare settings fetch error: $e");
+      }
 
-        final isNewer = isVersionNewer(AppConstants.appVersion, update.version);
-        final isIgnored = !force && (prefs.getString(_ignoredVersionKey) == update.version);
+      final String minVersion = (remoteSettings['min_version_required'] ?? '').trim();
+      final String remoteLatest = (remoteSettings['latest_version'] ?? '').trim();
+      final String customDownloadUrl = (remoteSettings['app_update_url'] ?? '').trim();
+      final String customTitle = (remoteSettings['app_update_title'] ?? '').trim();
+      final String customNotes = (remoteSettings['app_update_notes'] ?? '').trim();
+      final bool forceUpdateAll = (remoteSettings['force_update_all'] ?? '').trim().toLowerCase() == 'true';
 
-        if (isNewer && !isIgnored) {
-          _cachedUpdate = update;
-          return update;
-        } else {
-          _cachedUpdate = null;
-          return null;
+      // 2. Fetch GitHub Releases info (as fallback or supplement)
+      AppUpdateModel? githubUpdate;
+      try {
+        final uri = Uri.parse(AppConstants.githubReleasesApiUrl);
+        final response = await http.get(
+          uri,
+          headers: {
+            'Accept': 'application/vnd.github.v3+json',
+            'User-Agent': 'EV-App-Updater/$currentVersion',
+          },
+        ).timeout(const Duration(seconds: 8));
+
+        if (response.statusCode == 200) {
+          final data = jsonDecode(response.body) as Map<String, dynamic>;
+          githubUpdate = AppUpdateModel.fromGithubRelease(data);
         }
-      } else if (response.statusCode == 404) {
-        debugPrint("No GitHub releases found for ${AppConstants.githubOwner}/${AppConstants.githubRepo}");
-        return null;
-      } else {
-        debugPrint("GitHub Releases API returned status: ${response.statusCode}");
+      } catch (e) {
+        debugPrint("GitHub Releases API check error: $e");
+      }
+
+      // 3. Resolve target version to compare against
+      // Prefer remote latest version if set by admin, otherwise GitHub release tag
+      String targetVersion = remoteLatest.isNotEmpty
+          ? remoteLatest
+          : (githubUpdate?.version ?? currentVersion);
+
+      // If minVersion is specified and targetVersion is lower than minVersion, bump targetVersion to minVersion
+      if (minVersion.isNotEmpty && compareVersions(targetVersion, minVersion) < 0) {
+        targetVersion = minVersion;
+      }
+
+      // 4. Resolve download URL & package info
+      String downloadUrl = customDownloadUrl.isNotEmpty
+          ? customDownloadUrl
+          : (githubUpdate?.downloadUrl ?? AppConstants.githubReleasesWebUrl);
+
+      String downloadFileName = githubUpdate?.downloadFileName ??
+          (Platform.isAndroid ? 'CNEVOZ-v$targetVersion.apk' : 'CNEVOZ-v$targetVersion.exe');
+      int fileSizeBytes = githubUpdate?.fileSizeBytes ?? 0;
+      bool hasDirectBinary = (githubUpdate?.hasDirectBinary ?? false) ||
+          downloadUrl.toLowerCase().contains('.apk') ||
+          downloadUrl.toLowerCase().contains('.exe');
+
+      // 5. Version comparisons:
+      // A. Force update: is currentVersion strictly below minVersion?
+      final bool isBelowMinRequirement = minVersion.isNotEmpty &&
+          compareVersions(currentVersion, minVersion) < 0;
+
+      final bool isMandatory = isBelowMinRequirement ||
+          forceUpdateAll ||
+          (githubUpdate?.isMandatory ?? false);
+
+      // B. Is there a newer version available?
+      final bool hasNewerVersion = compareVersions(currentVersion, targetVersion) < 0;
+
+      // Needs update if either below minimum requirement OR a newer version is available
+      final bool needsUpdate = isBelowMinRequirement || hasNewerVersion;
+
+      if (!needsUpdate) {
+        _cachedUpdate = null;
         return null;
       }
+
+      // If update is optional (not mandatory), check if user skipped it
+      final bool isIgnored = !force && !isMandatory &&
+          (prefs.getString(_ignoredVersionKey) == targetVersion);
+
+      if (isIgnored) {
+        _cachedUpdate = null;
+        return null;
+      }
+
+      // 6. Resolve Title and Notes
+      String title;
+      if (customTitle.isNotEmpty) {
+        title = customTitle;
+      } else if (isMandatory) {
+        title = "Mandatory Update Required ⚠️";
+      } else {
+        title = githubUpdate?.title ?? "CNEVOZ Update Available (v$targetVersion)";
+      }
+
+      String releaseNotes;
+      if (customNotes.isNotEmpty) {
+        releaseNotes = customNotes;
+      } else if (isBelowMinRequirement) {
+        releaseNotes =
+            "A critical app update is required to continue using CNEVOZ.\n"
+            "• Minimum required version: v$minVersion\n"
+            "• Your installed version: v$currentVersion\n"
+            "• Enhanced playback engines & stability improvements.";
+      } else {
+        releaseNotes = githubUpdate?.releaseNotes ??
+            "New version $targetVersion brings stability improvements and new streaming features.";
+      }
+
+      final resolved = AppUpdateModel(
+        version: targetVersion,
+        tagName: 'v$targetVersion',
+        title: title,
+        releaseNotes: releaseNotes,
+        publishedAt: githubUpdate?.publishedAt ?? DateTime.now(),
+        downloadUrl: downloadUrl,
+        downloadFileName: downloadFileName,
+        fileSizeBytes: fileSizeBytes,
+        releaseWebUrl: githubUpdate?.releaseWebUrl ?? downloadUrl,
+        hasDirectBinary: hasDirectBinary,
+        isMandatory: isMandatory,
+        minSupportedVersion: minVersion.isNotEmpty ? minVersion : null,
+      );
+
+      _cachedUpdate = resolved;
+      return resolved;
     } catch (e) {
       debugPrint("Check for updates error: $e");
       return null;

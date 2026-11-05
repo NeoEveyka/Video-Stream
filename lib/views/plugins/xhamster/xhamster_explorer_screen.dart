@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import '../../../models/xhamster_model.dart';
 import '../../../services/xhamster_service.dart';
+import '../../../utils/back_to_top_helper.dart';
 import 'widgets/xhamster_video_card.dart';
 
 /// Central Explorer Screen for xHamster Streams Plugin
@@ -139,74 +140,30 @@ class _XHamsterExplorerScreenState extends State<XHamsterExplorerScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final effectiveBg = isDark ? bgDark : const Color(0xFFF6F6F6);
+    final canPop = Navigator.canPop(context);
 
-    return Scaffold(
-      backgroundColor: effectiveBg,
-      appBar: AppBar(
-        backgroundColor: isDark ? const Color(0xFF181818) : Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(
-            Icons.arrow_back_ios_new_rounded,
-            color: isDark ? Colors.white : Colors.black87,
-            size: 20,
-          ),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: _isSearchOpen
-            ? TextField(
-                controller: _searchController,
-                autofocus: true,
-                onChanged: _onSearchChanged,
-                style: TextStyle(
-                  color: isDark ? Colors.white : Colors.black87,
-                  fontSize: 15,
-                ),
-                decoration: InputDecoration(
-                  hintText: "Search xHamster videos...",
-                  hintStyle: TextStyle(
-                    color: isDark ? Colors.white38 : Colors.black38,
-                    fontSize: 14,
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: effectiveBg,
+        appBar: AppBar(
+          backgroundColor: isDark ? const Color(0xFF181818) : Colors.white,
+          elevation: 0,
+          centerTitle: false,
+          automaticallyImplyLeading: false,
+          leading: canPop
+              ? IconButton(
+                  icon: Icon(
+                    Icons.arrow_back_ios_new_rounded,
+                    color: isDark ? Colors.white : Colors.black87,
+                    size: 20,
                   ),
-                  border: InputBorder.none,
-                ),
-              )
-            : _buildBrandTitle(isDark),
-        actions: [
-          IconButton(
-            icon: Icon(
-              _isSearchOpen ? Icons.close_rounded : Icons.search_rounded,
-              color: isDark ? Colors.white : Colors.black87,
-            ),
-            onPressed: () {
-              setState(() {
-                if (_isSearchOpen) {
-                  _searchController.clear();
-                  _activeSearchQuery = '';
-                  _isSearchOpen = false;
-                  _fetchVideos(refresh: true);
-                } else {
-                  _isSearchOpen = true;
-                }
-              });
-            },
-          ),
-          IconButton(
-            icon: Icon(
-              _isGridView ? Icons.view_agenda_rounded : Icons.grid_view_rounded,
-              color: isDark ? Colors.white : Colors.black87,
-            ),
-            tooltip: _isGridView ? "Feed View" : "Grid View",
-            onPressed: () => setState(() => _isGridView = !_isGridView),
-          ),
-          IconButton(
-            icon: Icon(
-              Icons.refresh_rounded,
-              color: isDark ? Colors.white : Colors.black87,
-            ),
-            onPressed: () => _fetchVideos(refresh: true),
-          ),
-        ],
+                  onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
+                )
+              : null,
+          leadingWidth: canPop ? null : 0,
+          title: _buildBrandTitle(isDark),
+        actions: _buildHeaderActions(isDark),
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(48),
           child: _buildCategoryBar(isDark),
@@ -225,11 +182,37 @@ class _XHamsterExplorerScreenState extends State<XHamsterExplorerScreen> {
             : _videos.isEmpty
                 ? _buildEmptyState(isDark)
                 : _buildVideoList(context),
+        ),
       ),
     );
   }
 
   Widget _buildBrandTitle(bool isDark) {
+    if (_isSearchOpen) {
+      return SizedBox(
+        width: 250,
+        child: TextField(
+          controller: _searchController,
+          autofocus: true,
+          onChanged: _onSearchChanged,
+          style: TextStyle(
+            color: isDark ? Colors.white : Colors.black87,
+            fontSize: 15,
+          ),
+          decoration: InputDecoration(
+            hintText: "Search xHamster videos...",
+            hintStyle: TextStyle(
+              color: isDark ? Colors.white38 : Colors.black38,
+              fontSize: 14,
+            ),
+            border: InputBorder.none,
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(vertical: 8),
+          ),
+        ),
+      );
+    }
+
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -278,6 +261,47 @@ class _XHamsterExplorerScreenState extends State<XHamsterExplorerScreen> {
         ),
       ],
     );
+  }
+
+  List<Widget> _buildHeaderActions(bool isDark) {
+    final iconColor = isDark ? Colors.white : Colors.black87;
+    return [
+      IconButton(
+        icon: Icon(
+          _isSearchOpen ? Icons.close_rounded : Icons.search_rounded,
+          color: iconColor,
+        ),
+        tooltip: _isSearchOpen ? "Close Search" : "Search",
+        onPressed: () {
+          setState(() {
+            if (_isSearchOpen) {
+              _searchController.clear();
+              _activeSearchQuery = '';
+              _isSearchOpen = false;
+              _fetchVideos(refresh: true);
+            } else {
+              _isSearchOpen = true;
+            }
+          });
+        },
+      ),
+      const VerticalDivider(width: 1, thickness: 1),
+      IconButton(
+        icon: Icon(
+          _isGridView ? Icons.view_agenda_rounded : Icons.grid_view_rounded,
+          color: iconColor,
+        ),
+        tooltip: _isGridView ? "Feed View" : "Grid View",
+        onPressed: () => setState(() => _isGridView = !_isGridView),
+      ),
+      const VerticalDivider(width: 1, thickness: 1),
+      IconButton(
+        icon: const Icon(Icons.refresh_rounded, size: 20),
+        tooltip: "Refresh",
+        color: iconColor,
+        onPressed: () => _fetchVideos(refresh: true),
+      ),
+    ];
   }
 
   Widget _buildCategoryBar(bool isDark) {

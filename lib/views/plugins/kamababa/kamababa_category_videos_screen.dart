@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import '../../../models/kamababa_model.dart';
 import '../../../services/kamababa_service.dart';
 import '../../../utils/responsive_util.dart';
+import '../../../utils/back_to_top_helper.dart';
 import 'widgets/kamababa_video_card.dart';
 
 /// Screen displaying videos for a specific KamaBaba category or tag
@@ -91,12 +93,13 @@ class _KamaBabaCategoryVideosScreenState
   }
 
   Future<void> _loadMore() async {
+    if (_isLoadingMore || _isLoading) return;
     setState(() => _isLoadingMore = true);
-    _currentPage++;
+    final nextPage = _currentPage + 1;
 
     try {
       final results = await KamaBabaService.instance.fetchVideos(
-        page: _currentPage,
+        page: nextPage,
         filter: _selectedFilter,
         categorySlug: widget.categorySlug,
         tagSlug: widget.tagSlug,
@@ -104,7 +107,12 @@ class _KamaBabaCategoryVideosScreenState
 
       if (mounted) {
         setState(() {
-          _videos.addAll(results);
+          _currentPage = nextPage;
+          final existingUrls = _videos.map((v) => v.url).toSet();
+          final uniqueMore = results
+              .where((v) => !existingUrls.contains(v.url))
+              .toList();
+          _videos.addAll(uniqueMore);
           _isLoadingMore = false;
         });
       }
@@ -138,11 +146,16 @@ class _KamaBabaCategoryVideosScreenState
               },
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: isSelected
                       ? brandPrimary
-                      : (isDark ? Colors.white.withValues(alpha: 0.06) : Colors.grey.shade200),
+                      : (isDark
+                            ? Colors.white.withValues(alpha: 0.06)
+                            : Colors.grey.shade200),
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Row(
@@ -153,9 +166,13 @@ class _KamaBabaCategoryVideosScreenState
                     Text(
                       opt['label']!,
                       style: TextStyle(
-                        color: isSelected ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
+                        color: isSelected
+                            ? Colors.white
+                            : (isDark ? Colors.white70 : Colors.black87),
                         fontSize: 12,
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                        fontWeight: isSelected
+                            ? FontWeight.bold
+                            : FontWeight.w500,
                       ),
                     ),
                   ],
@@ -172,20 +189,27 @@ class _KamaBabaCategoryVideosScreenState
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Scaffold(
-      backgroundColor: isDark ? bgDark : const Color(0xFFF5F5FA),
-      appBar: AppBar(
-        backgroundColor: isDark ? const Color(0xFF141420) : Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back_ios_new_rounded,
-              color: isDark ? Colors.white : Colors.black87, size: 20),
-          onPressed: () => Navigator.pop(context),
-        ),
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: isDark ? bgDark : const Color(0xFFF5F5FA),
+        appBar: AppBar(
+          backgroundColor: isDark ? const Color(0xFF141420) : Colors.white,
+          elevation: 0,
+          leading: IconButton(
+            icon: Icon(
+              Icons.arrow_back_ios_new_rounded,
+              color: isDark ? Colors.white : Colors.black87,
+              size: 20,
+            ),
+            onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
+          ),
         title: Row(
           children: [
             Icon(
-              widget.categorySlug != null ? Icons.folder_rounded : Icons.tag_rounded,
+              widget.categorySlug != null
+                  ? Icons.folder_rounded
+                  : Icons.tag_rounded,
               color: brandPrimary,
               size: 20,
             ),
@@ -208,68 +232,76 @@ class _KamaBabaCategoryVideosScreenState
           _buildFiltersBar(isDark),
           Expanded(
             child: _isLoading
-                ? const Center(child: CircularProgressIndicator(color: brandPrimary))
+                ? const Center(
+                    child: CircularProgressIndicator(color: brandPrimary),
+                  )
                 : _videos.isEmpty
-                    ? _buildEmptyState(isDark)
-                    : RefreshIndicator(
-                  color: brandPrimary,
-                  onRefresh: () => _fetchVideos(refresh: true),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: ResponsiveUtil.horizontalPadding(context),
-                      vertical: 12,
-                    ),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final cols = constraints.maxWidth > 1200
-                            ? 4
-                            : (constraints.maxWidth > 850
-                                ? 3
-                                : (constraints.maxWidth > 550 ? 2 : 1));
+                ? _buildEmptyState(isDark)
+                : RefreshIndicator(
+                    color: brandPrimary,
+                    onRefresh: () => _fetchVideos(refresh: true),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: ResponsiveUtil.horizontalPadding(context),
+                        vertical: 12,
+                      ),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final cols = constraints.maxWidth > 1200
+                              ? 4
+                              : (constraints.maxWidth > 850
+                                    ? 3
+                                    : (constraints.maxWidth > 550 ? 2 : 1));
 
-                        return CustomScrollView(
-                          controller: _scrollController,
-                          slivers: [
-                            SliverGrid(
-                              gridDelegate:
-                                  SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: cols,
-                                crossAxisSpacing: 14,
-                                mainAxisSpacing: 14,
-                                childAspectRatio: cols == 1 ? 1.25 : 1.12,
-                              ),
-                              delegate: SliverChildBuilderDelegate(
-                                (ctx, idx) {
+                          return CustomScrollView(
+                            scrollCacheExtent: ScrollCacheExtent.pixels(800.0),
+                            controller: _scrollController,
+                            physics: const AlwaysScrollableScrollPhysics(
+                              parent: BouncingScrollPhysics(),
+                            ),
+                            slivers: [
+                              SliverGrid(
+                                gridDelegate:
+                                    SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: cols,
+                                      crossAxisSpacing: 14,
+                                      mainAxisSpacing: 14,
+                                      childAspectRatio: cols == 1 ? 1.25 : 1.12,
+                                    ),
+                                delegate: SliverChildBuilderDelegate((
+                                  ctx,
+                                  idx,
+                                ) {
                                   final vid = _videos[idx];
                                   return KamaBabaVideoCard(
                                     video: vid,
                                     playlist: _videos,
                                     playlistIndex: idx,
                                   );
-                                },
-                                childCount: _videos.length,
+                                }, childCount: _videos.length),
                               ),
-                            ),
-                            if (_isLoadingMore)
-                              const SliverToBoxAdapter(
-                                child: Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 24),
-                                  child: Center(
-                                    child: CircularProgressIndicator(
-                                        color: brandPrimary),
+                              if (_isLoadingMore)
+                                const SliverToBoxAdapter(
+                                  child: Padding(
+                                    padding: EdgeInsets.symmetric(vertical: 24),
+                                    child: Center(
+                                      child: CircularProgressIndicator(
+                                        color: brandPrimary,
+                                      ),
+                                    ),
                                   ),
                                 ),
-                              ),
-                          ],
-                        );
-                      },
+                            ],
+                          );
+                        },
+                      ),
                     ),
                   ),
-                ),
           ),
         ],
       ),
-    );
+    ),
+  );
   }
 
   Widget _buildEmptyState(bool isDark) {
@@ -277,7 +309,11 @@ class _KamaBabaCategoryVideosScreenState
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.video_library_outlined, size: 56, color: isDark ? Colors.white24 : Colors.black26),
+          Icon(
+            Icons.video_library_outlined,
+            size: 56,
+            color: isDark ? Colors.white24 : Colors.black26,
+          ),
           const SizedBox(height: 14),
           Text(
             "No videos found in this category",

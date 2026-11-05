@@ -466,8 +466,13 @@ class DirectCallService {
       try {
         final devices = await navigator.mediaDevices.enumerateDevices();
         if (devices.isNotEmpty) {
-          hasCam = devices.any((d) => d.kind == 'videoinput');
-          hasMic = devices.any((d) => d.kind == 'audioinput');
+          final videoDevs = devices.where((d) => d.kind == 'videoinput').toList();
+          final audioDevs = devices.where((d) => d.kind == 'audioinput').toList();
+          // Only mark unavailable if devices were successfully enumerated with recognized kinds
+          if (devices.any((d) => d.kind != null && d.kind!.isNotEmpty)) {
+            hasCam = videoDevs.isNotEmpty;
+            hasMic = audioDevs.isNotEmpty;
+          }
         }
       } catch (devErr) {
         debugPrint("enumerateDevices note: $devErr");
@@ -503,7 +508,7 @@ class DirectCallService {
                     'facingMode': _isFrontCamera ? 'user' : 'environment',
                     'width': {'ideal': 1280, 'min': 640},
                     'height': {'ideal': 720, 'min': 480},
-                    'frameRate': {'ideal': 30, 'min': 24},
+                    'frameRate': {'ideal': 30, 'min': 15},
                     'optional': [
                       {'minAspectRatio': '1.7777777778'},
                     ],
@@ -511,11 +516,11 @@ class DirectCallService {
                 : isWindows
                     ? {
                         'mandatory': {
-                          'minWidth': '1280',
-                          'minHeight': '720',
+                          'minWidth': '640',
+                          'minHeight': '480',
                           'maxWidth': '1920',
                           'maxHeight': '1080',
-                          'minFrameRate': '24',
+                          'minFrameRate': '15',
                           'maxFrameRate': '30',
                         },
                         'optional': [],
@@ -523,7 +528,7 @@ class DirectCallService {
                     : {
                         'width': {'ideal': 1280, 'min': 640},
                         'height': {'ideal': 720, 'min': 480},
-                        'frameRate': {'ideal': 30, 'min': 24},
+                        'frameRate': {'ideal': 30, 'min': 15},
                       })
             : false,
       };
@@ -533,8 +538,9 @@ class DirectCallService {
         if (_localStream != null && _localStream!.getAudioTracks().isNotEmpty) {
           _localStream!.getAudioTracks()[0].enabled = !_isAudioMuted;
         }
+        final hasWorkingVideo = _localStream != null && _localStream!.getVideoTracks().isNotEmpty;
         _isAudioMuted = !wantAudio;
-        _isVideoOff = !wantVideo;
+        _isVideoOff = wantVideo ? !hasWorkingVideo : true;
         return;
       } catch (primaryErr) {
         debugPrint("DirectCallService primary HD getUserMedia failed: $primaryErr, attempting 540p/480p fallback...");
@@ -556,18 +562,21 @@ class DirectCallService {
                       'mandatory': {
                         'minWidth': '640',
                         'minHeight': '480',
-                        'minFrameRate': '24',
+                        'minFrameRate': '15',
                       },
                       'facingMode': _isFrontCamera ? 'user' : 'environment',
                     }
                   : true,
             });
-            if (_localStream != null && _localStream!.getAudioTracks().isNotEmpty) {
-              _localStream!.getAudioTracks()[0].enabled = !_isAudioMuted;
+            if (_localStream != null) {
+              if (_localStream!.getAudioTracks().isNotEmpty) {
+                _localStream!.getAudioTracks()[0].enabled = !_isAudioMuted;
+              }
+              final hasWorkingVideo = _localStream!.getVideoTracks().isNotEmpty;
+              _isAudioMuted = !wantAudio;
+              _isVideoOff = !hasWorkingVideo;
+              return;
             }
-            _isAudioMuted = !wantAudio;
-            _isVideoOff = false;
-            return;
           } catch (fbErr1) {
             debugPrint("Fallback video failed: $fbErr1. Falling back to audio-only...");
           }
@@ -667,12 +676,17 @@ class DirectCallService {
     };
 
     _peerConnection!.onTrack = (RTCTrackEvent event) async {
+      debugPrint("🎬 DirectCallService caller onTrack: kind=${event.track.kind}, streams=${event.streams.length}");
       if (event.streams.isNotEmpty) {
         _remoteStream = event.streams[0];
       } else if (event.track.kind != null) {
         _remoteStream ??= await createLocalMediaStream('remote_stream_${caller.uid}');
         _remoteStream!.addTrack(event.track);
       }
+      if (event.track.kind == 'video') {
+        _isRemoteVideoOff = false;
+      }
+      remoteRenderer.srcObject = null;
       remoteRenderer.srcObject = _remoteStream;
       _isConnected = true;
       _startStatsMonitoring();
@@ -684,7 +698,12 @@ class DirectCallService {
     };
 
     _peerConnection!.onAddStream = (MediaStream stream) {
+      debugPrint("🎬 DirectCallService caller onAddStream: videoTracks=${stream.getVideoTracks().length}, audioTracks=${stream.getAudioTracks().length}");
       _remoteStream = stream;
+      if (stream.getVideoTracks().isNotEmpty) {
+        _isRemoteVideoOff = false;
+      }
+      remoteRenderer.srcObject = null;
       remoteRenderer.srcObject = stream;
       _isConnected = true;
       _startStatsMonitoring();
@@ -742,10 +761,15 @@ class DirectCallService {
                   : RTCRtpMediaType.RTCRtpMediaTypeAudio,
               init: RTCRtpTransceiverInit(
                 direction: TransceiverDirection.SendRecv,
+                streams: [_localStream!],
               ),
             );
           } catch (transErr) {
-            debugPrint('DirectCallService addTransceiver note: $transErr');
+            try {
+              await _peerConnection!.addTrack(track, _localStream!);
+            } catch (trackErr) {
+              debugPrint('DirectCallService addTrack fallback note: $trackErr');
+            }
           }
         }
       } else {
@@ -879,12 +903,17 @@ class DirectCallService {
     };
 
     _peerConnection!.onTrack = (RTCTrackEvent event) async {
+      debugPrint("🎬 DirectCallService callee onTrack: kind=${event.track.kind}, streams=${event.streams.length}");
       if (event.streams.isNotEmpty) {
         _remoteStream = event.streams[0];
       } else if (event.track.kind != null) {
         _remoteStream ??= await createLocalMediaStream('remote_stream_${callerId ?? "caller"}');
         _remoteStream!.addTrack(event.track);
       }
+      if (event.track.kind == 'video') {
+        _isRemoteVideoOff = false;
+      }
+      remoteRenderer.srcObject = null;
       remoteRenderer.srcObject = _remoteStream;
       _isConnected = true;
       _startStatsMonitoring();
@@ -895,7 +924,12 @@ class DirectCallService {
     };
 
     _peerConnection!.onAddStream = (MediaStream stream) {
+      debugPrint("🎬 DirectCallService callee onAddStream: videoTracks=${stream.getVideoTracks().length}, audioTracks=${stream.getAudioTracks().length}");
       _remoteStream = stream;
+      if (stream.getVideoTracks().isNotEmpty) {
+        _isRemoteVideoOff = false;
+      }
+      remoteRenderer.srcObject = null;
       remoteRenderer.srcObject = stream;
       _isConnected = true;
       _startStatsMonitoring();
@@ -927,38 +961,6 @@ class DirectCallService {
       }
     };
 
-    if (_localStream != null) {
-      if (!kIsWeb && Platform.isWindows) {
-        // Windows FIX: use addTransceiver(track:) — same reason as makeCall.
-        // addStream/addTrack → createOffer/createAnswer triggers Unified Plan transceiver
-        // restructuring → double VideoSinkAdapter → RTCVideoSourceImpl refcount = 0 → crash.
-        // addTransceiver(track:) sets up transceivers natively; createAnswer reuses them.
-        for (final track in _localStream!.getTracks()) {
-          try {
-            await _peerConnection!.addTransceiver(
-              track: track,
-              kind: track.kind == 'video'
-                  ? RTCRtpMediaType.RTCRtpMediaTypeVideo
-                  : RTCRtpMediaType.RTCRtpMediaTypeAudio,
-              init: RTCRtpTransceiverInit(
-                direction: TransceiverDirection.SendRecv,
-              ),
-            );
-          } catch (transErr) {
-            debugPrint('DirectCallService answerCall addTransceiver note: $transErr');
-          }
-        }
-      } else {
-        for (var track in _localStream!.getTracks()) {
-          try {
-            await _peerConnection!.addTrack(track, _localStream!);
-          } catch (trackErr) {
-            debugPrint("DirectCallService answerCall addTrack note: $trackErr");
-          }
-        }
-      }
-    }
-
     // 1. Mandatory WebRTC Step: Set remote description with the offer SDP FIRST
     if (_pendingOfferSDP != null && _pendingOfferSDP!.isNotEmpty) {
       try {
@@ -971,6 +973,41 @@ class DirectCallService {
       }
     } else {
       debugPrint("⚠️ WARNING: answerCall has no pending offer SDP!");
+    }
+
+    // 2. Attach local tracks to established peer connection / transceivers
+    if (_localStream != null) {
+      if (!kIsWeb && Platform.isWindows) {
+        // Windows FIX: use addTransceiver(track:) — same reason as makeCall.
+        for (final track in _localStream!.getTracks()) {
+          try {
+            await _peerConnection!.addTransceiver(
+              track: track,
+              kind: track.kind == 'video'
+                  ? RTCRtpMediaType.RTCRtpMediaTypeVideo
+                  : RTCRtpMediaType.RTCRtpMediaTypeAudio,
+              init: RTCRtpTransceiverInit(
+                direction: TransceiverDirection.SendRecv,
+                streams: [_localStream!],
+              ),
+            );
+          } catch (transErr) {
+            try {
+              await _peerConnection!.addTrack(track, _localStream!);
+            } catch (trackErr) {
+              debugPrint('DirectCallService answerCall addTrack fallback note: $trackErr');
+            }
+          }
+        }
+      } else {
+        for (var track in _localStream!.getTracks()) {
+          try {
+            await _peerConnection!.addTrack(track, _localStream!);
+          } catch (trackErr) {
+            debugPrint("DirectCallService answerCall addTrack note: $trackErr");
+          }
+        }
+      }
     }
 
     // 2. Create answer — transceivers already set up, optimize for HD
@@ -1241,18 +1278,23 @@ class DirectCallService {
               : isWindows
                   ? {
                       'mandatory': {
-                        'minWidth': '1280',
-                        'minHeight': '720',
+                        'minWidth': '640',
+                        'minHeight': '480',
                         'maxWidth': '1920',
                         'maxHeight': '1080',
-                        'minFrameRate': '24',
+                        'minFrameRate': '15',
                         'maxFrameRate': '30',
                       },
                       'optional': [],
                     }
                   : true,
         };
-        final newStream = await navigator.mediaDevices.getUserMedia(videoConstraints);
+        MediaStream newStream;
+        try {
+          newStream = await navigator.mediaDevices.getUserMedia(videoConstraints);
+        } catch (_) {
+          newStream = await navigator.mediaDevices.getUserMedia({'audio': false, 'video': true});
+        }
         if (newStream.getVideoTracks().isNotEmpty) {
           final newTrack = newStream.getVideoTracks()[0];
           if (_localStream == null) {

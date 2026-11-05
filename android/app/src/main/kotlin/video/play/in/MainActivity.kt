@@ -800,7 +800,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private val iconAliases = mapOf(
-        "default" to "video.play.in.MainActivityDefault",
+        "default" to "video.play.in.MainActivity",
         "bronze"  to "video.play.in.MainActivityBronze",
         "sky"     to "video.play.in.MainActivitySky",
         "green"   to "video.play.in.MainActivityGreen",

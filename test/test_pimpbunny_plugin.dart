@@ -81,5 +81,16 @@ void main() {
       expect(UrlExtractorService.isPimpbunnyUrl('https://www.pimpbunny.com/videos/test/'), true);
       expect(UrlExtractorService.isPimpbunnyUrl('https://youtube.com/watch?v=123'), false);
     });
+
+    test('7. PimpBunny fetchRecommendedVideos returns playable LinkModels with thumbnails', () async {
+      final recs = await PimpbunnyService.instance.fetchRecommendedVideos(limit: 10);
+      expect(recs.isNotEmpty, true, reason: 'Recommended videos list should not be empty');
+      final first = recs.first;
+      expect(first.id.startsWith('pimpbunny_'), true);
+      expect(first.title.isNotEmpty, true);
+      expect(first.thumbnailUrl.isNotEmpty, true);
+      expect(first.thumbnailUrl.startsWith('https://pimpbunny.com/'), true);
+      expect(first.thumbnailUrl.contains('format=avif'), false, reason: 'AVIF should be converted to WebP');
+    });
   });
 }

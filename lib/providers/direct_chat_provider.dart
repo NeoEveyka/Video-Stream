@@ -53,6 +53,15 @@ class DirectChatProvider extends ChangeNotifier {
         final peerId = conn.getOtherUserId(myId);
         if (countedPeers.contains(peerId)) continue;
         countedPeers.add(peerId);
+        // If this chat is currently open and active in foreground, count is 0
+        if (_activeChatId != null) {
+          final canon = DirectConnectionModel.getCanonicalId(conn.user1Id, conn.user2Id);
+          if (_activeChatId == conn.connectionId ||
+              _activeChatId == canon ||
+              (peerId.isNotEmpty && _activeChatId!.contains(peerId))) {
+            continue;
+          }
+        }
         sum += conn.getUnreadCount(myId);
       }
     }
@@ -448,26 +457,53 @@ class DirectChatProvider extends ChangeNotifier {
       for (final m in _activeMessages) {
         msgMap[m.id] = m;
       }
+      final myUid = _currentUser?.uid ?? '';
+      bool anyUnreadIncoming = false;
       for (final m in messages) {
         final existing = msgMap[m.id];
+        final isIncoming = (myUid.isNotEmpty && m.senderId != myUid) ||
+            (m.receiverId == myUid && myUid.isNotEmpty);
+        final shouldMarkRead = isIncoming &&
+            (_activeChatId == canonicalConnId || _activeChatId == connectionId);
+
+        if (shouldMarkRead && m.status != MessageDeliveryStatus.read) {
+          anyUnreadIncoming = true;
+        }
+
         if (existing != null) {
-          // If stream or disk has a more advanced delivery status (sent -> delivered -> read), always preserve it
-          final bestStatus = m.status.index > existing.status.index ? m.status : existing.status;
+          // If actively viewing or stream has more advanced delivery status, preserve it
+          final bestStatus = shouldMarkRead
+              ? MessageDeliveryStatus.read
+              : (m.status.index > existing.status.index ? m.status : existing.status);
           msgMap[m.id] = m.copyWith(
             status: bestStatus,
             deliveredAt: m.deliveredAt ?? existing.deliveredAt,
-            readAt: m.readAt ?? existing.readAt,
+            readAt: shouldMarkRead
+                ? (m.readAt ?? DateTime.now())
+                : (m.readAt ?? existing.readAt),
             localFilePath: (m.localFilePath != null && m.localFilePath!.isNotEmpty)
                 ? m.localFilePath
                 : existing.localFilePath,
           );
         } else {
-          msgMap[m.id] = m;
+          msgMap[m.id] = shouldMarkRead
+              ? m.copyWith(
+                  status: MessageDeliveryStatus.read,
+                  readAt: m.readAt ?? DateTime.now(),
+                )
+              : m;
         }
       }
       final merged = msgMap.values.toList()..sort((a, b) => a.timestamp.compareTo(b.timestamp));
       _activeMessages = merged;
       notifyListeners();
+
+      if (anyUnreadIncoming && myUid.isNotEmpty) {
+        unawaited(_chatService.markAsRead(canonicalConnId, myUid, isUser1: isUser1));
+        if (connectionId != canonicalConnId) {
+          unawaited(_chatService.markAsRead(connectionId, myUid, isUser1: isUser1));
+        }
+      }
 
       ChatLocalStorageService.cacheMessagesLocally(
         chatId: canonicalConnId,
@@ -559,31 +595,79 @@ class DirectChatProvider extends ChangeNotifier {
   Future<void> markConversationAsRead(String connectionId) async {
     if (_currentUser != null) {
       final myUid = _currentUser!.uid;
+      final canonConn = DirectConnectionModel.canonicalize(connectionId);
+      final extractedPeer = DirectConnectionModel.extractPeerId(connectionId, myUid);
       bool localChanged = false;
+
       for (int i = 0; i < _connections.length; i++) {
         final c = _connections[i];
+        final cCanon = (c.user1Id.isNotEmpty && c.user2Id.isNotEmpty)
+            ? DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id)
+            : DirectConnectionModel.canonicalize(c.connectionId);
+        final cOther = c.getOtherUserId(myUid);
         if (c.connectionId == connectionId ||
-            DirectConnectionModel.getCanonicalId(c.user1Id, c.user2Id) == connectionId ||
+            c.connectionId == canonConn ||
+            cCanon == connectionId ||
+            cCanon == canonConn ||
             c.user1Id == connectionId ||
             c.user2Id == connectionId ||
-            c.getOtherUserId(myUid) == connectionId ||
-            connectionId.contains(c.getOtherUserId(myUid))) {
-          if (c.getUnreadCount(myUid) > 0) {
+            (cOther.isNotEmpty &&
+                (cOther == connectionId ||
+                    cOther == extractedPeer ||
+                    connectionId.contains(cOther)))) {
+          if (c.getUnreadCount(myUid) > 0 || c.unreadCountUser1 > 0 || c.unreadCountUser2 > 0) {
             _connections[i] = c.copyWithResetUnread(myUid);
             localChanged = true;
           }
         }
       }
-      if (localChanged) {
+
+      // Also mark active messages in memory as read so disk cache stays 100% read
+      bool activeMsgChanged = false;
+      for (int i = 0; i < _activeMessages.length; i++) {
+        final m = _activeMessages[i];
+        final isIncoming = (myUid.isNotEmpty && m.senderId != myUid) ||
+            (m.receiverId == myUid && myUid.isNotEmpty);
+        if (isIncoming && m.status != MessageDeliveryStatus.read && !m.isDeleted) {
+          _activeMessages[i] = m.copyWith(
+            status: MessageDeliveryStatus.read,
+            readAt: DateTime.now(),
+          );
+          activeMsgChanged = true;
+        }
+      }
+
+      if (activeMsgChanged) {
+        unawaited(ChatLocalStorageService.cacheMessagesLocally(
+          chatId: connectionId,
+          messages: _activeMessages,
+        ));
+        if (canonConn != connectionId) {
+          unawaited(ChatLocalStorageService.cacheMessagesLocally(
+            chatId: canonConn,
+            messages: _activeMessages,
+          ));
+        }
+      }
+
+      if (localChanged || activeMsgChanged) {
         notifyListeners();
       }
 
+      final isUser1Val = _isActiveChatIsUser1;
       final changed = await _chatService.markAsRead(
         connectionId,
         _currentUser!.uid,
-        isUser1: _isActiveChatIsUser1,
+        isUser1: isUser1Val,
       );
-      if (changed && !localChanged) {
+      if (canonConn != connectionId) {
+        unawaited(_chatService.markAsRead(
+          canonConn,
+          _currentUser!.uid,
+          isUser1: isUser1Val,
+        ));
+      }
+      if (changed || localChanged || activeMsgChanged) {
         notifyListeners();
       }
     }
@@ -592,12 +676,6 @@ class DirectChatProvider extends ChangeNotifier {
   /// Close Active Chat
   void closeChat() {
     if (_activeChatId != null && _currentUser != null) {
-      _chatService.setUserOnlineStatus(
-        connectionId: _activeChatId!,
-        currentUserId: _currentUser!.uid,
-        isOnline: false,
-        isUser1: _isActiveChatIsUser1,
-      );
       _chatService.setTypingStatus(
         connectionId: _activeChatId!,
         currentUserId: _currentUser!.uid,

@@ -12,6 +12,7 @@ import '../../../providers/watch_party_provider.dart';
 import '../../../views/player/video_player_screen.dart';
 import '../../watch_party/watch_party_room_screen.dart';
 import 'gaiaflix_in_app_player.dart';
+import '../../../utils/back_to_top_helper.dart';
 
 class GaiaFlixDetailScreen extends StatefulWidget {
   final GaiaFlixItem item;
@@ -23,6 +24,7 @@ class GaiaFlixDetailScreen extends StatefulWidget {
 }
 
 class _GaiaFlixDetailScreenState extends State<GaiaFlixDetailScreen> {
+  final ScrollController _scrollController = ScrollController();
   GaiaFlixDetail? _detail;
   bool _isLoading = true;
   bool _isResolvingStream = false;
@@ -39,6 +41,12 @@ class _GaiaFlixDetailScreenState extends State<GaiaFlixDetailScreen> {
   void initState() {
     super.initState();
     _fetchDetails();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   Future<void> _fetchDetails() async {
@@ -346,28 +354,31 @@ class _GaiaFlixDetailScreenState extends State<GaiaFlixDetailScreen> {
     final overview = _detail?.overview ?? widget.item.overview ?? '';
     final isTv = _detail?.isTv ?? widget.item.isTv;
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF08090C),
-      body: Stack(
-        children: [
-          CustomScrollView(
-            slivers: [
-              // Collapsible Backdrop AppBar
-              SliverAppBar(
-                expandedHeight: 280,
-                pinned: true,
-                backgroundColor: const Color(0xFF0D0F15),
-                leading: IconButton(
-                  icon: Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.6),
-                      shape: BoxShape.circle,
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: const Color(0xFF08090C),
+        body: Stack(
+          children: [
+            CustomScrollView(
+              controller: _scrollController,
+              slivers: [
+                // Collapsible Backdrop AppBar
+                SliverAppBar(
+                  expandedHeight: 280,
+                  pinned: true,
+                  backgroundColor: const Color(0xFF0D0F15),
+                  leading: IconButton(
+                    icon: Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.6),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 18),
                     ),
-                    child: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 18),
+                    onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
                   ),
-                  onPressed: () => Navigator.pop(context),
-                ),
                 actions: [
                   IconButton(
                     icon: Container(
@@ -875,7 +886,8 @@ class _GaiaFlixDetailScreenState extends State<GaiaFlixDetailScreen> {
             ),
         ],
       ),
-    );
+    ),
+  );
   }
 
   Widget _buildBadge(String label, Color bg, Color text) {

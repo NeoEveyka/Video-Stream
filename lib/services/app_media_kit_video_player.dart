@@ -6,9 +6,218 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
-import 'package:video_player_platform_interface/video_player_platform_interface.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart'
+    hide VideoTrack;
 
 // ignore_for_file: close_sinks
+
+/// A subclass of [NativePlayer] that guards against race conditions on Android/mobile,
+/// where late-arriving surface teardown callbacks or controllers
+/// invoke methods after [dispose] has already set [disposed = true].
+class SafeNativePlayer extends NativePlayer {
+  SafeNativePlayer({required super.configuration});
+
+  @override
+  Future<void> open(Playable playable, {bool play = true, bool synchronized = true}) async {
+    if (disposed) return;
+    try {
+      await super.open(playable, play: play, synchronized: synchronized);
+    } on AssertionError catch (e) {
+      if (e.message?.toString().contains('has been disposed') == true) return;
+      rethrow;
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> play({bool synchronized = true}) async {
+    if (disposed) return;
+    try {
+      await super.play(synchronized: synchronized);
+    } on AssertionError catch (e) {
+      if (e.message?.toString().contains('has been disposed') == true) return;
+      rethrow;
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> pause({bool synchronized = true}) async {
+    if (disposed) return;
+    try {
+      await super.pause(synchronized: synchronized);
+    } on AssertionError catch (e) {
+      if (e.message?.toString().contains('has been disposed') == true) return;
+      rethrow;
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> playOrPause({
+    bool notify = true,
+    bool synchronized = true,
+  }) async {
+    if (disposed) return;
+    try {
+      await super.playOrPause(notify: notify, synchronized: synchronized);
+    } on AssertionError catch (e) {
+      if (e.message?.toString().contains('has been disposed') == true) return;
+      rethrow;
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> stop({
+    bool open = false,
+    bool notify = true,
+    bool synchronized = true,
+  }) async {
+    if (disposed) return;
+    try {
+      await super.stop(open: open, notify: notify, synchronized: synchronized);
+    } on AssertionError catch (e) {
+      if (e.message?.toString().contains('has been disposed') == true) return;
+      rethrow;
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> seek(Duration duration, {bool synchronized = true}) async {
+    if (disposed) return;
+    try {
+      await super.seek(duration, synchronized: synchronized);
+    } on AssertionError catch (e) {
+      if (e.message?.toString().contains('has been disposed') == true) return;
+      rethrow;
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> setVolume(double volume, {bool synchronized = true}) async {
+    if (disposed) return;
+    try {
+      await super.setVolume(volume, synchronized: synchronized);
+    } on AssertionError catch (e) {
+      if (e.message?.toString().contains('has been disposed') == true) return;
+      rethrow;
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> setRate(double rate, {bool synchronized = true}) async {
+    if (disposed) return;
+    try {
+      await super.setRate(rate, synchronized: synchronized);
+    } on AssertionError catch (e) {
+      if (e.message?.toString().contains('has been disposed') == true) return;
+      rethrow;
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> setPitch(double pitch, {bool synchronized = true}) async {
+    if (disposed) return;
+    try {
+      await super.setPitch(pitch, synchronized: synchronized);
+    } on AssertionError catch (e) {
+      if (e.message?.toString().contains('has been disposed') == true) return;
+      rethrow;
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> setAudioTrack(AudioTrack track, {bool synchronized = true}) async {
+    if (disposed) return;
+    try {
+      await super.setAudioTrack(track, synchronized: synchronized);
+    } on AssertionError catch (e) {
+      if (e.message?.toString().contains('has been disposed') == true) return;
+      rethrow;
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> setSubtitleTrack(SubtitleTrack track, {bool synchronized = true}) async {
+    if (disposed) return;
+    try {
+      await super.setSubtitleTrack(track, synchronized: synchronized);
+    } on AssertionError catch (e) {
+      if (e.message?.toString().contains('has been disposed') == true) return;
+      rethrow;
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> setVideoTrack(VideoTrack track, {bool synchronized = true}) async {
+    if (disposed) return;
+    try {
+      await super.setVideoTrack(track, synchronized: synchronized);
+    } on AssertionError catch (e) {
+      if (e.message?.toString().contains('has been disposed') == true) return;
+      rethrow;
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> setProperty(
+    String property,
+    String value, {
+    bool waitForInitialization = true,
+  }) async {
+    if (disposed) return;
+    try {
+      await super.setProperty(property, value, waitForInitialization: waitForInitialization);
+    } on AssertionError catch (e) {
+      if (e.message?.toString().contains('has been disposed') == true) return;
+      rethrow;
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> command(
+    List<String> command, {
+    bool waitForInitialization = true,
+  }) async {
+    if (disposed) return;
+    try {
+      await super.command(command, waitForInitialization: waitForInitialization);
+    } on AssertionError catch (e) {
+      if (e.message?.toString().contains('has been disposed') == true) return;
+      rethrow;
+    } catch (_) {}
+  }
+
+  @override
+  Future<Uint8List?> screenshot({
+    String? format = 'image/jpeg',
+    bool synchronized = true,
+    bool includeLibassSubtitles = false,
+  }) async {
+    if (disposed) return null;
+    try {
+      return await super.screenshot(
+        format: format,
+        synchronized: synchronized,
+        includeLibassSubtitles: includeLibassSubtitles,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> dispose({bool synchronized = true}) async {
+    if (disposed) {
+      return;
+    }
+    try {
+      await super.dispose(synchronized: synchronized);
+    } on AssertionError catch (e) {
+      if (e.message?.toString().contains('has been disposed') == true) {
+        return;
+      }
+      rethrow;
+    } catch (_) {}
+  }
+}
 
 /// High-performance package:media_kit implementation of [VideoPlayerPlatform]
 /// with direct access to MPV Player instances for seamless audio/subtitle track switching.
@@ -59,19 +268,63 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
     return null;
   }
 
-  /// Directly seeks the underlying MPV player, bypassing any framework clamping.
-  static Future<void> seek(dynamic idOrController, Duration position) async {
+  /// High-speed keyframe seek for instantaneous visual preview updates while scrubbing/holding the timeline.
+  static Future<void> seekFast(dynamic idOrController, Duration position) async {
     final player = getPlayer(idOrController);
     if (player == null) return;
 
     try {
       final dynamic plat = player.platform;
-      if (plat != null) {
-        await plat.setProperty('force-seekable', 'yes');
-        await plat.setProperty('hr-seek', 'no');
-        await plat.setProperty('hr-seek-framedrop', 'yes');
+      if (plat != null && plat.disposed != true) {
+        final seconds = (position.inMilliseconds / 1000).toStringAsFixed(3);
+        await plat.command([
+          'seek',
+          seconds,
+          'absolute+keyframes',
+        ]);
+        return;
+      }
+    } catch (_) {}
 
-        final seconds = (position.inMilliseconds / 1000).toStringAsFixed(4);
+    try {
+      await player.seek(position);
+    } catch (_) {}
+  }
+
+  /// Captures the currently decoded video frame as JPEG bytes for real-time timeline scrubbing previews.
+  static Future<Uint8List?> captureFrame(dynamic idOrController) async {
+    final player = getPlayer(idOrController);
+    if (player == null) return null;
+    try {
+      return await player.screenshot(format: 'image/jpeg');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static final Map<int, int> _lastSeekTimestamp = HashMap<int, int>();
+  static final Map<int, int> _lastSeekTargetMs = HashMap<int, int>();
+
+  /// Directly seeks the underlying MPV player with instant keyframe jumping and duplicate de-bouncing.
+  static Future<void> seek(dynamic idOrController, Duration position) async {
+    final player = getPlayer(idOrController);
+    if (player == null) return;
+
+    final id = player.hashCode;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final targetMs = position.inMilliseconds;
+
+    // Deduplicate identical seeks to same millisecond within 60ms to prevent duplicate demuxer resets
+    if (_lastSeekTargetMs[id] == targetMs && (nowMs - (_lastSeekTimestamp[id] ?? 0)) < 60) {
+      return;
+    }
+    _lastSeekTimestamp[id] = nowMs;
+    _lastSeekTargetMs[id] = targetMs;
+
+    try {
+      final dynamic plat = player.platform;
+      if (plat != null && plat.disposed != true) {
+        final seconds = (targetMs / 1000).toStringAsFixed(3);
         await plat.command([
           'seek',
           seconds,
@@ -180,6 +433,8 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
 
     _fallbackTimers[textureId]?.cancel();
     _fallbackTimers.remove(textureId);
+    _lastSeekTimestamp.remove(textureId);
+    _lastSeekTargetMs.remove(textureId);
     _players.remove(textureId);
     _videoControllers.remove(textureId);
     _streamControllers.remove(textureId);
@@ -192,7 +447,7 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
     final player = Player(
       configuration: const PlayerConfiguration(
         pitch: true,
-        bufferSize: 32 * 1024 * 1024,
+        bufferSize: 64 * 1024 * 1024,
       ),
     );
 
@@ -251,25 +506,31 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
       httpHeaders.remove('Cookie');
     }
 
-    // ⚡ High-performance seeking & demuxer caching options for network video streams
+    // âš¡ High-performance seeking & demuxer caching options for network video streams
     try {
       final dynamic plat = player.platform;
       if (plat != null) {
         await plat.setProperty('force-seekable', 'yes');
         await plat.setProperty('demuxer-seekable-cache', 'yes');
-        await plat.setProperty('hr-seek', 'default');
+        await plat.setProperty('hr-seek', 'no');
         await plat.setProperty('hr-seek-framedrop', 'yes');
         await plat.setProperty('cache', 'yes');
-        await plat.setProperty('cache-secs', '15');
-        await plat.setProperty('demuxer-max-bytes', '33554432');
-        await plat.setProperty('demuxer-max-back-bytes', '16777216');
-        await plat.setProperty('demuxer-readahead-secs', '5');
-        await plat.setProperty('network-timeout', '30');
-        // 🛡️ Downmix 5.1/7.1 surround audio to stereo to prevent OpenSL ES crash on Vivo/Xiaomi/Samsung devices
+        await plat.setProperty('cache-secs', '120');
+        await plat.setProperty('demuxer-max-bytes', '134217728');
+        await plat.setProperty('demuxer-max-back-bytes', '67108864');
+        await plat.setProperty('demuxer-readahead-secs', '60');
+        await plat.setProperty('cache-pause', 'no');
+        await plat.setProperty('cache-pause-wait', '0.1');
+        await plat.setProperty('cache-pause-initial', 'no');
+        await plat.setProperty('demuxer-lavf-buffersize', '2097152');
+        await plat.setProperty('stream-buffer-size', '2097152');
+        await plat.setProperty('demuxer-reopen-streaming', 'yes');
+        await plat.setProperty('network-timeout', '15');
+        // ðŸ›¡ï¸ Downmix 5.1/7.1 surround audio to stereo to prevent OpenSL ES crash on Vivo/Xiaomi/Samsung devices
         await plat.setProperty('audio-channels', 'stereo');
-        // ⚡ Prioritize Hindi audio tracks if available in multi-audio containers/manifests
+        // âš¡ Prioritize Hindi audio tracks if available in multi-audio containers/manifests
         await plat.setProperty('alang', 'hin,hi,hindi,eng,en');
-        // 🛡️ Safe hardware decoding with automatic fallback for 10-bit HEVC (x265)
+        // ðŸ›¡ï¸ Safe hardware decoding with automatic fallback for 10-bit HEVC (x265)
         await plat.setProperty('hwdec', 'auto-safe');
       }
     } catch (_) {}
@@ -287,7 +548,7 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
       final dynamic plat = player.platform;
       if (plat != null) {
         await plat.setProperty('force-seekable', 'yes');
-        await plat.setProperty('hr-seek', 'default');
+        await plat.setProperty('hr-seek', 'no');
         await plat.setProperty('hr-seek-framedrop', 'yes');
       }
     } catch (_) {}
@@ -372,16 +633,20 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
     final player = _players[textureId];
     if (player == null) return;
 
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final targetMs = position.inMilliseconds;
+
+    // Deduplicate identical seeks to same millisecond within 60ms
+    if (_lastSeekTargetMs[textureId] == targetMs && (nowMs - (_lastSeekTimestamp[textureId] ?? 0)) < 60) {
+      return;
+    }
+    _lastSeekTimestamp[textureId] = nowMs;
+    _lastSeekTargetMs[textureId] = targetMs;
+
     try {
       final dynamic plat = player.platform;
-      if (plat != null) {
-        // Ensure stream is force-seekable and framedrop is permitted for instantaneous jumping
-        await plat.setProperty('force-seekable', 'yes');
-        await plat.setProperty('hr-seek', 'no');
-        await plat.setProperty('hr-seek-framedrop', 'yes');
-
-        // ⚡ Fast keyframe seek avoids MediaCodec frame-decoding seek failure
-        final seconds = (position.inMilliseconds / 1000).toStringAsFixed(4);
+      if (plat != null && plat.disposed != true) {
+        final seconds = (targetMs / 1000).toStringAsFixed(3);
         await plat.command([
           'seek',
           seconds,
@@ -481,8 +746,10 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
             fallbackTimer = null;
             _fallbackTimers.remove(textureId);
 
-            final effWidth = (width != null && width! > 0) ? width! : 1920;
-            final effHeight = (height != null && height! > 0) ? height! : 1080;
+            final stateW = player.state.width ?? player.state.videoParams.dw ?? player.state.videoParams.w;
+            final stateH = player.state.height ?? player.state.videoParams.dh ?? player.state.videoParams.h;
+            final effWidth = (width != null && width! > 0) ? width! : (stateW != null && stateW > 0 ? stateW : 1920);
+            final effHeight = (height != null && height! > 0) ? height! : (stateH != null && stateH > 0 ? stateH : 1080);
 
             if (!streamController.isClosed) {
               streamController.add(
@@ -522,11 +789,22 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
       streamSubscriptions.add(
         player.stream.videoParams.listen(
           (event) {
-            width = event.dw;
-            height = event.dh;
-            if ((width ?? 0) > 0 && (height ?? 0) > 0) {
+            final int? w = (event.dw != null && event.dw! > 0) ? event.dw : event.w;
+            final int? h = (event.dh != null && event.dh! > 0) ? event.dh : event.h;
+            if (w != null && h != null && w > 0 && h > 0) {
+              width = w;
+              height = h;
               if (!completer.isCompleted) {
                 notify();
+              } else if (!streamController.isClosed) {
+                final curDur = duration ?? (player.state.duration > Duration.zero ? player.state.duration : Duration.zero);
+                streamController.add(
+                  VideoEvent(
+                    eventType: VideoEventType.initialized,
+                    size: Size(w.toDouble(), h.toDouble()),
+                    duration: curDur,
+                  ),
+                );
               }
             }
           },

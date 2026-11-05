@@ -7,6 +7,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../../../models/xhamster_model.dart';
 import '../../../services/xhamster_service.dart';
 import '../../../utils/constants.dart';
+import '../../../utils/back_to_top_helper.dart';
 import 'xhamster_category_videos_screen.dart';
 import 'widgets/xhamster_video_card.dart';
 
@@ -28,6 +29,7 @@ class XHamsterDetailScreen extends StatefulWidget {
 }
 
 class _XHamsterDetailScreenState extends State<XHamsterDetailScreen> {
+  final ScrollController _scrollController = ScrollController();
   XHamsterVideoDetail? _detail;
   bool _isLoading = true;
   bool _isSaving = false;
@@ -41,6 +43,12 @@ class _XHamsterDetailScreenState extends State<XHamsterDetailScreen> {
   void initState() {
     super.initState();
     _loadDetail();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadDetail() async {
@@ -78,38 +86,68 @@ class _XHamsterDetailScreenState extends State<XHamsterDetailScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final effectiveBg = isDark ? bgDark : const Color(0xFFF6F6F6);
 
-    return Scaffold(
-      backgroundColor: effectiveBg,
-      appBar: AppBar(
-        backgroundColor: isDark ? const Color(0xFF181818) : Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(
-            Icons.arrow_back_ios_new_rounded,
-            color: isDark ? Colors.white : Colors.black87,
-            size: 20,
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: effectiveBg,
+        appBar: AppBar(
+          backgroundColor: isDark ? const Color(0xFF181818) : Colors.white,
+          elevation: 0,
+          centerTitle: false,
+          leading: IconButton(
+            icon: Icon(
+              Icons.arrow_back_ios_new_rounded,
+              color: isDark ? Colors.white : Colors.black87,
+              size: 20,
+            ),
+            onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
           ),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text(
-          widget.video.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-            color: isDark ? Colors.white : Colors.black87,
-          ),
+          title: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: brandPrimary,
+                borderRadius: BorderRadius.circular(5),
+              ),
+              child: const Text(
+                "x",
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 17,
+                  height: 1.1,
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                widget.video.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? Colors.white : Colors.black87,
+                ),
+              ),
+            ),
+          ],
         ),
         actions: [
           IconButton(
             icon: const Icon(Icons.share_rounded, size: 20),
             tooltip: "Share",
+            color: isDark ? Colors.white : Colors.black87,
             onPressed: _shareVideo,
           ),
+          const VerticalDivider(width: 1, thickness: 1),
           IconButton(
             icon: const Icon(Icons.open_in_browser_rounded, size: 20),
             tooltip: "Open in Browser",
+            color: isDark ? Colors.white : Colors.black87,
             onPressed: () => XHamsterService.instance.openExternalUrl(widget.video.url),
           ),
         ],
@@ -122,6 +160,7 @@ class _XHamsterDetailScreenState extends State<XHamsterDetailScreen> {
               ),
             )
           : SingleChildScrollView(
+              controller: _scrollController,
               physics: const BouncingScrollPhysics(),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Center(
@@ -171,6 +210,7 @@ class _XHamsterDetailScreenState extends State<XHamsterDetailScreen> {
                 ),
               ),
             ),
+      ),
     );
   }
 

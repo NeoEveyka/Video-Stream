@@ -5,6 +5,7 @@ import '../../../models/link_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../services/hotpic_service.dart';
 import '../../../utils/constants.dart';
+import '../../../utils/back_to_top_helper.dart';
 import '../../../services/deep_link_service.dart';
 import '../../../widgets/fast_network_image.dart';
 import '../../../widgets/in_app_notification.dart';
@@ -32,6 +33,7 @@ class HotPicAlbumDetailScreen extends StatefulWidget {
 }
 
 class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
+  final ScrollController _scrollController = ScrollController();
   HotPicAlbumDetail? _detail;
   bool _isLoading = true;
   String? _errorMessage;
@@ -42,6 +44,12 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
   void initState() {
     super.initState();
     _loadAlbum();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadAlbum() async {
@@ -194,29 +202,31 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
         ? _detail!.videos.first.contentUrl
         : widget.initialVideoUrl;
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      body: CustomScrollView(
-
-        physics: const BouncingScrollPhysics(),
-        slivers: [
-          // ── 1. Hero Header Banner ─────────────────────────────────────────
-          SliverAppBar(
-            expandedHeight: 220,
-            pinned: true,
-            elevation: 0,
-            backgroundColor: isDark ? AppColors.surface : AppColors.background,
-            leading: Padding(
-              padding: const EdgeInsets.all(8.0),
-              child: CircleAvatar(
-                backgroundColor: Colors.black.withValues(alpha: 0.45),
-                child: IconButton(
-                  icon: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 20),
-                  padding: EdgeInsets.zero,
-                  onPressed: () => Navigator.pop(context),
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        body: CustomScrollView(
+          controller: _scrollController,
+          physics: const BouncingScrollPhysics(),
+          slivers: [
+            // ── 1. Hero Header Banner ─────────────────────────────────────────
+            SliverAppBar(
+              expandedHeight: 220,
+              pinned: true,
+              elevation: 0,
+              backgroundColor: isDark ? AppColors.surface : AppColors.background,
+              leading: Padding(
+                padding: const EdgeInsets.all(8.0),
+                child: CircleAvatar(
+                  backgroundColor: Colors.black.withValues(alpha: 0.45),
+                  child: IconButton(
+                    icon: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 20),
+                    padding: EdgeInsets.zero,
+                    onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
+                  ),
                 ),
               ),
-            ),
             actions: [
               CircleAvatar(
                 backgroundColor: Colors.black.withValues(alpha: 0.45),
@@ -544,7 +554,8 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
           ],
         ],
       ),
-    );
+    ),
+  );
   }
 
   Widget _buildBadge({

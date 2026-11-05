@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../../widgets/fast_network_image.dart';
 import '../../../models/pimpbunny_model.dart';
 import '../../../services/pimpbunny_service.dart';
+import '../../../utils/back_to_top_helper.dart';
 import 'pimpbunny_explorer_screen.dart';
 
 /// Models & OnlyFans Creators Screen
@@ -139,32 +140,35 @@ class _PimpbunnyCreatorsScreenState extends State<PimpbunnyCreatorsScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final displayed = _filteredCreators;
 
-    return Scaffold(
-      backgroundColor: isDark ? bgDark : const Color(0xFFF7F8FA),
-      appBar: _buildAppBar(isDark),
-      body: Column(
-        children: [
-          // Filter Tabs Bar & Sort Bar
-          _buildFilterBar(isDark),
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: isDark ? bgDark : const Color(0xFFF7F8FA),
+        appBar: _buildAppBar(isDark),
+        body: Column(
+          children: [
+            // Filter Tabs Bar & Sort Bar
+            _buildFilterBar(isDark),
 
-          // Main Creators Grid
-          Expanded(
-            child: _isLoading && _creators.isEmpty
-                ? const Center(
-                    child: CircularProgressIndicator(
-                      color: brandPrimary,
-                      strokeWidth: 2.5,
-                    ),
-                  )
-                : displayed.isEmpty
-                    ? _buildEmptyState(isDark)
-                    : RefreshIndicator(
+            // Main Creators Grid
+            Expanded(
+              child: _isLoading && _creators.isEmpty
+                  ? const Center(
+                      child: CircularProgressIndicator(
                         color: brandPrimary,
-                        onRefresh: () => _fetchCreators(refresh: true),
-                        child: _buildGrid(displayed, isDark),
+                        strokeWidth: 2.5,
                       ),
-          ),
-        ],
+                    )
+                  : displayed.isEmpty
+                      ? _buildEmptyState(isDark)
+                      : RefreshIndicator(
+                          color: brandPrimary,
+                          onRefresh: () => _fetchCreators(refresh: true),
+                          child: _buildGrid(displayed, isDark),
+                        ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -179,7 +183,7 @@ class _PimpbunnyCreatorsScreenState extends State<PimpbunnyCreatorsScreen> {
           color: isDark ? Colors.white : Colors.black87,
           size: 19,
         ),
-        onPressed: () => Navigator.pop(context),
+        onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
       ),
       title: _isSearchOpen
           ? TextField(
@@ -453,7 +457,7 @@ class _PimpbunnyCreatorsScreenState extends State<PimpbunnyCreatorsScreen> {
 
         return GridView.builder(
           // ignore: deprecated_member_use
-          cacheExtent: 1000.0,
+          cacheExtent: 350.0,
           controller: _scrollController,
           physics: const BouncingScrollPhysics(),
           padding: const EdgeInsets.all(14),
@@ -522,7 +526,7 @@ class _PimpbunnyCreatorsScreenState extends State<PimpbunnyCreatorsScreen> {
                           ? FastNetworkImage(
                               imageUrl: PimpbunnyService.sanitizePimpbunnyImageUrl(creator.avatarUrl),
                               fit: BoxFit.cover,
-                              memCacheWidth: 380,
+                              memCacheWidth: 260,
                               placeholderColor: const Color(0xFF1E202B),
                               customPlaceholder: Container(
                                 color: const Color(0xFF1E202B),

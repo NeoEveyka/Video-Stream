@@ -368,11 +368,21 @@ class ChatLocalStorageService {
           uniqueMap[key] = c.copyWith(connectionId: key);
         } else {
           final existing = uniqueMap[key]!;
-          if (c.isConnected && !existing.isConnected) {
-            uniqueMap[key] = c.copyWith(connectionId: key);
-          } else if (c.lastMessageTime.isAfter(existing.lastMessageTime)) {
-            uniqueMap[key] = c.copyWith(connectionId: key);
-          }
+          final useC = (c.isConnected && !existing.isConnected) ||
+              c.lastMessageTime.isAfter(existing.lastMessageTime);
+          final base = useC ? c : existing;
+          // Systematic: if either record was marked as read (0 unread), preserve 0 unread!
+          final unread1 = (c.unreadCountUser1 == 0 || existing.unreadCountUser1 == 0)
+              ? 0
+              : base.unreadCountUser1;
+          final unread2 = (c.unreadCountUser2 == 0 || existing.unreadCountUser2 == 0)
+              ? 0
+              : base.unreadCountUser2;
+          uniqueMap[key] = base.copyWith(
+            connectionId: key,
+            unreadCountUser1: unread1,
+            unreadCountUser2: unread2,
+          );
         }
       }
 
@@ -415,11 +425,21 @@ class ChatLocalStorageService {
             uniqueMap[key] = c.copyWith(connectionId: key);
           } else {
             final existing = uniqueMap[key]!;
-            if (c.isConnected && !existing.isConnected) {
-              uniqueMap[key] = c.copyWith(connectionId: key);
-            } else if (c.lastMessageTime.isAfter(existing.lastMessageTime)) {
-              uniqueMap[key] = c.copyWith(connectionId: key);
-            }
+            final useC = (c.isConnected && !existing.isConnected) ||
+                c.lastMessageTime.isAfter(existing.lastMessageTime);
+            final base = useC ? c : existing;
+            // Systematic: if either record was marked as read (0 unread), preserve 0 unread!
+            final unread1 = (c.unreadCountUser1 == 0 || existing.unreadCountUser1 == 0)
+                ? 0
+                : base.unreadCountUser1;
+            final unread2 = (c.unreadCountUser2 == 0 || existing.unreadCountUser2 == 0)
+                ? 0
+                : base.unreadCountUser2;
+            uniqueMap[key] = base.copyWith(
+              connectionId: key,
+              unreadCountUser1: unread1,
+              unreadCountUser2: unread2,
+            );
           }
         }
         final result = uniqueMap.values.toList();

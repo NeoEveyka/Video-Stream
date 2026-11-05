@@ -33,6 +33,7 @@ class PornhubService {
 
   static const String pluginId = 'com.community.pornhub';
   static const String defaultBaseUrl = 'https://www.pornhub.org';
+  static const String deBaseUrl = 'https://de.pornhub.org';
 
   static const Map<String, String> requestHeaders = {
     'User-Agent':
@@ -95,18 +96,20 @@ class PornhubService {
     int page = 1,
     String? categorySlug,
     String? customUrl,
+    String? baseUrl,
   }) async {
-    final cacheKey = '$page|${categorySlug ?? ""}|${customUrl ?? ""}';
+    final cacheKey = '$page|${categorySlug ?? ""}|${customUrl ?? ""}|${baseUrl ?? ""}';
     final cached = _catalogCache[cacheKey];
     if (cached != null && !cached.isExpired && cached.data.isNotEmpty) {
       return cached.data;
     }
     String endpointUrl;
+    final effectiveBaseUrl = baseUrl ?? defaultBaseUrl;
 
     if (customUrl != null && customUrl.isNotEmpty) {
       endpointUrl = customUrl.startsWith('http')
           ? customUrl
-          : '$defaultBaseUrl$customUrl';
+          : '$effectiveBaseUrl$customUrl';
       if (page > 1 && !endpointUrl.contains('page=')) {
         final separator = endpointUrl.contains('?') ? '&' : '?';
         endpointUrl = '$endpointUrl${separator}page=$page';
@@ -115,41 +118,41 @@ class PornhubService {
       final slug = categorySlug.toLowerCase().trim();
       if (slug == 'all' || slug.isEmpty) {
         endpointUrl = page == 1
-            ? '$defaultBaseUrl/video'
-            : '$defaultBaseUrl/video?page=$page';
+            ? '$effectiveBaseUrl/video'
+            : '$effectiveBaseUrl/video?page=$page';
       } else if (slug == 'trending' || slug == 'hot') {
         endpointUrl = page == 1
-            ? '$defaultBaseUrl/video?o=ht'
-            : '$defaultBaseUrl/video?o=ht&page=$page';
+            ? '$effectiveBaseUrl/video?o=ht'
+            : '$effectiveBaseUrl/video?o=ht&page=$page';
       } else if (slug == 'most-viewed') {
         endpointUrl = page == 1
-            ? '$defaultBaseUrl/video?o=mv'
-            : '$defaultBaseUrl/video?o=mv&page=$page';
+            ? '$effectiveBaseUrl/video?o=mv'
+            : '$effectiveBaseUrl/video?o=mv&page=$page';
       } else if (slug == 'top-rated') {
         endpointUrl = page == 1
-            ? '$defaultBaseUrl/video?o=tr'
-            : '$defaultBaseUrl/video?o=tr&page=$page';
+            ? '$effectiveBaseUrl/video?o=tr'
+            : '$effectiveBaseUrl/video?o=tr&page=$page';
       } else if (slug == 'most-recent' || slug == 'latest') {
         endpointUrl = page == 1
-            ? '$defaultBaseUrl/video?o=mr'
-            : '$defaultBaseUrl/video?o=mr&page=$page';
+            ? '$effectiveBaseUrl/video?o=mr'
+            : '$effectiveBaseUrl/video?o=mr&page=$page';
       } else {
         // Keyword/Category Search
         final encoded = Uri.encodeComponent(categorySlug);
         endpointUrl = page == 1
-            ? '$defaultBaseUrl/video/search?search=$encoded'
-            : '$defaultBaseUrl/video/search?search=$encoded&page=$page';
+            ? '$effectiveBaseUrl/video/search?search=$encoded'
+            : '$effectiveBaseUrl/video/search?search=$encoded&page=$page';
       }
     } else {
       endpointUrl = page == 1
-          ? '$defaultBaseUrl/video'
-          : '$defaultBaseUrl/video?page=$page';
+          ? '$effectiveBaseUrl/video'
+          : '$effectiveBaseUrl/video?page=$page';
     }
 
     try {
       final html = await _fetchHtml(endpointUrl);
       if (html.isNotEmpty) {
-        final items = _parseVideoCards(html);
+        final items = _parseVideoCards(html, baseUrl: effectiveBaseUrl);
         if (items.isNotEmpty) {
           _catalogCache[cacheKey] = _PornhubCacheEntry(items);
         }
@@ -167,25 +170,27 @@ class PornhubService {
   Future<List<PornhubVideoItem>> searchVideos(
     String query, {
     int page = 1,
+    String? baseUrl,
   }) async {
     final cleanQuery = query.trim();
     if (cleanQuery.isEmpty) return [];
 
-    final cacheKey = 'search|$cleanQuery|$page';
+    final cacheKey = 'search|$cleanQuery|$page|${baseUrl ?? ""}';
     final cached = _catalogCache[cacheKey];
     if (cached != null && !cached.isExpired && cached.data.isNotEmpty) {
       return cached.data;
     }
 
     final encoded = Uri.encodeComponent(cleanQuery);
+    final effectiveBaseUrl = baseUrl ?? defaultBaseUrl;
     final endpointUrl = page == 1
-        ? '$defaultBaseUrl/video/search?search=$encoded'
-        : '$defaultBaseUrl/video/search?search=$encoded&page=$page';
+        ? '$effectiveBaseUrl/video/search?search=$encoded'
+        : '$effectiveBaseUrl/video/search?search=$encoded&page=$page';
 
     try {
       final html = await _fetchHtml(endpointUrl);
       if (html.isNotEmpty) {
-        final items = _parseVideoCards(html);
+        final items = _parseVideoCards(html, baseUrl: effectiveBaseUrl);
         if (items.isNotEmpty) {
           _catalogCache[cacheKey] = _PornhubCacheEntry(items);
         }
@@ -199,7 +204,7 @@ class PornhubService {
 
   // ── 3. HTML PARSING FOR VIDEO CARDS ────────────────────────────────────────
 
-  List<PornhubVideoItem> _parseVideoCards(String html) {
+  List<PornhubVideoItem> _parseVideoCards(String html, {String baseUrl = defaultBaseUrl}) {
     final List<PornhubVideoItem> list = [];
     final doc = html_parser.parse(html);
 
@@ -243,11 +248,16 @@ class PornhubService {
 
         String fullUrl = href.startsWith('http')
             ? href
-            : (href.startsWith('/') ? '$defaultBaseUrl$href' : '$defaultBaseUrl/$href');
+            : (href.startsWith('/') ? '$baseUrl$href' : '$baseUrl/$href');
 
-        // Normalize URL to pornhub.com
-        for (final alias in ['pornhub.org', 'pornhubpremium.com']) {
-          fullUrl = fullUrl.replaceAll(alias, 'pornhub.com');
+        // Normalize URL to pornhub.com (domain-exact, avoids mangling de.pornhub.org)
+        final uri = Uri.tryParse(fullUrl);
+        final host = uri?.host;
+        if (host != null) {
+          final normalizedHost = host.replaceFirst('www.', '');
+          if (normalizedHost == 'pornhub.org' || normalizedHost == 'pornhubpremium.com') {
+            fullUrl = fullUrl.replaceAll(host, 'pornhub.com');
+          }
         }
 
         // 2. Title

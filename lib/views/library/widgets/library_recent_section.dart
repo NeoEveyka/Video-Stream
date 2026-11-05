@@ -31,25 +31,28 @@ class LibraryRecentSection extends StatelessWidget {
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(7),
+                  width: 26,
+                  height: 26,
                   decoration: BoxDecoration(
                     color: AppColors.primary.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(7),
                   ),
-                  child: Icon(
-                    Icons.video_collection_rounded,
-                    color: AppColors.primary,
-                    size: 18,
+                  child: Center(
+                    child: Icon(
+                      Icons.video_collection_rounded,
+                      color: AppColors.primary,
+                      size: 15,
+                    ),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       "Recently Added Videos",
                       style: GoogleFonts.outfit(
-                        fontSize: 16,
+                        fontSize: 13.5,
                         fontWeight: FontWeight.bold,
                         color: AppColors.textPrimary,
                       ),
@@ -57,7 +60,7 @@ class LibraryRecentSection extends StatelessWidget {
                     Text(
                       "${links.length} Videos in your personal collection",
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 10.5,
                         color: AppColors.textSecondary,
                       ),
                     ),
@@ -68,14 +71,24 @@ class LibraryRecentSection extends StatelessWidget {
             if (showViewAll && links.length > 3)
               TextButton(
                 onPressed: onViewAll,
+                style: TextButton.styleFrom(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 child: Text(
                   "View All",
-                  style: TextStyle(color: AppColors.primary, fontSize: 12),
+                  style: TextStyle(
+                    color: AppColors.primary,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
 
         if (links.isEmpty) ...[
           LibraryEmptyState(
@@ -94,7 +107,7 @@ class LibraryRecentSection extends StatelessWidget {
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: links.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
             itemBuilder: (ctx, idx) =>
                 LibraryVideoTile(link: links[idx], isRecent: true),
           ),

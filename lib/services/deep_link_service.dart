@@ -71,14 +71,18 @@ class DeepLinkService {
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final data = jsonDecode(response.body);
-        if (data is Map && data['success'] == true && data['shortUrl'] != null) {
+        if (data is Map &&
+            data['success'] == true &&
+            data['shortUrl'] != null) {
           final shortUrl = data['shortUrl'].toString();
           _shortLinkCache[cacheKey] = shortUrl;
           return shortUrl;
         }
       }
     } catch (e) {
-      debugPrint("DeepLinkService: Short link API error: $e. Falling back to compact URL.");
+      debugPrint(
+        "DeepLinkService: Short link API error: $e. Falling back to compact URL.",
+      );
     }
 
     // Fallback if offline or API unreachable
@@ -117,12 +121,16 @@ class DeepLinkService {
       'v': cleanUrl,
       't': cleanTitle,
       if (cleanThumb.isNotEmpty) 'th': cleanThumb,
-      if (cleanCat.isNotEmpty && cleanCat.toLowerCase() != 'other') 'c': cleanCat,
+      if (cleanCat.isNotEmpty && cleanCat.toLowerCase() != 'other')
+        'c': cleanCat,
       if (linkId != null && linkId.isNotEmpty) 'id': linkId,
-      if (shareType != null && shareType.isNotEmpty && shareType != 'video') 'type': shareType,
+      if (shareType != null && shareType.isNotEmpty && shareType != 'video')
+        'type': shareType,
     };
 
-    final uri = Uri.parse('$baseShareHost/watch').replace(queryParameters: queryParams);
+    final uri = Uri.parse(
+      '$baseShareHost/watch',
+    ).replace(queryParameters: queryParams);
     return uri.toString();
   }
 
@@ -184,8 +192,12 @@ class DeepLinkService {
     );
 
     // Try direct WhatsApp URL scheme first
-    final waUri = Uri.parse("whatsapp://send?text=${Uri.encodeComponent(message)}");
-    final waWebUri = Uri.parse("https://wa.me/?text=${Uri.encodeComponent(message)}");
+    final waUri = Uri.parse(
+      "whatsapp://send?text=${Uri.encodeComponent(message)}",
+    );
+    final waWebUri = Uri.parse(
+      "https://wa.me/?text=${Uri.encodeComponent(message)}",
+    );
 
     try {
       if (await canLaunchUrl(waUri)) {
@@ -237,12 +249,16 @@ class DeepLinkService {
       try {
         final uri = Uri.tryParse(thumbnailUrl.trim());
         if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
-          final response = await http.get(uri).timeout(const Duration(seconds: 4));
+          final response = await http
+              .get(uri)
+              .timeout(const Duration(seconds: 4));
           if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
             final tempDir = await getTemporaryDirectory();
             final isPng = thumbnailUrl.toLowerCase().contains('.png');
             final ext = isPng ? 'png' : 'jpg';
-            final file = File('${tempDir.path}/share_thumb_${DateTime.now().millisecondsSinceEpoch}.$ext');
+            final file = File(
+              '${tempDir.path}/share_thumb_${DateTime.now().millisecondsSinceEpoch}.$ext',
+            );
             await file.writeAsBytes(response.bodyBytes);
             localThumbPath = file.path;
           }
@@ -262,10 +278,7 @@ class DeepLinkService {
       );
     } else {
       await SharePlus.instance.share(
-        ShareParams(
-          text: message,
-          subject: cleanTitle,
-        ),
+        ShareParams(text: message, subject: cleanTitle),
       );
     }
   }
@@ -281,24 +294,30 @@ class DeepLinkService {
     _isInitialized = true;
 
     // Handle initial link (cold start)
-    _appLinks.getInitialLink().then((uri) {
-      if (uri != null) {
-        debugPrint("DeepLinkService: Initial cold start URI: $uri");
-        Future.delayed(const Duration(milliseconds: 700), () {
-          handleUri(uri);
+    _appLinks
+        .getInitialLink()
+        .then((uri) {
+          if (uri != null) {
+            debugPrint("DeepLinkService: Initial cold start URI: $uri");
+            Future.delayed(const Duration(milliseconds: 700), () {
+              handleUri(uri);
+            });
+          }
+        })
+        .catchError((err) {
+          debugPrint("DeepLinkService getInitialLink error: $err");
         });
-      }
-    }).catchError((err) {
-      debugPrint("DeepLinkService getInitialLink error: $err");
-    });
 
     // Handle incoming links while app is running in background/foreground
-    _linkSubscription = _appLinks.uriLinkStream.listen((uri) {
-      debugPrint("DeepLinkService: Incoming URI stream: $uri");
-      handleUri(uri);
-    }, onError: (err) {
-      debugPrint("DeepLinkService uriLinkStream error: $err");
-    });
+    _linkSubscription = _appLinks.uriLinkStream.listen(
+      (uri) {
+        debugPrint("DeepLinkService: Incoming URI stream: $uri");
+        handleUri(uri);
+      },
+      onError: (err) {
+        debugPrint("DeepLinkService uriLinkStream error: $err");
+      },
+    );
   }
 
   /// 8. Handle any incoming deep link URI (cnevoz://, heyev://, or https://...)
@@ -329,33 +348,41 @@ class DeepLinkService {
         shortId = uri.queryParameters['id'] ?? uri.queryParameters['s'];
       }
 
-      String? url = uri.queryParameters['v'] ??
+      String? url =
+          uri.queryParameters['v'] ??
           uri.queryParameters['url'] ??
           uri.queryParameters['stream'] ??
           uri.queryParameters['link'];
 
-      String rawTitle = uri.queryParameters['t'] ??
+      String rawTitle =
+          uri.queryParameters['t'] ??
           uri.queryParameters['title'] ??
           uri.queryParameters['name'] ??
           'Shared Video';
 
-      String thumb = uri.queryParameters['th'] ??
+      String thumb =
+          uri.queryParameters['th'] ??
           uri.queryParameters['thumb'] ??
           uri.queryParameters['thumbnail'] ??
           '';
 
-      String category = uri.queryParameters['c'] ??
+      String category =
+          uri.queryParameters['c'] ??
           uri.queryParameters['cat'] ??
           uri.queryParameters['category'] ??
           'Shared Stream';
 
-      String? roomCode = uri.queryParameters['code'] ??
+      String? roomCode =
+          uri.queryParameters['code'] ??
           uri.queryParameters['room'] ??
           uri.queryParameters['roomCode'];
-      String? linkId = uri.queryParameters['id'] ?? uri.queryParameters['linkId'];
+      String? linkId =
+          uri.queryParameters['id'] ?? uri.queryParameters['linkId'];
 
       // If we have a shortId and no direct url, fetch metadata from backend API
-      if (shortId != null && shortId.isNotEmpty && (url == null || url.isEmpty)) {
+      if (shortId != null &&
+          shortId.isNotEmpty &&
+          (url == null || url.isEmpty)) {
         ScaffoldMessenger.of(navContext).showSnackBar(
           SnackBar(
             content: Row(
@@ -363,7 +390,10 @@ class DeepLinkService {
                 const SizedBox(
                   width: 16,
                   height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -377,18 +407,27 @@ class DeepLinkService {
             backgroundColor: const Color(0xFF7C3AED),
             behavior: SnackBarBehavior.floating,
             duration: const Duration(seconds: 2),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
           ),
         );
 
         try {
-          final shareHost = (uri.host.isNotEmpty && (uri.host.contains('surify.online') || uri.host.contains('workers.dev')))
+          final shareHost =
+              (uri.host.isNotEmpty &&
+                  (uri.host.contains('surify.online') ||
+                      uri.host.contains('workers.dev')))
               ? 'https://${uri.host}'
               : baseShareHost;
-          final res = await http.get(Uri.parse('$shareHost/api/share/$shortId')).timeout(const Duration(seconds: 4));
+          final res = await http
+              .get(Uri.parse('$shareHost/api/share/$shortId'))
+              .timeout(const Duration(seconds: 4));
           if (res.statusCode == 200) {
             final body = jsonDecode(res.body);
-            if (body is Map && body['success'] == true && body['share'] != null) {
+            if (body is Map &&
+                body['success'] == true &&
+                body['share'] != null) {
               final share = body['share'] as Map;
               url = share['url']?.toString();
               rawTitle = share['title']?.toString() ?? rawTitle;
@@ -406,7 +445,10 @@ class DeepLinkService {
       final cleanTitle = StringUtils.cleanMediaTitle(rawTitle);
 
       // If URL is in scheme path like cnevoz://play?url=... or heyev://play?url=...
-      if (url == null && (uri.scheme == 'heyev' || uri.scheme == 'cnevoz') && uri.host.isNotEmpty && uri.host.startsWith('http')) {
+      if (url == null &&
+          (uri.scheme == 'heyev' || uri.scheme == 'cnevoz') &&
+          uri.host.isNotEmpty &&
+          uri.host.startsWith('http')) {
         url = uri.host + uri.path;
       }
 
@@ -435,7 +477,9 @@ class DeepLinkService {
     if (navContext == null) return;
 
     // Route 1: Watch Party Room Auto-Join
-    if (roomCode != null && roomCode.isNotEmpty && (url == null || url.isEmpty)) {
+    if (roomCode != null &&
+        roomCode.isNotEmpty &&
+        (url == null || url.isEmpty)) {
       _routeToWatchParty(navContext, roomCode);
       return;
     }
@@ -456,21 +500,35 @@ class DeepLinkService {
 
       String finalId = effectiveId;
       if (detectedPlugin != null) {
-        if (detectedPlugin.isHdhub && !finalId.startsWith('hd_')) finalId = 'hd_$finalId';
-        else if (detectedPlugin.isFrameXTV && !finalId.startsWith('framextv_')) finalId = 'framextv_$finalId';
-        else if (detectedPlugin.isWowMovie && !finalId.startsWith('wowmovie_')) finalId = 'wowmovie_$finalId';
-        else if (detectedPlugin.isVegaMovies && !finalId.startsWith('vm_')) finalId = 'vm_$finalId';
-        else if (detectedPlugin.isDesi49 && !finalId.startsWith('desi49_')) finalId = 'desi49_$finalId';
-        else if (detectedPlugin.isKamaBaba && !finalId.startsWith('kb_')) finalId = 'kb_$finalId';
-        else if (detectedPlugin.isPimpbunny && !finalId.startsWith('pimpbunny_')) finalId = 'pimpbunny_$finalId';
-        else if (detectedPlugin.isPornhub && !finalId.startsWith('pornhub_')) finalId = 'pornhub_$finalId';
-        else if (detectedPlugin.isXHamster && !finalId.startsWith('xhamster_')) finalId = 'xhamster_$finalId';
+        if (detectedPlugin.isHdhub && !finalId.startsWith('hd_')) {
+          finalId = 'hd_$finalId';
+        } else if (detectedPlugin.isFrameXTV &&
+            !finalId.startsWith('framextv_')) {
+          finalId = 'framextv_$finalId';
+        } else if (detectedPlugin.isWowMovie && !finalId.startsWith('wowmovie_')) {
+          finalId = 'wowmovie_$finalId';
+        } else if (detectedPlugin.isVegaMovies && !finalId.startsWith('vm_')) {
+          finalId = 'vm_$finalId';
+        } else if (detectedPlugin.isDesi49 && !finalId.startsWith('desi49_')) {
+          finalId = 'desi49_$finalId';
+        } else if (detectedPlugin.isKamaBaba && !finalId.startsWith('kb_')) {
+          finalId = 'kb_$finalId';
+        } else if (detectedPlugin.isPimpbunny &&
+            !finalId.startsWith('pimpbunny_')) {
+          finalId = 'pimpbunny_$finalId';
+        } else if (detectedPlugin.isPornhub && !finalId.startsWith('pornhub_')) {
+          finalId = 'pornhub_$finalId';
+        } else if (detectedPlugin.isXHamster && !finalId.startsWith('xhamster_')) {
+          finalId = 'xhamster_$finalId';
+        }
       }
 
       final linkModel = LinkModel(
         id: finalId,
         userId: authUser.uid.isNotEmpty ? authUser.uid : 'guest',
-        userName: authUser.displayName.isNotEmpty ? authUser.displayName : 'Shared User',
+        userName: authUser.displayName.isNotEmpty
+            ? authUser.displayName
+            : 'Shared User',
         userAvatar: authUser.photoUrl,
         title: cleanTitle,
         originalUrl: url,
@@ -492,16 +550,17 @@ class DeepLinkService {
       );
 
       // Open video player through plugin handler!
-      PluginPlaybackHelper.playSharedMedia(
-        navContext,
-        link: linkModel,
-      );
+      PluginPlaybackHelper.playSharedMedia(navContext, link: linkModel);
 
       ScaffoldMessenger.of(navContext).showSnackBar(
         SnackBar(
           content: Row(
             children: [
-              const Icon(Icons.play_circle_filled_rounded, color: Colors.white, size: 20),
+              const Icon(
+                Icons.play_circle_filled_rounded,
+                color: Colors.white,
+                size: 20,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -516,7 +575,9 @@ class DeepLinkService {
           backgroundColor: AppColors.primary,
           behavior: SnackBarBehavior.floating,
           duration: const Duration(seconds: 3),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
         ),
       );
     }
@@ -533,7 +594,10 @@ class DeepLinkService {
             const SizedBox(
               width: 16,
               height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Colors.white,
+              ),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -551,10 +615,9 @@ class DeepLinkService {
       ),
     );
 
-    partyProvider.joinRoom(
-      roomCode: roomCode,
-      guestUser: authUser,
-    ).then((success) {
+    partyProvider.joinRoom(roomCode: roomCode, guestUser: authUser).then((
+      success,
+    ) {
       if (success && navContext.mounted) {
         appNavigatorKey.currentState?.push(
           MaterialPageRoute(builder: (_) => const WatchPartyRoomScreen()),
@@ -576,4 +639,3 @@ class DeepLinkService {
     _isInitialized = false;
   }
 }
-

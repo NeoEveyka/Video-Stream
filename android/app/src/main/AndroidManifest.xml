@@ -49,6 +49,10 @@
               android:resource="@style/NormalTheme"
               />
             <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
@@ -104,18 +108,6 @@
         </activity>
 
         <!-- ── Dynamic Themed App Icon Aliases (Changes icon when Highlight Color is changed) ── -->
-        <activity-alias
-            android:name="video.play.in.MainActivityDefault"
-            android:enabled="true"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_default"
-            android:label="CNEVOZ"
-            android:targetActivity="video.play.in.MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
 
         <activity-alias
             android:name="video.play.in.MainActivityBronze"

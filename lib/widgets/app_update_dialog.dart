@@ -10,12 +10,13 @@ Future<void> showAppUpdateDialog(
   required AppUpdateModel update,
   bool isMandatory = false,
 }) async {
+  final bool effectiveMandatory = isMandatory || update.isMandatory;
   return showDialog(
     context: context,
-    barrierDismissible: !isMandatory,
+    barrierDismissible: !effectiveMandatory,
     builder: (ctx) => AppUpdateDialog(
       update: update,
-      isMandatory: isMandatory,
+      isMandatory: effectiveMandatory,
     ),
   );
 }
@@ -118,7 +119,9 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
             color: const Color(0xFF17212B),
             borderRadius: BorderRadius.circular(24),
             border: Border.all(
-              color: const Color(0xFF2AABEE).withValues(alpha: 0.35),
+              color: widget.isMandatory
+                  ? const Color(0xFFEF4444).withValues(alpha: 0.5)
+                  : const Color(0xFF2AABEE).withValues(alpha: 0.35),
               width: 1.2,
             ),
             boxShadow: [
@@ -129,7 +132,9 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                 offset: const Offset(0, 8),
               ),
               BoxShadow(
-                color: const Color(0xFF2AABEE).withValues(alpha: 0.15),
+                color: widget.isMandatory
+                    ? const Color(0xFFEF4444).withValues(alpha: 0.2)
+                    : const Color(0xFF2AABEE).withValues(alpha: 0.15),
                 blurRadius: 20,
                 spreadRadius: 1,
               ),
@@ -146,10 +151,15 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                   padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
-                      colors: [
-                        const Color(0xFF2AABEE).withValues(alpha: 0.25),
-                        const Color(0xFF6C5CE7).withValues(alpha: 0.15),
-                      ],
+                      colors: widget.isMandatory
+                          ? [
+                              const Color(0xFFDC2626).withValues(alpha: 0.35),
+                              const Color(0xFFB45309).withValues(alpha: 0.25),
+                            ]
+                          : [
+                              const Color(0xFF2AABEE).withValues(alpha: 0.25),
+                              const Color(0xFF6C5CE7).withValues(alpha: 0.15),
+                            ],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
@@ -161,22 +171,29 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                         height: 50,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFF2AABEE), Color(0xFF0088CC)],
+                          gradient: LinearGradient(
+                            colors: widget.isMandatory
+                                ? const [Color(0xFFEF4444), Color(0xFFDC2626)]
+                                : const [Color(0xFF2AABEE), Color(0xFF0088CC)],
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
                           ),
                           boxShadow: [
                             BoxShadow(
-                              color: const Color(0xFF2AABEE).withValues(alpha: 0.4),
+                              color: (widget.isMandatory
+                                      ? const Color(0xFFEF4444)
+                                      : const Color(0xFF2AABEE))
+                                  .withValues(alpha: 0.4),
                               blurRadius: 12,
                               spreadRadius: 1,
                             ),
                           ],
                         ),
-                        child: const Center(
+                        child: Center(
                           child: Icon(
-                            Icons.system_update_alt_rounded,
+                            widget.isMandatory
+                                ? Icons.warning_amber_rounded
+                                : Icons.system_update_alt_rounded,
                             color: Colors.white,
                             size: 26,
                           ),
@@ -187,9 +204,11 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              "New Update Available! 🚀",
-                              style: TextStyle(
+                            Text(
+                              widget.isMandatory
+                                  ? (update.title.isNotEmpty ? update.title : "Action Required: Update ⚠️")
+                                  : (update.title.isNotEmpty ? update.title : "New Update Available! 🚀"),
+                              style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 16.5,
                                 fontWeight: FontWeight.bold,
@@ -225,16 +244,24 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFF2AABEE).withValues(alpha: 0.2),
+                                    color: (widget.isMandatory
+                                            ? const Color(0xFFEF4444)
+                                            : const Color(0xFF2AABEE))
+                                        .withValues(alpha: 0.2),
                                     borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
-                                      color: const Color(0xFF2AABEE).withValues(alpha: 0.5),
+                                      color: (widget.isMandatory
+                                              ? const Color(0xFFEF4444)
+                                              : const Color(0xFF2AABEE))
+                                          .withValues(alpha: 0.5),
                                     ),
                                   ),
                                   child: Text(
                                     "v${update.version}",
-                                    style: const TextStyle(
-                                      color: Color(0xFF2AABEE),
+                                    style: TextStyle(
+                                      color: widget.isMandatory
+                                          ? const Color(0xFFFCA5A5)
+                                          : const Color(0xFF2AABEE),
                                       fontSize: 11,
                                       fontWeight: FontWeight.bold,
                                     ),
@@ -482,7 +509,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                           ),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF2AABEE),
+                            backgroundColor: widget.isMandatory ? const Color(0xFFDC2626) : const Color(0xFF2AABEE),
                             foregroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(vertical: 13),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -493,24 +520,49 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                       ],
                       const SizedBox(height: 8),
 
-                      // Full Screen & Details Link
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          TextButton.icon(
-                            icon: const Icon(Icons.open_in_full_rounded, size: 14),
-                            label: const Text("Full Update Screen", style: TextStyle(fontSize: 12)),
-                            style: TextButton.styleFrom(foregroundColor: const Color(0xFF2AABEE)),
-                            onPressed: () {
-                              Navigator.of(context).pop();
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => const AppUpdateScreen(),
-                                ),
-                              );
-                            },
+                      if (widget.isMandatory) ...[
+                        const SizedBox(height: 4),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEF4444).withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFEF4444).withValues(alpha: 0.3)),
                           ),
-                          if (!widget.isMandatory)
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(Icons.lock_rounded, size: 14, color: Color(0xFFF87171)),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  update.minSupportedVersion != null
+                                      ? "Minimum requirement: v${update.minSupportedVersion}. App update is mandatory."
+                                      : "App update is mandatory to continue using CNEVOZ.",
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(fontSize: 11.5, color: Color(0xFFFCA5A5), fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ] else ...[
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            TextButton.icon(
+                              icon: const Icon(Icons.open_in_full_rounded, size: 14),
+                              label: const Text("Full Update Screen", style: TextStyle(fontSize: 12)),
+                              style: TextButton.styleFrom(foregroundColor: const Color(0xFF2AABEE)),
+                              onPressed: () {
+                                Navigator.of(context).pop();
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => const AppUpdateScreen(),
+                                  ),
+                                );
+                              },
+                            ),
                             TextButton(
                               style: TextButton.styleFrom(foregroundColor: Colors.white54),
                               onPressed: () {
@@ -519,8 +571,9 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                               },
                               child: const Text("Skip", style: TextStyle(fontSize: 12)),
                             ),
-                        ],
-                      ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                 ),

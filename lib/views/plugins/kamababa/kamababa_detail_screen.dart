@@ -8,6 +8,7 @@ import '../../../models/kamababa_model.dart';
 import '../../../services/kamababa_service.dart';
 import '../../../utils/constants.dart';
 import '../../../utils/responsive_util.dart';
+import '../../../utils/back_to_top_helper.dart';
 import 'kamababa_category_videos_screen.dart';
 import 'widgets/kamababa_video_card.dart';
 
@@ -29,6 +30,7 @@ class KamaBabaDetailScreen extends StatefulWidget {
 }
 
 class _KamaBabaDetailScreenState extends State<KamaBabaDetailScreen> {
+  final ScrollController _scrollController = ScrollController();
   KamaBabaVideoDetail? _detail;
   bool _isLoading = true;
   bool _isSaving = false;
@@ -43,6 +45,12 @@ class _KamaBabaDetailScreenState extends State<KamaBabaDetailScreen> {
   void initState() {
     super.initState();
     _loadDetail();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadDetail() async {
@@ -66,15 +74,17 @@ class _KamaBabaDetailScreenState extends State<KamaBabaDetailScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final effectiveBg = isDark ? bgDark : const Color(0xFFF5F5FA);
 
-    return Scaffold(
-      backgroundColor: effectiveBg,
-      appBar: AppBar(
-        backgroundColor: isDark ? const Color(0xFF141420) : Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back_ios_new_rounded, color: isDark ? Colors.white : Colors.black87, size: 20),
-          onPressed: () => Navigator.pop(context),
-        ),
+    return AutoScrollBackScope(
+      controller: _scrollController,
+      child: Scaffold(
+        backgroundColor: effectiveBg,
+        appBar: AppBar(
+          backgroundColor: isDark ? const Color(0xFF141420) : Colors.white,
+          elevation: 0,
+          leading: IconButton(
+            icon: Icon(Icons.arrow_back_ios_new_rounded, color: isDark ? Colors.white : Colors.black87, size: 20),
+            onPressed: () => BackToTopHelper.pop(context, controller: _scrollController),
+          ),
         title: Text(
           widget.video.title,
           maxLines: 1,
@@ -96,16 +106,12 @@ class _KamaBabaDetailScreenState extends State<KamaBabaDetailScreen> {
             tooltip: "Share",
             onPressed: _shareVideo,
           ),
-          IconButton(
-            icon: Icon(Icons.open_in_browser_rounded, color: isDark ? Colors.white70 : Colors.black87),
-            tooltip: "Open in Browser",
-            onPressed: () => KamaBabaService.instance.openExternalUrl(widget.video.url),
-          ),
         ],
       ),
       body: _isLoading
           ? _buildLoadingState()
           : SingleChildScrollView(
+              controller: _scrollController,
               padding: EdgeInsets.symmetric(
                 horizontal: ResponsiveUtil.horizontalPadding(context),
                 vertical: 16,
@@ -145,6 +151,7 @@ class _KamaBabaDetailScreenState extends State<KamaBabaDetailScreen> {
                 ],
               ),
             ),
+      ),
     );
   }
 

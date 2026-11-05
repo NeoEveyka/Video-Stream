@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -496,15 +495,13 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 22),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-            border: Border.all(color: AppColors.glassBorder),
-          ),
+      builder: (ctx) => Container(
+        padding: const EdgeInsets.fromLTRB(18, 14, 18, 22),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          border: Border.all(color: AppColors.glassBorder),
+        ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -579,7 +576,6 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
             ],
           ),
         ),
-      ),
     );
   }
 
@@ -634,15 +630,13 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-        child: Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-            border: Border.all(color: AppColors.glassBorder),
-          ),
+      builder: (ctx) => Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          border: Border.all(color: AppColors.glassBorder),
+        ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -715,7 +709,6 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
             ],
           ),
         ),
-      ),
     );
   }
 
@@ -967,18 +960,14 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
 
   /// Compact Engine Status Strip
   Widget _buildCompactEngineStrip() {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: AppColors.cardBg.withValues(alpha: 0.7),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.glassBorder.withValues(alpha: 0.7)),
-          ),
-          child: Row(
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.cardBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.glassBorder.withValues(alpha: 0.7)),
+      ),
+      child: Row(
             children: [
               // Systematic CNEVOZ Brand Logo Badge
               AnimatedBuilder(
@@ -1018,9 +1007,7 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
               ),
             ],
           ),
-        ),
-      ),
-    );
+        );
   }
 
   Widget _buildCompactPill(String label, Color color) {
@@ -1043,23 +1030,19 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
 
   /// Step 01: Stream Console Input Box (Compact & Structured)
   Widget _buildStreamConsoleCard(double screenWidth, Map<String, dynamic>? protocol) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-        child: Container(
-          padding: const EdgeInsets.all(13),
-          decoration: BoxDecoration(
-            color: AppColors.cardBg.withValues(alpha: 0.85),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: _errorMessage != null
-                  ? AppColors.danger.withValues(alpha: 0.6)
-                  : AppColors.primaryLight.withValues(alpha: 0.3),
-              width: 1.0,
-            ),
-          ),
-          child: Column(
+    return Container(
+      padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(
+        color: AppColors.cardBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: _errorMessage != null
+              ? AppColors.danger.withValues(alpha: 0.6)
+              : AppColors.primaryLight.withValues(alpha: 0.3),
+          width: 1.0,
+        ),
+      ),
+      child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Header Row: Section indicator + Paste button
@@ -1271,9 +1254,7 @@ class _PlayByUrlScreenState extends State<PlayByUrlScreen>
               _buildConsoleActionButtons(screenWidth),
             ],
           ),
-        ),
-      ),
-    );
+        );
   }
 
   /// Compact Action Buttons

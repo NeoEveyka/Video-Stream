@@ -52,16 +52,39 @@ class FastNetworkImage extends StatelessWidget {
       return _buildPlaceholder();
     }
 
-    final effectiveUrl = DomainResolverService.isHotPicUrl(imageUrl)
-        ? DomainResolverService.buildHotPicFullUrl(imageUrl)
-        : imageUrl;
+    final String effectiveUrl;
+    if (DomainResolverService.isHotPicUrl(imageUrl)) {
+      effectiveUrl = DomainResolverService.buildHotPicFullUrl(imageUrl);
+    } else if (imageUrl.contains('pimpbunny') && !imageUrl.contains(AppConstants.cfWorkerHost)) {
+      final sanitized = imageUrl.replaceAll('format=avif', 'format=webp');
+      effectiveUrl = '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(sanitized)}&referer=${Uri.encodeComponent('https://pimpbunny.com/')}';
+    } else if (imageUrl.contains('pimpbunny')) {
+      effectiveUrl = imageUrl.replaceAll('format=avif', 'format=webp');
+    } else {
+      effectiveUrl = imageUrl;
+    }
+    String? resolvedFallback = fallbackUrl;
+    if (resolvedFallback == null && imageUrl.contains('pimpbunny')) {
+      if (imageUrl.contains(AppConstants.cfWorkerHost)) {
+        final match = RegExp(r'[?&]url=([^&]+)').firstMatch(imageUrl);
+        if (match != null) {
+          try {
+            resolvedFallback = Uri.decodeComponent(match.group(1)!).replaceAll('format=avif', 'format=webp');
+          } catch (_) {
+            resolvedFallback = imageUrl.replaceAll('format=avif', 'format=webp');
+          }
+        }
+      } else {
+        resolvedFallback = imageUrl.replaceAll('format=avif', 'format=webp');
+      }
+    }
 
     // Restrict decoded image size in memory while strictly preserving native aspect ratio.
-    final int? effectiveMemWidth = memCacheWidth > 0
-        ? memCacheWidth
+    final int effectiveMemWidth = memCacheWidth > 0
+        ? memCacheWidth.clamp(60, 540)
         : ((width != null && width! > 0 && width! < 1000)
-            ? (width! * 2).toInt().clamp(80, 1280)
-            : null);
+            ? (width! * 2).toInt().clamp(80, 540)
+            : 480);
 
     final Map<String, String> resolvedHeaders;
     if (DomainResolverService.isHotPicUrl(effectiveUrl) ||
@@ -79,7 +102,9 @@ class FastNetworkImage extends StatelessWidget {
         effectiveUrl.contains('xhpingcdn.com') ||
         effectiveUrl.contains('xhamster')) {
       resolvedHeaders = AppConstants.imageHeaders;
-    } else if (effectiveUrl.contains('pimpbunny')) {
+    } else if (effectiveUrl.contains('pimpbunny') ||
+        (resolvedFallback != null && resolvedFallback.contains('pimpbunny')) ||
+        imageUrl.contains('pimpbunny')) {
       resolvedHeaders = const {
         'User-Agent':
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
@@ -100,24 +125,26 @@ class FastNetworkImage extends StatelessWidget {
         child: Stack(
         fit: StackFit.expand,
         children: [
-          // 1. Ambient Blurred Background Image filling the card area
+          // 1. Ambient Blurred Background Image (Ultra-low res 48px + sigma 8 in RepaintBoundary for 120fps smooth scrolling)
           ClipRect(
-            child: ImageFiltered(
-              imageFilter: ImageFilter.blur(sigmaX: 25, sigmaY: 25),
-              child: Transform.scale(
-                scale: 1.35,
-                child: CachedNetworkImage(
-                  imageUrl: effectiveUrl,
-                  width: width,
-                  height: height,
-                  fit: BoxFit.cover,
-                  memCacheWidth: 150,
-                  maxWidthDiskCache: 600,
-                  maxHeightDiskCache: 600,
-                  filterQuality: FilterQuality.low,
-                  httpHeaders: resolvedHeaders,
-                  placeholder: (c, u) => Container(color: placeholderColor ?? const Color(0xFF111827)),
-                  errorWidget: (c, u, e) => Container(color: placeholderColor ?? const Color(0xFF111827)),
+            child: RepaintBoundary(
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                child: Transform.scale(
+                  scale: 1.25,
+                  child: CachedNetworkImage(
+                    imageUrl: effectiveUrl,
+                    width: width,
+                    height: height,
+                    fit: BoxFit.cover,
+                    memCacheWidth: 48,
+                    maxWidthDiskCache: 160,
+                    maxHeightDiskCache: 160,
+                    filterQuality: FilterQuality.none,
+                    httpHeaders: resolvedHeaders,
+                    placeholder: (c, u) => Container(color: placeholderColor ?? const Color(0xFF111827)),
+                    errorWidget: (c, u, e) => Container(color: placeholderColor ?? const Color(0xFF111827)),
+                  ),
                 ),
               ),
             ),
@@ -183,6 +210,7 @@ class FastNetworkImage extends StatelessWidget {
         resolvedHeaders,
         effectiveMemWidth,
         fit: fit,
+        customFallback: resolvedFallback,
       ),
     );
 
@@ -199,14 +227,17 @@ class FastNetworkImage extends StatelessWidget {
     Map<String, String> resolvedHeaders,
     int? effectiveMemWidth, {
     required BoxFit fit,
+    String? customFallback,
   }) {
-    if (fallbackUrl != null &&
-        fallbackUrl!.isNotEmpty &&
-        fallbackUrl != imageUrl &&
-        fallbackUrl != effectiveUrl) {
-      final effectiveFallback = DomainResolverService.isHotPicUrl(fallbackUrl!)
-          ? DomainResolverService.buildHotPicFullUrl(fallbackUrl!)
-          : fallbackUrl!;
+    final effectiveFb = customFallback ?? fallbackUrl;
+    if (effectiveFb != null &&
+        effectiveFb.isNotEmpty &&
+        effectiveFb != imageUrl &&
+        effectiveFb != effectiveUrl) {
+      final effectiveFallback = DomainResolverService.isHotPicUrl(effectiveFb)
+          ? DomainResolverService.buildHotPicFullUrl(effectiveFb)
+          : effectiveFb;
+
       return CachedNetworkImage(
         imageUrl: effectiveFallback,
         width: width,

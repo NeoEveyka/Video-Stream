@@ -636,7 +636,7 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
         leading: IconButton(
           icon: Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary),
           tooltip: "Back",
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Navigator.maybePop(context),
         ),
         actions: [
           Padding(
