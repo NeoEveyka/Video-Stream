@@ -17,6 +17,8 @@ import '../views/watch_party/watch_party_room_screen.dart';
 import '../providers/watch_party_provider.dart';
 import 'recent_stream_service.dart';
 import 'plugin_playback_helper.dart';
+import 'plugin_service.dart';
+import '../views/plugins/hotpic/hotpic_album_detail_screen.dart';
 
 class DeepLinkService {
   static final AppLinks _appLinks = AppLinks();
@@ -116,6 +118,12 @@ class DeepLinkService {
     final cleanTitle = StringUtils.cleanMediaTitle(title);
     final cleanThumb = thumbnailUrl?.trim() ?? '';
     final cleanCat = category?.trim() ?? '';
+    final isAlbum = shareType == 'hotpic_album' ||
+        shareType == 'album' ||
+        cleanCat.toLowerCase() == 'hotpic album' ||
+        cleanCat.toLowerCase() == 'album' ||
+        cleanUrl.toLowerCase().contains('/album/');
+    final effectiveShareType = shareType ?? (isAlbum ? 'hotpic_album' : 'video');
 
     final queryParams = <String, String>{
       'v': cleanUrl,
@@ -124,8 +132,8 @@ class DeepLinkService {
       if (cleanCat.isNotEmpty && cleanCat.toLowerCase() != 'other')
         'c': cleanCat,
       if (linkId != null && linkId.isNotEmpty) 'id': linkId,
-      if (shareType != null && shareType.isNotEmpty && shareType != 'video')
-        'type': shareType,
+      if (effectiveShareType != 'video')
+        'type': effectiveShareType,
     };
 
     final uri = Uri.parse(
@@ -146,13 +154,18 @@ class DeepLinkService {
   }) async {
     final cleanTitle = StringUtils.cleanMediaTitle(title);
     final isRoom = roomCode != null && roomCode.isNotEmpty;
+    final isAlbum = shareType == 'hotpic_album' ||
+        shareType == 'album' ||
+        category?.toLowerCase() == 'hotpic album' ||
+        category?.toLowerCase() == 'album' ||
+        url.toLowerCase().contains('/album/');
 
     final shareUrl = await createShortShareUrl(
       url: url,
       title: cleanTitle,
       thumbnailUrl: thumbnailUrl,
       category: category,
-      shareType: shareType,
+      shareType: shareType ?? (isAlbum ? 'hotpic_album' : 'video'),
       linkId: linkId,
       roomCode: roomCode,
     );
@@ -163,6 +176,12 @@ class DeepLinkService {
           "🔑 Room Code: #$roomCode\n\n"
           "⚡ Open in CNEVOZ:\n$shareUrl\n\n"
           "📲 Don't have the app? Tap the link to install & watch together!";
+    }
+
+    if (isAlbum) {
+      return "📁 $cleanTitle\n"
+          "🖼️ View Album: $shareUrl\n\n"
+          "⚡ Tap the link to view the complete album directly in CNEVOZ App or in browser.";
     }
 
     return "🎬 $cleanTitle\n"
@@ -378,6 +397,16 @@ class DeepLinkService {
           uri.queryParameters['roomCode'];
       String? linkId =
           uri.queryParameters['id'] ?? uri.queryParameters['linkId'];
+      String? shareType =
+          uri.queryParameters['type'] ?? uri.queryParameters['shareType'];
+
+      if (uri.host == 'album' ||
+          uri.path == '/album' ||
+          uri.path.startsWith('/album/') ||
+          uri.path.startsWith('/a/')) {
+        shareType = 'hotpic_album';
+        category = 'HotPic Album';
+      }
 
       // If we have a shortId and no direct url, fetch metadata from backend API
       if (shortId != null &&
@@ -435,6 +464,9 @@ class DeepLinkService {
               category = share['category']?.toString() ?? category;
               roomCode = share['roomCode']?.toString();
               linkId = share['linkId']?.toString() ?? linkId;
+              shareType = share['shareType']?.toString() ??
+                  share['share_type']?.toString() ??
+                  shareType;
             }
           }
         } catch (e) {
@@ -459,20 +491,22 @@ class DeepLinkService {
         category: category,
         roomCode: roomCode,
         linkId: linkId,
+        shareType: shareType,
       );
     } catch (e) {
       debugPrint("DeepLinkService handleUri error: $e");
     }
   }
 
-  static void _openSharedMedia({
+  static Future<void> _openSharedMedia({
     required String? url,
     required String cleanTitle,
     required String thumb,
     required String category,
     required String? roomCode,
     String? linkId,
-  }) {
+    String? shareType,
+  }) async {
     final navContext = appNavigatorKey.currentContext;
     if (navContext == null) return;
 
@@ -484,19 +518,79 @@ class DeepLinkService {
       return;
     }
 
-    // Route 2: Video Stream Direct Playback
-    if (url != null && url.isNotEmpty) {
-      final authUser = navContext.read<AuthProvider>().userModel;
-      final effectiveId = (linkId != null && linkId.isNotEmpty)
-          ? linkId
-          : 'shared_${DateTime.now().millisecondsSinceEpoch}';
+    if (url == null || url.isEmpty) return;
 
-      final detectedPlugin = PluginPlaybackHelper.detectPlugin(
-        url: url,
-        linkId: effectiveId,
-        category: category,
-        title: cleanTitle,
+    // Route 2: HotPic Album Direct Detail Screen (Open Album directly, NOT Video Player!)
+    final isHotpicAlbum = shareType == 'hotpic_album' ||
+        shareType == 'album' ||
+        category.toLowerCase() == 'hotpic album' ||
+        category.toLowerCase() == 'album' ||
+        url.toLowerCase().contains('/album/') ||
+        (url.toLowerCase().contains('hotpic') && url.toLowerCase().contains('album')) ||
+        (linkId?.startsWith('hotpic_album_') == true);
+
+    if (isHotpicAlbum) {
+      final hotpicPlugin = PluginService.hotpicOfficialPlugin;
+      final ready = await PluginPlaybackHelper.checkAndPromptPluginInstallation(
+        navContext,
+        hotpicPlugin,
       );
+      if (!ready || !navContext.mounted) return;
+
+      Navigator.push(
+        navContext,
+        MaterialPageRoute(
+          builder: (_) => HotPicAlbumDetailScreen(
+            albumUrlOrId: url,
+            initialTitle: cleanTitle.isNotEmpty ? cleanTitle : 'HotPic Album',
+            initialCoverUrl: thumb.isNotEmpty ? thumb : null,
+          ),
+        ),
+      );
+
+      ScaffoldMessenger.of(navContext).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const Icon(
+                Icons.photo_library_rounded,
+                color: Colors.white,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  "Opening Album: $cleanTitle",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          backgroundColor: const Color(0xFF6366F1),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+      );
+      return;
+    }
+
+    // Route 3: Video Stream Direct Playback
+    final authUser = navContext.read<AuthProvider>().userModel;
+    final effectiveId = (linkId != null && linkId.isNotEmpty)
+        ? linkId
+        : 'shared_${DateTime.now().millisecondsSinceEpoch}';
+
+    final detectedPlugin = PluginPlaybackHelper.detectPlugin(
+      url: url,
+      linkId: effectiveId,
+      category: category,
+      title: cleanTitle,
+    );
 
       String finalId = effectiveId;
       if (detectedPlugin != null) {
@@ -580,7 +674,6 @@ class DeepLinkService {
           ),
         ),
       );
-    }
   }
 
   static void _routeToWatchParty(BuildContext navContext, String roomCode) {

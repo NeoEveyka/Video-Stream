@@ -182,14 +182,28 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
   }
 
   void _shareAlbum() {
-    final url = _detail?.album.url ?? widget.albumUrlOrId;
-    final title = _detail?.album.title ?? widget.initialTitle ?? 'HotPic Album';
-    final coverUrl = _detail?.album.coverUrl ?? widget.initialCoverUrl;
+    String url = (_detail?.album.url ?? widget.albumUrlOrId).trim();
+    if (!url.startsWith('http')) {
+      final cleanId = url.replaceAll('/album/', '').replaceAll('/', '');
+      url = '${HotPicService.instance.activeBaseUrl}/album/$cleanId';
+    }
+    final title = _detail?.album.title.isNotEmpty == true
+        ? _detail!.album.title
+        : (widget.initialTitle ?? 'HotPic Album');
+    final coverUrl = _detail?.album.coverUrl.isNotEmpty == true
+        ? _detail!.album.coverUrl
+        : widget.initialCoverUrl;
+
+    final albumId = _detail?.album.id ??
+        widget.albumUrlOrId.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_');
+
     DeepLinkService.shareMediaWithThumbnail(
       title: title,
       url: url,
       thumbnailUrl: coverUrl,
-      category: 'Album',
+      category: 'HotPic Album',
+      shareType: 'hotpic_album',
+      linkId: 'hotpic_album_$albumId',
     );
   }
 

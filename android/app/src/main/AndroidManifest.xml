@@ -92,6 +92,8 @@
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/play" />
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/share" />
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/room" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/album" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/a" />
                 <!-- Legacy Cloudflare Workers Domain (for existing shared links) -->
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/s" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/v" />
@@ -101,6 +103,8 @@
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/play" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/share" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/room" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/album" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/a" />
                 <data android:scheme="https" android:host="go-video-stream-server.onrender.com" android:pathPrefix="/watch" />
                 <data android:scheme="https" android:host="go-video-stream-server.onrender.com" android:pathPrefix="/play" />
                 <data android:scheme="https" android:host="iptv-verifier-server.vercel.app" android:pathPrefix="/watch" />

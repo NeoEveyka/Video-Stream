@@ -11,6 +11,7 @@ import '../providers/plugin_provider.dart';
 import '../services/plugin_service.dart';
 import '../services/framextv_service.dart';
 import '../views/player/video_player_screen.dart';
+import '../views/plugins/hotpic/hotpic_album_detail_screen.dart';
 
 /// Centralized Helper to identify plugins for shared media, enforce plugin installation
 /// and execute native playback exactly as if played directly inside the source plugin.
@@ -393,6 +394,35 @@ class PluginPlaybackHelper {
     final cleanOriginalUrl =
         (extra?['originalUrl']?.toString() ?? link.originalUrl).trim();
     final effectiveLinkId = (extra?['linkId']?.toString() ?? link.id).trim();
+
+    // ─── Playback Path 0: HotPic Album Detail Screen ───────────────────────
+    final isHotpicAlbum = (extra?['shareType']?.toString() == 'hotpic_album') ||
+        (extra?['shareType']?.toString() == 'album') ||
+        link.category.toLowerCase() == 'hotpic album' ||
+        link.category.toLowerCase() == 'album' ||
+        cleanOriginalUrl.toLowerCase().contains('/album/') ||
+        (cleanOriginalUrl.toLowerCase().contains('hotpic') && cleanOriginalUrl.toLowerCase().contains('album')) ||
+        effectiveLinkId.startsWith('hotpic_album_');
+
+    if (isHotpicAlbum &&
+        (cleanOriginalUrl.contains('hotpic') ||
+            effectiveLinkId.contains('hotpic') ||
+            (plugin?.isHotPic ?? false) ||
+            cleanOriginalUrl.contains('/album/'))) {
+      if (!context.mounted) return;
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => HotPicAlbumDetailScreen(
+            albumUrlOrId: cleanOriginalUrl,
+            initialTitle: link.title,
+            initialCoverUrl:
+                link.thumbnailUrl.isNotEmpty ? link.thumbnailUrl : null,
+          ),
+        ),
+      );
+      return;
+    }
 
     // ─── Playback Path A: HDHub4u ──────────────────────────────────────────
     final isHd =

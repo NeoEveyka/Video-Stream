@@ -770,16 +770,21 @@ function renderShareLandingHTML({ origin, shortId, title, url, thumb, category, 
   const safeThumb = escapeHtml(thumb || "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=800&auto=format&fit=crop&q=80");
   const safeCat = escapeHtml(category || "Stream Media");
   const isRoom = !!roomCode;
+  const isAlbum = shareType === 'hotpic_album' || shareType === 'album' || (category || '').toLowerCase().includes('album') || (url || '').includes('/album/');
   const canonicalUrl = `${origin}/s/${encodeURIComponent(shortId || "stream")}`;
-  const currentAppVersion = "1.4.8";
+  const currentAppVersion = "1.5.0";
   const directApkUrl = `https://github.com/NeoEveyka/EV-Public/releases/download/v${currentAppVersion}/CNEVOZ-v${currentAppVersion}.apk`;
   const apkDownloadUrl = directApkUrl;
   const appScheme = isRoom 
     ? `cnevoz://room?code=${encodeURIComponent(roomCode)}`
-    : `cnevoz://watch?id=${encodeURIComponent(shortId || "")}&v=${encodeURIComponent(url || "")}&t=${encodeURIComponent(title || "")}`;
+    : isAlbum
+      ? `cnevoz://album?id=${encodeURIComponent(shortId || "")}&url=${encodeURIComponent(url || "")}&t=${encodeURIComponent(title || "")}&th=${encodeURIComponent(thumb || "")}&type=hotpic_album`
+      : `cnevoz://watch?id=${encodeURIComponent(shortId || "")}&v=${encodeURIComponent(url || "")}&t=${encodeURIComponent(title || "")}`;
   const androidIntent = isRoom
     ? `intent://room?code=${encodeURIComponent(roomCode)}#Intent;scheme=cnevoz;package=video.play.in;end;`
-    : `intent://watch?id=${encodeURIComponent(shortId || "")}&v=${encodeURIComponent(url || "")}#Intent;scheme=cnevoz;package=video.play.in;S.title=${encodeURIComponent(title || "")};end;`;
+    : isAlbum
+      ? `intent://album?id=${encodeURIComponent(shortId || "")}&url=${encodeURIComponent(url || "")}&th=${encodeURIComponent(thumb || "")}&type=hotpic_album#Intent;scheme=cnevoz;package=video.play.in;S.title=${encodeURIComponent(title || "")};end;`
+      : `intent://watch?id=${encodeURIComponent(shortId || "")}&v=${encodeURIComponent(url || "")}#Intent;scheme=cnevoz;package=video.play.in;S.title=${encodeURIComponent(title || "")};end;`;
 
   return `<!DOCTYPE html>
 <html lang="en" class="dark">
@@ -987,8 +992,8 @@ function renderShareLandingHTML({ origin, shortId, title, url, thumb, category, 
 
       <!-- Action Button 1: Open Directly in App -->
       <button onclick="launchApp()" class="w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-violet-600 via-indigo-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 text-white font-bold text-base shadow-xl shadow-violet-600/30 flex items-center justify-center gap-3 active:scale-[0.98] transition-all duration-200 border border-white/20 mb-3">
-        <i class="fa-solid fa-play text-lg"></i>
-        <span>Open in CNEVOZ App</span>
+        <i class="fa-solid ${isAlbum ? 'fa-images' : 'fa-play'} text-lg"></i>
+        <span>${isAlbum ? 'Open Album in CNEVOZ App' : 'Open in CNEVOZ App'}</span>
       </button>
 
       <!-- Secondary Controls: Web Preview & Copy -->
@@ -2739,9 +2744,12 @@ export default {
         });
 
         const shortUrl = `${url.origin}/s/${shortId}`;
+        const isAlbum = cleanType === 'hotpic_album' || cleanType === 'album' || cleanCat.toLowerCase() === 'album' || cleanCat.toLowerCase() === 'hotpic album' || cleanUrl.includes('/album/');
         const appSchemeUrl = cleanRoom 
           ? `cnevoz://room?code=${cleanRoom}` 
-          : `cnevoz://watch?id=${shortId}`;
+          : isAlbum
+            ? `cnevoz://album?id=${shortId}&url=${encodeURIComponent(cleanUrl)}&t=${encodeURIComponent(cleanTitle)}&type=hotpic_album`
+            : `cnevoz://watch?id=${shortId}`;
 
         return jsonResponse({
           success: true,
