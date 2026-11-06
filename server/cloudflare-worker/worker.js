@@ -2540,26 +2540,37 @@ async function sendFcmHttpV1({ env, token, title, body, data, channelId, priorit
   if (!stringifiedData.title && title) stringifiedData.title = String(title);
   if (!stringifiedData.body && body) stringifiedData.body = String(body);
 
-  const isChatOrCall = stringifiedData.type === 'chat' || stringifiedData.type === 'call' || stringifiedData.type === 'missed_call' || stringifiedData.type === 'call_end';
+  // Chat messages, live calls, and call ends MUST be data-only so that
+  // the Android FlutterLocalNotificationsPlugin builds the WhatsApp-style MessagingStyle notification
+  // with interactive inline "Reply" & "Mark as read" buttons!
+  const isDataOnly = stringifiedData.type === 'chat' ||
+                     stringifiedData.type === 'call' ||
+                     stringifiedData.type === 'call_end';
 
   const messageObj = {
     token: token,
     data: stringifiedData,
     android: {
-      priority: priority || "high",
+      priority: (priority || "HIGH").toUpperCase(),
+      ttl: "86400s",
     },
   };
 
-  // For generic broadcast notifications (non-chat/call), attach top-level notification object
-  if (!isChatOrCall && (title || body)) {
+  // Only generic system alerts and missed calls get static top-level notification object
+  if (!isDataOnly && (title || body)) {
+    const notifTitle = String(title || "CNEVOZ");
+    const notifBody = String(body || "New update");
     messageObj.notification = {
-      title: String(title || "CNEVOZ"),
-      body: String(body || "New update"),
+      title: notifTitle,
+      body: notifBody,
     };
+    const targetChannel = channelId || "app_alerts_channel_v2";
     messageObj.android.notification = {
-      channel_id: channelId || "app_alerts_channel",
+      channel_id: targetChannel,
       sound: "default",
       click_action: "FLUTTER_NOTIFICATION_CLICK",
+      default_sound: true,
+      default_vibrate_timings: true,
     };
   }
 
@@ -4059,18 +4070,22 @@ export default {
               token: fcmToken,
               title: senderName || "CNEVOZ",
               body: displayBody,
-              channelId: "chat_messages_channel",
-              priority: "high",
+              channelId: "chat_messages_channel_v3",
+              priority: "HIGH",
               data: {
                 type: "chat",
                 connectionId: chatId,
+                chatId: chatId,
                 senderId: senderId,
                 recipientId: recipientId,
                 receiverId: recipientId,
                 senderName: senderName || "Friend",
                 senderPhoto: senderPhoto || "",
                 text: displayBody,
+                previewText: displayBody,
+                timestamp: String(msgTime),
                 id: id,
+                messageId: id,
                 click_action: "FLUTTER_NOTIFICATION_CLICK",
               },
             });
@@ -4454,8 +4469,8 @@ export default {
               token: fcmRow.fcm_token,
               title: callerName || "Incoming Call",
               body: isVideo ? "📹 Incoming Video Call..." : "📞 Incoming Voice Call...",
-              channelId: "incoming_calls_channel",
-              priority: "high",
+              channelId: "incoming_calls_channel_v2",
+              priority: "HIGH",
               data: {
                 type: "call",
                 callId: callId,
@@ -4495,7 +4510,7 @@ export default {
               title: callerName || "Missed Call",
               body: isVideo === true || isVideo === "true" ? "📹 Missed Video Call" : "📞 Missed Voice Call",
               channelId: "missed_calls_channel",
-              priority: "high",
+              priority: "HIGH",
               data: {
                 type: "missed_call",
                 callId: callId || "",
@@ -4536,7 +4551,7 @@ export default {
               token: fcmRow.fcm_token,
               title: "",
               body: "",
-              priority: "high",
+              priority: "HIGH",
               data: {
                 type: "call_end",
                 callId: callId || "",

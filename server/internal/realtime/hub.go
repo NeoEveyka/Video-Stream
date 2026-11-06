@@ -75,6 +75,7 @@ func (r *PartyRoom) ToSummary() *PartyRoomSummary {
 type Hub struct {
 	mu           sync.RWMutex
 	clients           map[string]map[*Client]bool        // Key: UserID -> Set of active device connections
+	userPresence      map[string]bool                    // Key: UserID -> Explicit online status (true if in foreground, false if background/offline)
 	offlineQueue      map[string][]*QueuedOfflineMessage // Key: Recipient UserID
 	offlineStatusQueue map[string][]*QueuedOfflineStatus // Key: Recipient UserID -> buffered status events (e.g. delete_message)
 	pendingCalls      map[string]*PendingCall            // Key: Target UserID -> Active incoming call offer
@@ -99,6 +100,7 @@ type QueuedOfflineStatus struct {
 func NewHub() *Hub {
 	h := &Hub{
 		clients:            make(map[string]map[*Client]bool),
+		userPresence:       make(map[string]bool),
 		offlineQueue:       make(map[string][]*QueuedOfflineMessage),
 		offlineStatusQueue: make(map[string][]*QueuedOfflineStatus),
 		pendingCalls:       make(map[string]*PendingCall),
@@ -127,6 +129,7 @@ func (h *Hub) Run() {
 				h.clients[client.UserID] = make(map[*Client]bool)
 			}
 			h.clients[client.UserID][client] = true
+			h.userPresence[client.UserID] = true
 			delete(h.lastSeenTimes, client.UserID)
 			totalActive := len(h.clients[client.UserID])
 			h.mu.Unlock()
@@ -144,6 +147,7 @@ func (h *Hub) Run() {
 				delete(clientMap, client)
 				if len(clientMap) == 0 {
 					delete(h.clients, client.UserID)
+					delete(h.userPresence, client.UserID)
 					h.lastSeenTimes[client.UserID] = time.Now().UnixMilli()
 					userFullyDisconnected = true
 					log.Printf("👋 User completely disconnected from Realtime Hub: %s", client.UserID)
@@ -180,8 +184,10 @@ func (h *Hub) HandleMessage(msg *WebSocketMessage) {
 	switch msg.Event {
 	case EventChatMessage:
 		h.handleChatMessage(msg)
-	case EventMessageDelivered, EventMessageRead, EventUserTyping, EventUserPresence:
+	case EventMessageDelivered, EventMessageRead, EventUserTyping:
 		h.relayToUser(msg.TargetID, msg)
+	case EventUserPresence:
+		h.handleUserPresence(msg)
 	case EventPresenceQuery:
 		h.handlePresenceQuery(msg)
 	case EventUserProfileUpdated:
@@ -497,6 +503,55 @@ func (h *Hub) deliverPendingCalls(client *Client) {
 	client.SendJSON(pending.OfferMessage)
 }
 
+// handleUserPresence updates the user's online/offline status in Hub state and relays to peers
+func (h *Hub) handleUserPresence(msg *WebSocketMessage) {
+	var targetUserID string
+	var isOnline bool
+	var lastSeen int64
+
+	if m, ok := msg.Payload.(map[string]interface{}); ok {
+		if u, ok := m["userId"].(string); ok && u != "" {
+			targetUserID = u
+		}
+		if o, ok := m["isOnline"].(bool); ok {
+			isOnline = o
+		}
+		if ls, ok := m["lastSeen"].(float64); ok {
+			lastSeen = int64(ls)
+		} else if ls, ok := m["lastSeen"].(int64); ok {
+			lastSeen = ls
+		}
+	}
+	if targetUserID == "" {
+		targetUserID = msg.SenderID
+	}
+	if targetUserID == "" {
+		return
+	}
+
+	h.mu.Lock()
+	if h.userPresence == nil {
+		h.userPresence = make(map[string]bool)
+	}
+	h.userPresence[targetUserID] = isOnline
+	if !isOnline {
+		if lastSeen <= 0 {
+			lastSeen = time.Now().UnixMilli()
+		}
+		h.lastSeenTimes[targetUserID] = lastSeen
+	} else {
+		delete(h.lastSeenTimes, targetUserID)
+	}
+	h.mu.Unlock()
+
+	// Relay presence update to designated peer or broadcast to connected peers
+	if msg.TargetID != "" {
+		h.relayToUser(msg.TargetID, msg)
+	} else {
+		h.broadcastToAll(msg, targetUserID)
+	}
+}
+
 // handlePresenceQuery checks if target user is currently connected and responds immediately
 func (h *Hub) handlePresenceQuery(msg *WebSocketMessage) {
 	targetID := msg.TargetID
@@ -504,11 +559,15 @@ func (h *Hub) handlePresenceQuery(msg *WebSocketMessage) {
 		return
 	}
 	h.mu.RLock()
-	clientMap, isOnline := h.clients[targetID]
-	hasActive := isOnline && len(clientMap) > 0
+	clientMap, isConn := h.clients[targetID]
+	hasClients := isConn && len(clientMap) > 0
+	isOnline := hasClients && h.userPresence[targetID]
 	var lastSeen int64
-	if !hasActive {
+	if !isOnline {
 		lastSeen = h.lastSeenTimes[targetID]
+		if lastSeen <= 0 {
+			lastSeen = time.Now().UnixMilli()
+		}
 	}
 	h.mu.RUnlock()
 
@@ -519,7 +578,7 @@ func (h *Hub) handlePresenceQuery(msg *WebSocketMessage) {
 		Timestamp: time.Now().UnixMilli(),
 		Payload: map[string]interface{}{
 			"userId":   targetID,
-			"isOnline": hasActive,
+			"isOnline": isOnline,
 			"lastSeen": lastSeen,
 		},
 	})
