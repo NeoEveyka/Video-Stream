@@ -65,24 +65,35 @@ class DirectConnectionModel {
     return "${uid2}_$uid1";
   }
 
-  /// Parse the two user IDs from a connectionId string even when user IDs contain underscores (e.g. usr_xxx_usr_yyy)
+  /// Parse the two user IDs from a connectionId string even when user IDs contain underscores (e.g. usr_xxx_usr_yyy, guest_android_123_guest_android_456)
   static (String, String)? parseUserIds(String id) {
     final trimmed = id.trim();
     if (trimmed.isEmpty) return null;
 
-    // Pattern 1: regex for usr_xxx_usr_yyy or guest_xxx_guest_yyy or combination
-    final match = RegExp(r'^((?:usr|guest)_[a-zA-Z0-9]+)_((?:usr|guest)_[a-zA-Z0-9]+)$').firstMatch(trimmed);
+    // Pattern 1: regex for usr_xxx_usr_yyy or guest_xxx_guest_yyy or combination with nested underscores
+    final match = RegExp(r'^((?:usr|guest)_[a-zA-Z0-9_]+)_((?:usr|guest)_[a-zA-Z0-9_]+)$').firstMatch(trimmed);
     if (match != null) {
       return (match.group(1)!, match.group(2)!);
     }
 
-    // Pattern 2: split by underscore with 4 parts e.g. ["usr", "abc", "usr", "def"]
+    // Pattern 2: split by boundary between second user identifier (_usr_ or _guest_)
+    final secondMarker = RegExp(r'_(?=(?:usr|guest)_)');
+    final secondMatch = secondMarker.firstMatch(trimmed);
+    if (secondMatch != null && secondMatch.start > 0) {
+      final p1 = trimmed.substring(0, secondMatch.start);
+      final p2 = trimmed.substring(secondMatch.start + 1);
+      if (p1.isNotEmpty && p2.isNotEmpty) {
+        return (p1, p2);
+      }
+    }
+
+    // Pattern 3: split by underscore with 4 parts e.g. ["usr", "abc", "usr", "def"]
     final parts = trimmed.split('_');
     if (parts.length == 4 && (parts[0] == 'usr' || parts[0] == 'guest') && (parts[2] == 'usr' || parts[2] == 'guest')) {
       return ("${parts[0]}_${parts[1]}", "${parts[2]}_${parts[3]}");
     }
 
-    // Pattern 3: general 2 parts
+    // Pattern 4: general 2 parts
     if (parts.length == 2 && parts[0].isNotEmpty && parts[1].isNotEmpty) {
       return (parts[0], parts[1]);
     }
@@ -291,7 +302,7 @@ class DirectConnectionModel {
     if (userId == user1Id) {
       final updatedLastSeen = isOnline
           ? (user1LastSeen ?? DateTime.now())
-          : (lastSeen ?? (user1Online ? null : user1LastSeen));
+          : (lastSeen ?? (user1Online ? DateTime.now() : user1LastSeen));
       return copyWith(
         user1Online: isOnline,
         user1LastSeen: updatedLastSeen,
@@ -299,7 +310,7 @@ class DirectConnectionModel {
     } else if (userId == user2Id) {
       final updatedLastSeen = isOnline
           ? (user2LastSeen ?? DateTime.now())
-          : (lastSeen ?? (user2Online ? null : user2LastSeen));
+          : (lastSeen ?? (user2Online ? DateTime.now() : user2LastSeen));
       return copyWith(
         user2Online: isOnline,
         user2LastSeen: updatedLastSeen,

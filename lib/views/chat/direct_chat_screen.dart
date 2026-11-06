@@ -79,14 +79,20 @@ class _DirectChatScreenState extends State<DirectChatScreen>
       _onlineDebounceTimer = null;
       return;
     }
-    _onlineDebounceTimer ??= Timer(const Duration(milliseconds: 1000), () {
-      if (mounted && _smoothedIsOtherOnline != rawIsOnline) {
-        setState(() {
-          _smoothedIsOtherOnline = rawIsOnline;
-          _onlineDebounceTimer = null;
-        });
-      }
-    });
+    if (rawIsOnline) {
+      _onlineDebounceTimer?.cancel();
+      _onlineDebounceTimer = null;
+      _smoothedIsOtherOnline = true;
+    } else {
+      _onlineDebounceTimer ??= Timer(const Duration(milliseconds: 1000), () {
+        if (mounted && _smoothedIsOtherOnline != rawIsOnline) {
+          setState(() {
+            _smoothedIsOtherOnline = rawIsOnline;
+            _onlineDebounceTimer = null;
+          });
+        }
+      });
+    }
   }
 
   DirectChatProvider? _chatProvider;
@@ -159,6 +165,9 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     return _cachedReversedGroups;
   }
 
+  ChatThemeModel get _screenTheme =>
+      ChatThemeService.instance.getEffectiveTheme(widget.connection.connectionId);
+
   @override
   void initState() {
     super.initState();
@@ -213,7 +222,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
       // Periodically probe peer presence, refresh last-seen time, and sync delivery status in real-time
       _presenceProbeTimer?.cancel();
       _presenceProbeTimer = Timer.periodic(const Duration(seconds: 10), (_) {
-        if (!mounted) return;
+        if (!mounted || !DirectChatService.instance.isAppInForeground) return;
         final auth = _authProvider ?? context.read<AuthProvider>();
         final myUid = auth.userModel.uid;
         final currentPeerId = widget.connection.getOtherUserId(myUid);
@@ -222,6 +231,14 @@ class _DirectChatScreenState extends State<DirectChatScreen>
         }
         DirectChatService.instance.syncPendingMessageStatuses(specificChatId: widget.connection.connectionId);
       });
+
+      final customPath = ChatThemeService.instance.getEffectiveWallpaperPath(widget.connection.connectionId);
+      if (customPath != null && customPath.isNotEmpty) {
+        final file = File(customPath);
+        if (file.existsSync()) {
+          precacheImage(FileImage(file), context);
+        }
+      }
     });
   }
 
@@ -324,20 +341,32 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     DirectChatService.instance.setActiveChat(null);
   }
 
+  bool _wasKeyboardOpen = false;
+
   @override
   void didChangeMetrics() {
     super.didChangeMetrics();
     final bottomInset =
         WidgetsBinding.instance.platformDispatcher.views.first.viewInsets.bottom;
-    if (bottomInset > 50) {
-      if (_showEmojiPicker) {
-        setState(() {
+    final isKeyboardOpen = bottomInset > 100;
+    if (isKeyboardOpen != _wasKeyboardOpen) {
+      _wasKeyboardOpen = isKeyboardOpen;
+      if (isKeyboardOpen) {
+        if (_showEmojiPicker) {
           _showEmojiPicker = false;
-        });
+        }
+        if (_scrollController.hasClients && _scrollController.offset <= 40.0) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _scrollController.hasClients) {
+              _scrollController.animateTo(
+                0.0,
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOut,
+              );
+            }
+          });
+        }
       }
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _scrollToBottom(smooth: true);
-      });
     }
   }
 
@@ -556,7 +585,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
   void _showDisappearingMessagesSheet(
       BuildContext context, DirectConnectionModel connection) {
     HapticFeedback.selectionClick();
-    final theme = ChatThemeService.instance.currentTheme;
+    final theme = _screenTheme;
     final isLight = theme.isLight;
     final currentTimer = connection.disappearingTimerHours;
 
@@ -637,7 +666,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     DirectConnectionModel connection,
   ) {
     final isSelected = hours == currentSelected;
-    final theme = ChatThemeService.instance.currentTheme;
+    final theme = _screenTheme;
 
     return InkWell(
       onTap: () {
@@ -675,7 +704,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
   void _showMuteOptionsSheet(BuildContext context, String connectionId) {
     final chatProvider = context.read<DirectChatProvider>();
     final isMuted = chatProvider.isChatMuted(connectionId);
-    final currentTheme = ChatThemeService.instance.currentTheme;
+    final currentTheme = _screenTheme;
     final isLight = currentTheme.isLight;
 
     showModalBottomSheet(
@@ -781,7 +810,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
   }
 
   void _showClearHistoryDialog(BuildContext context, String connectionId) {
-    final currentTheme = ChatThemeService.instance.currentTheme;
+    final currentTheme = _screenTheme;
     showDialog(
       context: context,
       builder: (ctx) {
@@ -835,7 +864,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
 
   void _showDeleteChatDialog(
       BuildContext context, String connectionId, String otherName) {
-    final currentTheme = ChatThemeService.instance.currentTheme;
+    final currentTheme = _screenTheme;
     showDialog(
       context: context,
       builder: (ctx) {
@@ -1682,6 +1711,9 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     final otherUid = currentConn.getOtherUserId(myUid);
     final otherName = currentConn.getOtherUserName(myUid);
     final otherPhoto = currentConn.getOtherUserPhoto(myUid);
+    final isGroupChat = currentConn.connectionId.contains('party') ||
+        currentConn.connectionId.contains('group') ||
+        otherName.toLowerCase().contains('watch party');
     final isOtherTyping = currentConn.isOtherUserTyping(myUid);
     final isOtherOnline = currentConn.isOtherUserOnline(myUid);
     _syncSmoothedOnlineStatus(isOtherOnline);
@@ -1706,7 +1738,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
       child: AnimatedBuilder(
         animation: ChatThemeService.instance,
         builder: (context, _) {
-          final currentTheme = ChatThemeService.instance.currentTheme;
+          final currentTheme = ChatThemeService.instance.getEffectiveTheme(currentConn.connectionId);
           return AnnotatedRegion<SystemUiOverlayStyle>(
             value: SystemUiOverlayStyle(
               statusBarColor: Colors.transparent,
@@ -1721,8 +1753,10 @@ class _DirectChatScreenState extends State<DirectChatScreen>
               backgroundColor: currentTheme.gradientColors.first,
               extendBodyBehindAppBar: true,
               extendBody: true,
+              resizeToAvoidBottomInset: true,
               body: ChatBackgroundWallpaper(
-              child: Stack(
+                chatId: currentConn.connectionId,
+                child: Stack(
           children: [
             // 1. Full Screen Messages List (Scrolls completely behind top header island and bottom input island!)
             Positioned.fill(
@@ -1748,9 +1782,9 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                               parent: AlwaysScrollableScrollPhysics(),
                             ),
                             // ignore: deprecated_member_use
-                            cacheExtent: 650.0,
+                            cacheExtent: 500.0,
                             addRepaintBoundaries: true,
-                            addAutomaticKeepAlives: true,
+                            addAutomaticKeepAlives: false,
                             padding: EdgeInsets.only(
                               top: MediaQuery.paddingOf(context).top + 62,
                               bottom: totalBottomPadding,
@@ -1763,6 +1797,8 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                                 return ChatTypingIndicatorWidget(
                                   userName: otherName,
                                   userPhoto: otherPhoto,
+                                  chatId: currentConn.connectionId,
+                                  currentTheme: currentTheme,
                                 );
                               }
 
@@ -1797,13 +1833,15 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                                   children: [
                                     if (showDate)
                                       ChatDatePillWidget(
-                                          date: msg.timestamp),
+                                          date: msg.timestamp, currentTheme: currentTheme),
                                     ChatMessageBubbleWidget(
-                                      key: ValueKey("bubble_${msg.id}_${msg.status.name}"),
+                                      key: ValueKey("bubble_${msg.id}_${msg.status.name}_${msg.extraData?['isConsumed']}"),
                                       message: msg,
                                       albumMessages: group.albumMessages,
                                       isMe: isMe,
                                       myUid: myUid,
+                                      isGroupChat: isGroupChat,
+                                      currentTheme: currentTheme,
                                       fallbackSenderPhoto: !isMe ? otherPhoto : '',
                                       animateEntrance: isBrandNew,
                                       isHighlighted: isMsgHighlighted,
@@ -1949,6 +1987,8 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           ChatInputBarWidget(
+                            chatId: currentConn.connectionId,
+                            currentTheme: currentTheme,
                             controller: _textController,
                             focusNode: _inputFocusNode,
                             replyMessage: chatProvider.replyingToMessage,
@@ -2142,7 +2182,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     return AnimatedBuilder(
       animation: ChatThemeService.instance,
       builder: (context, _) {
-        final currentTheme = ChatThemeService.instance.currentTheme;
+        final currentTheme = _screenTheme;
         return Material(
           color: Colors.transparent,
           child: InkWell(
@@ -2200,7 +2240,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     String myUid,
     String otherName,
   ) {
-    final currentTheme = ChatThemeService.instance.currentTheme;
+    final currentTheme = _screenTheme;
     final isIncoming = currentConn.isIncomingRequest(myUid);
 
     if (isIncoming) {
@@ -2358,7 +2398,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
       child: AnimatedBuilder(
         animation: ChatThemeService.instance,
         builder: (context, _) {
-          final currentTheme = ChatThemeService.instance.currentTheme;
+          final currentTheme = _screenTheme;
           final isLight = currentTheme.isLight;
           return Container(
             decoration: BoxDecoration(
@@ -2466,173 +2506,189 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     required bool isTyping,
     required bool isMuted,
   }) {
-    final currentTheme = ChatThemeService.instance.currentTheme;
+    final currentTheme = _screenTheme;
     final isLight = currentTheme.isLight;
 
     return PreferredSize(
-      preferredSize: const Size.fromHeight(60),
+      preferredSize: const Size.fromHeight(64),
       child: Container(
         decoration: BoxDecoration(
           color: isLight
-              ? const Color(0xFFFAF7F2)
-              : currentTheme.podBackground,
+              ? const Color(0xFFFAF7F2).withValues(alpha: 0.96)
+              : currentTheme.podBackground.withValues(alpha: 0.96),
           border: Border(
-                bottom: BorderSide(
-                  color: isLight
-                      ? const Color(0xFFEDE8DE)
-                      : currentTheme.podBorder.withValues(alpha: 0.6),
-                  width: 0.8,
-                ),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: isLight
-                      ? const Color(0x0A000000)
-                      : Colors.black.withValues(alpha: 0.25),
-                  blurRadius: 10,
-                  offset: const Offset(0, 2),
-                ),
-              ],
+            bottom: BorderSide(
+              color: isLight
+                  ? const Color(0xFFEDE8DE)
+                  : currentTheme.podBorder.withValues(alpha: 0.6),
+              width: 0.8,
             ),
-            child: SafeArea(
-              bottom: false,
-              child: Container(
-                height: 56,
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Row(
-                  children: [
-                    // 1. Back Arrow
-                    if (!widget.isEmbedded)
-                      IconButton(
-                        icon: Icon(Icons.arrow_back_rounded,
-                            color: currentTheme.textPrimary, size: 24),
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
-
-                    // 2. Avatar with Online Green Dot
-                    GestureDetector(
-                      onTap: () {
-                        ChatProfileDetailScreen.show(
-                          context,
-                          connection: currentConn,
-                          myUid: myUid,
-                          onOpenWatchParty: () =>
-                              _showWatchTogetherSheet(context, otherUid, otherName),
-                        );
-                      },
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          CircleAvatar(
-                            radius: 20,
-                            backgroundColor: isLight
-                                ? const Color(0xFFE5E7EB)
-                                : currentTheme.accentColor.withValues(alpha: 0.2),
-                            backgroundImage: otherPhoto.isNotEmpty
-                                ? CachedNetworkImageProvider(otherPhoto)
-                                : null,
-                            child: otherPhoto.isEmpty
-                                ? Text(
-                                    otherName.isNotEmpty ? otherName[0].toUpperCase() : 'U',
-                                    style: TextStyle(
-                                      color: isLight
-                                          ? const Color(0xFF374151)
-                                          : currentTheme.textPrimary,
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  )
-                                : null,
-                          ),
-                          if (isOnline)
-                            Positioned(
-                              bottom: 0,
-                              right: 0,
-                              child: Container(
-                                width: 11,
-                                height: 11,
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF22C55E),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: isLight
-                                        ? Colors.white
-                                        : currentTheme.podBackground,
-                                    width: 2.2,
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: const Color(0xFF22C55E).withValues(alpha: 0.6),
-                                      blurRadius: 4,
-                                      spreadRadius: 0.5,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                        ],
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: isLight
+                  ? const Color(0x0A000000)
+                  : Colors.black.withValues(alpha: 0.25),
+              blurRadius: 10,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: SafeArea(
+          bottom: false,
+          child: Container(
+            height: 60,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Row(
+              children: [
+                // 1. Back Arrow
+                if (!widget.isEmbedded)
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => Navigator.of(context).pop(),
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        alignment: Alignment.center,
+                        child: Icon(Icons.arrow_back_rounded,
+                            color: currentTheme.textPrimary, size: 22),
                       ),
                     ),
-                    const SizedBox(width: 12),
+                  ),
+                if (!widget.isEmbedded) const SizedBox(width: 4),
 
-                    // 3. Name & Status Column
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () {
-                          ChatProfileDetailScreen.show(
-                            context,
-                            connection: currentConn,
-                            myUid: myUid,
-                            onOpenWatchParty: () =>
-                                _showWatchTogetherSheet(context, otherUid, otherName),
-                          );
-                        },
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    otherName,
-                                    style: TextStyle(
-                                      color: currentTheme.textPrimary,
-                                      fontSize: 16.5,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: -0.2,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
+                // 2. Avatar with Online Green Dot & Active Typing Ring
+                GestureDetector(
+                  onTap: () {
+                    ChatProfileDetailScreen.show(
+                      context,
+                      connection: currentConn,
+                      myUid: myUid,
+                      onOpenWatchParty: () =>
+                          _showWatchTogetherSheet(context, otherUid, otherName),
+                    );
+                  },
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      CircleAvatar(
+                        radius: 20,
+                        backgroundColor: isLight
+                            ? const Color(0xFFE5E7EB)
+                            : currentTheme.accentColor.withValues(alpha: 0.2),
+                        backgroundImage: otherPhoto.isNotEmpty
+                            ? CachedNetworkImageProvider(otherPhoto)
+                            : null,
+                        child: otherPhoto.isEmpty
+                            ? Text(
+                                otherName.isNotEmpty ? otherName[0].toUpperCase() : 'U',
+                                style: TextStyle(
+                                  color: isLight
+                                      ? const Color(0xFF374151)
+                                      : currentTheme.textPrimary,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
                                 ),
-                                if (isMuted) ...[
-                                  const SizedBox(width: 4),
-                                  Icon(Icons.volume_off_rounded,
-                                      size: 13, color: currentTheme.textSecondary),
-                                ],
+                              )
+                            : null,
+                      ),
+                      if (isOnline)
+                        Positioned(
+                          bottom: 0,
+                          right: 0,
+                          child: Container(
+                            width: 11,
+                            height: 11,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF22C55E),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: isLight
+                                    ? Colors.white
+                                    : currentTheme.podBackground,
+                                width: 2.2,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF22C55E).withValues(alpha: 0.6),
+                                  blurRadius: 4,
+                                  spreadRadius: 0.5,
+                                ),
                               ],
                             ),
-                            const SizedBox(height: 1),
-                            ChatHeaderStatusTicker(
-                              isOnline: isOnline,
-                              isTyping: isTyping,
-                              formattedLastSeen: currentConn.getFormattedLastSeen(myUid),
-                              onlineColor: const Color(0xFF22C55E),
-                              typingColor: currentTheme.accentColor,
-                              textSecondaryColor: isLight ? const Color(0xFF64748B) : currentTheme.textSecondary,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+
+                // 3. Name & Status Column
+                Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      ChatProfileDetailScreen.show(
+                        context,
+                        connection: currentConn,
+                        myUid: myUid,
+                        onOpenWatchParty: () =>
+                            _showWatchTogetherSheet(context, otherUid, otherName),
+                      );
+                    },
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                otherName,
+                                style: TextStyle(
+                                  color: currentTheme.textPrimary,
+                                  fontSize: 16.0,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -0.2,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
+                            if (isMuted) ...[
+                              const SizedBox(width: 4),
+                              Icon(Icons.volume_off_rounded,
+                                  size: 13, color: currentTheme.textSecondary),
+                            ],
                           ],
                         ),
-                      ),
+                        const SizedBox(height: 2),
+                        ChatHeaderStatusTicker(
+                          isOnline: isOnline,
+                          isTyping: isTyping,
+                          formattedLastSeen: currentConn.getFormattedLastSeen(myUid),
+                          onlineColor: const Color(0xFF22C55E),
+                          typingColor: currentTheme.accentColor,
+                          textSecondaryColor: isLight ? const Color(0xFF64748B) : currentTheme.textSecondary,
+                        ),
+                      ],
                     ),
+                  ),
+                ),
 
-                    // 4. Phone Audio Call
-                    IconButton(
-                      icon: Icon(Icons.call_outlined,
-                          color: currentTheme.textPrimary, size: 22),
+                // 4. Structured Actions Cluster: Voice Call, Video Call, 3-Dots Menu
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildHeaderStructuredButton(
+                      context: context,
+                      icon: Icons.call_rounded,
+                      iconSize: 18.5,
                       tooltip: "Voice Call",
-                      onPressed: () {
+                      currentTheme: currentTheme,
+                      onTap: () {
                         if (currentConn.isBlockedByMe(myUid) ||
                             currentConn.isBlockedByOther(myUid)) {
                           return;
@@ -2641,13 +2697,14 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                             DirectCallType.audio);
                       },
                     ),
-
-                    // 5. Video Call
-                    IconButton(
-                      icon: Icon(Icons.videocam_outlined,
-                          color: currentTheme.textPrimary, size: 25),
+                    const SizedBox(width: 6),
+                    _buildHeaderStructuredButton(
+                      context: context,
+                      icon: Icons.videocam_rounded,
+                      iconSize: 20.5,
                       tooltip: "Video Call",
-                      onPressed: () {
+                      currentTheme: currentTheme,
+                      onTap: () {
                         if (currentConn.isBlockedByMe(myUid) ||
                             currentConn.isBlockedByOther(myUid)) {
                           return;
@@ -2656,15 +2713,14 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                             DirectCallType.video);
                       },
                     ),
-
-                    // 6. 3-Dots Menu
+                    const SizedBox(width: 6),
                     Theme(
                       data: Theme.of(context).copyWith(
                         dividerColor: currentTheme.podBorder,
                       ),
                       child: PopupMenuButton<String>(
-                        icon: Icon(Icons.more_vert_rounded,
-                            color: currentTheme.textPrimary, size: 23),
+                        tooltip: "More options",
+                        offset: const Offset(0, 48),
                         color: isLight ? Colors.white : currentTheme.podBackground,
                         elevation: 8,
                         shape: RoundedRectangleBorder(
@@ -2675,14 +2731,35 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                                 : currentTheme.podBorder,
                           ),
                         ),
-                        offset: const Offset(0, 48),
+                        child: Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: isLight
+                                ? const Color(0xFFF1F5F9).withValues(alpha: 0.85)
+                                : currentTheme.podBorder.withValues(alpha: 0.28),
+                            borderRadius: BorderRadius.circular(11),
+                            border: Border.all(
+                              color: isLight
+                                  ? const Color(0xFFE2E8F0)
+                                  : Colors.white.withValues(alpha: 0.08),
+                              width: 0.9,
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          child: Icon(
+                            Icons.more_vert_rounded,
+                            color: currentTheme.textPrimary,
+                            size: 19,
+                          ),
+                        ),
                         onSelected: (value) {
                           switch (value) {
                             case 'search':
                               setState(() => _isSearching = true);
                               break;
                             case 'wallpaper':
-                              ChatThemePickerSheet.show(context);
+                              ChatThemePickerSheet.show(context, chatId: currentConn.connectionId, chatName: otherName);
                               break;
                             case 'privacy':
                               ChatPrivacySettingsSheet.show(context);
@@ -2894,10 +2971,58 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                     ),
                   ],
                 ),
-              ),
+              ],
             ),
           ),
-      );
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeaderStructuredButton({
+    required BuildContext context,
+    required IconData icon,
+    required double iconSize,
+    required String tooltip,
+    required ChatThemeModel currentTheme,
+    required VoidCallback onTap,
+  }) {
+    final isLight = currentTheme.isLight;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () {
+          HapticFeedback.lightImpact();
+          onTap();
+        },
+        borderRadius: BorderRadius.circular(11),
+        child: Tooltip(
+          message: tooltip,
+          child: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: isLight
+                  ? const Color(0xFFF1F5F9).withValues(alpha: 0.85)
+                  : currentTheme.podBorder.withValues(alpha: 0.28),
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(
+                color: isLight
+                    ? const Color(0xFFE2E8F0)
+                    : Colors.white.withValues(alpha: 0.08),
+                width: 0.9,
+              ),
+            ),
+            alignment: Alignment.center,
+            child: Icon(
+              icon,
+              color: currentTheme.textPrimary,
+              size: iconSize,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   PreferredSizeWidget _buildAppBar(
@@ -2932,7 +3057,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     String otherUid,
     String otherName,
   ) {
-    final currentTheme = ChatThemeService.instance.currentTheme;
+    final currentTheme = _screenTheme;
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -3008,7 +3133,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     BuildContext context,
     String otherName,
   ) {
-    final currentTheme = ChatThemeService.instance.currentTheme;
+    final currentTheme = _screenTheme;
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -3046,7 +3171,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
 
   void _showBlockUserDialog(BuildContext context,
       DirectConnectionModel currentConn, String otherUid, String otherName) {
-    final currentTheme = ChatThemeService.instance.currentTheme;
+    final currentTheme = _screenTheme;
     showDialog(
       context: context,
       builder: (ctx) {
@@ -3125,7 +3250,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
 
   void _showUnblockUserDialog(BuildContext context,
       DirectConnectionModel currentConn, String otherUid, String otherName) {
-    final currentTheme = ChatThemeService.instance.currentTheme;
+    final currentTheme = _screenTheme;
     showDialog(
       context: context,
       builder: (ctx) {
@@ -3206,7 +3331,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     return AnimatedBuilder(
       animation: ChatThemeService.instance,
       builder: (context, _) {
-        final currentTheme = ChatThemeService.instance.currentTheme;
+        final currentTheme = _screenTheme;
         return Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),

@@ -25,6 +25,7 @@ enum FullScreenOrientationMode {
 class FullScreenVideoPlayer extends StatefulWidget {
   final VideoPlayerController controller;
   final bool isPortrait;
+  final double aspectRatio;
   final String title;
   final Map<String, String> qualities;
   final String selectedQuality;
@@ -47,6 +48,7 @@ class FullScreenVideoPlayer extends StatefulWidget {
     super.key,
     required this.controller,
     required this.isPortrait,
+    this.aspectRatio = 16 / 9,
     this.title = '',
     this.thumbnailUrl,
     this.qualities = const {},
@@ -272,7 +274,6 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
       case FullScreenOrientationMode.portrait:
         FullscreenSystemUiHelper.setPreferredOrientations([
           DeviceOrientation.portraitUp,
-          DeviceOrientation.portraitDown,
         ]);
         break;
     }
@@ -782,11 +783,12 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     _activeAudioTrack = widget.selectedAudioTrack;
     _transformationController = TransformationController();
 
-    final bool isPortrait = FullscreenSystemUiHelper.isPortraitVideo(
-      widget.controller,
-      isPortraitHint: widget.isPortrait,
-      title: widget.title,
-    );
+    final bool isPortrait = widget.aspectRatio <= 1.01 ||
+        FullscreenSystemUiHelper.isPortraitVideo(
+          widget.controller,
+          isPortraitHint: widget.isPortrait,
+          title: widget.title,
+        );
     if (!_isDesktop) {
       FullscreenSystemUiHelper.enterFullscreen(isPortrait: isPortrait);
       _orientationMode = isPortrait
@@ -2040,6 +2042,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                                 },
                                 child: _FullscreenVideoRenderer(
                                   controller: widget.controller,
+                                  aspectRatio: widget.aspectRatio,
                                   fit: _videoFit,
                                 ),
                               ),
@@ -3689,8 +3692,13 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
 class _FullscreenVideoRenderer extends StatefulWidget {
   final VideoPlayerController controller;
   final BoxFit fit;
+  final double aspectRatio;
 
-  const _FullscreenVideoRenderer({required this.controller, required this.fit});
+  const _FullscreenVideoRenderer({
+    required this.controller,
+    required this.fit,
+    required this.aspectRatio,
+  });
 
   @override
   State<_FullscreenVideoRenderer> createState() =>
@@ -3700,12 +3708,13 @@ class _FullscreenVideoRenderer extends StatefulWidget {
 class _FullscreenVideoRendererState extends State<_FullscreenVideoRenderer> {
   bool _isInitialized = false;
   bool _hasError = false;
-  double _aspectRatio = 16 / 9;
+  late double _aspectRatio;
   Size _size = Size.zero;
 
   @override
   void initState() {
     super.initState();
+    _aspectRatio = widget.aspectRatio;
     _syncState();
     widget.controller.addListener(_checkStateChanges);
   }
@@ -3756,8 +3765,8 @@ class _FullscreenVideoRendererState extends State<_FullscreenVideoRenderer> {
       _aspectRatio = val.aspectRatio;
       _size = Size(_aspectRatio * 1080, 1080);
     } else {
-      _aspectRatio = 16 / 9;
-      _size = const Size(1920, 1080);
+      _aspectRatio = widget.aspectRatio;
+      _size = Size(_aspectRatio * 1080, 1080);
     }
   }
 
@@ -3826,7 +3835,7 @@ class _FullscreenVideoRendererState extends State<_FullscreenVideoRenderer> {
 
     final double effectiveAspect = (_size.width > 0 && _size.height > 0)
         ? (_size.width / _size.height)
-        : (_aspectRatio > 0 ? _aspectRatio : 16 / 9);
+        : (_aspectRatio > 0 ? _aspectRatio : widget.aspectRatio);
 
     // Standard Fit (BoxFit.contain) - perfectly fills the screen with genuine natural aspect ratio,
     // completely eliminating false side black borders on portrait and landscape streams.

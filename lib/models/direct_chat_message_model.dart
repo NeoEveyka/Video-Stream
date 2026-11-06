@@ -35,6 +35,7 @@ class DirectChatMessageModel {
   final DateTime? expiresAt; // 7-day R2 expiry timestamp
   final int? mediaDurationSeconds; // For video/audio (max 30 mins = 1800s)
   final int? fileSizeBytes;
+  final String? fileHash;
   final MessageDeliveryStatus status;
   final DateTime timestamp;
   final DateTime? deliveredAt; // Exact timestamp when message was delivered to recipient
@@ -68,6 +69,7 @@ class DirectChatMessageModel {
     this.expiresAt,
     this.mediaDurationSeconds,
     this.fileSizeBytes,
+    this.fileHash,
     this.status = MessageDeliveryStatus.sent,
     required this.timestamp,
     this.deliveredAt,
@@ -95,6 +97,18 @@ class DirectChatMessageModel {
   /// Compatibility aliases
   String get recipientId => receiverId;
   DateTime get createdAt => timestamp;
+  String? get imageUrl => mediaUrl;
+  String? get localPath => localFilePath;
+
+  /// Check if media path points to local device filesystem storage
+  bool get isLocalPath {
+    final path = localFilePath ?? mediaUrl;
+    if (path == null || path.isEmpty) return false;
+    return path.startsWith('/data/') ||
+        path.startsWith('/storage/') ||
+        path.startsWith('file://') ||
+        path.contains('LinkStream_Chat_Media');
+  }
 
   /// Check if this message is a sticker (e.g. from GBoard, keyboard sticker packs, animated WebP/GIF)
   bool get isSticker =>
@@ -129,6 +143,7 @@ class DirectChatMessageModel {
       'expiresAt': expiresAt?.toIso8601String(),
       'mediaDurationSeconds': mediaDurationSeconds,
       'fileSizeBytes': fileSizeBytes,
+      'fileHash': fileHash ?? extraData?['fileHash'],
       'status': status.name,
       'timestamp': timestamp.millisecondsSinceEpoch,
       'createdAt': timestamp.millisecondsSinceEpoch,
@@ -334,6 +349,10 @@ class DirectChatMessageModel {
       fileSizeBytes: int.tryParse(map['fileSizeBytes']?.toString() ??
           map['file_size_bytes']?.toString() ??
           ''),
+      fileHash: map['fileHash']?.toString() ??
+          map['file_hash']?.toString() ??
+          (map['extraData'] is Map ? map['extraData']['fileHash']?.toString() : null) ??
+          (map['extra_data'] is Map ? map['extra_data']['fileHash']?.toString() : null),
       status: parseStatus(map['status']?.toString()),
       timestamp: parseTime(
         map['timestamp'] ??
@@ -403,6 +422,7 @@ class DirectChatMessageModel {
     DateTime? expiresAt,
     int? mediaDurationSeconds,
     int? fileSizeBytes,
+    String? fileHash,
     MessageDeliveryStatus? status,
     DateTime? timestamp,
     DateTime? deliveredAt,
@@ -428,6 +448,7 @@ class DirectChatMessageModel {
       expiresAt: expiresAt ?? this.expiresAt,
       mediaDurationSeconds: mediaDurationSeconds ?? this.mediaDurationSeconds,
       fileSizeBytes: fileSizeBytes ?? this.fileSizeBytes,
+      fileHash: fileHash ?? this.fileHash,
       status: status ?? this.status,
       timestamp: timestamp ?? this.timestamp,
       deliveredAt: deliveredAt ?? this.deliveredAt,

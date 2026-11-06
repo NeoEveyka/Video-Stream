@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../models/link_model.dart';
 import '../utils/app_router.dart';
@@ -77,6 +78,7 @@ class _LinkCardState extends State<LinkCard> {
   String? _liveThumbnailUrl;
   bool _isAutoFetching = false;
   bool _isHovered = false;
+  bool? _optimisticBookmarked;
 
   @override
   void initState() {
@@ -87,6 +89,7 @@ class _LinkCardState extends State<LinkCard> {
   @override
   void didUpdateWidget(covariant LinkCard oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _optimisticBookmarked = null;
     if (oldWidget.link != widget.link ||
         oldWidget.link.thumbnailUrl != widget.link.thumbnailUrl ||
         oldWidget.link.title != widget.link.title ||
@@ -375,7 +378,8 @@ class _LinkCardState extends State<LinkCard> {
 
     final theme = context.watch<ThemeProvider>();
     final linkProv = context.watch<LinkProvider>();
-    final isBookmarked = linkProv.isLinkSaved(currentUserId, link);
+    final isBookmarked =
+        _optimisticBookmarked ?? linkProv.isLinkSaved(currentUserId, link);
 
     final VoidCallback effectiveExtractTap =
         widget.onExtractTap ?? () => _handleDefaultReExtract(context, link);
@@ -403,7 +407,6 @@ class _LinkCardState extends State<LinkCard> {
     final displayImageUrl = DomainResolverService.isHotPicUrl(rawImageUrl)
         ? DomainResolverService.buildHotPicFullUrl(rawImageUrl)
         : rawImageUrl;
-
 
     final watchEntry = WatchHistoryService.getCachedEntry(
       link.id,
@@ -683,21 +686,26 @@ class _LinkCardState extends State<LinkCard> {
                             AnimatedPressable(
                               scaleFactor: 0.88,
                               onTap: () {
+                                HapticFeedback.lightImpact();
+                                final nextState = !isBookmarked;
+                                setState(() {
+                                  _optimisticBookmarked = nextState;
+                                });
                                 context.read<LinkProvider>().toggleBookmarkLink(
                                   currentUserId,
                                   link,
                                 );
                                 InAppNotification.show(
                                   context,
-                                  title: isBookmarked
-                                      ? "Removed Bookmark 🔖"
-                                      : "Bookmark Saved 📌",
-                                  message: isBookmarked
-                                      ? "Link removed from My Saved Links."
-                                      : "Link saved to My Saved Links!",
-                                  type: isBookmarked
-                                      ? NotificationType.info
-                                      : NotificationType.success,
+                                  title: nextState
+                                      ? "Bookmark Saved 📌"
+                                      : "Removed Bookmark 🔖",
+                                  message: nextState
+                                      ? "Link saved to My Saved Links!"
+                                      : "Link removed from My Saved Links.",
+                                  type: nextState
+                                      ? NotificationType.success
+                                      : NotificationType.info,
                                 );
                               },
                               child: Tooltip(
@@ -719,16 +727,18 @@ class _LinkCardState extends State<LinkCard> {
                                             begin: Alignment.topLeft,
                                             end: Alignment.bottomRight,
                                           ),
-                                          borderRadius:
-                                              BorderRadius.circular(16),
+                                          borderRadius: BorderRadius.circular(
+                                            16,
+                                          ),
                                           border: Border.all(
                                             color: Colors.white,
                                             width: 1.5,
                                           ),
                                           boxShadow: [
                                             BoxShadow(
-                                              color: const Color(0xFFFF9100)
-                                                  .withValues(alpha: 0.65),
+                                              color: const Color(
+                                                0xFFFF9100,
+                                              ).withValues(alpha: 0.65),
                                               blurRadius: 10,
                                               spreadRadius: 1,
                                               offset: const Offset(0, 2),
@@ -760,12 +770,14 @@ class _LinkCardState extends State<LinkCard> {
                                         width: 32,
                                         height: 32,
                                         decoration: BoxDecoration(
-                                          color: Colors.black
-                                              .withValues(alpha: 0.65),
+                                          color: Colors.black.withValues(
+                                            alpha: 0.65,
+                                          ),
                                           shape: BoxShape.circle,
                                           border: Border.all(
-                                            color: Colors.white
-                                                .withValues(alpha: 0.35),
+                                            color: Colors.white.withValues(
+                                              alpha: 0.35,
+                                            ),
                                             width: 1.0,
                                           ),
                                           boxShadow: const [
@@ -882,6 +894,10 @@ class _LinkCardState extends State<LinkCard> {
                                   } else if (value == 'reextract') {
                                     effectiveExtractTap();
                                   } else if (value == 'bookmark') {
+                                    final nextState = !isBookmarked;
+                                    setState(() {
+                                      _optimisticBookmarked = nextState;
+                                    });
                                     context
                                         .read<LinkProvider>()
                                         .toggleBookmarkLink(
@@ -1125,7 +1141,9 @@ class _LinkCardState extends State<LinkCard> {
                                     color: Colors.black.withValues(alpha: 0.65),
                                     shape: BoxShape.circle,
                                     border: Border.all(
-                                      color: Colors.white.withValues(alpha: 0.3),
+                                      color: Colors.white.withValues(
+                                        alpha: 0.3,
+                                      ),
                                       width: 1.0,
                                     ),
                                     boxShadow: const [
@@ -1172,10 +1190,7 @@ class _LinkCardState extends State<LinkCard> {
                             width: 0.6,
                           ),
                           boxShadow: const [
-                            BoxShadow(
-                              color: Colors.black45,
-                              blurRadius: 4,
-                            ),
+                            BoxShadow(color: Colors.black45, blurRadius: 4),
                           ],
                         ),
                         child: Text(

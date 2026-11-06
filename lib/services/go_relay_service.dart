@@ -22,6 +22,7 @@ class GoRelayService {
   UserModel? _currentUser;
   bool _isConnecting = false;
   bool _isDisposed = false;
+  bool _isBackgroundPaused = false;
   Timer? _reconnectTimer;
   Timer? _heartbeatTimer;
 
@@ -29,6 +30,7 @@ class GoRelayService {
 
   final ValueNotifier<bool> isConnectedNotifier = ValueNotifier<bool>(false);
   bool get isConnected => isConnectedNotifier.value;
+  bool get isBackgroundPaused => _isBackgroundPaused;
   UserModel? get currentUser => _currentUser;
 
   // Event Streams
@@ -50,6 +52,7 @@ class GoRelayService {
   Future<void> connect(UserModel user) async {
     _currentUser = user;
     _isDisposed = false;
+    _isBackgroundPaused = false;
     _reconnectBackoffSeconds = 5;
     await _establishSocketConnection();
   }
@@ -59,9 +62,10 @@ class GoRelayService {
     _currentUser = user;
   }
 
-  /// Disconnect socket
+  /// Disconnect socket permanently (logout/dispose)
   void disconnect() {
     _isDisposed = true;
+    _isBackgroundPaused = false;
     _reconnectTimer?.cancel();
     _heartbeatTimer?.cancel();
     _socket?.close();
@@ -70,8 +74,18 @@ class GoRelayService {
     isConnectedNotifier.value = false;
   }
 
+  /// Temporarily pause socket when app goes to background / closes
+  void pauseConnection() {
+    _isBackgroundPaused = true;
+    _reconnectTimer?.cancel();
+    _heartbeatTimer?.cancel();
+    _socket?.close();
+    _socket = null;
+    isConnectedNotifier.value = false;
+  }
+
   Future<void> _establishSocketConnection() async {
-    if (_currentUser == null || _isConnecting || _isDisposed) return;
+    if (_currentUser == null || _isConnecting || _isDisposed || _isBackgroundPaused) return;
     _isConnecting = true;
 
     try {
@@ -152,19 +166,19 @@ class GoRelayService {
   void _onSocketClosed() {
     isConnectedNotifier.value = false;
     _heartbeatTimer?.cancel();
-    if (!_isDisposed) {
+    if (!_isDisposed && !_isBackgroundPaused) {
       _scheduleReconnect();
     }
   }
 
   void _scheduleReconnect() {
     _reconnectTimer?.cancel();
-    if (_isDisposed) return;
+    if (_isDisposed || _isBackgroundPaused) return;
     final delay = _reconnectBackoffSeconds;
     // Exponential backoff up to 60s
     _reconnectBackoffSeconds = (_reconnectBackoffSeconds * 2).clamp(5, 60);
     _reconnectTimer = Timer(Duration(seconds: delay), () {
-      if (!_isDisposed) {
+      if (!_isDisposed && !_isBackgroundPaused) {
         _establishSocketConnection();
       }
     });
@@ -173,6 +187,7 @@ class GoRelayService {
   /// Reconnect to Go Realtime Server immediately (resets backoff and connects without delay)
   void reconnectImmediately() {
     if (_isDisposed || _currentUser == null) return;
+    _isBackgroundPaused = false;
     _reconnectTimer?.cancel();
     _reconnectBackoffSeconds = 5;
     if (!isConnected && !_isConnecting) {

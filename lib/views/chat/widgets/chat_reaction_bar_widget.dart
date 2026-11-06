@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import '../../../services/chat_local_storage_service.dart';
 import '../../../models/direct_chat_message_model.dart';
 import '../../../utils/constants.dart';
+import 'direct_media_share_sheet.dart';
 
 class ChatReactionBarWidget {
   static const List<String> defaultEmojis = ['❤️', '👍', '😂', '😮', '😢', '🔥', '🎉'];
@@ -108,6 +109,18 @@ class ChatReactionBarWidget {
                             duration: Duration(seconds: 1),
                           ),
                         );
+                      },
+                    ),
+
+                  // 3.2 Forward (WhatsApp-style: 0ms instant, no re-upload)
+                  if (!message.isDeleted && !message.isViewOnce)
+                    _buildActionButton(
+                      icon: Icons.forward_rounded,
+                      label: "Forward",
+                      color: const Color(0xFF60A5FA),
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        DirectMediaShareSheet.showForForward(context, message);
                       },
                     ),
 

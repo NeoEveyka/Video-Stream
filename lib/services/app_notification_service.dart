@@ -80,6 +80,9 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   try {
     await Firebase.initializeApp();
   } catch (_) {}
+  try {
+    await AppNotificationService.init(isBackground: true);
+  } catch (_) {}
   await AppNotificationService.handleRemoteMessage(message);
 }
 
@@ -190,12 +193,12 @@ class AppNotificationService {
   static const String actionReplyMessageId = 'action_reply_message';
 
   // Dedicated Notification Channels
-  static const String chatChannelId = 'chat_messages_channel';
+  static const String chatChannelId = 'chat_messages_channel_v3';
   static const String chatChannelName = 'Chat & Direct Messages';
   static const String chatChannelDescription =
       'Notifications for new direct messages and media from friends with inline quick reply';
 
-  static const String callChannelId = 'incoming_calls_channel';
+  static const String callChannelId = 'incoming_calls_channel_v2';
   static const String callChannelName = 'Incoming Calls';
   static const String callChannelDescription =
       'High-priority heads-up notifications for incoming video and voice calls';
@@ -205,7 +208,7 @@ class AppNotificationService {
   static const String missedCallChannelDescription =
       'Notifications for missed voice and video calls with quick callback actions';
 
-  static const String alertsChannelId = 'app_alerts_channel';
+  static const String alertsChannelId = 'app_alerts_channel_v2';
   static const String alertsChannelName = 'App Alerts & Activity';
   static const String alertsChannelDescription =
       'Notifications for friend connections, party updates, and rewards';
@@ -237,7 +240,7 @@ class AppNotificationService {
     try {
       // 1. Initialize Notification Settings
       const androidSettings =
-          AndroidInitializationSettings('@mipmap/launcher_icon');
+          AndroidInitializationSettings('ic_notification');
       const darwinSettings = DarwinInitializationSettings(
         requestAlertPermission: false,
         requestBadgePermission: false,
@@ -263,20 +266,61 @@ class AppNotificationService {
               AndroidFlutterLocalNotificationsPlugin>();
 
       if (androidImplementation != null) {
-        // Chat Channel with High Importance & Vibration
-        await androidImplementation.createNotificationChannel(
-          const AndroidNotificationChannel(
-            chatChannelId,
-            chatChannelName,
-            description: chatChannelDescription,
-            importance: Importance.max,
-            playSound: true,
-            enableVibration: true,
-            showBadge: true,
-          ),
-        );
+        // Chat Channel with High Importance
+        try {
+          await androidImplementation.createNotificationChannel(
+            const AndroidNotificationChannel(
+              chatChannelId,
+              chatChannelName,
+              description: chatChannelDescription,
+              importance: Importance.max,
+              playSound: true,
+              sound: RawResourceAndroidNotificationSound('material_chat_pop'),
+              enableVibration: true,
+              showBadge: true,
+            ),
+          );
+        } catch (_) {
+          await androidImplementation.createNotificationChannel(
+            const AndroidNotificationChannel(
+              chatChannelId,
+              chatChannelName,
+              description: chatChannelDescription,
+              importance: Importance.max,
+              playSound: true,
+              enableVibration: true,
+              showBadge: true,
+            ),
+          );
+        }
 
-        // Call Channel with Max Importance, Sound, Vibration, & Badge
+        // Also register legacy channel ids so notifications sent with legacy IDs still play sound & vibrate
+        try {
+          await androidImplementation.createNotificationChannel(
+            const AndroidNotificationChannel(
+              'chat_messages_channel_v2',
+              chatChannelName,
+              description: chatChannelDescription,
+              importance: Importance.max,
+              playSound: true,
+              enableVibration: true,
+              showBadge: true,
+            ),
+          );
+          await androidImplementation.createNotificationChannel(
+            const AndroidNotificationChannel(
+              'chat_messages_channel',
+              chatChannelName,
+              description: chatChannelDescription,
+              importance: Importance.max,
+              playSound: true,
+              enableVibration: true,
+              showBadge: true,
+            ),
+          );
+        } catch (_) {}
+
+        // Call Channel with Max Importance, Phone Ringtone, Vibration, & Badge
         await androidImplementation.createNotificationChannel(
           const AndroidNotificationChannel(
             callChannelId,
@@ -284,6 +328,7 @@ class AppNotificationService {
             description: callChannelDescription,
             importance: Importance.max,
             playSound: true,
+            sound: RawResourceAndroidNotificationSound('phone_ring'),
             enableVibration: true,
             showBadge: true,
           ),
@@ -302,7 +347,7 @@ class AppNotificationService {
           ),
         );
 
-        // App Alerts Channel
+        // App Alerts Channel with Custom Pop Sound
         await androidImplementation.createNotificationChannel(
           const AndroidNotificationChannel(
             alertsChannelId,
@@ -310,6 +355,7 @@ class AppNotificationService {
             description: alertsChannelDescription,
             importance: Importance.high,
             playSound: true,
+            sound: RawResourceAndroidNotificationSound('material_chat_pop'),
             enableVibration: true,
             showBadge: true,
           ),
@@ -321,6 +367,15 @@ class AppNotificationService {
       if (isBackground) {
         _isInitialized = true;
         return;
+      }
+
+      // Proactively request Android 13+ (POST_NOTIFICATIONS) runtime permission on startup
+      if (androidImplementation != null) {
+        try {
+          await androidImplementation.requestNotificationsPermission();
+        } catch (e) {
+          debugPrint("Android requestNotificationsPermission note: $e");
+        }
       }
 
       // 3. Initialize Firebase Cloud Messaging listeners
@@ -404,21 +459,21 @@ class AppNotificationService {
       if (type == 'chat') {
         // 🔒 CRITICAL VERIFICATION: Ensure the active user on this device is the true recipient!
         final sp = await SharedPreferences.getInstance();
-        final rawUser = sp.getString('cf_auth_user_data');
-        if (rawUser == null || rawUser.isEmpty) {
-          debugPrint("🚫 [FCM Dropped]: No authenticated user logged in on this device. Ignoring.");
-          return;
-        }
+        await sp.reload();
 
+        // Support both registered account users and guest mode device users
         String currentUid = '';
-        try {
-          final userJson = jsonDecode(rawUser) as Map<String, dynamic>;
-          currentUid = userJson['uid']?.toString() ?? '';
-        } catch (_) {}
-
+        final rawUser = sp.getString('cf_auth_user_data');
+        if (rawUser != null && rawUser.isNotEmpty) {
+          try {
+            final userJson = jsonDecode(rawUser) as Map<String, dynamic>;
+            currentUid = userJson['uid']?.toString() ?? '';
+          } catch (_) {}
+        }
         if (currentUid.isEmpty) {
-          debugPrint("🚫 [FCM Dropped]: Invalid stored user data. Ignoring.");
-          return;
+          currentUid = sp.getString('auth_guest_device_uid') ??
+              sp.getString('auth_guest_uid') ??
+              '';
         }
 
         final targetRecipient = data['recipientId']?.toString() ??
@@ -432,18 +487,23 @@ class AppNotificationService {
             data['chat_id']?.toString() ??
             '';
 
-        // If recipientId is present and does not match currentUid, this message was meant for a previous/different user!
-        if (targetRecipient.isNotEmpty && targetRecipient != currentUid) {
+        // If recipientId is present and active user is identified, ensure it matches
+        if (currentUid.isNotEmpty && targetRecipient.isNotEmpty && targetRecipient.trim().toLowerCase() != currentUid.trim().toLowerCase()) {
           debugPrint("🚫 [FCM Dropped]: Message targeted to $targetRecipient but active user is $currentUid. Ignoring.");
           return;
         }
 
         // If connectionId is canonical (uid1_uid2), verify currentUid is one of the participants
-        if (connectionId.isNotEmpty) {
+        if (currentUid.isNotEmpty && connectionId.isNotEmpty) {
           final pair = DirectConnectionModel.parseUserIds(connectionId);
-          if (pair != null && pair.$1 != currentUid && pair.$2 != currentUid) {
-            debugPrint("🚫 [FCM Dropped]: Connection $connectionId does not belong to active user $currentUid. Ignoring.");
-            return;
+          if (pair != null) {
+            final u1 = pair.$1.trim().toLowerCase();
+            final u2 = pair.$2.trim().toLowerCase();
+            final cur = currentUid.trim().toLowerCase();
+            if (u1 != cur && u2 != cur) {
+              debugPrint("🚫 [FCM Dropped]: Connection $connectionId does not belong to active user $currentUid. Ignoring.");
+              return;
+            }
           }
         }
         final senderName = data['senderName']?.toString() ??
@@ -756,6 +816,22 @@ class AppNotificationService {
     }
   }
 
+  /// Check if notifications are currently enabled in Android system settings
+  static Future<bool> areNotificationsEnabled() async {
+    try {
+      final androidImplementation =
+          _notificationsPlugin.resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin>();
+      if (androidImplementation != null) {
+        final enabled = await androidImplementation.areNotificationsEnabled();
+        return enabled ?? true;
+      }
+      return true;
+    } catch (_) {
+      return true;
+    }
+  }
+
   /// Sync User's Token via Cloud Messaging Framework (CMF / FCM)
   static Future<void> syncFCMToken(String userId) async {
     await CloudMessagingFramework.syncDeviceToken(userId);
@@ -819,12 +895,14 @@ class AppNotificationService {
     try {
       final norm = normalizeChatId(connectionId);
       final notificationId = getChatNotificationId(norm);
+      await _notificationsPlugin.cancel(notificationId, tag: norm);
       await _notificationsPlugin.cancel(notificationId);
 
       final sp = await SharedPreferences.getInstance();
       await sp.remove('notif_conv_history_$norm');
       if (connectionId != norm) {
         await sp.remove('notif_conv_history_$connectionId');
+        await _notificationsPlugin.cancel(connectionId.hashCode.abs() % 100000, tag: connectionId);
         await _notificationsPlugin.cancel(connectionId.hashCode.abs() % 100000);
       }
     } catch (_) {}
@@ -860,6 +938,9 @@ class AppNotificationService {
     required List<_NotificationHistoryItem> history,
   }) async {
     if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
+    if (!_isInitialized) {
+      await init(isBackground: true);
+    }
     try {
       final String displayTitle = senderName.isNotEmpty ? senderName : "Friend";
       final localUser = await _getLocalUserPerson();
@@ -910,14 +991,13 @@ class AppNotificationService {
         ongoing: false,
         autoCancel: false, // Prevents Android OS / OEM managers from dismissing notification on inline reply
         showWhen: true,
+        tag: connectionId,
         when: history.isNotEmpty ? history.last.timestamp : DateTime.now().millisecondsSinceEpoch,
         groupKey: 'com.linkstream.chat_messages',
-        icon: '@mipmap/launcher_icon',
         actions: <AndroidNotificationAction>[
           const AndroidNotificationAction(
             actionReplyId,
             'Reply',
-            icon: DrawableResourceAndroidBitmap('@mipmap/launcher_icon'),
             inputs: <AndroidNotificationActionInput>[
               AndroidNotificationActionInput(
                 label: 'Type a reply...',
@@ -970,7 +1050,9 @@ class AppNotificationService {
     int unreadCount = 1,
     DateTime? originalTimestamp,
   }) async {
-    await init();
+    if (!_isInitialized) {
+      await init(isBackground: true);
+    }
 
     if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) {
       debugPrint("💬 [ChatMessage]: $senderName - $messageText");
@@ -1077,14 +1159,13 @@ class AppNotificationService {
         enableVibration: true,
         autoCancel: true,
         showWhen: true,
+        tag: normChatId,
         when: msgTime.millisecondsSinceEpoch,
         groupKey: 'com.linkstream.chat_messages',
-        icon: '@mipmap/launcher_icon',
         actions: <AndroidNotificationAction>[
           const AndroidNotificationAction(
             actionReplyId,
             'Reply',
-            icon: DrawableResourceAndroidBitmap('@mipmap/launcher_icon'),
             inputs: <AndroidNotificationActionInput>[
               AndroidNotificationActionInput(
                 label: 'Type a reply...',
@@ -1125,7 +1206,42 @@ class AppNotificationService {
         payload: payload,
       );
     } catch (e) {
-      debugPrint("showMessageNotification error: $e");
+      debugPrint("showMessageNotification primary error: $e. Trying fallback notification...");
+      try {
+        final normChatId = normalizeChatId(connectionId);
+        final int notificationId = getChatNotificationId(normChatId);
+        final String displayTitle = senderName.isNotEmpty ? senderName : "Friend";
+        final String displayBody = messageText.trim();
+        final fallbackDetails = AndroidNotificationDetails(
+          chatChannelId,
+          chatChannelName,
+          channelDescription: chatChannelDescription,
+          importance: Importance.max,
+          priority: Priority.high,
+          category: AndroidNotificationCategory.message,
+          playSound: true,
+          enableVibration: true,
+          autoCancel: true,
+          tag: normChatId,
+          styleInformation: BigTextStyleInformation(displayBody, contentTitle: displayTitle),
+        );
+        await _notificationsPlugin.show(
+          notificationId,
+          displayTitle,
+          displayBody,
+          NotificationDetails(android: fallbackDetails),
+          payload: jsonEncode({
+            'type': 'chat',
+            'connectionId': connectionId,
+            'chatId': connectionId,
+            'senderId': senderId ?? '',
+            'senderName': displayTitle,
+            'notificationId': notificationId,
+          }),
+        );
+      } catch (fallbackErr) {
+        debugPrint("showMessageNotification fallback error: $fallbackErr");
+      }
     }
   }
 
@@ -1137,7 +1253,9 @@ class AppNotificationService {
     String? callerPhoto,
     required bool isVideo,
   }) async {
-    await init();
+    if (!_isInitialized) {
+      await init(isBackground: true);
+    }
 
     if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) {
       debugPrint("📞 [IncomingCall]: $callerName is calling ($callId)");
@@ -1169,7 +1287,6 @@ class AppNotificationService {
         playSound: true,
         enableVibration: true,
         styleInformation: bigTextStyleInfo,
-        icon: '@mipmap/launcher_icon',
         actions: <AndroidNotificationAction>[
           const AndroidNotificationAction(
             actionCallDeclineId,
@@ -1224,7 +1341,9 @@ class AppNotificationService {
     required bool isVideo,
     required String connectionId,
   }) async {
-    await init();
+    if (!_isInitialized) {
+      await init(isBackground: true);
+    }
     if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
 
     try {
@@ -1247,7 +1366,6 @@ class AppNotificationService {
         playSound: true,
         enableVibration: true,
         channelShowBadge: true,
-        icon: '@mipmap/launcher_icon',
         actions: const <AndroidNotificationAction>[
           AndroidNotificationAction(
             actionCallBackId,
@@ -1291,8 +1409,10 @@ class AppNotificationService {
     try {
       final norm = normalizeChatId(connectionId);
       final int notifId = getChatNotificationId(norm);
+      await _notificationsPlugin.cancel(notifId, tag: norm);
       await _notificationsPlugin.cancel(notifId);
       if (connectionId != norm) {
+        await _notificationsPlugin.cancel(connectionId.hashCode.abs() % 100000, tag: connectionId);
         await _notificationsPlugin.cancel(connectionId.hashCode.abs() % 100000);
       }
     } catch (_) {}
@@ -1305,7 +1425,9 @@ class AppNotificationService {
     required String body,
     String? payload,
   }) async {
-    await init();
+    if (!_isInitialized) {
+      await init(isBackground: true);
+    }
 
     if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) {
       debugPrint("📢 [AppNotification]: $title - $body");
@@ -1326,7 +1448,6 @@ class AppNotificationService {
         enableVibration: true,
         autoCancel: true,
         showWhen: true,
-        icon: '@mipmap/launcher_icon',
       );
 
       final details = NotificationDetails(android: androidDetails);

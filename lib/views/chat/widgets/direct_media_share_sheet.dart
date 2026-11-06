@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -6,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../../models/album_model.dart';
 import '../../../models/channel_model.dart';
 import '../../../models/direct_connection_model.dart';
+import '../../../models/direct_chat_message_model.dart';
 import '../../../models/link_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/direct_chat_provider.dart';
@@ -32,6 +32,7 @@ class DirectMediaShareSheet extends StatefulWidget {
   final double? price;
   final int? itemCount;
   final Map<String, dynamic>? extraMeta;
+  final DirectChatMessageModel? forwardMessageModel;
 
   const DirectMediaShareSheet({
     super.key,
@@ -50,6 +51,7 @@ class DirectMediaShareSheet extends StatefulWidget {
     this.price,
     this.itemCount,
     this.extraMeta,
+    this.forwardMessageModel,
   });
 
   /// Helper: Show for Link / Video / Movie
@@ -204,6 +206,32 @@ class DirectMediaShareSheet extends StatefulWidget {
     );
   }
 
+  /// Helper: Forward Message (zero re-upload deduplication)
+  static Future<void> showForForward(
+    BuildContext context,
+    DirectChatMessageModel message,
+  ) {
+    if (message.isViewOnce) return Future.value();
+    final isMedia = message.type == DirectMessageType.image ||
+        message.type == DirectMessageType.video;
+    final title = isMedia
+        ? (message.text.isNotEmpty && message.text != '📷 Photo' && message.text != '🎥 Video'
+            ? message.text
+            : (message.type == DirectMessageType.image ? '📷 Photo' : '🎥 Video'))
+        : message.text;
+
+    return _showModal(
+      context,
+      DirectMediaShareSheet(
+        shareType: 'forward',
+        title: title,
+        url: message.mediaUrl ?? '',
+        thumbnailUrl: message.extraData?['thumb'] as String?,
+        forwardMessageModel: message,
+      ),
+    );
+  }
+
   static Future<void> _showModal(BuildContext context, Widget child) {
     final isDesktop = ResponsiveUtil.isDesktop(context);
 
@@ -217,7 +245,7 @@ class DirectMediaShareSheet extends StatefulWidget {
           insetPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: 30),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480, maxHeight: 680),
+              constraints: const BoxConstraints(maxWidth: 480, maxHeight: 720),
               child: child,
             ),
           ),
@@ -228,17 +256,8 @@ class DirectMediaShareSheet extends StatefulWidget {
         context: context,
         isScrollControlled: true,
         backgroundColor: Colors.transparent,
-        builder: (sheetCtx) => Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.of(sheetCtx).viewInsets.bottom,
-          ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(sheetCtx).size.height * 0.85,
-            ),
-            child: child,
-          ),
-        ),
+        barrierColor: Colors.black.withValues(alpha: 0.65),
+        builder: (sheetCtx) => child,
       );
     }
   }
@@ -309,25 +328,33 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
     });
 
     try {
-      await chatProvider.sendRichMediaShare(
-        connectionId: conn.connectionId,
-        receiverId: otherUserId,
-        shareType: widget.shareType,
-        title: widget.title,
-        url: widget.url,
-        thumbnailUrl: widget.thumbnailUrl,
-        caption: _captionController.text.trim(),
-        duration: widget.duration,
-        quality: widget.quality,
-        albumId: widget.albumId,
-        channelName: widget.channelName,
-        channelLogo: widget.channelLogo,
-        streamUrl: widget.streamUrl,
-        category: widget.category,
-        price: widget.price,
-        itemCount: widget.itemCount,
-        extra: widget.extraMeta,
-      );
+      if (widget.forwardMessageModel != null) {
+        await chatProvider.forwardMessage(
+          originalMessage: widget.forwardMessageModel!,
+          targetConnectionId: conn.connectionId,
+          targetReceiverId: otherUserId,
+        );
+      } else {
+        await chatProvider.sendRichMediaShare(
+          connectionId: conn.connectionId,
+          receiverId: otherUserId,
+          shareType: widget.shareType,
+          title: widget.title,
+          url: widget.url,
+          thumbnailUrl: widget.thumbnailUrl,
+          caption: _captionController.text.trim(),
+          duration: widget.duration,
+          quality: widget.quality,
+          albumId: widget.albumId,
+          channelName: widget.channelName,
+          channelLogo: widget.channelLogo,
+          streamUrl: widget.streamUrl,
+          category: widget.category,
+          price: widget.price,
+          itemCount: widget.itemCount,
+          extra: widget.extraMeta,
+        );
+      }
 
       if (mounted) {
         setState(() {
@@ -399,71 +426,127 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
   @override
   Widget build(BuildContext context) {
     final isDesktop = ResponsiveUtil.isDesktop(context);
+    final theme = Theme.of(context);
+    final isLight = theme.brightness == Brightness.light;
+
+    // ── Theme-Aware Color Palette ──────────────────────────────────────────
+    final Color sheetBg = isLight ? const Color(0xFFFFFFFF) : const Color(0xFF121212);
+    final Color cardBg = isLight ? const Color(0xFFF2F2F7) : const Color(0xFF1E1E1E);
+    final Color textPrimary = isLight ? const Color(0xFF111827) : Colors.white;
+    final Color textSecondary = isLight ? const Color(0xFF6B7280) : const Color(0xFF9CA3AF);
+    final Color dividerColor = isLight ? const Color(0xFFE5E5EA) : const Color(0xFF2C2C2E);
+    final Color searchBg = isLight ? const Color(0xFFF0F0F0) : const Color(0xFF2C2C2E);
+    final Color searchHint = isLight ? const Color(0xFF8A8A8E) : Colors.white54;
+    final Color searchTxt = isLight ? const Color(0xFF000000) : Colors.white;
+    final Color linkBg = isLight ? const Color(0xFFF8F9FA) : const Color(0xFF1A1A1A);
+    final Color captionBg = isLight ? const Color(0xFFF0F0F0) : const Color(0xFF1E1E1E);
+    final Color dragHandleColor = isLight ? const Color(0xFFD1D5DB) : const Color(0xFF4B5563);
+    final Color sheetBorder = isLight ? const Color(0xFFE5E5EA) : Colors.white.withValues(alpha: 0.12);
+
     final chatProvider = context.watch<DirectChatProvider>();
     final authUser = context.watch<AuthProvider>().userModel;
     final currentUserId = authUser.uid;
 
-    // Filter connected friends
-    final allConnections = chatProvider.connections.where((c) => c.isConnected).toList();
-    final filteredConnections = allConnections.where((c) {
+    // Deduplicate and filter connected friends
+    final seenUserIds = <String>{};
+    final uniqueConnections = <DirectConnectionModel>[];
+    for (final c in chatProvider.connections) {
+      if (!c.isConnected) continue;
+      final otherId = c.getOtherUserId(currentUserId);
+      if (otherId.isNotEmpty && !seenUserIds.contains(otherId)) {
+        seenUserIds.add(otherId);
+        uniqueConnections.add(c);
+      }
+    }
+    final filteredConnections = uniqueConnections.where((c) {
       if (_searchQuery.isEmpty) return true;
       final name = c.getOtherUserName(currentUserId).toLowerCase();
       final id = c.getOtherUserId(currentUserId).toLowerCase();
       return name.contains(_searchQuery) || id.contains(_searchQuery);
     }).toList();
 
-    return Container(
+    final mediaQuery = MediaQuery.of(context);
+    final viewInsetsBottom = mediaQuery.viewInsets.bottom;
+    final maxHeight = mediaQuery.size.height * 0.85;
+
+    final sheetContent = Container(
+      constraints: BoxConstraints(
+        maxHeight: isDesktop ? 680 : maxHeight,
+      ),
       decoration: BoxDecoration(
-        color: const Color(0xFF13151B).withValues(alpha: 0.95),
-        borderRadius: BorderRadius.circular(isDesktop ? 20 : 24),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.12), width: 1),
+        color: sheetBg,
+        borderRadius: isDesktop
+            ? BorderRadius.circular(20)
+            : const BorderRadius.vertical(top: Radius.circular(24)),
+        border: Border.all(color: sheetBorder, width: 1),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.6),
+            color: Colors.black.withValues(alpha: isLight ? 0.12 : 0.6),
             blurRadius: 30,
             spreadRadius: 5,
           ),
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(isDesktop ? 20 : 24),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        borderRadius: isDesktop
+            ? BorderRadius.circular(20)
+            : const BorderRadius.vertical(top: Radius.circular(24)),
+        child: SafeArea(
+          top: false,
+          bottom: true,
           child: Column(
-            mainAxisSize: isDesktop ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // 1. Header Drag Handle / Title Bar
+              // 1. Drag Handle on Top Center (40x4, grey)
+              if (!isDesktop)
+                Center(
+                  child: Container(
+                    margin: const EdgeInsets.only(top: 10, bottom: 4),
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: dragHandleColor,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+
+              // 2. Header Row: [Send Icon] "Share to Direct Chat" + Close (X) button
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 16, 10),
+                padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
                 child: Row(
                   children: [
                     Container(
                       padding: const EdgeInsets.all(7),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF2AABEE).withValues(alpha: 0.15),
+                        color: const Color(0xFF0EA5E9).withValues(alpha: 0.14),
                         shape: BoxShape.circle,
                       ),
                       child: const Icon(
                         Icons.send_rounded,
-                        color: Color(0xFF2AABEE),
+                        color: Color(0xFF0EA5E9),
                         size: 16,
                       ),
                     ),
                     const SizedBox(width: 10),
-                    const Expanded(
+                    Expanded(
                       child: Text(
                         "Share to Direct Chat",
                         style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.2,
+                          color: textPrimary,
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.1,
                         ),
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.close_rounded, color: Colors.white60, size: 20),
+                      icon: Icon(
+                        Icons.close_rounded,
+                        color: textSecondary,
+                        size: 20,
+                      ),
                       splashRadius: 20,
                       onPressed: () => Navigator.of(context).pop(),
                     ),
@@ -471,182 +554,277 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
                 ),
               ),
 
-              // 2. Media Preview Card
+              // 3. Video Preview Card
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: _buildMediaPreviewBanner(),
-              ),
-
-              const SizedBox(height: 12),
-
-              // 3. Search Bar
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Container(
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.07),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.white10),
-                  ),
-                  child: TextField(
-                    controller: _searchController,
-                    style: const TextStyle(color: Colors.white, fontSize: 13),
-                    cursorColor: const Color(0xFF2AABEE),
-                    decoration: InputDecoration(
-                      hintText: "Search friends...",
-                      hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.4), fontSize: 13),
-                      prefixIcon: Icon(Icons.search_rounded, color: Colors.white.withValues(alpha: 0.5), size: 18),
-                      suffixIcon: _searchQuery.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear_rounded, color: Colors.white60, size: 16),
-                              onPressed: () => _searchController.clear(),
-                            )
-                          : null,
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                    ),
-                  ),
+                child: _buildMediaPreviewBanner(
+                  isLight,
+                  textPrimary,
+                  textSecondary,
+                  cardBg,
+                  dividerColor,
                 ),
               ),
 
               const SizedBox(height: 12),
 
-              // 4. Friends List / Grid
-              Flexible(
-                fit: isDesktop ? FlexFit.tight : FlexFit.loose,
+              // 4. Search Field: Height 48, Radius 12
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Container(
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: searchBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isLight ? const Color(0xFFE5E5EA) : Colors.transparent,
+                    ),
+                  ),
+                  child: TextField(
+                    controller: _searchController,
+                    style: TextStyle(
+                      color: searchTxt,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    cursorColor: const Color(0xFF0EA5E9),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      filled: false,
+                      fillColor: Colors.transparent,
+                      hoverColor: Colors.transparent,
+                      hintText: "Search friends...",
+                      hintStyle: TextStyle(
+                        color: searchHint,
+                        fontSize: 14,
+                        fontWeight: FontWeight.normal,
+                      ),
+                      prefixIcon: Icon(
+                        Icons.search_rounded,
+                        color: searchHint,
+                        size: 20,
+                      ),
+                      suffixIcon: _searchQuery.isNotEmpty
+                          ? IconButton(
+                              icon: Icon(
+                                Icons.clear_rounded,
+                                color: searchHint,
+                                size: 18,
+                              ),
+                              onPressed: () => _searchController.clear(),
+                            )
+                          : null,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 10),
+
+              // 5. Friends List (Expanded so it scrolls and never pushes bottom controls out)
+              Expanded(
                 child: filteredConnections.isEmpty
-                    ? _buildEmptyConnections(allConnections.isEmpty)
+                    ? _buildEmptyConnections(uniqueConnections.isEmpty, textSecondary)
                     : ListView.separated(
-                        shrinkWrap: !isDesktop,
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                        physics: const BouncingScrollPhysics(),
                         itemCount: filteredConnections.length,
-                        separatorBuilder: (context, index) => const Divider(color: Colors.white10, height: 1),
+                        separatorBuilder: (context, index) => Divider(
+                          color: dividerColor,
+                          height: 1,
+                        ),
                         itemBuilder: (context, index) {
                           final conn = filteredConnections[index];
-                          return _buildFriendTile(conn, currentUserId, chatProvider);
+                          return _buildFriendTile(
+                            conn,
+                            currentUserId,
+                            chatProvider,
+                            isLight,
+                            textPrimary,
+                            textSecondary,
+                            sheetBg,
+                          );
                         },
                       ),
               ),
 
               const SizedBox(height: 8),
 
-              // 5. Caption Input Field
+              // 6. Message / Caption Input: Height 48, Radius 12, ABOVE link box
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Container(
+                  height: 48,
                   decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.35),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: Colors.white12),
+                    color: captionBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isLight ? const Color(0xFFE5E5EA) : const Color(0xFF2C2C2E),
+                    ),
+                  ),
+                  child: TextField(
+                    controller: _captionController,
+                    style: TextStyle(
+                      color: searchTxt,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.normal,
+                    ),
+                    cursorColor: const Color(0xFF0EA5E9),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      filled: false,
+                      fillColor: Colors.transparent,
+                      hoverColor: Colors.transparent,
+                      hintText: "Write a message (optional)...",
+                      hintStyle: TextStyle(
+                        color: searchHint,
+                        fontSize: 13.5,
+                      ),
+                      prefixIcon: Icon(
+                        Icons.edit_note_rounded,
+                        color: searchHint,
+                        size: 20,
+                      ),
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 8),
+
+              // 7. Link Box: [Link icon + URL text + Copy icon] in one row, Radius 12
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Container(
+                  height: 44,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: linkBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isLight ? const Color(0xFFE5E5EA) : const Color(0xFF2C2C2E),
+                    ),
                   ),
                   child: Row(
                     children: [
-                      const SizedBox(width: 12),
-                      const Icon(Icons.edit_note_rounded, color: Colors.white38, size: 18),
+                      const Icon(
+                        Icons.link_rounded,
+                        color: Color(0xFF0EA5E9),
+                        size: 18,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: TextField(
-                          controller: _captionController,
-                          style: const TextStyle(color: Colors.white, fontSize: 13),
-                          cursorColor: const Color(0xFF2AABEE),
-                          decoration: const InputDecoration(
-                            hintText: "Write a message / caption...",
-                            hintStyle: TextStyle(color: Colors.white38, fontSize: 13),
-                            border: InputBorder.none,
-                            contentPadding: EdgeInsets.symmetric(vertical: 10),
+                        child: Text(
+                          _isGeneratingShortLink
+                              ? "Generating Short App Link..."
+                              : (_shortShareUrl ?? DeepLinkService.createVideoShareUrl(url: widget.url, title: widget.title)),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: _isGeneratingShortLink
+                                ? searchHint
+                                : const Color(0xFF0EA5E9),
+                            fontWeight: FontWeight.w500,
+                            fontFamily: 'monospace',
                           ),
                         ),
                       ),
+                      const SizedBox(width: 8),
+                      if (_isGeneratingShortLink)
+                        const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 1.5,
+                            color: Color(0xFF0EA5E9),
+                          ),
+                        )
+                      else
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: _copyLink,
+                            borderRadius: BorderRadius.circular(8),
+                            child: Padding(
+                              padding: const EdgeInsets.all(6),
+                              child: Icon(
+                                Icons.copy_rounded,
+                                color: searchHint,
+                                size: 16,
+                              ),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
               ),
 
-              // 6. Short Link Preview Pill
-              Container(
-                margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.04),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.white10),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.link_rounded, color: Color(0xFFA855F7), size: 16),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        _isGeneratingShortLink
-                            ? "Generating Short App Link..."
-                            : (_shortShareUrl ?? DeepLinkService.createVideoShareUrl(url: widget.url, title: widget.title)),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: _isGeneratingShortLink ? Colors.white38 : Colors.white70,
-                          fontFamily: 'monospace',
-                        ),
-                      ),
-                    ),
-                    if (_isGeneratingShortLink)
-                      const SizedBox(
-                        width: 12,
-                        height: 12,
-                        child: CircularProgressIndicator(strokeWidth: 1.5, color: Color(0xFFA855F7)),
-                      )
-                    else
-                      InkWell(
-                        onTap: _copyLink,
-                        borderRadius: BorderRadius.circular(6),
-                        child: const Padding(
-                          padding: EdgeInsets.all(4),
-                          child: Icon(Icons.copy_rounded, color: Colors.white54, size: 14),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
+              const SizedBox(height: 10),
 
-              // 7. Bottom Action Quick-Buttons (WhatsApp, Copy Link, Share via...)
+              // 8. Bottom Action Row: 3 equal buttons in Row with 8px gap
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                 child: Row(
                   children: [
-                    // Dedicated WhatsApp Share Button
+                    // 1. WhatsApp - Green
                     Expanded(
-                      flex: 4,
                       child: _buildActionButton(
                         icon: Icons.chat_bubble_rounded,
                         label: "WhatsApp",
                         onTap: _shareToWhatsApp,
-                        backgroundColor: const Color(0xFF25D366).withValues(alpha: 0.16),
+                        backgroundColor: isLight
+                            ? const Color(0xFFE8F8EE)
+                            : const Color(0xFF25D366).withValues(alpha: 0.16),
                         textColor: const Color(0xFF25D366),
-                        borderColor: const Color(0xFF25D366).withValues(alpha: 0.4),
+                        borderColor: isLight
+                            ? const Color(0xFFBCE8CB)
+                            : const Color(0xFF25D366).withValues(alpha: 0.4),
                       ),
                     ),
                     const SizedBox(width: 8),
-                    // Copy Link Button
+                    // 2. Copy - Grey
                     Expanded(
-                      flex: 3,
                       child: _buildActionButton(
                         icon: Icons.copy_rounded,
                         label: "Copy",
                         onTap: _copyLink,
+                        backgroundColor: isLight
+                            ? const Color(0xFFF2F2F7)
+                            : const Color(0xFF2C2C2E),
+                        textColor: isLight
+                            ? const Color(0xFF1F2937)
+                            : Colors.white,
+                        borderColor: isLight
+                            ? const Color(0xFFE5E5EA)
+                            : const Color(0xFF3A3A3C),
                       ),
                     ),
                     const SizedBox(width: 8),
-                    // Native Share Sheet Button
+                    // 3. Share via... - Purple
                     Expanded(
-                      flex: 4,
                       child: _buildActionButton(
                         icon: Icons.ios_share_rounded,
                         label: "Share via...",
                         onTap: _shareViaOtherApps,
-                        backgroundColor: const Color(0xFF7C3AED).withValues(alpha: 0.14),
-                        textColor: const Color(0xFFA78BFA),
-                        borderColor: const Color(0xFF7C3AED).withValues(alpha: 0.35),
+                        backgroundColor: isLight
+                            ? const Color(0xFFF3E8FF)
+                            : const Color(0xFF7C3AED).withValues(alpha: 0.14),
+                        textColor: isLight
+                            ? const Color(0xFF7C3AED)
+                            : const Color(0xFFA78BFA),
+                        borderColor: isLight
+                            ? const Color(0xFFE9D5FF)
+                            : const Color(0xFF7C3AED).withValues(alpha: 0.35),
                       ),
                     ),
                   ],
@@ -657,10 +835,23 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
         ),
       ),
     );
+
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: viewInsetsBottom,
+      ),
+      child: sheetContent,
+    );
   }
 
   /// Mini Top Media Preview Banner
-  Widget _buildMediaPreviewBanner() {
+  Widget _buildMediaPreviewBanner(
+    bool isLight,
+    Color textPrimary,
+    Color textSecondary,
+    Color cardBg,
+    Color dividerColor,
+  ) {
     final isVideo = widget.shareType == 'video' || widget.shareType == 'movie';
     final isAlbum = widget.shareType == 'album';
     final isLiveTv = widget.shareType == 'liveTv';
@@ -683,35 +874,37 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
       badgeLabel = "IMAGE";
       badgeIcon = Icons.image_rounded;
     } else {
-      badgeColor = const Color(0xFF2AABEE);
+      badgeColor = const Color(0xFF0EA5E9);
       badgeLabel = "VIDEO";
       badgeIcon = Icons.play_circle_fill_rounded;
     }
 
     return Container(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: badgeColor.withValues(alpha: 0.3), width: 1),
+        color: cardBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: dividerColor, width: 1),
       ),
       child: Row(
         children: [
-          // Thumbnail / Cover preview
+          // Thumbnail 64x64 rounded 12
           ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              width: 58,
-              height: 58,
-              color: Colors.black38,
+            borderRadius: BorderRadius.circular(12),
+            child: SizedBox(
+              width: 64,
+              height: 64,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
+                  Container(
+                    color: isLight ? const Color(0xFFE5E5EA) : Colors.black38,
+                  ),
                   if (widget.thumbnailUrl != null && widget.thumbnailUrl!.isNotEmpty)
                     FastNetworkImage(
                       imageUrl: widget.thumbnailUrl!,
                       fit: BoxFit.cover,
-                      memCacheWidth: 120,
+                      memCacheWidth: 140,
                     )
                   else
                     Center(
@@ -720,9 +913,9 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
                   if (isVideo)
                     Center(
                       child: Container(
-                        padding: const EdgeInsets.all(4),
+                        padding: const EdgeInsets.all(5),
                         decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.6),
+                          color: Colors.black.withValues(alpha: 0.55),
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 16),
@@ -733,7 +926,7 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
             ),
           ),
           const SizedBox(width: 12),
-          // Title and Subtitle
+          // Metadata
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -742,22 +935,22 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
                 Row(
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
                       decoration: BoxDecoration(
-                        color: badgeColor.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: badgeColor.withValues(alpha: 0.4), width: 0.8),
+                        color: badgeColor.withValues(alpha: isLight ? 0.12 : 0.2),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: badgeColor.withValues(alpha: 0.35), width: 0.8),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(badgeIcon, color: badgeColor, size: 10),
-                          const SizedBox(width: 3),
+                          const SizedBox(width: 3.5),
                           Text(
                             badgeLabel,
                             style: TextStyle(
                               color: badgeColor,
-                              fontSize: 9,
+                              fontSize: 9.5,
                               fontWeight: FontWeight.w900,
                               letterSpacing: 0.5,
                             ),
@@ -766,31 +959,39 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
                       ),
                     ),
                     if (widget.duration != null && widget.duration!.isNotEmpty) ...[
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 8),
                       Text(
                         widget.duration!,
-                        style: const TextStyle(color: Colors.white54, fontSize: 10, fontWeight: FontWeight.w600),
+                        style: TextStyle(
+                          color: textSecondary,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ],
                   ],
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 5),
                 Text(
                   StringUtils.cleanMediaTitle(widget.title),
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: textPrimary,
                     fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    height: 1.2,
+                    fontSize: 14,
+                    height: 1.25,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 if (widget.subtitle != null && widget.subtitle!.isNotEmpty) ...[
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 3),
                   Text(
                     widget.subtitle!,
-                    style: const TextStyle(color: Colors.white60, fontSize: 11),
+                    style: TextStyle(
+                      color: textSecondary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -803,11 +1004,15 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
     );
   }
 
-  /// Individual Friend Row with Send Action
+  /// Individual Friend Row with Send Action: Avatar 48, Name 16 bold, Status 13, Send 88x36 pill
   Widget _buildFriendTile(
     DirectConnectionModel conn,
     String currentUserId,
     DirectChatProvider chatProvider,
+    bool isLight,
+    Color textPrimary,
+    Color textSecondary,
+    Color sheetBg,
   ) {
     final otherUserId = conn.getOtherUserId(currentUserId);
     final otherUserName = conn.getOtherUserName(currentUserId);
@@ -817,19 +1022,22 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
     final isSent = _sentSet.contains(otherUserId);
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         children: [
-          // Avatar + Online Green Indicator
+          // Avatar 48 + Online Green Indicator
           Stack(
             clipBehavior: Clip.none,
             children: [
               Container(
-                width: 42,
-                height: 42,
+                width: 48,
+                height: 48,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white24, width: 1.2),
+                  border: Border.all(
+                    color: isLight ? const Color(0xFFE5E5EA) : Colors.white24,
+                    width: 1.2,
+                  ),
                 ),
                 child: ClipOval(
                   child: otherUserPhoto.isNotEmpty
@@ -839,14 +1047,14 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
                           memCacheWidth: 100,
                         )
                       : Container(
-                          color: const Color(0xFF2AABEE).withValues(alpha: 0.25),
+                          color: const Color(0xFF0EA5E9).withValues(alpha: 0.15),
                           child: Center(
                             child: Text(
                               (otherUserName.isNotEmpty ? otherUserName[0] : 'U').toUpperCase(),
                               style: const TextStyle(
-                                color: Color(0xFF2AABEE),
+                                color: Color(0xFF0EA5E9),
                                 fontWeight: FontWeight.bold,
-                                fontSize: 16,
+                                fontSize: 18,
                               ),
                             ),
                           ),
@@ -858,12 +1066,12 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
                   right: 0,
                   bottom: 0,
                   child: Container(
-                    width: 12,
-                    height: 12,
+                    width: 13,
+                    height: 13,
                     decoration: BoxDecoration(
                       color: const Color(0xFF22C55E),
                       shape: BoxShape.circle,
-                      border: Border.all(color: const Color(0xFF13151B), width: 2),
+                      border: Border.all(color: sheetBg, width: 2),
                     ),
                   ),
                 ),
@@ -872,7 +1080,7 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
 
           const SizedBox(width: 12),
 
-          // Friend Name
+          // Friend Name (16 bold) + Status (13 grey)
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -880,10 +1088,10 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
               children: [
                 Text(
                   otherUserName,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 14,
+                  style: TextStyle(
+                    color: textPrimary,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -892,8 +1100,8 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
                 Text(
                   isOnline ? "Active now" : "Offline",
                   style: TextStyle(
-                    color: isOnline ? const Color(0xFF22C55E) : Colors.white38,
-                    fontSize: 11,
+                    color: isOnline ? const Color(0xFF22C55E) : textSecondary,
+                    fontSize: 13,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -901,30 +1109,33 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
             ),
           ),
 
-          // Action Button (Send / Sent Checkmark)
+          const SizedBox(width: 8),
+
+          // Send button 88x36 pill
           AnimatedSwitcher(
             duration: const Duration(milliseconds: 200),
             transitionBuilder: (child, anim) => ScaleTransition(scale: anim, child: child),
             child: isSent
                 ? Container(
                     key: const ValueKey('sent'),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                    width: 88,
+                    height: 36,
                     decoration: BoxDecoration(
                       color: const Color(0xFF22C55E).withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(20),
+                      borderRadius: BorderRadius.circular(18),
                       border: Border.all(color: const Color(0xFF22C55E), width: 1),
                     ),
                     child: const Row(
-                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.check_rounded, color: Color(0xFF22C55E), size: 14),
+                        Icon(Icons.check_rounded, color: Color(0xFF22C55E), size: 15),
                         SizedBox(width: 4),
                         Text(
                           "Sent",
                           style: TextStyle(
                             color: Color(0xFF22C55E),
                             fontWeight: FontWeight.bold,
-                            fontSize: 12,
+                            fontSize: 13,
                           ),
                         ),
                       ],
@@ -933,40 +1144,53 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
                 : isSending
                     ? Container(
                         key: const ValueKey('sending'),
-                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 7),
+                        width: 88,
+                        height: 36,
                         decoration: BoxDecoration(
-                          color: Colors.white12,
-                          borderRadius: BorderRadius.circular(20),
+                          color: isLight ? const Color(0xFFE5E5EA) : Colors.white12,
+                          borderRadius: BorderRadius.circular(18),
                         ),
-                        child: const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white70,
+                        child: Center(
+                          child: SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: isLight ? const Color(0xFF0EA5E9) : Colors.white70,
+                            ),
                           ),
                         ),
                       )
-                    : ElevatedButton(
+                    : SizedBox(
                         key: const ValueKey('send'),
-                        onPressed: () => _sendToFriend(conn),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF2AABEE),
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                          elevation: 0,
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              "Send",
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                        width: 88,
+                        height: 36,
+                        child: ElevatedButton(
+                          onPressed: () => _sendToFriend(conn),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF0EA5E9),
+                            foregroundColor: Colors.white,
+                            padding: EdgeInsets.zero,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18),
                             ),
-                            SizedBox(width: 4),
-                            Icon(Icons.send_rounded, size: 12),
-                          ],
+                            elevation: 0,
+                          ),
+                          child: const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                "Send",
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              SizedBox(width: 4),
+                              Icon(Icons.send_rounded, size: 13, color: Colors.white),
+                            ],
+                          ),
                         ),
                       ),
           ),
@@ -976,7 +1200,7 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
   }
 
   /// Empty Connections State
-  Widget _buildEmptyConnections(bool noFriendsAtAll) {
+  Widget _buildEmptyConnections(bool noFriendsAtAll, Color textSecondary) {
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 20),
@@ -985,7 +1209,7 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
           children: [
             Icon(
               noFriendsAtAll ? Icons.people_outline_rounded : Icons.search_off_rounded,
-              color: Colors.white30,
+              color: textSecondary.withValues(alpha: 0.5),
               size: 40,
             ),
             const SizedBox(height: 10),
@@ -993,7 +1217,7 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
               noFriendsAtAll
                   ? "No connected friends found."
                   : "No contacts match \"$_searchQuery\"",
-              style: const TextStyle(color: Colors.white60, fontSize: 13),
+              style: TextStyle(color: textSecondary, fontSize: 13),
               textAlign: TextAlign.center,
             ),
           ],
@@ -1002,43 +1226,46 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
     );
   }
 
-  /// Quick Action Button (Copy link, Native Share, WhatsApp)
+  /// Quick Action Button (Copy link, Native Share, WhatsApp): height 48, radius 14
   Widget _buildActionButton({
     required IconData icon,
     required String label,
     required VoidCallback onTap,
-    Color? backgroundColor,
-    Color? textColor,
-    Color? borderColor,
+    required Color backgroundColor,
+    required Color textColor,
+    required Color borderColor,
   }) {
-    final effectiveBg = backgroundColor ?? Colors.white.withValues(alpha: 0.08);
-    final effectiveText = textColor ?? Colors.white;
-    final effectiveBorder = borderColor ?? Colors.white12;
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: BoxDecoration(
-          color: effectiveBg,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: effectiveBorder),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, color: effectiveText, size: 16),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                color: effectiveText,
-                fontWeight: FontWeight.w600,
-                fontSize: 12.5,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          height: 48,
+          decoration: BoxDecoration(
+            color: backgroundColor,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: borderColor),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, color: textColor, size: 18),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: textColor,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                  ),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

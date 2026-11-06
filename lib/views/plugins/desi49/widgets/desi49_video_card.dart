@@ -323,11 +323,11 @@ class _Desi49VideoCardState extends State<Desi49VideoCard> {
 
                               onTap: () async {
 
-                                final success = await Desi49Service.instance.saveToSavedLinks(context, widget.video);
+                                final isNowSaved = await Desi49Service.instance.saveToSavedLinks(context, widget.video);
 
-                                if (success && mounted) {
+                                if (mounted) {
 
-                                  setState(() => _isSaved = true);
+                                  setState(() => _isSaved = isNowSaved);
 
                                 }
 

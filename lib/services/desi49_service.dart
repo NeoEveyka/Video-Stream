@@ -556,15 +556,25 @@ class Desi49Service {
         streamUrl: streamUrl,
       );
 
-      final success = await linkProv.addLink(linkModel);
-      if (context.mounted && success) {
+      await linkProv.toggleBookmarkLink(userId, linkModel);
+      final isNowSaved = linkProv.isLinkSaved(userId, linkModel);
+      if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Row(
               children: [
-                const Icon(Icons.check_circle_rounded, color: Colors.greenAccent),
+                Icon(
+                  isNowSaved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                  color: Colors.greenAccent,
+                ),
                 const SizedBox(width: 10),
-                Expanded(child: Text("Saved \"${video.title}\" to Library")),
+                Expanded(
+                  child: Text(
+                    isNowSaved
+                        ? "Saved \"${video.title}\" to Bookmarks 📌"
+                        : "Removed from Bookmarks 🔖",
+                  ),
+                ),
               ],
             ),
             backgroundColor: const Color(0xFF1E1E2C),
@@ -572,7 +582,7 @@ class Desi49Service {
           ),
         );
       }
-      return success;
+      return isNowSaved;
     } catch (e) {
       debugPrint("Error saving Desi49 video: $e");
       return false;

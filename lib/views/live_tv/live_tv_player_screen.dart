@@ -402,11 +402,13 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         isLive: true,
         allowedScreenSleep: false,
         routePageBuilder: (context, animation, secondaryAnimation, controllerProvider) {
-          final isPortrait = controller.value.isInitialized &&
-              (controller.value.size.height > controller.value.size.width ||
-                  (controller.value.aspectRatio > 0 && controller.value.aspectRatio < 0.98));
+          final double ratio = (controller.value.isInitialized && controller.value.aspectRatio > 0)
+              ? controller.value.aspectRatio
+              : 16 / 9;
+          final isPortrait = ratio <= 1.01;
           return FullScreenVideoPlayer(
             controller: controller,
+            aspectRatio: ratio,
             isPortrait: isPortrait,
           );
         },

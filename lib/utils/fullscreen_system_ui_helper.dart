@@ -29,8 +29,8 @@ class FullscreenSystemUiHelper {
         final w = mpv.state.width ?? mpv.state.videoParams.dw ?? mpv.state.videoParams.w;
         final h = mpv.state.height ?? mpv.state.videoParams.dh ?? mpv.state.videoParams.h;
         if (w != null && h != null && w > 0 && h > 0) {
-          if (h > w) return true;
-          if (w >= h) return false;
+          if (h >= w) return true;
+          if (w > h) return false;
         }
       }
     } catch (_) {}
@@ -39,13 +39,13 @@ class FullscreenSystemUiHelper {
     if (controller != null && controller.value.isInitialized) {
       final size = controller.value.size;
       if (size.width > 0 && size.height > 0) {
-        if (size.height > size.width) return true;
-        if (size.width >= size.height) return false;
+        if (size.height >= size.width) return true;
+        if (size.width > size.height) return false;
       }
       final aspect = controller.value.aspectRatio;
       if (aspect > 0) {
-        if (aspect < 0.98) return true;
-        if (aspect >= 0.98) return false;
+        if (aspect <= 1.01) return true;
+        if (aspect > 1.01) return false;
       }
     }
 
@@ -121,15 +121,10 @@ class FullscreenSystemUiHelper {
     final orientations = isPortrait
         ? const [
             DeviceOrientation.portraitUp,
-            DeviceOrientation.portraitDown,
-            DeviceOrientation.landscapeLeft,
-            DeviceOrientation.landscapeRight,
           ]
         : const [
             DeviceOrientation.landscapeLeft,
             DeviceOrientation.landscapeRight,
-            DeviceOrientation.portraitUp,
-            DeviceOrientation.portraitDown,
           ];
 
     await setSystemUiMode(SystemUiMode.immersiveSticky);
@@ -152,6 +147,8 @@ class FullscreenSystemUiHelper {
     await setPreferredOrientations(const [
       DeviceOrientation.portraitUp,
       DeviceOrientation.portraitDown,
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
     ]);
     try {
       SystemChrome.setSystemUIOverlayStyle(

@@ -18,6 +18,7 @@ import 'direct_chat_screen.dart';
 import 'sub_screens/blocked_users_screen.dart';
 import 'sub_screens/direct_call_screen.dart';
 import 'widgets/chat_qr_connect_sheet.dart';
+import 'widgets/chat_typing_indicator_widget.dart';
 import 'widgets/friend_requests_view.dart';
 
 /// Ultra Smooth Curved Spring Page Route for Chat Screens
@@ -99,7 +100,7 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
     });
 
     _presencePollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (mounted) {
+      if (mounted && DirectChatService.instance.isAppInForeground) {
         final auth = context.read<AuthProvider>();
         if (auth.isAuthenticated) {
           DirectChatService.instance.probeAllPeersPresence(auth.userModel.uid);
@@ -1048,24 +1049,13 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
     }
     if (conn.isOtherUserTyping(myUid)) {
       return const Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Text(
-            "typing...",
-            style: TextStyle(
-              color: Color(0xFF10B981),
-              fontSize: 12.5,
-              fontWeight: FontWeight.bold,
-              fontStyle: FontStyle.italic,
-            ),
-          ),
-          SizedBox(width: 5),
-          SizedBox(
-            width: 10,
-            height: 10,
-            child: CircularProgressIndicator(
-              strokeWidth: 1.5,
-              color: Color(0xFF10B981),
-            ),
+          ChatFloatingTypingDots(
+            color: Color(0xFF10B981),
+            dotSize: 4.2,
+            showBackground: true,
           ),
         ],
       );

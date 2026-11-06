@@ -698,6 +698,27 @@ class CloudflareDbService {
     return {};
   }
 
+  /// 🔒 Mark View Once message as consumed in Cloudflare D1 (persists across app restarts)
+  /// Also clears media_url on D1 so the image is no longer fetchable after first view.
+  Future<void> markViewOnceConsumed({
+    required String messageId,
+    required String chatId,
+  }) async {
+    if (messageId.isEmpty) return;
+    final uri = Uri.parse("$_baseUrl/api/chat/mark-view-once");
+    try {
+      await http
+          .post(
+            uri,
+            headers: _headers,
+            body: jsonEncode({'messageId': messageId, 'chatId': chatId}),
+          )
+          .timeout(const Duration(seconds: 8));
+    } catch (e) {
+      debugPrint("CloudflareDbService markViewOnceConsumed error: $e");
+    }
+  }
+
   /// Delete direct chat message for everyone in Cloudflare D1 (WhatsApp style within 48h)
   Future<bool> deleteMessageCloud({
     required String messageId,

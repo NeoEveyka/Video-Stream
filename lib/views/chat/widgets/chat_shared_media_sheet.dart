@@ -200,10 +200,10 @@ class ChatSharedMediaSheet extends StatelessWidget {
     final messages = chatProvider.activeMessages;
 
     final photos = messages
-        .where((m) => m.type == DirectMessageType.image && !m.isDeleted)
+        .where((m) => m.type == DirectMessageType.image && !m.isDeleted && !m.isViewOnce)
         .toList();
     final videos = messages
-        .where((m) => m.type == DirectMessageType.video && !m.isDeleted)
+        .where((m) => m.type == DirectMessageType.video && !m.isDeleted && !m.isViewOnce)
         .toList();
     final links = messages
         .where((m) =>

@@ -629,15 +629,9 @@ class _ExtractedLinksScreenState extends State<ExtractedLinksScreen> {
         }
       }
     } else {
-      // Mode: 'Recent' / 'My Recent Added' — includes ONLY links MANUALLY uploaded/added by user OR saved by user
+      // Mode: 'Recent' / 'My Recent Added' — includes ONLY links MANUALLY added and saved by user (not bookmarked links)
       for (final l in linkProvider.uploadedLinks) {
         if (!seenIds.contains(l.id) && l.userId == currentUserId && !LinkModel.isTempId(l.id)) {
-          seenIds.add(l.id);
-          userAddedLinks.add(l);
-        }
-      }
-      for (final l in linkProvider.savedLinks) {
-        if (!seenIds.contains(l.id) && l.isSavedBy(currentUserId) && !LinkModel.isTempId(l.id)) {
           seenIds.add(l.id);
           userAddedLinks.add(l);
         }

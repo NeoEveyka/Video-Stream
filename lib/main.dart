@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'providers/auth_provider.dart';
 import 'providers/link_provider.dart';
@@ -396,6 +397,11 @@ void main() {
     } catch (e) {
       debugPrint("DomainResolverService init note: $e");
     }
+
+    // 🔒 View Once security: delete any leftover temp files from previous sessions
+    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+      unawaited(_cleanupViewOnceTempFiles());
+    }
   });
 
   // Lock to portrait only on mobile devices (allow widescreen/resizing on PC desktop & web)
@@ -431,6 +437,37 @@ void main() {
     }
     debugPrint("Uncaught asynchronous zone error: $error\n$stack");
   });
+}
+
+/// 🔒 View Once Security: Delete any leftover in-memory temp files from previous sessions.
+/// View Once media should NEVER persist on disk. This runs silently at startup.
+Future<void> _cleanupViewOnceTempFiles() async {
+  try {
+    final dirs = await Future.wait([
+      getTemporaryDirectory(),
+      getApplicationDocumentsDirectory(),
+    ]);
+    for (final dir in dirs) {
+      // Clean up view_once_temp folder if it exists
+      final voTempDir = Directory('${dir.path}/view_once_temp');
+      if (await voTempDir.exists()) {
+        await voTempDir.delete(recursive: true);
+        debugPrint("🔒 Cleaned up view_once_temp folder: ${voTempDir.path}");
+      }
+      // Also scrub any stray view_once files in root temp
+      final entities = dir.listSync(followLinks: false);
+      for (final e in entities) {
+        if (e is File && e.path.contains('view_once')) {
+          try {
+            await e.delete();
+            debugPrint("🔒 Deleted stray view_once file: ${e.path}");
+          } catch (_) {}
+        }
+      }
+    }
+  } catch (e) {
+    debugPrint("_cleanupViewOnceTempFiles error (non-critical): $e");
+  }
 }
 
 /// Global bouncy scroll everywhere with desktop mouse & trackpad dragging support
@@ -555,7 +592,7 @@ class _AppLockLifecycleWrapperState extends State<AppLockLifecycleWrapper> with 
     final lockProvider = context.read<AppLockProvider>();
 
     // Only lock when app is truly sent to background / paused, not on transient system dialogs (inactive)
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden || state == AppLifecycleState.detached) {
       DirectChatService.instance.setAppInForeground(false);
       if (!_isBackgrounded) {
         setState(() {

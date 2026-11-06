@@ -19,6 +19,8 @@ import '../services/media_compressor_service.dart';
 import '../services/video_thumbnail_service.dart';
 import '../services/app_notification_service.dart';
 import '../services/chat_privacy_service.dart';
+import '../services/chat_theme_service.dart';
+import '../services/media_deduplication_service.dart';
 
 class DirectChatProvider extends ChangeNotifier {
   DirectChatProvider() {
@@ -356,6 +358,7 @@ class DirectChatProvider extends ChangeNotifier {
   Future<void> openChat(String connectionId, {bool? isUser1, UserModel? user}) async {
     if (user != null) {
       _currentUser = user;
+      ChatThemeService.instance.setCurrentUserId(user.uid);
     }
 
     String canonicalConnId = connectionId;
@@ -475,15 +478,29 @@ class DirectChatProvider extends ChangeNotifier {
           final bestStatus = shouldMarkRead
               ? MessageDeliveryStatus.read
               : (m.status.index > existing.status.index ? m.status : existing.status);
+
+          final isAlreadyConsumed = (existing.extraData?['isConsumed'] == true) || (m.extraData?['isConsumed'] == true);
+          final mergedExtra = Map<String, dynamic>.from(m.extraData ?? {});
+          if (isAlreadyConsumed) {
+            mergedExtra['isConsumed'] = true;
+            if (existing.extraData?['consumedAt'] != null) {
+              mergedExtra['consumedAt'] = existing.extraData!['consumedAt'];
+            }
+          }
+
           msgMap[m.id] = m.copyWith(
             status: bestStatus,
             deliveredAt: m.deliveredAt ?? existing.deliveredAt,
             readAt: shouldMarkRead
                 ? (m.readAt ?? DateTime.now())
                 : (m.readAt ?? existing.readAt),
-            localFilePath: (m.localFilePath != null && m.localFilePath!.isNotEmpty)
-                ? m.localFilePath
-                : existing.localFilePath,
+            localFilePath: isAlreadyConsumed
+                ? null
+                : ((m.localFilePath != null && m.localFilePath!.isNotEmpty)
+                    ? m.localFilePath
+                    : existing.localFilePath),
+            mediaUrl: isAlreadyConsumed ? null : (m.mediaUrl ?? existing.mediaUrl),
+            extraData: mergedExtra,
           );
         } else {
           msgMap[m.id] = shouldMarkRead
@@ -555,6 +572,9 @@ class DirectChatProvider extends ChangeNotifier {
       List<DirectChatMessageModel> messages, String connectionId) async {
     bool hasUpdates = false;
     for (var msg in messages) {
+      // 🔒 NEVER cache view_once messages to disk — they must stay in-memory only
+      if (msg.isViewOnce) continue;
+
       if ((msg.type == DirectMessageType.image ||
               msg.type == DirectMessageType.video ||
               msg.type == DirectMessageType.audio) &&
@@ -770,6 +790,58 @@ class DirectChatProvider extends ChangeNotifier {
     }
   }
 
+  /// ↗️ Forward Message (WhatsApp-style)
+  /// Forwards any message (text or media) to a target chat.
+  /// Media is NEVER re-uploaded: reuses mediaUrl, fileHash, dimensions, etc. directly.
+  /// 0ms instant delivery, 0 bytes re-uploaded.
+  Future<bool> forwardMessage({
+    required DirectChatMessageModel originalMessage,
+    required String targetConnectionId,
+    required String targetReceiverId,
+  }) async {
+    if (_currentUser == null) return false;
+
+    // Ephemeral / View Once messages cannot be forwarded
+    if (originalMessage.isViewOnce) {
+      debugPrint("🔒 View Once messages cannot be forwarded.");
+      return false;
+    }
+
+    try {
+      final extra = Map<String, dynamic>.from(originalMessage.extraData ?? {});
+      extra['isForwarded'] = true;
+      if (originalMessage.fileHash != null) {
+        extra['fileHash'] = originalMessage.fileHash;
+      }
+
+      final forwardedMsg = await _chatService.sendMessage(
+        connectionId: targetConnectionId,
+        sender: _currentUser!,
+        receiverId: targetReceiverId,
+        text: originalMessage.text,
+        type: originalMessage.type,
+        mediaUrl: originalMessage.mediaUrl,
+        localFilePath: originalMessage.localFilePath,
+        mediaDurationSeconds: originalMessage.mediaDurationSeconds,
+        fileSizeBytes: originalMessage.fileSizeBytes,
+        fileHash: originalMessage.fileHash,
+        extraData: extra,
+      );
+
+      // If forwarding into active chat, immediately reflect in activeMessages
+      if (_activeChatId == targetConnectionId &&
+          !_activeMessages.any((m) => m.id == forwardedMsg.id)) {
+        _activeMessages = [..._activeMessages, forwardedMsg];
+        notifyListeners();
+      }
+
+      return forwardedMsg.id.isNotEmpty;
+    } catch (e) {
+      debugPrint("Forward message error: $e");
+      return false;
+    }
+  }
+
   /// Send Watch Party Invite into Chat
   Future<void> sendWatchPartyInvite({
     required String connectionId,
@@ -877,28 +949,33 @@ class DirectChatProvider extends ChangeNotifier {
     );
   }
 
-  /// 👁️ Ephemeral / View Once Consumed
+  /// 👁️ Ephemeral / View Once Consumed (0ms instant in-memory update + background sync)
   Future<void> consumeEphemeralMessage({
     required String connectionId,
     required String messageId,
   }) async {
-    await _chatService.consumeEphemeralMessage(
-      connectionId: connectionId,
-      messageId: messageId,
-    );
+    // ⚡ 1. 0ms INSTANT OPTIMISTIC IN-MEMORY CONSUMPTION
     final idx = _activeMessages.indexWhere((m) => m.id == messageId);
     if (idx >= 0) {
       final existing = _activeMessages[idx];
       final updatedExtra = Map<String, dynamic>.from(existing.extraData ?? {});
-      updatedExtra['isConsumed'] = true;
-      updatedExtra['consumedAt'] = DateTime.now().toIso8601String();
-      _activeMessages[idx] = existing.copyWith(
-        mediaUrl: null,
-        localFilePath: null,
-        extraData: updatedExtra,
-      );
-      notifyListeners();
+      if (updatedExtra['isConsumed'] != true) {
+        updatedExtra['isConsumed'] = true;
+        updatedExtra['consumedAt'] = DateTime.now().toIso8601String();
+        _activeMessages[idx] = existing.copyWith(
+          mediaUrl: null,
+          localFilePath: null,
+          extraData: updatedExtra,
+        );
+        notifyListeners();
+      }
     }
+
+    // ⚡ 2. Background service & persistence update
+    await _chatService.consumeEphemeralMessage(
+      connectionId: connectionId,
+      messageId: messageId,
+    );
   }
 
   /// Delete Message
@@ -1089,6 +1166,16 @@ class DirectChatProvider extends ChangeNotifier {
         try {
           final rawBytes = await file.readAsBytes();
 
+          // 🔒 View once: do NOT save to local disk or gallery — in-memory only on sender side
+          final isViewOnce = ephemeralViewSeconds != null && ephemeralViewSeconds > 0;
+
+          // ⚡ SMART DEDUPLICATION: Check if identical image has already been uploaded
+          final fileHash = MediaDeduplicationService.instance.calculateHash(rawBytes);
+          String? mediaUrl;
+          if (!isViewOnce) {
+            mediaUrl = await MediaDeduplicationService.instance.getExistingMediaUrl(fileHash);
+          }
+
           // Convert & Compress to WebP + generate 5KB Micro-Thumbnail
           final compressed = await ImageCompressionService.processImageForChat(
             rawBytes: rawBytes,
@@ -1097,30 +1184,42 @@ class DirectChatProvider extends ChangeNotifier {
 
           final bytes = compressed.webpBytes;
 
-          final localPath = await ChatLocalStorageService.saveMediaLocally(
-            bytes: bytes,
-            extension: '.jpg',
-            type: DirectMessageType.image,
-          );
+          final localPath = isViewOnce
+              ? null
+              : await ChatLocalStorageService.saveMediaLocally(
+                  bytes: bytes,
+                  extension: '.jpg',
+                  type: DirectMessageType.image,
+                  autoSaveToGallery: false, // gallery save happens inside saveMediaLocally based on setting
+                );
 
-          _setUploadState(
-            isUploading: true,
-            progress: 0.50,
-            statusText: 'Uploading image...',
-          );
+          if (mediaUrl == null || mediaUrl.isEmpty) {
+            _setUploadState(
+              isUploading: true,
+              progress: 0.50,
+              statusText: 'Uploading image...',
+            );
 
-          final r2Result = await ChatR2StorageService.uploadChatMedia(
-            bytes: bytes,
-            fileName: "img_${DateTime.now().millisecondsSinceEpoch}.jpg",
-            expiryDays: 30,
-          );
+            final r2Result = await ChatR2StorageService.uploadChatMedia(
+              bytes: bytes,
+              fileName: "img_${DateTime.now().millisecondsSinceEpoch}.jpg",
+              expiryDays: 30,
+            );
 
-          // 🛡️ Ensure media was uploaded successfully before sending
-          if (!r2Result.success || r2Result.url == null || r2Result.url!.isEmpty) {
-            debugPrint("❌ Background image upload failed: ${r2Result.error}");
-            _setUploadState(isUploading: false);
-            await _chatService.markMessageFailed(connectionId, optimisticMsg.id);
-            return;
+            // 🛡️ Ensure media was uploaded successfully before sending
+            if (!r2Result.success || r2Result.url == null || r2Result.url!.isEmpty) {
+              debugPrint("❌ Background image upload failed: ${r2Result.error}");
+              _setUploadState(isUploading: false);
+              await _chatService.markMessageFailed(connectionId, optimisticMsg.id);
+              return;
+            }
+
+            mediaUrl = r2Result.url;
+            if (!isViewOnce && mediaUrl != null && mediaUrl.isNotEmpty) {
+              await MediaDeduplicationService.instance.saveMediaHash(fileHash, mediaUrl);
+            }
+          } else {
+            debugPrint("⚡ [Deduplication] Reusing existing image URL for hash $fileHash (0ms upload!)");
           }
 
           _setUploadState(
@@ -1133,13 +1232,14 @@ class DirectChatProvider extends ChangeNotifier {
           final finalHeight = compressed.height > 0 ? compressed.height : (imgHeight ?? 600);
           final finalRatio = (finalWidth > 0 && finalHeight > 0) ? (finalWidth / finalHeight) : 1.25;
 
-          // 🚀 3. ONLY SEND TO PEER AFTER CONFIRMED UPLOAD
+          // 🚀 3. ONLY SEND TO PEER AFTER CONFIRMED UPLOAD / REUSED DEDUP URL
           await _chatService.finalizeMediaMessage(
             connectionId: connectionId,
             messageId: optimisticMsg.id,
-            mediaUrl: r2Result.url,
-            localFilePath: localPath,
+            mediaUrl: mediaUrl,
+            localFilePath: localPath ?? '', // view_once: null → ''; normal image: actual path
             fileSizeBytes: bytes.length,
+            fileHash: fileHash,
             expiresAt: null,
             extraData: {
               if (compressed.microThumbnailBase64.isNotEmpty)
@@ -1149,6 +1249,7 @@ class DirectChatProvider extends ChangeNotifier {
               'aspectRatio': finalRatio,
               'originalSize': compressed.originalSizeBytes,
               'compressedSize': compressed.compressedSizeBytes,
+              'fileHash': fileHash,
             },
           );
 
@@ -1241,7 +1342,7 @@ class DirectChatProvider extends ChangeNotifier {
             connectionId: connectionId,
             messageId: optimisticMsg.id,
             mediaUrl: r2Result.url,
-            localFilePath: localPath,
+            localFilePath: localPath, // sticker path — always non-null here
             fileSizeBytes: bytes.length,
             expiresAt: null,
             extraData: {
@@ -1438,22 +1539,32 @@ class DirectChatProvider extends ChangeNotifier {
               final vidFile = compResult.compressedFile ?? file;
               final videoBytes = await vidFile.readAsBytes();
 
+              // ⚡ SMART DEDUPLICATION: Check if identical video was already uploaded
+              final fileHash = MediaDeduplicationService.instance.calculateHash(videoBytes);
+              String? mediaUrl = await MediaDeduplicationService.instance.getExistingMediaUrl(fileHash);
+
               final localPath = await ChatLocalStorageService.saveMediaLocally(
                 bytes: videoBytes,
                 extension: '.mp4',
                 type: DirectMessageType.video,
               );
 
-              final r2Result = await ChatR2StorageService.uploadChatMedia(
-                bytes: videoBytes,
-                fileName: "vid_${DateTime.now().millisecondsSinceEpoch}_$i.mp4",
-                expiryDays: 30,
-              );
+              if (mediaUrl == null || mediaUrl.isEmpty) {
+                final r2Result = await ChatR2StorageService.uploadChatMedia(
+                  bytes: videoBytes,
+                  fileName: "vid_${DateTime.now().millisecondsSinceEpoch}_$i.mp4",
+                  expiryDays: 30,
+                );
 
-              if (!r2Result.success || r2Result.url == null || r2Result.url!.isEmpty) {
-                debugPrint("❌ Album video upload failed: ${r2Result.error}");
-                await _chatService.markMessageFailed(connectionId, msgId);
-                continue;
+                if (!r2Result.success || r2Result.url == null || r2Result.url!.isEmpty) {
+                  debugPrint("❌ Album video upload failed: ${r2Result.error}");
+                  await _chatService.markMessageFailed(connectionId, msgId);
+                  continue;
+                }
+                mediaUrl = r2Result.url;
+                if (mediaUrl != null && mediaUrl.isNotEmpty) {
+                  await MediaDeduplicationService.instance.saveMediaHash(fileHash, mediaUrl);
+                }
               }
 
               Uint8List? thumbBytes = compResult.thumbnailBytes;
@@ -1487,18 +1598,25 @@ class DirectChatProvider extends ChangeNotifier {
               await _chatService.finalizeMediaMessage(
                 connectionId: connectionId,
                 messageId: msgId,
-                mediaUrl: r2Result.url,
+                mediaUrl: mediaUrl,
                 localFilePath: localPath,
                 fileSizeBytes: compResult.fileSizeBytes > 0 ? compResult.fileSizeBytes : videoBytes.length,
+                fileHash: fileHash,
                 expiresAt: null,
                 extraData: {
                   'durationSeconds': compResult.durationSeconds,
                   if (microThumb.isNotEmpty)
                     'thumb': microThumb,
+                  'fileHash': fileHash,
                 },
               );
             } else {
               final rawBytes = await file.readAsBytes();
+
+              // ⚡ SMART DEDUPLICATION: Check if identical image was already uploaded
+              final fileHash = MediaDeduplicationService.instance.calculateHash(rawBytes);
+              String? mediaUrl = await MediaDeduplicationService.instance.getExistingMediaUrl(fileHash);
+
               final compressed = await ImageCompressionService.processImageForChat(
                 rawBytes: rawBytes,
                 targetQuality: 80,
@@ -1511,16 +1629,22 @@ class DirectChatProvider extends ChangeNotifier {
                 type: DirectMessageType.image,
               );
 
-              final r2Result = await ChatR2StorageService.uploadChatMedia(
-                bytes: bytes,
-                fileName: "img_${DateTime.now().millisecondsSinceEpoch}_$i.jpg",
-                expiryDays: 30,
-              );
+              if (mediaUrl == null || mediaUrl.isEmpty) {
+                final r2Result = await ChatR2StorageService.uploadChatMedia(
+                  bytes: bytes,
+                  fileName: "img_${DateTime.now().millisecondsSinceEpoch}_$i.jpg",
+                  expiryDays: 30,
+                );
 
-              if (!r2Result.success || r2Result.url == null || r2Result.url!.isEmpty) {
-                debugPrint("❌ Album image upload failed: ${r2Result.error}");
-                await _chatService.markMessageFailed(connectionId, msgId);
-                continue;
+                if (!r2Result.success || r2Result.url == null || r2Result.url!.isEmpty) {
+                  debugPrint("❌ Album image upload failed: ${r2Result.error}");
+                  await _chatService.markMessageFailed(connectionId, msgId);
+                  continue;
+                }
+                mediaUrl = r2Result.url;
+                if (mediaUrl != null && mediaUrl.isNotEmpty) {
+                  await MediaDeduplicationService.instance.saveMediaHash(fileHash, mediaUrl);
+                }
               }
 
               final finalWidth = compressed.width > 0 ? compressed.width : 800;
@@ -1530,9 +1654,10 @@ class DirectChatProvider extends ChangeNotifier {
               await _chatService.finalizeMediaMessage(
                 connectionId: connectionId,
                 messageId: msgId,
-                mediaUrl: r2Result.url,
+                mediaUrl: mediaUrl,
                 localFilePath: localPath,
                 fileSizeBytes: bytes.length,
+                fileHash: fileHash,
                 expiresAt: null,
                 extraData: {
                   if (compressed.microThumbnailBase64.isNotEmpty)
@@ -1542,6 +1667,7 @@ class DirectChatProvider extends ChangeNotifier {
                   'aspectRatio': finalRatio,
                   'originalSize': compressed.originalSizeBytes,
                   'compressedSize': compressed.compressedSizeBytes,
+                  'fileHash': fileHash,
                 },
               );
             }
@@ -1620,23 +1746,36 @@ class DirectChatProvider extends ChangeNotifier {
             type: DirectMessageType.video,
           );
 
-          _setUploadState(
-            isUploading: true,
-            progress: 0.55,
-            statusText: 'Uploading video...',
-          );
+          // ⚡ SMART DEDUPLICATION: Check if identical video was already uploaded
+          final fileHash = MediaDeduplicationService.instance.calculateHash(videoBytes);
+          String? mediaUrl = await MediaDeduplicationService.instance.getExistingMediaUrl(fileHash);
 
-          final r2Result = await ChatR2StorageService.uploadChatMedia(
-            bytes: videoBytes,
-            fileName: "vid_${DateTime.now().millisecondsSinceEpoch}.mp4",
-          );
+          if (mediaUrl == null || mediaUrl.isEmpty) {
+            _setUploadState(
+              isUploading: true,
+              progress: 0.55,
+              statusText: 'Uploading video...',
+            );
 
-          // 🛡️ Ensure media was uploaded successfully before sending
-          if (!r2Result.success || r2Result.url == null || r2Result.url!.isEmpty) {
-            debugPrint("❌ Background video upload failed: ${r2Result.error}");
-            _setUploadState(isUploading: false);
-            await _chatService.markMessageFailed(connectionId, optimisticMsg.id);
-            return;
+            final r2Result = await ChatR2StorageService.uploadChatMedia(
+              bytes: videoBytes,
+              fileName: "vid_${DateTime.now().millisecondsSinceEpoch}.mp4",
+            );
+
+            // 🛡️ Ensure media was uploaded successfully before sending
+            if (!r2Result.success || r2Result.url == null || r2Result.url!.isEmpty) {
+              debugPrint("❌ Background video upload failed: ${r2Result.error}");
+              _setUploadState(isUploading: false);
+              await _chatService.markMessageFailed(connectionId, optimisticMsg.id);
+              return;
+            }
+
+            mediaUrl = r2Result.url;
+            if (mediaUrl != null && mediaUrl.isNotEmpty) {
+              await MediaDeduplicationService.instance.saveMediaHash(fileHash, mediaUrl);
+            }
+          } else {
+            debugPrint("⚡ [Deduplication] Reusing existing video URL for hash $fileHash (0ms upload!)");
           }
 
           _setUploadState(
@@ -1674,18 +1813,20 @@ class DirectChatProvider extends ChangeNotifier {
             }
           }
 
-          // 🚀 3. ONLY SEND TO PEER AFTER CONFIRMED UPLOAD
+          // 🚀 3. ONLY SEND TO PEER AFTER CONFIRMED UPLOAD / REUSED DEDUP URL
           await _chatService.finalizeMediaMessage(
             connectionId: connectionId,
             messageId: optimisticMsg.id,
-            mediaUrl: r2Result.url,
+            mediaUrl: mediaUrl,
             localFilePath: localPath,
             fileSizeBytes: compResult.fileSizeBytes > 0 ? compResult.fileSizeBytes : videoBytes.length,
+            fileHash: fileHash,
             expiresAt: null,
             extraData: {
               'durationSeconds': compResult.durationSeconds,
               if (microThumb.isNotEmpty)
                 'thumb': microThumb,
+              'fileHash': fileHash,
             },
           );
 

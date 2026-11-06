@@ -10,6 +10,7 @@ import '../services/direct_chat_service.dart';
 import '../services/app_notification_service.dart';
 import '../services/cloudflare_db_service.dart';
 import '../services/pip_service.dart';
+import '../services/app_sound_service.dart';
 
 class DirectCallProvider extends ChangeNotifier {
   final DirectCallService callService = DirectCallService();
@@ -66,6 +67,7 @@ class DirectCallProvider extends ChangeNotifier {
 
   void _startIncomingVibration() {
     _incomingVibrationTimer?.cancel();
+    unawaited(AppSoundService.startRingtone());
     final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
     if (!isMobile) return;
 
@@ -87,10 +89,12 @@ class DirectCallProvider extends ChangeNotifier {
   void _stopIncomingVibration() {
     _incomingVibrationTimer?.cancel();
     _incomingVibrationTimer = null;
+    unawaited(AppSoundService.stopRingtone());
   }
 
   void reset() {
     _stopIncomingVibration();
+    unawaited(AppSoundService.stopOutgoingCallSounds());
     _incomingCallSubscription?.cancel();
     _callSessionSubscription?.cancel();
     _qualitySubscription?.cancel();
@@ -196,6 +200,7 @@ class DirectCallProvider extends ChangeNotifier {
       _isInCall = true;
       _isPipActive = false;
       _callDurationSeconds = 0;
+      unawaited(AppSoundService.startOutgoingCallingSound());
       notifyListeners();
 
       // Dispatch Cloud Call Push Notification (Wakes receiver device if app is killed/closed)
@@ -308,6 +313,9 @@ class DirectCallProvider extends ChangeNotifier {
   /// End Active Call
   Future<void> endCall([String? reason]) async {
     PipService.setPipEnabled(enabled: false, isPlaying: false);
+    unawaited(AppSoundService.stopOutgoingCallSounds());
+    unawaited(AppSoundService.stopRingtone());
+    unawaited(AppSoundService.playCallEndSound());
     // 🛑 Immediately kill microphone and camera hardware so nothing runs in background
     await callService.stopLocalMedia();
 
@@ -352,7 +360,12 @@ class DirectCallProvider extends ChangeNotifier {
       if (session == null) return;
       _currentCall = session;
 
-      if (session.status == DirectCallStatus.connected) {
+      if (session.status == DirectCallStatus.ringing) {
+        unawaited(AppSoundService.startOutgoingRingingSound());
+      } else if (session.status == DirectCallStatus.calling) {
+        unawaited(AppSoundService.startOutgoingCallingSound());
+      } else if (session.status == DirectCallStatus.connected) {
+        unawaited(AppSoundService.stopOutgoingCallSounds());
         if (session.callType == DirectCallType.video) {
           PipService.setPipEnabled(
             enabled: true,
@@ -369,6 +382,8 @@ class DirectCallProvider extends ChangeNotifier {
       if (session.status == DirectCallStatus.ended ||
           session.status == DirectCallStatus.declined ||
           session.status == DirectCallStatus.missed) {
+        unawaited(AppSoundService.stopOutgoingCallSounds());
+        unawaited(AppSoundService.playCallEndSound());
         PipService.setPipEnabled(enabled: false, isPlaying: false);
         _durationTimer?.cancel();
         _durationTimer = null;

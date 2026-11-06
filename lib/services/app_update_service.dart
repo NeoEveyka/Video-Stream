@@ -311,12 +311,33 @@ class AppUpdateService {
         return;
       }
 
-      final request = http.Request('GET', Uri.parse(update.downloadUrl));
-      request.headers['User-Agent'] = 'EV-App-Updater/${AppConstants.appVersion}';
+      http.StreamedResponse response;
+      Uri currentUri = Uri.parse(update.downloadUrl);
+      int redirectCount = 0;
 
-      final response = await _activeClient!.send(request);
+      while (true) {
+        final request = http.Request('GET', currentUri);
+        request.headers['User-Agent'] = 'EV-App-Updater/${AppConstants.appVersion}';
+        request.followRedirects = true;
+        request.maxRedirects = 10;
 
-      if (response.statusCode != 200 && response.statusCode != 302) {
+        response = await _activeClient!.send(request);
+
+        if ([301, 302, 303, 307, 308].contains(response.statusCode) &&
+            response.headers.containsKey('location')) {
+          redirectCount++;
+          if (redirectCount > 10) {
+            onError("Too many download redirects");
+            return;
+          }
+          final loc = response.headers['location']!;
+          currentUri = Uri.parse(loc).isAbsolute ? Uri.parse(loc) : currentUri.resolve(loc);
+          continue;
+        }
+        break;
+      }
+
+      if (response.statusCode != 200) {
         onError("Download server returned HTTP ${response.statusCode}");
         return;
       }
@@ -415,8 +436,8 @@ class AppUpdateService {
       // Verify downloaded file size
       if (await targetFile.exists()) {
         final actualSize = await targetFile.length();
-        if (actualSize == 0) {
-          onError("Downloaded file is empty");
+        if (actualSize < 1024 * 100) { // Below 100 KB is incomplete/failed
+          onError("Downloaded APK file is incomplete or invalid ($actualSize bytes)");
           return;
         }
       }
@@ -449,8 +470,9 @@ class AppUpdateService {
         // Request install permission on Android 8.0+ if needed
         try {
           final status = await Permission.requestInstallPackages.status;
-          if (status.isDenied) {
-            await Permission.requestInstallPackages.request();
+          if (!status.isGranted) {
+            final reqResult = await Permission.requestInstallPackages.request();
+            debugPrint("RequestInstallPackages result: $reqResult");
           }
         } catch (e) {
           debugPrint("Install permission check error: $e");

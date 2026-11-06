@@ -208,8 +208,8 @@ class _PornhubVideoCardState extends State<PornhubVideoCard> {
                             InkWell(
                               onTap: () async {
                                 final success = await PornhubService.instance.saveToSavedLinks(context, widget.video);
-                                if (success && mounted) {
-                                  setState(() => _isSaved = true);
+                                if (mounted) {
+                                  setState(() => _isSaved = success);
                                 }
                               },
                               borderRadius: BorderRadius.circular(8),

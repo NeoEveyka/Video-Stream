@@ -20,8 +20,10 @@ import 'framextv_stream_extractor.dart';
 import 'wowmovie_service.dart';
 import '../models/wowmovie_model.dart';
 import '../utils/constants.dart';
+import 'webpage_metadata_service.dart';
 
 export 'backend_extractor_service.dart';
+export 'webpage_metadata_service.dart';
 export 'extractors/models/bulk_media_item.dart';
 export 'extractors/models/bulk_extraction_result.dart';
 export 'extractors/models/extraction_result.dart';
@@ -561,18 +563,11 @@ class UrlExtractorService {
     return cleanThumbnailUrl(thumbUrl);
   }
 
-  static String getYouTubeThumbnail(String url) {
-    final clean = url.trim();
-    final regExp = RegExp(
-      r'(?:youtube\.com\/(?:[^\/\n\s]+\/\S+\/|(?:v|e(?:mbed)?)\/|\S*?[?&]v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})',
-      caseSensitive: false,
-    );
-    final match = regExp.firstMatch(clean);
-    if (match != null && match.group(1) != null) {
-      return 'https://img.youtube.com/vi/${match.group(1)}/hqdefault.jpg';
-    }
-    return '';
-  }
+  static String? extractYouTubeVideoId(String url) =>
+      WebpageMetadataService.extractYouTubeVideoId(url);
+
+  static String getYouTubeThumbnail(String url) =>
+      WebpageMetadataService.getYouTubeThumbnail(url);
 
   static String extractTitleFromUrl(String url) {
     try {
@@ -895,32 +890,54 @@ class UrlExtractorService {
     }
 
     // 2. YouTube Fast-Path (with real title/channel via oEmbed)
-    final ytThumb = getYouTubeThumbnail(clean);
     if (clean.contains('youtube.com') || clean.contains('youtu.be')) {
-      String ytTitle = "YouTube Video";
-      String ytAuthor = "";
+      final ytResult = await WebpageMetadataService.extractYouTubeMetadata(clean);
+      if (ytResult != null) {
+        return ytResult;
+      }
+    }
+
+    // 2d. Vimeo Fast-Path (oEmbed metadata + high-speed backend stream resolution)
+    if (clean.contains('vimeo.com')) {
+      final vimeoMeta = await WebpageMetadataService.extractVimeoMetadata(clean);
       try {
-        final oembedUri = Uri.parse("https://www.youtube.com/oembed?url=${Uri.encodeComponent(clean)}&format=json");
-        final oembedRes = await http.get(oembedUri).timeout(const Duration(seconds: 3));
-        if (oembedRes.statusCode == 200) {
-          final Map<String, dynamic> data = jsonDecode(oembedRes.body);
-          if (data['title'] != null && data['title'].toString().trim().isNotEmpty) {
-            ytTitle = data['title'].toString().trim();
-          }
-          if (data['author_name'] != null) {
-            ytAuthor = data['author_name'].toString().trim();
-          }
+        final backendResult = await BackendExtractorService.extract(clean, forceRefresh: forceRefresh)
+            .timeout(const Duration(seconds: 5));
+        if (backendResult.success && backendResult.extractedMp4Url != null && backendResult.extractedMp4Url!.isNotEmpty) {
+          return backendResult.copyWith(
+            title: (vimeoMeta?.title != null && vimeoMeta!.title!.isNotEmpty && vimeoMeta.title != "Web Video")
+                ? vimeoMeta.title
+                : backendResult.title,
+            thumbnailUrl: (vimeoMeta?.thumbnailUrl != null && vimeoMeta!.thumbnailUrl!.isNotEmpty)
+                ? vimeoMeta.thumbnailUrl
+                : backendResult.thumbnailUrl,
+            category: "Vimeo",
+            duration: vimeoMeta?.duration ?? backendResult.duration,
+          );
         }
       } catch (_) {}
+      if (vimeoMeta != null) return vimeoMeta;
+    }
 
-      return ExtractionResult(
-        success: true,
-        extractedMp4Url: clean,
-        title: ytTitle,
-        thumbnailUrl: ytThumb,
-        category: "YouTube",
-        message: ytAuthor.isNotEmpty ? "YouTube video by $ytAuthor" : "YouTube link detected",
-      );
+    // 2e. Dailymotion Fast-Path (oEmbed metadata + high-speed backend stream resolution)
+    if (clean.contains('dailymotion.com') || clean.contains('dai.ly')) {
+      final dmMeta = await WebpageMetadataService.extractDailymotionMetadata(clean);
+      try {
+        final backendResult = await BackendExtractorService.extract(clean, forceRefresh: forceRefresh)
+            .timeout(const Duration(seconds: 5));
+        if (backendResult.success && backendResult.extractedMp4Url != null && backendResult.extractedMp4Url!.isNotEmpty) {
+          return backendResult.copyWith(
+            title: (dmMeta?.title != null && dmMeta!.title!.isNotEmpty && dmMeta.title != "Web Video")
+                ? dmMeta.title
+                : backendResult.title,
+            thumbnailUrl: (dmMeta?.thumbnailUrl != null && dmMeta!.thumbnailUrl!.isNotEmpty)
+                ? dmMeta.thumbnailUrl
+                : backendResult.thumbnailUrl,
+            category: "Dailymotion",
+          );
+        }
+      } catch (_) {}
+      if (dmMeta != null) return dmMeta;
     }
 
     // 2b. PWThor Fast-Path (Instant 0ms stream + live token headers + deep proxy resolution)
@@ -1161,6 +1178,17 @@ class UrlExtractorService {
     try {
       final backendResult = await BackendExtractorService.extract(clean, forceRefresh: forceRefresh);
       if (backendResult.success) {
+        if (backendResult.thumbnailUrl == null || backendResult.thumbnailUrl!.isEmpty) {
+          final extraMeta = await WebpageMetadataService.extractMetadata(clean);
+          if (extraMeta != null && extraMeta.thumbnailUrl != null && extraMeta.thumbnailUrl!.isNotEmpty) {
+            return _sanitizeExtractionResult(backendResult.copyWith(
+              thumbnailUrl: extraMeta.thumbnailUrl,
+              title: (backendResult.title == null || backendResult.title!.isEmpty || backendResult.title == "Video Item")
+                  ? extraMeta.title
+                  : backendResult.title,
+            ));
+          }
+        }
         return _sanitizeExtractionResult(backendResult);
       }
     } catch (e) {
@@ -1171,6 +1199,17 @@ class UrlExtractorService {
     try {
       final universalResult = await BackendExtractorService.extractUniversal(clean, forceRefresh: forceRefresh);
       if (universalResult.success) {
+        if (universalResult.thumbnailUrl == null || universalResult.thumbnailUrl!.isEmpty) {
+          final extraMeta = await WebpageMetadataService.extractMetadata(clean);
+          if (extraMeta != null && extraMeta.thumbnailUrl != null && extraMeta.thumbnailUrl!.isNotEmpty) {
+            return _sanitizeExtractionResult(universalResult.copyWith(
+              thumbnailUrl: extraMeta.thumbnailUrl,
+              title: (universalResult.title == null || universalResult.title!.isEmpty || universalResult.title == "Video Item")
+                  ? extraMeta.title
+                  : universalResult.title,
+            ));
+          }
+        }
         return _sanitizeExtractionResult(universalResult);
       }
     } catch (e) {
@@ -1185,11 +1224,23 @@ class UrlExtractorService {
       }
     } catch (_) {}
 
-    // 5. Graceful Fallback if backend is temporarily unreachable
+    // 4d. Client-side Universal Webpage / OpenGraph / Schema.org metadata extractor
+    try {
+      final pageMeta = await WebpageMetadataService.extractMetadata(clean);
+      if (pageMeta != null) {
+        return pageMeta.copyWith(
+          category: detectCategory(clean, pageMeta.title ?? ''),
+        );
+      }
+    } catch (e) {
+      debugPrint("Universal webpage metadata fallback error: $e");
+    }
+
+    // 5. Graceful Fallback if backend and webpage are temporarily unreachable
     return ExtractionResult(
       success: false,
       title: extractTitleFromUrl(clean),
-      thumbnailUrl: ytThumb,
+      thumbnailUrl: getYouTubeThumbnail(clean),
       message: "Could not extract stream. Tap to open in Web Player.",
     );
   }

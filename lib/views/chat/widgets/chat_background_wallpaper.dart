@@ -5,44 +5,95 @@ import '../../../services/chat_theme_service.dart';
 
 /// Ultra-Premium Structured Chat Wallpaper Background
 /// Features smooth ambient warmth, soft vignette lighting, and a delicate cinema & social doodle pattern.
-class ChatBackgroundWallpaper extends StatelessWidget {
+class ChatBackgroundWallpaper extends StatefulWidget {
   final Widget child;
+  final String? chatId;
 
   const ChatBackgroundWallpaper({
     super.key,
     required this.child,
+    this.chatId,
   });
+
+  @override
+  State<ChatBackgroundWallpaper> createState() => _ChatBackgroundWallpaperState();
+}
+
+class _ChatBackgroundWallpaperState extends State<ChatBackgroundWallpaper> {
+  ImageProvider? _cachedImageProvider;
+  String? _lastLoadedPath;
+
+  void _syncImageProvider(String? path) {
+    if (path == _lastLoadedPath) return;
+    _lastLoadedPath = path;
+    if (path != null && path.isNotEmpty) {
+      try {
+        final file = File(path);
+        if (file.existsSync()) {
+          _cachedImageProvider = FileImage(file);
+          return;
+        }
+      } catch (_) {}
+    }
+    _cachedImageProvider = null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _syncImageProvider(ChatThemeService.instance.getEffectiveWallpaperPath(widget.chatId));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncImageProvider(ChatThemeService.instance.getEffectiveWallpaperPath(widget.chatId));
+    if (_cachedImageProvider != null) {
+      precacheImage(_cachedImageProvider!, context);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final themeService = ChatThemeService.instance;
+    final effectivePath = themeService.getEffectiveWallpaperPath(widget.chatId);
+    _syncImageProvider(effectivePath);
+    final screenSize = MediaQuery.sizeOf(context);
 
     return AnimatedBuilder(
       animation: themeService,
       builder: (context, _) {
-        final currentTheme = themeService.currentTheme;
+        final currentTheme = themeService.getEffectiveTheme(widget.chatId);
+        final wallpaperDim = themeService.getEffectiveWallpaperDim(widget.chatId);
+        final isDoodleEnabled = themeService.getEffectiveDoodleEnabled(widget.chatId);
+        final doodleOpacity = themeService.getEffectiveDoodleOpacity(widget.chatId);
 
         return ClipRect(
           child: Stack(
             children: [
-              // 1. Isolate Heavy Background & Pattern Painter inside a RepaintBoundary
-              Positioned.fill(
+              // 1. Fixed-Dimension Stationary Background Layer
+              // Uses physical screen dimensions so keyboard appearance never forces repainting
+              Positioned(
+                top: 0,
+                left: 0,
+                width: screenSize.width,
+                height: screenSize.height,
                 child: RepaintBoundary(
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
                       // Dynamic Theme Gradient Background or Custom Image Wallpaper
-                      if (themeService.customImagePath != null &&
-                          File(themeService.customImagePath!).existsSync()) ...[
+                      if (_cachedImageProvider != null) ...[
                         Positioned.fill(
-                          child: Image.file(
-                            File(themeService.customImagePath!),
+                          child: Image(
+                            image: _cachedImageProvider!,
                             fit: BoxFit.cover,
+                            gaplessPlayback: true,
                           ),
                         ),
                         Positioned.fill(
                           child: Container(
-                            color: Colors.black.withValues(alpha: themeService.wallpaperDim),
+                            color: Colors.black.withValues(alpha: wallpaperDim),
                           ),
                         ),
                       ] else ...[
@@ -76,11 +127,11 @@ class ChatBackgroundWallpaper extends StatelessWidget {
                       ],
 
                       // Cinema & Social Doodle Pattern Overlay (Popcorn, camera, clapperboard, stars, gamepad)
-                      if (themeService.isDoodleEnabled)
+                      if (isDoodleEnabled)
                         Positioned.fill(
                           child: CustomPaint(
                             painter: _CinemaDoodlePatternPainter(
-                              opacity: themeService.doodleOpacity,
+                              opacity: doodleOpacity,
                               isLight: currentTheme.isLight,
                             ),
                             isComplex: true,
@@ -93,7 +144,7 @@ class ChatBackgroundWallpaper extends StatelessWidget {
               ),
 
               // 2. Foreground Content
-              child,
+              widget.child,
             ],
           ),
         );

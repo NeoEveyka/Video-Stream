@@ -214,12 +214,23 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     if (data != null && data.text != null && data.text!.trim().isNotEmpty) {
       final pastedText = data.text!.trim();
-      _urlController.text = pastedText;
+      final urls = UrlExtractorService.extractAllUrlsFromText(pastedText);
+      final effectiveUrl = urls.isNotEmpty ? urls.first : pastedText;
+      _urlController.text = effectiveUrl;
+      setState(() {
+        _extractedMp4Url = null;
+        _extractedThumbnail = null;
+        _extractedTitle = null;
+        _extractedDuration = null;
+        _extractedUploadDate = null;
+        _existingSavedLink = null;
+        _extractMessage = null;
+      });
       if (mounted) {
         InAppNotification.show(
           context,
           title: "Link Pasted",
-          message: "Extracting stream via Go Server...",
+          message: "Extracting video details & stream...",
           type: NotificationType.info,
         );
       }
@@ -237,8 +248,8 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
   }
 
   Future<void> _extractMp4Url() async {
-    final url = _urlController.text.trim();
-    if (url.isEmpty) {
+    final rawUrl = _urlController.text.trim();
+    if (rawUrl.isEmpty) {
       InAppNotification.show(
         context,
         title: "URL Required",
@@ -248,10 +259,15 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
       return;
     }
 
+    final parsed = UrlExtractorService.extractAllUrlsFromText(rawUrl);
+    final url = parsed.isNotEmpty ? parsed.first : rawUrl;
+    if (url != rawUrl) {
+      _urlController.text = url;
+    }
+
     final duplicateMatch = await DuplicateDetectorService.detectDuplicate(
       context,
       url,
-      mp4Url: _extractedMp4Url,
     );
 
     if (duplicateMatch != null) {
@@ -400,17 +416,21 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
         lowerCat.contains('reels') ||
         lowerCat.contains('tiktok');
 
+    final bool hasMetadata = titleExtracted.isNotEmpty || permanentThumb.isNotEmpty;
+
     setState(() {
       _isExtracting = false;
       _selectedCategory = autoCat;
       _categoryController.text = autoCat;
       _isPortrait = isVerticalAuto;
-      _extractSuccess = result.success || result.extractedMp4Url != null;
+      _extractSuccess = result.success || result.extractedMp4Url != null || hasMetadata;
       _extractMessage = isAlreadySaved
           ? "Already saved in your library!"
           : (result.extractedMp4Url != null
               ? "⚡ Stream extracted via Go Engine! Category set to '$autoCat'."
-              : "Details extracted via Go Engine. Category: '$autoCat'.");
+              : (hasMetadata
+                  ? "✨ Video metadata extracted! Category set to '$autoCat'."
+                  : "Details resolved. Category set to '$autoCat'."));
 
       _extractedMp4Url = (result.extractedMp4Url != null &&
               UrlExtractorService.shouldSaveExtractedUrl(result.extractedMp4Url!))
@@ -435,11 +455,11 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
       }
     });
 
-    if (result.success && mounted) {
+    if ((result.success || hasMetadata) && mounted) {
       InAppNotification.show(
         context,
-        title: "⚡ Stream Extracted",
-        message: titleExtracted.isNotEmpty ? titleExtracted : "Video stream ready to play & save",
+        title: result.extractedMp4Url != null ? "⚡ Stream Extracted" : "✨ Video Info Extracted",
+        message: titleExtracted.isNotEmpty ? titleExtracted : "Video ready to play & save",
         type: NotificationType.success,
       );
     }
@@ -851,10 +871,11 @@ class _AddLinkScreenState extends State<AddLinkScreen> {
                           onChanged: (val) {
                             setState(() {});
                             _urlDebounceTimer?.cancel();
-                            if (val.trim().length > 12 &&
-                                (val.trim().startsWith('http://') || val.trim().startsWith('https://'))) {
+                            final trimmed = val.trim();
+                            if (trimmed.length > 10 &&
+                                (trimmed.contains('http://') || trimmed.contains('https://'))) {
                               _urlDebounceTimer = Timer(const Duration(milliseconds: 900), () {
-                                if (!_isExtracting && _extractedMp4Url == null && mounted) {
+                                if (!_isExtracting && mounted) {
                                   _extractMp4Url();
                                 }
                               });

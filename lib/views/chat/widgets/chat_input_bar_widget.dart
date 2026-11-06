@@ -27,6 +27,8 @@ class ChatInputBarWidget extends StatefulWidget {
   final DirectChatMessageModel? replyMessage;
   final VoidCallback? onCancelReply;
   final VoidCallback? onTapReply;
+  final String? chatId;
+  final ChatThemeModel? currentTheme;
 
   const ChatInputBarWidget({
     super.key,
@@ -47,6 +49,8 @@ class ChatInputBarWidget extends StatefulWidget {
     this.replyMessage,
     this.onCancelReply,
     this.onTapReply,
+    this.chatId,
+    this.currentTheme,
   });
 
   @override
@@ -637,7 +641,8 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
     return AnimatedBuilder(
       animation: ChatThemeService.instance,
       builder: (context, _) {
-        final theme = ChatThemeService.instance.currentTheme;
+        final theme = widget.currentTheme ??
+            ChatThemeService.instance.getEffectiveTheme(widget.chatId);
 
         return Container(
           color: Colors.transparent,
@@ -831,11 +836,12 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
                               onTap: () {
                                 widget.onCloseEmojiPicker?.call();
                               },
-                              maxLines: 4,
+                              maxLines: 5,
                               minLines: 1,
                               textCapitalization: TextCapitalization.sentences,
-                              textInputAction: TextInputAction.newline,
+                              textInputAction: TextInputAction.send,
                               keyboardType: TextInputType.multiline,
+                              onSubmitted: (_) => _handleSend(),
                               style: TextStyle(
                                 color: theme.isLight ? const Color(0xFF111827) : theme.textPrimary,
                                 fontSize: 15,

@@ -175,8 +175,8 @@ class _XHamsterVideoCardState extends State<XHamsterVideoCard> {
                             InkWell(
                               onTap: () async {
                                 final success = await XHamsterService.instance.saveToSavedLinks(context, widget.video);
-                                if (success && mounted) {
-                                  setState(() => _isSaved = true);
+                                if (mounted) {
+                                  setState(() => _isSaved = success);
                                 }
                               },
                               borderRadius: BorderRadius.circular(8),

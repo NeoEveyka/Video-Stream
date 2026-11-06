@@ -7,6 +7,9 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:path/path.dart' as p;
 import '../../../models/direct_chat_message_model.dart';
 import '../../../services/chat_local_storage_service.dart';
@@ -22,6 +25,7 @@ class ChatMediaItem {
   final String? thumbBase64;
   final bool isViewOnce;
   final int? viewDurationSeconds;
+  final Uint8List? preloadedBytes;
 
   const ChatMediaItem({
     this.messageId,
@@ -33,9 +37,10 @@ class ChatMediaItem {
     this.thumbBase64,
     this.isViewOnce = false,
     this.viewDurationSeconds,
+    this.preloadedBytes,
   });
 
-  factory ChatMediaItem.fromMessage(DirectChatMessageModel message) {
+  factory ChatMediaItem.fromMessage(DirectChatMessageModel message, {Uint8List? preloadedBytes}) {
     final extra = message.extraData;
     final isViewOnce = (extra?['isViewOnce'] == true) || (extra?['viewMode'] != null);
     final duration = (extra?['viewDurationSeconds'] as num?)?.toInt();
@@ -52,6 +57,7 @@ class ChatMediaItem {
       thumbBase64: message.extraData?['thumb'] as String?,
       isViewOnce: isViewOnce,
       viewDurationSeconds: duration,
+      preloadedBytes: preloadedBytes,
     );
   }
 }
@@ -78,6 +84,7 @@ class ChatMediaViewerDialog extends StatefulWidget {
     String? senderName,
     DateTime? timestamp,
     String? thumbBase64,
+    Uint8List? preloadedBytes,
     List<DirectChatMessageModel>? messages,
     List<ChatMediaItem>? customItems,
     int initialIndex = 0,
@@ -89,7 +96,9 @@ class ChatMediaViewerDialog extends StatefulWidget {
     if (customItems != null && customItems.isNotEmpty) {
       items = customItems;
     } else if (messages != null && messages.isNotEmpty) {
-      items = messages.map((m) => ChatMediaItem.fromMessage(m)).toList();
+      items = messages
+          .map((m) => ChatMediaItem.fromMessage(m, preloadedBytes: preloadedBytes))
+          .toList();
     } else {
       items = [
         ChatMediaItem(
@@ -99,6 +108,7 @@ class ChatMediaViewerDialog extends StatefulWidget {
           senderName: senderName,
           timestamp: timestamp,
           thumbBase64: thumbBase64,
+          preloadedBytes: preloadedBytes,
         ),
       ];
     }
@@ -135,6 +145,11 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
   int _remainingSeconds = 0;
   bool _isEphemeralConsumed = false;
 
+  // 🔒 In-memory bytes for view_once items (never written to disk)
+  final Map<int, Uint8List?> _viewOnceInMemoryBytes = {};
+  final Map<int, bool> _viewOnceLoading = {};
+  final Map<int, String?> _viewOnceError = {};
+
   @override
   void initState() {
     super.initState();
@@ -142,12 +157,97 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
     _pageController = PageController(initialPage: _currentIndex);
     _thumbnailScrollController = ScrollController();
 
+    // ⚡ Seed preloaded view_once bytes immediately into in-memory map
+    for (int i = 0; i < widget.items.length; i++) {
+      if (widget.items[i].preloadedBytes != null) {
+        _viewOnceInMemoryBytes[i] = widget.items[i].preloadedBytes;
+      }
+    }
+
     _syncSecureScreen();
     _initEphemeralTimerForCurrentItem();
+    // Pre-fetch view_once bytes in-memory immediately if not preloaded
+    if (!_viewOnceInMemoryBytes.containsKey(_currentIndex)) {
+      _prefetchViewOnceInMemory(_currentIndex);
+    }
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scrollToThumbnail(_currentIndex);
     });
+  }
+
+  /// 🔒 Fetch view_once image bytes into memory only — no disk write
+  Future<void> _prefetchViewOnceInMemory(int index) async {
+    if (index < 0 || index >= widget.items.length) return;
+    final item = widget.items[index];
+    if (!item.isViewOnce) return;
+    if (_viewOnceInMemoryBytes.containsKey(index)) return; // already fetched
+
+    setState(() {
+      _viewOnceLoading[index] = true;
+      _viewOnceError[index] = null;
+    });
+
+    try {
+      Uint8List? bytes;
+      if (item.mediaUrl != null && item.mediaUrl!.isNotEmpty) {
+        final response = await http
+            .get(Uri.parse(item.mediaUrl!),
+                headers: const {
+                  'User-Agent':
+                      'Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36',
+                  'Accept': 'image/*,*/*',
+                })
+            .timeout(const Duration(seconds: 30));
+        if (response.statusCode == 200) {
+          bytes = response.bodyBytes;
+        } else {
+          _viewOnceError[index] = 'Failed to load (${response.statusCode})';
+        }
+      } else if (item.localFilePath != null &&
+          File(item.localFilePath!).existsSync()) {
+        // Read local file into memory only — do not re-save
+        bytes = await File(item.localFilePath!).readAsBytes();
+      }
+
+      if (mounted) {
+        setState(() {
+          _viewOnceInMemoryBytes[index] = bytes;
+          _viewOnceLoading[index] = false;
+        });
+        if (index == _currentIndex && _ephemeralTimer == null) {
+          _initEphemeralTimerForCurrentItem();
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _viewOnceLoading[index] = false;
+          _viewOnceError[index] = 'Error: $e';
+        });
+      }
+    }
+  }
+
+  /// 🗑️ Wipe all in-memory view_once bytes and evict from Flutter image cache
+  void _clearViewOnceMemory() {
+    for (final entry in _viewOnceInMemoryBytes.entries) {
+      entry.value; // nullify reference
+    }
+    _viewOnceInMemoryBytes.clear();
+    // Evict all cached network images for view_once URLs
+    for (final item in widget.items) {
+      if (item.isViewOnce && item.mediaUrl != null) {
+        try {
+          CachedNetworkImage.evictFromCache(item.mediaUrl!);
+        } catch (_) {}
+        try {
+          final provider = NetworkImage(item.mediaUrl!);
+          PaintingBinding.instance.imageCache.evict(provider);
+        } catch (_) {}
+      }
+    }
+    PaintingBinding.instance.imageCache.clearLiveImages();
   }
 
   void _syncSecureScreen() {
@@ -174,6 +274,11 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
     final item = widget.items[_currentIndex];
     if (item.isViewOnce) {
       _setNativeSecureScreen(true);
+      // ⏱️ Countdown only starts when bytes are loaded in memory and visible!
+      if (!_viewOnceInMemoryBytes.containsKey(_currentIndex) ||
+          _viewOnceInMemoryBytes[_currentIndex] == null) {
+        return;
+      }
       final duration = item.viewDurationSeconds;
       if (duration != null && duration > 0) {
         _remainingSeconds = duration;
@@ -200,6 +305,7 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
     _isEphemeralConsumed = true;
     _ephemeralTimer?.cancel();
     _setNativeSecureScreen(false);
+    _clearViewOnceMemory();
     widget.onDismissEphemeral?.call();
     if (mounted && Navigator.of(context).canPop()) {
       Navigator.of(context).pop();
@@ -210,6 +316,7 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
   void dispose() {
     _ephemeralTimer?.cancel();
     _setNativeSecureScreen(false);
+    _clearViewOnceMemory();
     // If viewing an ephemeral message and dialog is dismissed, consume it
     if (!_isEphemeralConsumed && widget.items.isNotEmpty) {
       final item = widget.items[_currentIndex];
@@ -328,14 +435,188 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
     }
   }
 
+  Future<void> _shareMedia(ChatMediaItem? item) async {
+    if (item == null) return;
+
+    // View Once protection
+    if (item.isViewOnce) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("🔒 View Once media can't be shared"),
+            backgroundColor: Color(0xFFEF4444),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+      return;
+    }
+
+    HapticFeedback.lightImpact();
+
+    File? fileToShare;
+    File? tempFileToDelete;
+
+    try {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Row(
+              children: [
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                ),
+                SizedBox(width: 12),
+                Text("Preparing media to share..."),
+              ],
+            ),
+            backgroundColor: Color(0xFF1E293B),
+            duration: Duration(milliseconds: 1000),
+          ),
+        );
+      }
+
+      // 1. Check local file path first
+      if (item.localFilePath != null && item.localFilePath!.isNotEmpty) {
+        final local = File(item.localFilePath!);
+        if (await local.exists()) {
+          fileToShare = local;
+        }
+      }
+
+      // 2. Check if mediaUrl is actually a local file path
+      if (fileToShare == null && item.mediaUrl != null && item.mediaUrl!.isNotEmpty) {
+        final url = item.mediaUrl!;
+        if (url.startsWith('/data/') ||
+            url.startsWith('/storage/') ||
+            url.startsWith('file://')) {
+          final local = File(url.replaceFirst('file://', ''));
+          if (await local.exists()) {
+            fileToShare = local;
+          }
+        }
+      }
+
+      // 3. If remote HTTP URL, check CacheManager or download
+      if (fileToShare == null && item.mediaUrl != null && item.mediaUrl!.isNotEmpty) {
+        final resolvedUrl = DomainResolverService.isHotPicUrl(item.mediaUrl!)
+            ? DomainResolverService.buildHotPicFullUrl(item.mediaUrl!)
+            : item.mediaUrl!;
+
+        // Try DefaultCacheManager
+        try {
+          final fileInfo = await DefaultCacheManager().getFileFromCache(resolvedUrl);
+          if (fileInfo != null && await fileInfo.file.exists()) {
+            fileToShare = fileInfo.file;
+          }
+        } catch (_) {}
+
+        // If not cached, download bytes
+        if (fileToShare == null) {
+          final resp = await http.get(Uri.parse(resolvedUrl)).timeout(const Duration(seconds: 25));
+          if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
+            final tempDir = await getTemporaryDirectory();
+            final isVideo = resolvedUrl.toLowerCase().contains('.mp4') ||
+                resolvedUrl.toLowerCase().contains('.mov');
+            final ext = isVideo ? '.mp4' : '.jpg';
+            final tempFile = File(p.join(
+              tempDir.path,
+              'share_${DateTime.now().millisecondsSinceEpoch}$ext',
+            ));
+            await tempFile.writeAsBytes(resp.bodyBytes);
+            fileToShare = tempFile;
+            tempFileToDelete = tempFile;
+          }
+        }
+      }
+
+      if (fileToShare != null && await fileToShare.exists()) {
+        final isVideo = fileToShare.path.toLowerCase().endsWith('.mp4') ||
+            fileToShare.path.toLowerCase().endsWith('.mov') ||
+            fileToShare.path.toLowerCase().endsWith('.mkv');
+        final mimeType = isVideo ? 'video/mp4' : 'image/jpeg';
+        final fileName = isVideo
+            ? 'VID_${item.messageId ?? DateTime.now().millisecondsSinceEpoch}.mp4'
+            : 'IMG_${item.messageId ?? DateTime.now().millisecondsSinceEpoch}.jpg';
+
+        final captionText = (item.caption != null &&
+                item.caption!.trim().isNotEmpty &&
+                item.caption != '📷 Photo' &&
+                item.caption != '🎥 Video')
+            ? item.caption!.trim()
+            : null;
+
+        final xFile = XFile(
+          fileToShare.path,
+          mimeType: mimeType,
+          name: fileName,
+        );
+
+        if (!mounted) return;
+        final box = context.findRenderObject() as RenderBox?;
+        final origin = box != null
+            ? (box.localToGlobal(Offset.zero) & box.size)
+            : null;
+
+        await SharePlus.instance.share(
+          ShareParams(
+            files: [xFile],
+            text: captionText,
+            sharePositionOrigin: origin,
+          ),
+        );
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text("⚠️ Unable to load media for sharing"),
+              backgroundColor: Color(0xFFEF4444),
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Share error: $e"),
+            backgroundColor: const Color(0xFFEF4444),
+          ),
+        );
+      }
+    } finally {
+      if (tempFileToDelete != null) {
+        Future.delayed(const Duration(seconds: 15), () async {
+          try {
+            if (await tempFileToDelete!.exists()) {
+              await tempFileToDelete!.delete();
+            }
+          } catch (_) {}
+        });
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final items = widget.items;
     final currentItem = items.isNotEmpty ? items[_currentIndex] : null;
     final totalCount = items.length;
 
-    return Scaffold(
-      backgroundColor: Colors.black,
+    return PopScope(
+      canPop: true,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) {
+          _triggerEphemeralClose();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
       body: Stack(
         fit: StackFit.expand,
         children: [
@@ -351,6 +632,10 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
                   _currentIndex = index;
                 });
                 _scrollToThumbnail(index);
+                // 🔒 Prefetch view_once bytes if swiping to a new view_once page
+                if (index < widget.items.length && widget.items[index].isViewOnce) {
+                  _prefetchViewOnceInMemory(index);
+                }
               },
               itemBuilder: (context, index) {
                 final item = items[index];
@@ -392,7 +677,9 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
                       IconButton(
                         icon: const Icon(Icons.arrow_back_rounded,
                             color: Colors.white, size: 24),
-                        onPressed: () => Navigator.of(context).pop(),
+                        onPressed: () {
+                          _triggerEphemeralClose();
+                        },
                       ),
 
                       // Sender Name and Timestamp (Image 5 reference)
@@ -473,26 +760,12 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
                           },
                         ),
 
-                      // Share Icon (Disabled on ephemeral media)
-                      if (currentItem?.isViewOnce != true)
-                        IconButton(
-                          icon: const Icon(Icons.share_outlined,
-                              color: Colors.white, size: 22),
-                          onPressed: () {
-                            HapticFeedback.lightImpact();
-                            final path = currentItem?.localFilePath ?? currentItem?.mediaUrl;
-                            if (path != null) {
-                              Clipboard.setData(ClipboardData(text: path));
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text("🔗 Media link copied"),
-                                  backgroundColor: Color(0xFF1E293B),
-                                  duration: Duration(seconds: 1),
-                                ),
-                              );
-                            }
-                          },
-                        ),
+                      // Share Icon
+                      IconButton(
+                        icon: const Icon(Icons.share_outlined,
+                            color: Colors.white, size: 22),
+                        onPressed: () => _shareMedia(currentItem),
+                      ),
 
                       // 3-dots Menu (Disabled on ephemeral media to protect privacy)
                       if (currentItem?.isViewOnce != true)
@@ -658,10 +931,93 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
           ),
         ],
       ),
-    );
-  }
+    ),
+  );
+}
 
   Widget _buildPhotoPage(ChatMediaItem item) {
+    final itemIndex = widget.items.indexOf(item);
+
+    // 🔒 View Once: render ONLY from in-memory bytes — never from disk or CachedNetworkImage
+    if (item.isViewOnce) {
+      final bytes = _viewOnceInMemoryBytes[itemIndex];
+      final isLoading = _viewOnceLoading[itemIndex] ?? false;
+      final error = _viewOnceError[itemIndex];
+
+      // Trigger fetch if not yet started
+      if (!_viewOnceInMemoryBytes.containsKey(itemIndex) && !isLoading) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _prefetchViewOnceInMemory(itemIndex);
+        });
+      }
+
+      if (isLoading) {
+        // Show blurred thumbnail while loading
+        return Center(
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              if (item.thumbBase64 != null && item.thumbBase64!.isNotEmpty)
+                Opacity(
+                  opacity: 0.35,
+                  child: Image.memory(
+                    base64Decode(item.thumbBase64!),
+                    fit: BoxFit.contain,
+                    width: double.infinity,
+                    height: double.infinity,
+                  ),
+                ),
+              const CircularProgressIndicator(
+                color: Color(0xFF2AABEE),
+                strokeWidth: 2.5,
+              ),
+              const Positioned(
+                bottom: 60,
+                child: Text(
+                  "🔒 Loading view-once photo...",
+                  style: TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+
+      if (error != null || bytes == null) {
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.lock_outline_rounded,
+                  color: Colors.white54, size: 54),
+              const SizedBox(height: 10),
+              Text(
+                error ?? "View-once photo unavailable",
+                style: const TextStyle(color: Colors.white54),
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        );
+      }
+
+      // Render from in-memory bytes only
+      return Center(
+        child: InteractiveViewer(
+          minScale: 0.85,
+          maxScale: 4.5,
+          child: Image.memory(
+            bytes,
+            fit: BoxFit.contain,
+            width: double.infinity,
+            height: double.infinity,
+            gaplessPlayback: true,
+          ),
+        ),
+      );
+    }
+
+    // Normal (non-view-once) photo display
     final hasLocal =
         item.localFilePath != null && File(item.localFilePath!).existsSync();
 

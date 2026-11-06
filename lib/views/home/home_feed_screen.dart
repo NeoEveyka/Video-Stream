@@ -27,6 +27,8 @@ import '../../widgets/skeleton_loader.dart';
 import '../../widgets/fast_network_image.dart';
 import '../../widgets/in_app_notification.dart';
 import '../../widgets/cnevoz_brand_header.dart';
+import '../../services/app_update_service.dart';
+import '../../widgets/app_update_dialog.dart';
 import '../live_tv/live_tv_player_screen.dart';
 import '../live_tv/live_tv_screen.dart';
 import '../albums/albums_screen.dart';
@@ -135,6 +137,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
   int _cacheFilterVersion = 0;
   int _cachePinnedVersion = 0;
   int _cacheHistoryVersion = 0;
+  int _cacheSavedVersion = 0;
 
   void _bumpCacheVersion() {
     _cacheSearchVersion++;
@@ -142,6 +145,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
     _cacheFilterVersion++;
     _cachePinnedVersion++;
     _cacheHistoryVersion++;
+    _cacheSavedVersion++;
     _cachedFeedEntries = null;
   }
 
@@ -167,7 +171,21 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
         hdProv.loadCatalog();
       }
       _loadEnabledPluginsFeed();
+      _checkAutoUpdateOnStartup();
     });
+  }
+
+  Future<void> _checkAutoUpdateOnStartup() async {
+    try {
+      await Future.delayed(const Duration(milliseconds: 2000));
+      if (!mounted) return;
+      final update = await AppUpdateService.instance.checkForUpdate();
+      if (update != null && mounted) {
+        showAppUpdateDialog(context, update: update, isMandatory: update.isMandatory);
+      }
+    } catch (e) {
+      debugPrint("Startup update check error: $e");
+    }
   }
 
   void _onWatchHistoryChanged() {
@@ -356,13 +374,15 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
     final currentFilterVersion = _selectedFeedFilter.hashCode;
     final currentPinnedVersion = _pinnedFeedIds.hashCode;
     final currentHistoryVersion = _localHistory.length;
+    final currentSavedVersion = linkProvider.savedLinksVersion ^ linkProvider.savedLinks.length;
 
     final needsRebuild = _cachedFeedEntries == null ||
         _cacheSearchVersion != currentSearchVersion ||
         _cacheCategoryVersion != currentCategoryVersion ||
         _cacheFilterVersion != currentFilterVersion ||
         _cachePinnedVersion != currentPinnedVersion ||
-        _cacheHistoryVersion != currentHistoryVersion;
+        _cacheHistoryVersion != currentHistoryVersion ||
+        _cacheSavedVersion != currentSavedVersion;
 
     if (!needsRebuild && _cachedFeedEntries != null) {
       return _cachedFeedEntries!;
@@ -373,6 +393,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
     _cacheFilterVersion = currentFilterVersion;
     _cachePinnedVersion = currentPinnedVersion;
     _cacheHistoryVersion = currentHistoryVersion;
+    _cacheSavedVersion = currentSavedVersion;
 
     final feedEntries = <_FeedEntry>[];
 
@@ -1868,18 +1889,13 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                                 .getPendingRequestsCount(
                                                   authUser.uid,
                                                 );
-                                            final unreadCount = chatProv
-                                                .getTotalUnreadCount(
-                                                  authUser.uid,
-                                                );
-                                            final totalNotifs =
-                                                incomingCount + unreadCount;
+
                                             return _HeaderActionButton(
                                               icon: Icons
                                                   .notifications_none_rounded,
                                               tooltip:
                                                   "Notifications & Requests",
-                                              badgeCount: totalNotifs,
+                                              badgeCount: incomingCount,
                                               onTap: () {
                                                 AppRouter.push(
                                                   context,
@@ -4456,9 +4472,10 @@ class _HomeNavigationGridState extends State<_HomeNavigationGrid> {
       ...albumProvider.userAlbums.map((a) => a.id),
     };
     final userAlbumCount = allAlbumsSet.length;
-    final extractedCount = linkProvider.uploadedLinks.isNotEmpty
-        ? linkProvider.uploadedLinks.length
-        : linkProvider.extractedVideos.length;
+    final currentUserId = context.watch<AuthProvider>().userModel.uid;
+    final extractedCount = linkProvider.uploadedLinks
+        .where((l) => l.userId == currentUserId && !LinkModel.isTempId(l.id))
+        .length;
 
     final pluginProv = context.watch<PluginProvider>();
     final isPWStudyActive =

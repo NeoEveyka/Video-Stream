@@ -352,7 +352,7 @@ class _PimpbunnyVideoCardState extends State<PimpbunnyVideoCard> {
                                       .saveToSavedLinks(context, widget.video);
                                   if (mounted) {
                                     setState(
-                                      () => _isSaved = success || _isSaved,
+                                      () => _isSaved = success,
                                     );
                                   }
                                 },

@@ -37,7 +37,7 @@ class LikedVideosService {
 
     // 1. Check in-memory cache
     if (_memoryCache.containsKey(effectiveUid)) {
-      return List.unmodifiable(_memoryCache[effectiveUid]!);
+      return List<LikedVideoModel>.from(_memoryCache[effectiveUid]!);
     }
 
     List<LikedVideoModel> results = [];
@@ -81,7 +81,7 @@ class LikedVideosService {
     results.sort((a, b) => b.likedAt.compareTo(a.likedAt));
 
     _memoryCache[effectiveUid] = results;
-    return List.unmodifiable(results);
+    return List<LikedVideoModel>.from(results);
   }
 
   /// Save / Record a liked video into the database
@@ -90,9 +90,9 @@ class LikedVideosService {
     LikedVideoModel item,
   ) async {
     final effectiveUid = userId.trim().isEmpty ? 'guest_user' : userId.trim();
-    final list = _memoryCache[effectiveUid] != null
-        ? List<LikedVideoModel>.from(_memoryCache[effectiveUid]!)
-        : await _loadFresh(effectiveUid);
+    final list = List<LikedVideoModel>.from(
+      _memoryCache[effectiveUid] ?? await _loadFresh(effectiveUid),
+    );
 
     final normUrl = _normalizeUrl(item.originalUrl);
 
@@ -123,9 +123,9 @@ class LikedVideosService {
     String? originalUrl,
   }) async {
     final effectiveUid = userId.trim().isEmpty ? 'guest_user' : userId.trim();
-    final list = _memoryCache[effectiveUid] != null
-        ? List<LikedVideoModel>.from(_memoryCache[effectiveUid]!)
-        : await _loadFresh(effectiveUid);
+    final list = List<LikedVideoModel>.from(
+      _memoryCache[effectiveUid] ?? await _loadFresh(effectiveUid),
+    );
 
     final normUrl = originalUrl != null ? _normalizeUrl(originalUrl) : '';
 
@@ -202,7 +202,7 @@ class LikedVideosService {
   // ── Helper Persistence Routines ───────────────────────────────────────────
 
   static Future<List<LikedVideoModel>> _loadFresh(String effectiveUid) async {
-    return await loadLikedVideos(effectiveUid);
+    return List<LikedVideoModel>.from(await loadLikedVideos(effectiveUid));
   }
 
   static Future<void> _persistAll(

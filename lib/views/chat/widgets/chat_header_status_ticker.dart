@@ -102,21 +102,8 @@ class _ChatHeaderStatusTickerState extends State<ChatHeaderStatusTicker>
     final textDirection = Directionality.maybeOf(context) ?? TextDirection.ltr;
 
     if (widget.isTyping) {
-      final tp = TextPainter(
-        text: const TextSpan(
-          text: "typing...",
-          style: TextStyle(
-            fontSize: 12.2,
-            fontWeight: FontWeight.w600,
-            letterSpacing: -0.1,
-          ),
-        ),
-        textDirection: textDirection,
-        textScaler: textScaler,
-        maxLines: 1,
-      )..layout();
-      // 3 dots (~18px with margins) + 5px gap + text width
-      return 18.0 + 5.0 + tp.width;
+      // Floating capsule with 3 bouncing dots (~36px)
+      return 36.0;
     }
 
     if (_smoothedIsOnline) {
@@ -231,7 +218,7 @@ class _ChatHeaderStatusTickerState extends State<ChatHeaderStatusTicker>
         if (!shouldMove) {
           return SizedBox(
             width: availableWidth,
-            height: 18,
+            height: 20,
             child: Align(
               alignment: Alignment.centerLeft,
               child: AnimatedSwitcher(
@@ -253,7 +240,7 @@ class _ChatHeaderStatusTickerState extends State<ChatHeaderStatusTicker>
 
         return SizedBox(
           width: availableWidth,
-          height: 18,
+          height: 20,
           child: ClipRect(
             child: AnimatedBuilder(
               animation: _moveController,
@@ -272,7 +259,7 @@ class _ChatHeaderStatusTickerState extends State<ChatHeaderStatusTicker>
                     minWidth: 0.0,
                     maxWidth: double.infinity,
                     minHeight: 0.0,
-                    maxHeight: 18.0,
+                    maxHeight: 20.0,
                     alignment: Alignment.centerLeft,
                     child: AnimatedSwitcher(
                       duration: const Duration(milliseconds: 260),
@@ -316,25 +303,20 @@ class _ChatHeaderStatusTickerState extends State<ChatHeaderStatusTicker>
     );
   }
 
-  /// ✍️ Typing status with animated bouncing wave dots
+  /// ✍️ Typing status with animated bouncing floating wave dots
   Widget _buildTypingContent() {
-    return Row(
+    return Container(
       key: const ValueKey("status_typing"),
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        _buildBouncingTypingDots(),
-        const SizedBox(width: 5),
-        Text(
-          "typing...",
-          style: TextStyle(
-            color: widget.typingColor,
-            fontSize: 12.2,
-            fontWeight: FontWeight.w600,
-            letterSpacing: -0.1,
-          ),
+      padding: const EdgeInsets.symmetric(horizontal: 7.5, vertical: 3.0),
+      decoration: BoxDecoration(
+        color: widget.typingColor.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: widget.typingColor.withValues(alpha: 0.28),
+          width: 0.8,
         ),
-      ],
+      ),
+      child: _buildBouncingTypingDots(),
     );
   }
 
@@ -347,17 +329,28 @@ class _ChatHeaderStatusTickerState extends State<ChatHeaderStatusTicker>
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: List.generate(3, (i) {
-            final phase = (progress - (i * 0.22)) % 1.0;
-            final bounceY = -2.5 * (phase < 0.5 ? (1.0 - (phase * 2 - 1).abs()) : 0.0);
+            final phase = (progress - (i * 0.24)) % 1.0;
+            final bounceY = -2.8 * (phase < 0.5 ? (1.0 - (phase * 2 - 1).abs()) : 0.0);
+            final scale = 0.85 + (0.35 * (phase < 0.5 ? (1.0 - (phase * 2 - 1).abs()) : 0.0));
             return Transform.translate(
               offset: Offset(0, bounceY),
-              child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 1.2),
-                width: 3.5,
-                height: 3.5,
-                decoration: BoxDecoration(
-                  color: widget.typingColor,
-                  shape: BoxShape.circle,
+              child: Transform.scale(
+                scale: scale,
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 1.8),
+                  width: 4.0,
+                  height: 4.0,
+                  decoration: BoxDecoration(
+                    color: widget.typingColor,
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: widget.typingColor.withValues(alpha: 0.4),
+                        blurRadius: 2,
+                        spreadRadius: 0.3,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             );

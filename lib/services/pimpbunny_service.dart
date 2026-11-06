@@ -1473,18 +1473,19 @@ class PimpbunnyService {
       final userId = auth.userModel.uid;
 
       final link = video.toLinkModel(userId);
-      final success = await linkProv.addLink(link);
+      await linkProv.toggleBookmarkLink(userId, link);
+      final isNowSaved = linkProv.isLinkSaved(userId, link);
 
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              success
-                  ? "Saved to your Links library!"
-                  : "Video is already in library",
+              isNowSaved
+                  ? "Saved to Bookmarks! 📌"
+                  : "Removed from Bookmarks 🔖",
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
-            backgroundColor: success
+            backgroundColor: isNowSaved
                 ? const Color(0xFF10B981)
                 : const Color(0xFF3B82F6),
             duration: const Duration(seconds: 2),
@@ -1492,7 +1493,7 @@ class PimpbunnyService {
           ),
         );
       }
-      return success;
+      return isNowSaved;
     } catch (e) {
       debugPrint("Error saving PimpBunny video: $e");
       return false;

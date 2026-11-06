@@ -14,6 +14,7 @@ import 'cloudflare_auth_service.dart';
 import 'cloudflare_db_service.dart';
 import 'go_relay_service.dart';
 import 'app_notification_service.dart';
+import 'app_sound_service.dart';
 import 'chat_privacy_service.dart';
 import 'chat_seed_service.dart';
 
@@ -34,6 +35,7 @@ class DirectChatService {
   final List<DirectConnectionModel> _connectionsCache = [];
   String? _activeChatId;
   bool _isAppInForeground = true;
+  bool get isAppInForeground => _isAppInForeground;
   bool _isViewingLatestMessages = false;
 
   final _connectionsStreamController =
@@ -59,18 +61,27 @@ class DirectChatService {
 
   /// Update foreground lifecycle state
   void setAppInForeground(bool isForeground) {
+    if (_isAppInForeground == isForeground) return;
     _isAppInForeground = isForeground;
     final myUid = _relay.currentUser?.uid ?? '';
-    if (myUid.isNotEmpty) {
-      unawaited(broadcastPresence(myUid, isForeground));
-    }
     if (isForeground) {
       _relay.reconnectImmediately();
-      unawaited(syncPendingOutboxMessages());
-      unawaited(syncPendingMessagesFromCloud());
       if (myUid.isNotEmpty) {
+        unawaited(broadcastPresence(myUid, true));
         unawaited(probeAllPeersPresence(myUid));
       }
+      unawaited(syncPendingOutboxMessages());
+      unawaited(syncPendingMessagesFromCloud());
+    } else {
+      if (myUid.isNotEmpty) {
+        unawaited(broadcastPresence(myUid, false));
+      }
+      // Give socket a brief 800ms buffer to deliver the offline presence packet before pausing socket
+      Future.delayed(const Duration(milliseconds: 800), () {
+        if (!_isAppInForeground) {
+          _relay.pauseConnection();
+        }
+      });
     }
   }
 
@@ -136,7 +147,7 @@ class DirectChatService {
   void _onRelayConnectionChange() {
     if (_relay.isConnected) {
       final myUid = _relay.currentUser?.uid ?? '';
-      if (myUid.isNotEmpty) {
+      if (myUid.isNotEmpty && _isAppInForeground) {
         unawaited(broadcastPresence(myUid, true));
         unawaited(probeAllPeersPresence(myUid));
       }
@@ -787,11 +798,12 @@ class DirectChatService {
 
   /// Public method to process incoming message from FCM / Background notifications
   Future<void> handleExternalIncomingMessage(DirectChatMessageModel msg) =>
-      _handleIncomingMessage(msg, isOfflineSync: true);
+      _handleIncomingMessage(msg, isOfflineSync: true, suppressNotification: true);
 
   Future<void> _handleIncomingMessage(
     DirectChatMessageModel msg, {
     bool isOfflineSync = false,
+    bool suppressNotification = false,
   }) async {
     final rawChatId = msg.chatId;
     var chatId = msg.chatId;
@@ -961,7 +973,10 @@ class DirectChatService {
     }
 
     // 5. Trigger notification for incoming message when user is not viewing chat
-    if (isFromOther && !isViewing) {
+    // Triggered for real-time messages and recent offline catchup syncs (deduplicated by messageId)
+    final msgAgeMin = DateTime.now().difference(msg.createdAt).inMinutes;
+    final isEligibleSync = !isOfflineSync || msgAgeMin < 60;
+    if (isFromOther && !isViewing && isEligibleSync && !suppressNotification) {
       final senderName = msg.senderName.isNotEmpty ? msg.senderName : 'Friend';
       var displayBody = displayMsg.text.isNotEmpty ? displayMsg.text : '';
       if (displayBody.isEmpty) {
@@ -999,6 +1014,9 @@ class DirectChatService {
       ));
     } else if (isViewing) {
       unawaited(AppNotificationService.clearChatNotification(chatId));
+      if (isFromOther && !isOfflineSync) {
+        unawaited(AppSoundService.playInChatMessageSound());
+      }
     }
 
     // Calculate exact unread count from the current message list
@@ -2187,6 +2205,7 @@ class DirectChatService {
     DateTime? expiresAt,
     int? mediaDurationSeconds,
     int? fileSizeBytes,
+    String? fileHash,
     String? replyToMessageId,
     String? replyToText,
     String? replyToSenderName,
@@ -2238,6 +2257,7 @@ class DirectChatService {
       expiresAt: effectiveExpiresAt,
       mediaDurationSeconds: mediaDurationSeconds,
       fileSizeBytes: fileSizeBytes,
+      fileHash: fileHash,
       status: MessageDeliveryStatus.sending, // Initial pending 0ms status
       timestamp: DateTime.now(),
       replyToMessageId: replyToMessageId,
@@ -2304,6 +2324,7 @@ class DirectChatService {
           'expiresAt': outgoingWireMsg.expiresAt?.millisecondsSinceEpoch,
           'mediaDurationSeconds': outgoingWireMsg.mediaDurationSeconds ?? 0,
           'fileSizeBytes': outgoingWireMsg.fileSizeBytes ?? 0,
+          'fileHash': outgoingWireMsg.fileHash,
           'replyToMessageId': outgoingWireMsg.replyToMessageId,
           'replyToText': outgoingWireMsg.replyToText,
           'replyToSenderName': outgoingWireMsg.replyToSenderName,
@@ -2363,7 +2384,7 @@ class DirectChatService {
 
     String logText = isVideo ? "Video call" : "Voice call";
     if (callStatus == 'missed') {
-      logText = isMeCaller ? "Unanswered call" : "Missed call";
+      logText = isMeCaller ? "Unanswered call" : (isVideo ? "Missed video call" : "Missed call");
     } else if (callStatus == 'declined') {
       logText = "Declined call";
     } else if (durationSeconds > 0) {
@@ -2530,6 +2551,7 @@ class DirectChatService {
     String? mediaUrl,
     required String localFilePath,
     required int fileSizeBytes,
+    String? fileHash,
     DateTime? expiresAt,
     Map<String, dynamic>? extraData,
   }) async {
@@ -2561,6 +2583,7 @@ class DirectChatService {
       mediaUrl: mediaUrl,
       localFilePath: localFilePath,
       fileSizeBytes: fileSizeBytes,
+      fileHash: fileHash ?? existing.fileHash,
       expiresAt: expiresAt ?? existing.expiresAt,
       status: MessageDeliveryStatus.sent,
       extraData: updatedExtra,
@@ -2879,6 +2902,14 @@ class DirectChatService {
     final effectiveIsOnline = isOnline && !privacy.hideOnlineStatus;
     final effectiveLastSeen = (effectiveIsOnline || privacy.hideLastSeen) ? null : DateTime.now();
 
+    // 1. Send server-level presence update so Go Realtime Hub immediately registers our online/offline state
+    _relay.sendPresenceStatus(
+      targetId: '',
+      isOnline: effectiveIsOnline,
+      lastSeen: effectiveLastSeen,
+    );
+
+    // 2. Targeted presence to each friend connection
     for (final conn in _connectionsCache) {
       final otherId = conn.getOtherUserId(currentUserId);
       if (otherId.isNotEmpty) {
@@ -3269,8 +3300,19 @@ class DirectChatService {
     required String connectionId,
     required String messageId,
   }) async {
-    final messages = await _getOrLoadMessages(connectionId);
-    final idx = messages.indexWhere((m) => m.id == messageId);
+    final effectiveChatId = DirectConnectionModel.canonicalize(connectionId);
+    List<DirectChatMessageModel> messages = _chatMemoryCache[effectiveChatId] ??
+        _chatMemoryCache[connectionId] ??
+        await _getOrLoadMessages(effectiveChatId);
+
+    int idx = messages.indexWhere((m) => m.id == messageId);
+    if (idx < 0 && connectionId != effectiveChatId) {
+      final alt = _chatMemoryCache[connectionId] ?? await _getOrLoadMessages(connectionId);
+      idx = alt.indexWhere((m) => m.id == messageId);
+      if (idx >= 0) {
+        messages = alt;
+      }
+    }
     if (idx < 0) return;
 
     final existing = messages[idx];
@@ -3280,17 +3322,30 @@ class DirectChatService {
     updatedExtra['isConsumed'] = true;
     updatedExtra['consumedAt'] = DateTime.now().toIso8601String();
 
-    messages[idx] = existing.copyWith(
+    final consumedMsg = existing.copyWith(
       mediaUrl: null,
       localFilePath: null,
       extraData: updatedExtra,
     );
-    _chatMemoryCache[connectionId] = messages;
-    _getChatController(connectionId).add(List.of(messages));
+
+    messages[idx] = consumedMsg;
+    _chatMemoryCache[effectiveChatId] = messages;
+    _getChatController(effectiveChatId).add(List.of(messages));
+    if (connectionId.isNotEmpty && connectionId != effectiveChatId) {
+      _chatMemoryCache[connectionId] = messages;
+      _getChatController(connectionId).add(List.of(messages));
+    }
+
     await ChatLocalStorageService.cacheMessagesLocally(
-      chatId: connectionId,
+      chatId: effectiveChatId,
       messages: messages,
     );
+    if (connectionId.isNotEmpty && connectionId != effectiveChatId) {
+      await ChatLocalStorageService.cacheMessagesLocally(
+        chatId: connectionId,
+        messages: messages,
+      );
+    }
 
     // Relay consumption event to peer
     final myUid = _relay.currentUser?.uid ?? '';
@@ -3300,12 +3355,18 @@ class DirectChatService {
 
     if (targetPeer.isNotEmpty) {
       _relay.sendMessageStatus('consume_ephemeral', {
-        'connectionId': connectionId,
-        'chatId': connectionId,
+        'connectionId': effectiveChatId,
+        'chatId': effectiveChatId,
         'messageId': messageId,
         'senderId': myUid,
       }, targetId: targetPeer);
     }
+
+    // 🔒 Persist consumed state to Cloudflare D1 so it survives app restarts.
+    unawaited(CloudflareDbService.instance.markViewOnceConsumed(
+      messageId: messageId,
+      chatId: effectiveChatId,
+    ));
   }
 
   /// 🗑️ Delete message for me only (WhatsApp style)
@@ -3729,6 +3790,7 @@ class DirectChatService {
                 'expiresAt': outgoingWireMsg.expiresAt?.millisecondsSinceEpoch,
                 'mediaDurationSeconds': outgoingWireMsg.mediaDurationSeconds ?? 0,
                 'fileSizeBytes': outgoingWireMsg.fileSizeBytes ?? 0,
+                'fileHash': outgoingWireMsg.fileHash,
                 'replyToMessageId': outgoingWireMsg.replyToMessageId,
                 'replyToText': outgoingWireMsg.replyToText,
                 'replyToSenderName': outgoingWireMsg.replyToSenderName,

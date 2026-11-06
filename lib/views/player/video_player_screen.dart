@@ -25,6 +25,7 @@ import '../../utils/string_utils.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/link_provider.dart';
 import '../../providers/album_provider.dart';
+import '../../providers/liked_videos_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/url_extractor_service.dart';
 import '../../services/hls_downloader_service.dart';
@@ -1045,47 +1046,76 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   // ðŸš€ Playback Speed & 2X Long Press Boost
   double _currentPlaybackSpeed = 1.0;
   bool _isLongPressBoosting = false;
+  bool _isDisliked = false;
 
   // Countdown cancellation no-op
   void _cancelCountdown() {}
 
-  // â±ï¸ Watch History & Resume Prompt System
+  // ⏱️ Watch History & Resume Prompt System
   DateTime? _lastSavedPosTime;
   int _savedResumePositionMs = 0;
   bool _showResumePrompt = false;
+  bool _resumePromptActive = false;
+  bool _resumePromptDismissedForSession = false;
   Timer? _resumePromptTimer;
 
+  void _dismissResumePrompt() {
+    _resumePromptTimer?.cancel();
+    _resumePromptTimer = null;
+    _resumePromptDismissedForSession = true;
+    if (!_isDisposed && mounted && _showResumePrompt) {
+      setState(() {
+        _showResumePrompt = false;
+      });
+    }
+  }
+
   void _checkSavedWatchPosition() async {
+    if (_resumePromptDismissedForSession) return;
+
     final savedMs = await WatchHistoryService.getSavedPositionMs(
       _currentLink.id,
       originalUrl: _currentLink.originalUrl,
     );
+    if (!mounted || _isDisposed || _resumePromptDismissedForSession) return;
+
     final cached = WatchHistoryService.getCachedEntry(
       _currentLink.id,
       originalUrl: _currentLink.originalUrl,
     );
-    final totalDur = cached?.totalDurationMs ?? 0;
+    int totalDur = cached?.totalDurationMs ?? 0;
+    if (totalDur == 0 &&
+        _videoPlayerController != null &&
+        _videoPlayerController!.value.duration > Duration.zero) {
+      totalDur = _videoPlayerController!.value.duration.inMilliseconds;
+    }
+    final effDur = _effectiveTotalDuration;
+    if (totalDur == 0 && effDur != null && effDur > Duration.zero) {
+      totalDur = effDur.inMilliseconds;
+    }
 
-    if (savedMs > 4000 && (totalDur == 0 || savedMs < totalDur - 4000)) {
-      if (mounted) {
+    // Only show if savedPosition > 5 seconds and savedPosition < totalDuration - 10 seconds
+    final bool isGreaterThan5s = savedMs > 5000;
+    final bool isLessThanEndMinus10s =
+        (totalDur == 0 || savedMs < (totalDur - 10000));
+
+    if (isGreaterThan5s && isLessThanEndMinus10s) {
+      if (mounted && !_isDisposed && !_resumePromptDismissedForSession) {
         setState(() {
           _savedResumePositionMs = savedMs;
+          _resumePromptActive = true;
           _showResumePrompt = true;
         });
         _resumePromptTimer?.cancel();
-        _resumePromptTimer = Timer(const Duration(seconds: 12), () {
-          if (mounted && _showResumePrompt) {
-            setState(() => _showResumePrompt = false);
-          }
+        _resumePromptTimer = Timer(const Duration(seconds: 5), () {
+          _dismissResumePrompt();
         });
       }
     }
   }
 
   void _onResumePromptSelected(bool resume) {
-    _resumePromptTimer?.cancel();
-    if (!mounted) return;
-    setState(() => _showResumePrompt = false);
+    _dismissResumePrompt();
 
     if (resume && _savedResumePositionMs > 0) {
       final target = Duration(milliseconds: _savedResumePositionMs);
@@ -1112,7 +1142,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             _videoPlayerController?.value.duration.inMilliseconds ?? 0,
         link: _currentLink,
       );
-      _showInPlayerToast("â® Playing from start");
+      _showInPlayerToast("⏮ Playing from start");
     }
   }
 
@@ -1179,6 +1209,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   void _onLongPressStart(LongPressStartDetails details) {
+    _dismissResumePrompt();
     if (_videoPlayerController == null ||
         !_videoPlayerController!.value.isInitialized)
       return;
@@ -1267,11 +1298,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (controller != null && controller.value.isInitialized) {
       final size = controller.value.size;
       if (size.width > 0 && size.height > 0) {
-        return size.height > size.width;
+        return size.height >= size.width;
       }
       final aspect = controller.value.aspectRatio;
       if (aspect > 0) {
-        return aspect < 0.98;
+        return aspect <= 1.01;
       }
     }
     // Controller not initialized yet, fallback to link hints
@@ -1300,11 +1331,41 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     return current.isPortrait;
   }
 
+  double _getVideoAspectRatio(VideoPlayerController? controller, [LinkModel? link]) {
+    final current = link ?? _currentLink;
+    if (controller != null && controller.value.isInitialized) {
+      final size = controller.value.size;
+      if (size.width > 0 && size.height > 0) {
+        return size.width / size.height;
+      }
+      final aspect = controller.value.aspectRatio;
+      if (aspect > 0) {
+        return aspect;
+      }
+    }
+    try {
+      final mpv = AppMediaKitVideoPlayer.getPlayer(controller);
+      if (mpv != null) {
+        final w = mpv.state.width ?? mpv.state.videoParams.dw ?? mpv.state.videoParams.w;
+        final h = mpv.state.height ?? mpv.state.videoParams.dh ?? mpv.state.videoParams.h;
+        if (w != null && h != null && w > 0 && h > 0) {
+          return w.toDouble() / h.toDouble();
+        }
+      }
+    } catch (_) {}
+
+    if (_isPortraitVideo(controller, current)) {
+      return 9 / 16;
+    }
+    return 16 / 9;
+  }
+
   Widget _buildFullScreenRoute(
     BuildContext context,
     VideoPlayerController controller,
   ) {
-    final isPortrait = _isPortraitVideo(controller, _currentLink);
+    final ratio = _getVideoAspectRatio(controller, _currentLink);
+    final isPortrait = ratio <= 1.01;
 
     final nextIndex = _playlistIndex + 1;
     final hasNext = nextIndex < _playlist.length;
@@ -1319,7 +1380,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             SystemChrome.setPreferredOrientations([
               DeviceOrientation.portraitUp,
               DeviceOrientation.portraitDown,
+              DeviceOrientation.landscapeLeft,
+              DeviceOrientation.landscapeRight,
             ]);
+            SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
           }
         }
       },
@@ -1327,6 +1391,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         color: Colors.black,
         child: FullScreenVideoPlayer(
           controller: controller,
+          aspectRatio: ratio,
           isPortrait: isPortrait,
           title: _formatDisplayTitle(_currentLink.title),
           fallbackDuration: _effectiveTotalDuration,
@@ -1370,6 +1435,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   void _safeSeekTo(Duration target, [Duration? knownDuration]) {
+    if (_showResumePrompt) {
+      _dismissResumePrompt();
+    }
     final controller = _videoPlayerController;
     if (controller == null) return;
     final dur =
@@ -1386,6 +1454,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   void _onDoubleTapDown(TapDownDetails details, double screenWidth) {
+    _dismissResumePrompt();
     final dx = details.globalPosition.dx;
     final controller = _videoPlayerController;
     if (controller == null || !controller.value.isInitialized) return;
@@ -1430,6 +1499,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   void _onVerticalDragStart(DragStartDetails details, double screenWidth) {
+    _dismissResumePrompt();
     _verticalHUDTimer?.cancel();
     _isDraggingLeft = details.globalPosition.dx < (screenWidth / 2);
   }
@@ -1529,6 +1599,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   void _onHorizontalDragStart(DragStartDetails details) {
+    _dismissResumePrompt();
     _dragAccumulator = 0.0;
     _swipeHUDTimer?.cancel();
   }
@@ -2267,6 +2338,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (value.isInitialized && value.position > Duration.zero) {
       _lastKnownPosition = value.position;
       _updateActiveSubtitle(value.position);
+    }
+
+    if (_showResumePrompt && _savedResumePositionMs > 0 && value.isInitialized) {
+      final durMs = value.duration.inMilliseconds;
+      if (durMs > 0 && _savedResumePositionMs >= (durMs - 10000)) {
+        _dismissResumePrompt();
+      }
     }
 
     // ðŸ“ Dynamically track true aspect ratio so video is never stretched or squished
@@ -3447,7 +3525,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final hasNext =
         _playlistIndex + 1 < _playlist.length ||
         _cachedRecommendations.isNotEmpty;
-    final isPortrait = _isPortraitVideo(controller, _currentLink);
 
     return ChewieController(
       videoPlayerController: controller,
@@ -3459,6 +3536,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       allowedScreenSleep: false,
       allowPlaybackSpeedChanging: true,
       customControls: AppChewieControls(
+        onUserInteraction: _dismissResumePrompt,
         hasPrevious: hasPrev,
         hasNext: hasNext,
         onPrevious: hasPrev ? () => _playAtIndex(_playlistIndex - 1) : null,
@@ -3494,16 +3572,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             ? () => _showFrameXTVServerSelector(context)
             : null,
       ),
-      deviceOrientationsOnEnterFullScreen: isPortrait
-          ? const [DeviceOrientation.portraitUp, DeviceOrientation.portraitDown]
-          : const [
-              DeviceOrientation.landscapeLeft,
-              DeviceOrientation.landscapeRight,
-            ],
-      deviceOrientationsAfterFullScreen: const [
-        DeviceOrientation.portraitUp,
-        DeviceOrientation.portraitDown,
-      ],
+      deviceOrientationsOnEnterFullScreen: const [],
+      deviceOrientationsAfterFullScreen: const [],
       routePageBuilder:
           (context, animation, secondaryAnimation, controllerProvider) {
             return _buildFullScreenRoute(context, controller);
@@ -4392,6 +4462,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   Future<void> _initializePlayer() async {
     if (!mounted) return;
+    _resumePromptTimer?.cancel();
+    _resumePromptTimer = null;
+    _resumePromptDismissedForSession = false;
+    _showResumePrompt = false;
+    _resumePromptActive = false;
+    _savedResumePositionMs = 0;
     setState(() {
       _isInitializing = true;
       _isYouTube = false;
@@ -7036,82 +7112,141 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
   }
 
-  Widget _buildYouTubeLikeDislikePill() {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.cardBg,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.glassBorder),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadowColor,
-            blurRadius: 4,
-            offset: const Offset(0, 1),
-          ),
-        ],
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          InkWell(
-            onTap: () {
-              _showInPlayerToast("Liked video ðŸ‘");
-            },
-            borderRadius: const BorderRadius.horizontal(
-              left: Radius.circular(20),
+  Widget _buildYouTubeLikeDislikePill(BuildContext context) {
+    final authUser = context.read<AuthProvider>().userModel;
+    return Consumer<LikedVideosProvider>(
+      builder: (context, likedProv, _) {
+        final isLiked = likedProv.isLiked(link: _currentLink);
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          decoration: BoxDecoration(
+            color: isLiked
+                ? const Color(0xFFEF4444).withValues(alpha: 0.14)
+                : AppColors.cardBg,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: isLiked
+                  ? const Color(0xFFEF4444).withValues(alpha: 0.7)
+                  : AppColors.glassBorder,
+              width: isLiked ? 1.5 : 1.0,
             ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.thumb_up_alt_outlined,
+            boxShadow: [
+              BoxShadow(
+                color: isLiked
+                    ? const Color(0xFFEF4444).withValues(alpha: 0.25)
+                    : AppColors.shadowColor,
+                blurRadius: isLiked ? 6 : 4,
+                offset: const Offset(0, 1),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              InkWell(
+                onTap: () async {
+                  final nowLiked = await context
+                      .read<LikedVideosProvider>()
+                      .toggleLike(authUser.uid, _currentLink);
+                  if (mounted) {
+                    setState(() {
+                      if (nowLiked) _isDisliked = false;
+                    });
+                  }
+                  if (nowLiked) {
+                    _showInPlayerToast("Liked video 👍");
+                  } else {
+                    _showInPlayerToast("Removed from Liked videos");
+                  }
+                },
+                borderRadius: const BorderRadius.horizontal(
+                  left: Radius.circular(20),
+                ),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+                  child: Row(
+                    children: [
+                      Icon(
+                        isLiked
+                            ? Icons.thumb_up_alt_rounded
+                            : Icons.thumb_up_alt_outlined,
+                        size: 15,
+                        color: isLiked
+                            ? const Color(0xFFEF4444)
+                            : AppColors.textPrimary,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        isLiked ? "Liked" : "Like",
+                        style: TextStyle(
+                          color: isLiked
+                              ? const Color(0xFFEF4444)
+                              : AppColors.textPrimary,
+                          fontSize: 12,
+                          fontWeight:
+                              isLiked ? FontWeight.w800 : FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Container(
+                width: 1,
+                height: 16,
+                color: isLiked
+                    ? const Color(0xFFEF4444).withValues(alpha: 0.35)
+                    : AppColors.glassBorder,
+              ),
+              InkWell(
+                onTap: () {
+                  setState(() {
+                    _isDisliked = !_isDisliked;
+                  });
+                  if (_isDisliked) {
+                    if (isLiked) {
+                      context
+                          .read<LikedVideosProvider>()
+                          .toggleLike(authUser.uid, _currentLink);
+                    }
+                    _showInPlayerToast("Disliked video 👎");
+                  } else {
+                    _showInPlayerToast("Removed dislike");
+                  }
+                },
+                borderRadius: const BorderRadius.horizontal(
+                  right: Radius.circular(20),
+                ),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                  child: Icon(
+                    _isDisliked
+                        ? Icons.thumb_down_alt_rounded
+                        : Icons.thumb_down_alt_outlined,
                     size: 15,
-                    color: AppColors.textPrimary,
+                    color: _isDisliked
+                        ? AppColors.primary
+                        : AppColors.textPrimary,
                   ),
-                  const SizedBox(width: 6),
-                  Text(
-                    "Like",
-                    style: TextStyle(
-                      color: AppColors.textPrimary,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
-          Container(width: 1, height: 16, color: AppColors.glassBorder),
-          InkWell(
-            onTap: () {
-              _showInPlayerToast("Disliked video ðŸ‘Ž");
-            },
-            borderRadius: const BorderRadius.horizontal(
-              right: Radius.circular(20),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-              child: Icon(
-                Icons.thumb_down_alt_outlined,
-                size: 15,
-                color: AppColors.textPrimary,
-              ),
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
-
   Widget _buildActionButton({
     required IconData icon,
     required String label,
     Color? color,
     required VoidCallback onTap,
     Gradient? gradient,
+    bool isActive = false,
   }) {
-    final themeColor = color ?? AppColors.textPrimary;
+    final themeColor = color ?? (isActive ? AppColors.primary : AppColors.textPrimary);
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -7123,20 +7258,22 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 14),
           decoration: BoxDecoration(
             gradient: gradient,
-            color: gradient == null ? AppColors.cardBg : null,
+            color: gradient == null
+                ? (isActive ? AppColors.primary.withValues(alpha: 0.16) : AppColors.cardBg)
+                : null,
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
               color: gradient == null
-                  ? AppColors.glassBorder
+                  ? (isActive ? AppColors.primary.withValues(alpha: 0.55) : AppColors.glassBorder)
                   : Colors.transparent,
-              width: 1,
+              width: isActive ? 1.5 : 1,
             ),
             boxShadow: [
               BoxShadow(
                 color: gradient != null
                     ? AppColors.primary.withValues(alpha: 0.3)
-                    : AppColors.shadowColor,
-                blurRadius: gradient != null ? 6 : 3,
+                    : (isActive ? AppColors.primary.withValues(alpha: 0.22) : AppColors.shadowColor),
+                blurRadius: gradient != null ? 6 : (isActive ? 5 : 3),
                 offset: const Offset(0, 1),
               ),
             ],
@@ -7155,7 +7292,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 style: TextStyle(
                   color: gradient != null ? Colors.white : themeColor,
                   fontSize: 12,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
                 ),
               ),
             ],
@@ -10734,6 +10871,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final screenSize = MediaQuery.of(context).size;
 
     final playerWidget = GestureDetector(
+      onTap: _dismissResumePrompt,
       onLongPressStart: _onLongPressStart,
       onLongPressEnd: _onLongPressEnd,
       onDoubleTapDown: (details) => _onDoubleTapDown(details, screenSize.width),
@@ -11202,28 +11340,62 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 ),
               ),
 
-            // â”€â”€ â±ï¸ Resume / Start from 1st Prompt Banner â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-            if (_showResumePrompt && _savedResumePositionMs > 0)
-              Positioned(
-                bottom: 12,
-                left: 12,
-                right: 12,
-                child: Center(
+            // ── ⏱️ Resume / Start from 1st Prompt Pill ───────────────────────
+            _buildResumePromptOverlay(),
+          ],
+        ),
+      ),
+    );
+
+    return playerWithToast;
+  }
+
+  Widget _buildResumePromptOverlay() {
+    if (!_resumePromptActive || _savedResumePositionMs <= 0) {
+      return const SizedBox.shrink();
+    }
+
+    return Positioned(
+      bottom: 74,
+      left: 12,
+      right: 12,
+      child: Center(
+        child: AnimatedSlide(
+          offset: _showResumePrompt ? Offset.zero : const Offset(0.0, 0.4),
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOutCubic,
+          child: AnimatedOpacity(
+            opacity: _showResumePrompt ? 1.0 : 0.0,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOutCubic,
+            onEnd: () {
+              if (!_showResumePrompt && mounted && _resumePromptActive) {
+                setState(() {
+                  _resumePromptActive = false;
+                });
+              }
+            },
+            child: IgnorePointer(
+              ignoring: !_showResumePrompt,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(20),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
-                      vertical: 7,
+                      vertical: 8,
                     ),
                     decoration: BoxDecoration(
-                      color: const Color(0xF2161622),
-                      borderRadius: BorderRadius.circular(16),
+                      color: const Color(0xCC0E0E16),
+                      borderRadius: BorderRadius.circular(20),
                       border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.22),
-                        width: 1.0,
+                        color: Colors.white.withValues(alpha: 0.18),
+                        width: 0.8,
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.5),
+                          color: Colors.black.withValues(alpha: 0.45),
                           blurRadius: 16,
                           offset: const Offset(0, 4),
                         ),
@@ -11231,106 +11403,116 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
+                        // Left: Clock/History icon + Text "Resume at 0:16?"
                         const Icon(
-                          Icons.history_toggle_off_rounded,
+                          Icons.history_rounded,
                           color: Colors.amberAccent,
-                          size: 17,
+                          size: 15,
                         ),
-                        const SizedBox(width: 7),
-                        Flexible(
-                          child: Text(
-                            "Resume at ${_formatDurationText(Duration(milliseconds: _savedResumePositionMs))}?",
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                        const SizedBox(width: 5),
+                        Text(
+                          "Resume at ${_formatDurationText(Duration(milliseconds: _savedResumePositionMs))}?",
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.1,
                           ),
                         ),
                         const SizedBox(width: 10),
-                        // Start over button
-                        InkWell(
-                          onTap: () => _onResumePromptSelected(false),
-                          borderRadius: BorderRadius.circular(8),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: Colors.white24,
-                                width: 0.8,
+
+                        // Middle: Secondary button "Start 1st" with subtle outline
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: () => _onResumePromptSelected(false),
+                            borderRadius: BorderRadius.circular(14),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
                               ),
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.replay_rounded,
-                                  color: Colors.white70,
-                                  size: 12,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.22),
+                                  width: 0.8,
                                 ),
-                                SizedBox(width: 3),
-                                Text(
-                                  "Start 1st",
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w600,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.replay_rounded,
+                                    color: Colors.white.withValues(alpha: 0.85),
+                                    size: 11,
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    "Start 1st",
+                                    style: TextStyle(
+                                      color: Colors.white.withValues(alpha: 0.9),
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
                         const SizedBox(width: 6),
-                        // Resume button
-                        InkWell(
-                          onTap: () => _onResumePromptSelected(true),
-                          borderRadius: BorderRadius.circular(8),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4.5,
-                            ),
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                colors: [Color(0xFFE50914), Color(0xFFFF5252)],
+
+                        // Right: Primary button "Resume" in red with play icon
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: () => _onResumePromptSelected(true),
+                            borderRadius: BorderRadius.circular(14),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
                               ),
-                              borderRadius: BorderRadius.circular(8),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.redAccent.withValues(
-                                    alpha: 0.4,
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [
+                                    Color(0xFFE50914),
+                                    Color(0xFFFF3B30),
+                                  ],
+                                ),
+                                borderRadius: BorderRadius.circular(14),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFFE50914)
+                                        .withValues(alpha: 0.45),
+                                    blurRadius: 6,
+                                    offset: const Offset(0, 1),
                                   ),
-                                  blurRadius: 6,
-                                ),
-                              ],
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.play_arrow_rounded,
-                                  color: Colors.white,
-                                  size: 13,
-                                ),
-                                SizedBox(width: 3),
-                                Text(
-                                  "Resume",
-                                  style: TextStyle(
+                                ],
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.play_arrow_rounded,
                                     color: Colors.white,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.bold,
+                                    size: 13,
                                   ),
-                                ),
-                              ],
+                                  SizedBox(width: 2.5),
+                                  Text(
+                                    "Resume",
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -11339,12 +11521,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   ),
                 ),
               ),
-          ],
+            ),
+          ),
         ),
       ),
     );
-
-    return playerWithToast;
   }
 
   void _onBackButtonPressed() {
@@ -11399,8 +11580,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     final authUser = context.read<AuthProvider>().userModel;
     final currentUid = authUser.uid;
-    final linkProvider = context.read<LinkProvider>();
-    final isSaved = _currentLink.isSavedBy(currentUid);
+    final linkProvider = context.watch<LinkProvider>();
+    final isSaved = linkProvider.isLinkSaved(currentUid, _currentLink);
 
     final isDesktop = ResponsiveUtil.isDesktop(context);
 
@@ -11752,6 +11933,70 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         setState(() {});
       }
     } catch (_) {}
+  }
+
+  Future<void> _handleToggleRecentAdded(BuildContext context) async {
+    final auth = context.read<AuthProvider>();
+    final linkProv = context.read<LinkProvider>();
+    final currentUserId = auth.userModel.uid;
+
+    if (currentUserId.isEmpty) {
+      _showInPlayerToast("Please sign in to save videos");
+      return;
+    }
+
+    final isAlreadyAdded = linkProv.isLinkInRecentAdded(currentUserId, _currentLink);
+
+    if (isAlreadyAdded) {
+      final matched = linkProv.findUserRecentLink(currentUserId, _currentLink);
+      if (matched != null) {
+        await linkProv.deleteLink(matched.id);
+        _showInPlayerToast("Removed from My Recent Added 🗑️");
+      } else {
+        _showInPlayerToast("Already in My Recent Added ✓");
+      }
+    } else {
+      HapticFeedback.lightImpact();
+      final cleanUrl = _currentLink.originalUrl.isNotEmpty
+          ? _currentLink.originalUrl
+          : (_currentLink.extractedMp4Url ?? '');
+      final streamUrl = _currentLink.extractedMp4Url ??
+          (_currentLink.originalUrl.isNotEmpty ? _currentLink.originalUrl : null);
+
+      final newLink = LinkModel(
+        id: 'saved_recent_${DateTime.now().millisecondsSinceEpoch}',
+        userId: currentUserId,
+        userName: auth.userModel.displayName,
+        userAvatar: auth.userModel.photoUrl,
+        title: _currentLink.title.isNotEmpty
+            ? _currentLink.title
+            : UrlExtractorService.cleanUrl(_currentLink.originalUrl),
+        description: _currentLink.description.isNotEmpty
+            ? _currentLink.description
+            : "Saved from Video Player to Recent Added",
+        originalUrl: cleanUrl,
+        extractedMp4Url: streamUrl,
+        thumbnailUrl: _currentLink.thumbnailUrl,
+        duration: _currentLink.duration,
+        category: _currentLink.category.isNotEmpty
+            ? _currentLink.category
+            : UrlExtractorService.detectCategory(
+                _currentLink.originalUrl,
+                _currentLink.title,
+              ),
+        isPublic: false,
+        createdAt: DateTime.now(),
+      );
+
+      final success = await linkProv.addLink(newLink);
+      if (mounted) {
+        if (success) {
+          _showInPlayerToast("Added to My Recent Added ✨");
+        } else {
+          _showInPlayerToast("Failed to save to Recent Added");
+        }
+      }
+    }
   }
 
   void _showFullTitleAndDescriptionModal(BuildContext context) {
@@ -12406,6 +12651,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final bool showSavePrivateOption = widget.isTempPlayback;
     final creatorDisplayName = _getEffectiveCreatorName();
     final channelSubtitle = _getChannelSubtitle();
+    final bool isAddedToRecent = linkProvider.isLinkInRecentAdded(userId, _currentLink);
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 12.0),
@@ -12805,9 +13051,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   onTap: () {
                     linkProvider.toggleBookmarkLink(userId, _currentLink);
                     if (isSaved) {
-                      _showInPlayerToast("Removed from Library");
+                      _showInPlayerToast("Removed from Bookmarks");
                     } else {
-                      _showInPlayerToast("Saved to Library âœ¨");
+                      _showInPlayerToast("Saved to Bookmarks 📌");
                     }
                   },
                   child: AnimatedContainer(
@@ -12817,18 +13063,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: isSaved
-                          ? AppColors.primary.withValues(alpha: 0.15)
+                          ? const Color(0xFFFFB800).withValues(alpha: 0.18)
                           : AppColors.cardBg,
                       borderRadius: BorderRadius.circular(18),
                       border: Border.all(
                         color: isSaved
-                            ? AppColors.primary.withValues(alpha: 0.5)
+                            ? const Color(0xFFFFB800)
                             : AppColors.glassBorder,
+                        width: isSaved ? 1.5 : 1.0,
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: AppColors.shadowColor,
-                          blurRadius: 4,
+                          color: isSaved
+                              ? const Color(0xFFFFB800).withValues(alpha: 0.25)
+                              : AppColors.shadowColor,
+                          blurRadius: isSaved ? 6 : 4,
                           offset: const Offset(0, 1),
                         ),
                       ],
@@ -12838,19 +13087,19 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       children: [
                         Icon(
                           isSaved
-                              ? Icons.check_rounded
+                              ? Icons.bookmark_rounded
                               : Icons.bookmark_add_rounded,
-                          size: 14,
+                          size: 15,
                           color: isSaved
-                              ? AppColors.primary
+                              ? const Color(0xFFFFB800)
                               : AppColors.textPrimary,
                         ),
                         const SizedBox(width: 5),
                         Text(
-                          isSaved ? "Saved" : "Save Link",
+                          isSaved ? "Saved 📌" : "Save",
                           style: TextStyle(
                             color: isSaved
-                                ? AppColors.primary
+                                ? const Color(0xFFFFB800)
                                 : AppColors.textPrimary,
                             fontWeight: FontWeight.w800,
                             fontSize: 12,
@@ -12871,13 +13120,44 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             physics: const BouncingScrollPhysics(),
             child: Row(
               children: [
-                _buildYouTubeLikeDislikePill(),
+                _buildYouTubeLikeDislikePill(context),
                 const SizedBox(width: 8),
                 _buildActionButton(
                   icon: Icons.groups_rounded,
                   label: "Watch Party",
                   gradient: AppColors.primaryGradient,
                   onTap: () => _openWatchParty(context),
+                ),
+                const SizedBox(width: 8),
+                _buildActionButton(
+                  icon: isAddedToRecent
+                      ? Icons.playlist_add_check_rounded
+                      : Icons.playlist_add_rounded,
+                  label: isAddedToRecent ? "In Recent" : "Add to Recent",
+                  isActive: isAddedToRecent,
+                  color: isAddedToRecent
+                      ? AppColors.primary
+                      : AppColors.textPrimary,
+                  onTap: () => _handleToggleRecentAdded(context),
+                ),
+                const SizedBox(width: 8),
+                _buildActionButton(
+                  icon: isSaved
+                      ? Icons.bookmark_rounded
+                      : Icons.bookmark_add_outlined,
+                  label: isSaved ? "Saved" : "Save",
+                  isActive: isSaved,
+                  color: isSaved
+                      ? const Color(0xFFFFB800)
+                      : AppColors.textPrimary,
+                  onTap: () {
+                    linkProvider.toggleBookmarkLink(userId, _currentLink);
+                    if (isSaved) {
+                      _showInPlayerToast("Removed from Bookmarks");
+                    } else {
+                      _showInPlayerToast("Saved to Bookmarks 📌");
+                    }
+                  },
                 ),
                 const SizedBox(width: 8),
                 _buildActionButton(
@@ -15442,8 +15722,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                   dense: true,
                   onTap: () {
                     Navigator.pop(sheetContext);
-                    context.read<LinkProvider>().addLink(video);
-                    _showInPlayerToast("Saved to Library");
+                    final user = context.read<AuthProvider>().userModel;
+                    context.read<LinkProvider>().toggleBookmarkLink(user.uid, video);
+                    _showInPlayerToast("Saved to Bookmarks 📌");
                   },
                 ),
                 ListTile(
@@ -17060,6 +17341,7 @@ class AppChewieControls extends StatefulWidget {
   final VoidCallback? onSpeedPressed;
   final VoidCallback? onQualityPressed;
   final VoidCallback? onPipPressed;
+  final VoidCallback? onUserInteraction;
 
   const AppChewieControls({
     super.key,
@@ -17079,6 +17361,7 @@ class AppChewieControls extends StatefulWidget {
     this.onSpeedPressed,
     this.onQualityPressed,
     this.onPipPressed,
+    this.onUserInteraction,
   });
 
   @override
@@ -17163,6 +17446,7 @@ class _AppChewieControlsState extends State<AppChewieControls>
   }
 
   void _hideControlsNow() {
+    widget.onUserInteraction?.call();
     _hideTimer?.cancel();
     _stopPositionTimer();
     if (!_hideControls) {
@@ -17173,6 +17457,7 @@ class _AppChewieControlsState extends State<AppChewieControls>
   }
 
   void _showControlsNow() {
+    widget.onUserInteraction?.call();
     _hideTimer?.cancel();
     if (_hideControls) {
       setState(() {
@@ -17201,6 +17486,7 @@ class _AppChewieControlsState extends State<AppChewieControls>
   }
 
   void _triggerDoubleTapSeek(bool forward) {
+    widget.onUserInteraction?.call();
     if (_isLocked) return;
     final chewie = ChewieController.of(context);
     final controller = chewie.videoPlayerController;
@@ -17568,6 +17854,7 @@ class _AppChewieControlsState extends State<AppChewieControls>
                                     color: Colors.transparent,
                                     child: InkWell(
                                       onTap: () {
+                                        widget.onUserInteraction?.call();
                                         _startHideTimer();
                                         final cur = position;
                                         final target =
@@ -17628,6 +17915,7 @@ class _AppChewieControlsState extends State<AppChewieControls>
                                     color: Colors.transparent,
                                     child: InkWell(
                                       onTap: () {
+                                        widget.onUserInteraction?.call();
                                         _startHideTimer();
                                         if (isEnded) {
                                           _safeSeekTo(
@@ -17691,6 +17979,7 @@ class _AppChewieControlsState extends State<AppChewieControls>
                                     color: Colors.transparent,
                                     child: InkWell(
                                       onTap: () {
+                                        widget.onUserInteraction?.call();
                                         _startHideTimer();
                                         final cur = position;
                                         final dur = duration;
@@ -17975,6 +18264,7 @@ class _AppChewieControlsState extends State<AppChewieControls>
                                                 )
                                           : 0.0,
                                       onChangeStart: (val) {
+                                        widget.onUserInteraction?.call();
                                         _hideTimer?.cancel();
                                         setState(() {
                                           _isDragging = true;

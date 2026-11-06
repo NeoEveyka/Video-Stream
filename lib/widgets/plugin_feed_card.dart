@@ -346,30 +346,17 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
       final linkProv = context.read<LinkProvider>();
       final linkModel = item.toLinkModel(auth.userModel.uid);
 
-      if (isSaved) {
-        await linkProv.toggleBookmarkLink(auth.userModel.uid, linkModel);
-        if (context.mounted) {
-          InAppNotification.show(
-            context,
-            title: "Removed Bookmark 🔖",
-            message: "Removed from your Library.",
-            type: NotificationType.info,
-          );
-        }
-      } else {
-        final success = await PluginService.instance.saveMediaItemToDatabase(
+      await linkProv.toggleBookmarkLink(auth.userModel.uid, linkModel);
+      final isNowSaved = linkProv.isLinkSaved(auth.userModel.uid, linkModel);
+      if (context.mounted) {
+        InAppNotification.show(
           context,
-          item,
-          plugin: plugin,
+          title: isNowSaved ? "Bookmark Saved 📌" : "Removed Bookmark 🔖",
+          message: isNowSaved
+              ? "Link saved to My Saved Links!"
+              : "Link removed from My Saved Links.",
+          type: isNowSaved ? NotificationType.success : NotificationType.info,
         );
-        if (context.mounted && !success) {
-          InAppNotification.show(
-            context,
-            title: "Save Failed",
-            message: "Could not save to library. Check internet connection.",
-            type: NotificationType.error,
-          );
-        }
       }
     } catch (e) {
       if (context.mounted) {

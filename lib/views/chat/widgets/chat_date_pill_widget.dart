@@ -5,18 +5,30 @@ import '../../../services/chat_theme_service.dart';
 class ChatDatePillWidget extends StatelessWidget {
   final DateTime date;
 
+  static final Map<int, String> _dateCache = {};
+  static final DateFormat _monthDayFormatter = DateFormat('MMMM d');
+  static final DateFormat _fullDateFormatter = DateFormat('MMMM d, yyyy');
+
+  final ChatThemeModel? currentTheme;
+  final String? chatId;
+
   const ChatDatePillWidget({
     super.key,
     required this.date,
+    this.currentTheme,
+    this.chatId,
   });
 
-  String _formatDate(DateTime dt) {
+  static String _formatDate(DateTime dt) {
+    final key = dt.year * 10000 + dt.month * 100 + dt.day;
+    final cached = _dateCache[key];
+    if (cached != null) return cached;
     final now = DateTime.now();
-    if (dt.year == now.year) {
-      return DateFormat('MMMM d').format(dt); // e.g. "September 27"
-    } else {
-      return DateFormat('MMMM d, yyyy').format(dt);
-    }
+    final str = dt.year == now.year
+        ? _monthDayFormatter.format(dt)
+        : _fullDateFormatter.format(dt);
+    _dateCache[key] = str;
+    return str;
   }
 
   @override
@@ -24,7 +36,8 @@ class ChatDatePillWidget extends StatelessWidget {
     return AnimatedBuilder(
       animation: ChatThemeService.instance,
       builder: (context, _) {
-        final currentTheme = ChatThemeService.instance.currentTheme;
+        final currentTheme = this.currentTheme ??
+            ChatThemeService.instance.getEffectiveTheme(chatId);
         final isLight = currentTheme.isLight;
 
         return Center(

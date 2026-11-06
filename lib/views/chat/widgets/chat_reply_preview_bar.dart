@@ -9,6 +9,8 @@ class ChatReplyPreviewBar extends StatelessWidget {
   final VoidCallback onCancel;
   final VoidCallback? onTap;
   final bool isEmbedded;
+  final ChatThemeModel? currentTheme;
+  final String? chatId;
 
   const ChatReplyPreviewBar({
     super.key,
@@ -16,9 +18,13 @@ class ChatReplyPreviewBar extends StatelessWidget {
     required this.onCancel,
     this.onTap,
     this.isEmbedded = false,
+    this.currentTheme,
+    this.chatId,
   });
 
   String _getPreviewText() {
+    // 🔒 View Once: show lock label — no content preview
+    if (replyMessage.isViewOnce) return "🔒 View once photo";
     if (replyMessage.type == DirectMessageType.image) return "📷 Photo";
     if (replyMessage.type == DirectMessageType.video) return "🎥 Video";
     if (replyMessage.type == DirectMessageType.audio) return "🎙️ Voice Message";
@@ -28,6 +34,18 @@ class ChatReplyPreviewBar extends StatelessWidget {
   }
 
   Widget? _buildQuotedThumbnail() {
+    // 🔒 View Once: NEVER show thumbnail — show lock icon instead
+    if (replyMessage.isViewOnce) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          width: 36,
+          height: 36,
+          color: Colors.black26,
+          child: const Icon(Icons.lock_outline_rounded, size: 18, color: Colors.white60),
+        ),
+      );
+    }
     if (replyMessage.type == DirectMessageType.image) {
       if (replyMessage.localFilePath != null &&
           File(replyMessage.localFilePath!).existsSync()) {
@@ -73,7 +91,8 @@ class ChatReplyPreviewBar extends StatelessWidget {
     return AnimatedBuilder(
       animation: ChatThemeService.instance,
       builder: (context, _) {
-        final currentTheme = ChatThemeService.instance.currentTheme;
+        final currentTheme = this.currentTheme ??
+            ChatThemeService.instance.getEffectiveTheme(chatId ?? replyMessage.chatId);
         final isLight = currentTheme.isLight;
         final thumbnailWidget = _buildQuotedThumbnail();
 

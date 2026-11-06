@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import '../../models/link_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/link_provider.dart';
 import '../../providers/theme_provider.dart';
@@ -219,8 +220,7 @@ class _ProfileScreenState extends State<ProfileScreen>
     final walletProvider = context.watch<WalletProvider>();
     final balance = walletProvider.balance;
 
-    final extractedCount = uploadedLinks.where((l) => l.isExtracted).length +
-        savedLinks.where((l) => l.isExtracted).length;
+    final extractedCount = uploadedLinks.where((l) => l.userId == authUser.uid && !LinkModel.isTempId(l.id)).length;
 
     // Dynamic Theme colors
     final theme = context.watch<ThemeProvider>();

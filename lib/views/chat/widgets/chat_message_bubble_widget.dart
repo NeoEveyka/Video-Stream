@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:provider/provider.dart';
@@ -38,6 +39,8 @@ class ChatMessageBubbleWidget extends StatefulWidget {
   final List<DirectChatMessageModel>? albumMessages;
   final bool isMe;
   final String myUid;
+  final bool isGroupChat;
+  final ChatThemeModel? currentTheme;
   final bool animateEntrance;
   final bool isHighlighted;
   final Function(String emoji) onReact;
@@ -53,6 +56,8 @@ class ChatMessageBubbleWidget extends StatefulWidget {
     this.albumMessages,
     required this.isMe,
     required this.myUid,
+    this.isGroupChat = false,
+    this.currentTheme,
     this.fallbackSenderPhoto = '',
     this.animateEntrance = false,
     this.isHighlighted = false,
@@ -69,15 +74,32 @@ class ChatMessageBubbleWidget extends StatefulWidget {
 
 class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     with SingleTickerProviderStateMixin {
+  static final Map<int, String> _timeFormatCache = {};
+  static final DateFormat _timeFormatter = DateFormat('h:mm a');
+
+  static String formatTime(DateTime dt) {
+    final key = dt.millisecondsSinceEpoch ~/ 60000;
+    return _timeFormatCache.putIfAbsent(key, () => _timeFormatter.format(dt));
+  }
+
+  ChatThemeModel get _effectiveTheme =>
+      widget.currentTheme ??
+      ChatThemeService.instance.getEffectiveTheme(widget.message.chatId);
   AnimationController? _animController;
   Animation<double>? _fadeAnim;
   Animation<double>? _scaleAnim;
   Animation<Offset>? _slideAnim;
   Animation<double>? _sizeAnim;
 
+  bool _isLoadingViewOnce = false;
+  bool _locallyConsumed = false;
+
   @override
   void initState() {
     super.initState();
+    if (widget.message.extraData?['isConsumed'] == true) {
+      _locallyConsumed = true;
+    }
     if (widget.animateEntrance) {
       _animController = AnimationController(
         vsync: this,
@@ -116,6 +138,14 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
   }
 
   @override
+  void didUpdateWidget(covariant ChatMessageBubbleWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.message.extraData?['isConsumed'] == true && !_locallyConsumed) {
+      _locallyConsumed = true;
+    }
+  }
+
+  @override
   void dispose() {
     _animController?.dispose();
     super.dispose();
@@ -135,9 +165,9 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         message.type == DirectMessageType.video ||
         message.type == DirectMessageType.linkShare ||
         _isAlbum;
-    final timeStr = DateFormat('h:mm a').format(message.timestamp);
+    final timeStr = formatTime(message.timestamp);
 
-    final currentTheme = ChatThemeService.instance.currentTheme;
+    final currentTheme = _effectiveTheme;
 
     // 0. Telegram Centered System Event Pill for Connection Requests / Acceptances / System Notices
     if (message.type == DirectMessageType.connectionAccepted ||
@@ -214,53 +244,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         ? screenWidth * (_isAlbum ? 0.82 : 0.78)
         : (_isAlbum ? 440.0 : 380.0);
 
-    final bubble = SwipeToReplyWrapper(
-      key: Key("swipe_${message.id}"),
-      enabled: !message.isDeleted,
-      onReply: widget.onReply,
-      onInfo: () {
-        ChatMessageInfoSheet.show(
-          context: context,
-          message: message,
-          isMe: isMe,
-        );
-      },
-      child: GestureDetector(
-        onLongPress: () {
-          ChatReactionBarWidget.show(
-            context: context,
-            message: message,
-            isMe: isMe,
-            onReact: widget.onReact,
-            onReply: widget.onReply,
-            onDelete: widget.onDelete,
-            onInfo: () {
-              ChatMessageInfoSheet.show(
-                context: context,
-                message: message,
-                isMe: isMe,
-              );
-            },
-          );
-        },
-        child: Padding(
-          padding: EdgeInsets.only(
-            left: isMe ? 48.0 : 8.0,
-            right: isMe ? 8.0 : 48.0,
-            bottom: 6.0,
-          ),
-          child: Row(
-            mainAxisAlignment:
-                isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              // Mini Avatar for Received Messages
-              if (!isMe) ...[
-                _buildSenderMiniAvatar(),
-                const SizedBox(width: 6),
-              ],
-              Flexible(
-                child: Container(
+    final bubbleContainer = Container(
                   constraints: BoxConstraints(
                     maxWidth: maxBubbleWidth,
                   ),
@@ -280,10 +264,10 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                                 borderRadius: isSticker
                                     ? BorderRadius.circular(12)
                                     : BorderRadius.only(
-                                        topLeft: const Radius.circular(16),
-                                        topRight: const Radius.circular(16),
-                                        bottomLeft: Radius.circular(isMe ? 16 : 4),
-                                        bottomRight: Radius.circular(isMe ? 4 : 16),
+                                        topLeft: const Radius.circular(18),
+                                        topRight: const Radius.circular(18),
+                                        bottomLeft: Radius.circular(isMe ? 18 : 4),
+                                        bottomRight: Radius.circular(isMe ? 4 : 18),
                                       ),
                                 border: isSticker
                                     ? Border.all(color: AppColors.primaryLight, width: 2.0)
@@ -304,7 +288,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                                   : (isMediaMessage
                                       ? EdgeInsets.zero
                                       : const EdgeInsets.symmetric(
-                                          horizontal: 12, vertical: 8)),
+                                          horizontal: 13, vertical: 8)),
                               child: _buildBubbleBody(isMe, timeStr, isSticker, isMediaMessage, currentTheme),
                             )
                           : Container(
@@ -317,10 +301,10 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                                 borderRadius: isSticker
                                     ? BorderRadius.circular(12)
                                     : BorderRadius.only(
-                                        topLeft: const Radius.circular(16),
-                                        topRight: const Radius.circular(16),
-                                        bottomLeft: Radius.circular(isMe ? 16 : 4),
-                                        bottomRight: Radius.circular(isMe ? 4 : 16),
+                                        topLeft: const Radius.circular(18),
+                                        topRight: const Radius.circular(18),
+                                        bottomLeft: Radius.circular(isMe ? 18 : 4),
+                                        bottomRight: Radius.circular(isMe ? 4 : 18),
                                       ),
                                 border: isSticker
                                     ? null
@@ -328,21 +312,21 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                                         color: isMe
                                             ? (currentTheme.isLight
                                                 ? const Color(0xFFCBE3F8)
-                                                : currentTheme.accentColor.withValues(alpha: 0.35))
+                                                : currentTheme.accentColor.withValues(alpha: 0.28))
                                             : (currentTheme.isLight
                                                 ? const Color(0xFFE8DED2)
-                                                : const Color(0xFF34414D)),
-                                        width: 1.0,
+                                                : const Color(0xFF334155)),
+                                        width: 0.9,
                                       ),
                                 boxShadow: isSticker
                                     ? null
                                     : [
                                         BoxShadow(
                                           color: currentTheme.isLight
-                                              ? const Color(0x120A1128)
-                                              : Colors.black.withValues(alpha: 0.22),
-                                          blurRadius: 5,
-                                          offset: const Offset(0, 2),
+                                              ? const Color(0x100A1128)
+                                              : Colors.black.withValues(alpha: 0.25),
+                                          blurRadius: 6,
+                                          offset: const Offset(0, 1.5),
                                         ),
                                       ],
                               ),
@@ -352,7 +336,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                                   : (isMediaMessage
                                       ? EdgeInsets.zero
                                       : const EdgeInsets.symmetric(
-                                          horizontal: 12, vertical: 8)),
+                                          horizontal: 13, vertical: 8)),
                               child: _buildBubbleBody(isMe, timeStr, isSticker, isMediaMessage, currentTheme),
                             ),
 
@@ -366,10 +350,60 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                         ),
                     ],
                   ),
-                ),
-              ),
-            ],
+                );
+
+    final bubble = SwipeToReplyWrapper(
+      key: Key("swipe_${message.id}"),
+      enabled: !message.isDeleted,
+      onReply: widget.onReply,
+      onInfo: () {
+        ChatMessageInfoSheet.show(
+          context: context,
+          message: message,
+          isMe: isMe,
+        );
+      },
+      child: GestureDetector(
+        onLongPress: () {
+          // 🔒 View Once bubbles: disable long-press reaction bar entirely
+          if (message.isViewOnce) return;
+          ChatReactionBarWidget.show(
+            context: context,
+            message: message,
+            isMe: isMe,
+            onReact: widget.onReact,
+            onReply: widget.onReply,
+            onDelete: widget.onDelete,
+            onInfo: () {
+              ChatMessageInfoSheet.show(
+                context: context,
+                message: message,
+                isMe: isMe,
+              );
+            },
+          );
+        },
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: isMe ? 48.0 : (widget.isGroupChat ? 4.0 : 0.0),
+            right: isMe ? 0.0 : 48.0,
+            bottom: 6.0,
           ),
+          child: (widget.isGroupChat && !isMe)
+              ? Row(
+                  mainAxisAlignment: MainAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    _buildSenderMiniAvatar(),
+                    const SizedBox(width: 6),
+                    Flexible(child: bubbleContainer),
+                  ],
+                )
+              : Align(
+                  alignment:
+                      isMe ? Alignment.centerRight : Alignment.centerLeft,
+                  child: bubbleContainer,
+                ),
         ),
       ),
     );
@@ -453,6 +487,9 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         // 🚫 WhatsApp Style Deleted Message Bubble
         if (message.isDeleted)
           _buildDeletedMessageContent(isMe, timeStr)
+        // 🔒 WhatsApp Style View Once Bubble (Images & Videos)
+        else if (message.isViewOnce)
+          _buildViewOnceBubble()
         // 🎨 WhatsApp Style GBoard Sticker & Animated WebP/GIF Content
         else if (isSticker)
           _buildStickerContent(context)
@@ -477,36 +514,69 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         // 8. Call Log
         else if (message.type == DirectMessageType.callLog)
           _buildCallLogContent(context)
-        // 9. Plain Text Message with intrinsic wrapping (and universal fallback)
+        // 9. Plain Text Message with structured inline/multiline layout (and universal fallback)
         else
           Container(
-            constraints: const BoxConstraints(minWidth: 64),
-            child: Wrap(
-              alignment: WrapAlignment.end,
-              crossAxisAlignment: WrapCrossAlignment.end,
-              spacing: 12,
-              runSpacing: 4,
-              children: [
-                Text(
-                  message.text.trim().isNotEmpty
-                      ? message.text
-                      : (message.mediaUrl?.isNotEmpty == true
-                          ? "📎 Media"
-                          : (message.type == DirectMessageType.callLog
-                              ? "📞 Call"
-                              : "Message")),
-                  style: TextStyle(
-                    color: isMe ? currentTheme.bubbleTextMe : currentTheme.bubbleTextOther,
-                    fontSize: 14.5,
-                    height: 1.32,
-                    letterSpacing: 0.15,
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 1.0),
-                  child: _buildTimestampAndStatus(isMe, timeStr),
-                ),
-              ],
+            constraints: const BoxConstraints(minWidth: 60),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final text = message.text.trim().isNotEmpty
+                    ? message.text
+                    : (message.mediaUrl?.isNotEmpty == true
+                        ? "📎 Media"
+                        : (message.type == DirectMessageType.callLog
+                            ? "📞 Call"
+                            : "Message"));
+                final textStyle = TextStyle(
+                  color: isMe ? currentTheme.bubbleTextMe : currentTheme.bubbleTextOther,
+                  fontSize: 14.5,
+                  height: 1.34,
+                  letterSpacing: 0.1,
+                );
+                final textSpan = TextSpan(text: text, style: textStyle);
+                final textPainter = TextPainter(
+                  text: textSpan,
+                  textDirection: Directionality.of(context),
+                  maxLines: null,
+                )..layout(maxWidth: constraints.maxWidth);
+
+                // Approximate timestamp width (~65px)
+                const timestampWidth = 65.0;
+                final lineMetrics = textPainter.computeLineMetrics();
+                final isSingleLine = lineMetrics.length <= 1;
+                final fitsSideBySide = isSingleLine &&
+                    (textPainter.width + timestampWidth + 10 <= constraints.maxWidth);
+
+                if (fitsSideBySide) {
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Flexible(
+                        child: Text.rich(textSpan),
+                      ),
+                      const SizedBox(width: 8),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 1.0),
+                        child: _buildTimestampAndStatus(isMe, timeStr),
+                      ),
+                    ],
+                  );
+                } else {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text.rich(textSpan),
+                      const SizedBox(height: 3),
+                      Align(
+                        alignment: Alignment.bottomRight,
+                        child: _buildTimestampAndStatus(isMe, timeStr),
+                      ),
+                    ],
+                  );
+                }
+              },
             ),
           ),
 
@@ -526,7 +596,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
   }
 
   Widget _buildTimestampAndStatus(bool isMe, String timeStr, {bool forceWhite = false}) {
-    final currentTheme = ChatThemeService.instance.currentTheme;
+    final currentTheme = _effectiveTheme;
     final textColor = forceWhite
         ? Colors.white.withValues(alpha: 0.92)
         : (isMe
@@ -564,7 +634,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
   }
 
   Widget _buildStatusTick(MessageDeliveryStatus status, {bool forceWhite = false}) {
-    final currentTheme = ChatThemeService.instance.currentTheme;
+    final currentTheme = _effectiveTheme;
     final tickColor = forceWhite
         ? Colors.white.withValues(alpha: 0.90)
         : currentTheme.bubbleTextMe.withValues(alpha: 0.75);
@@ -601,7 +671,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         icon = const Icon(
           Icons.done_all_rounded,
           key: ValueKey('tick_read'),
-          color: Color(0xFF25D366),
+          color: Color(0xFF38BDF8),
           size: 14.0,
         );
         break;
@@ -628,7 +698,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
   Widget _buildQuotedReplyBox() {
     final message = widget.message;
     final isMe = widget.isMe;
-    final currentTheme = ChatThemeService.instance.currentTheme;
+    final currentTheme = _effectiveTheme;
 
     final senderName = message.replyToSenderName?.isNotEmpty == true
         ? message.replyToSenderName!
@@ -723,7 +793,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
 
   Widget _buildReactionPill() {
     final message = widget.message;
-    final currentTheme = ChatThemeService.instance.currentTheme;
+    final currentTheme = _effectiveTheme;
     final reactionList = message.reactions.values.toSet().toList();
 
     return Container(
@@ -770,7 +840,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
   Widget _buildStickerContent(BuildContext context) {
     final message = widget.message;
     final isMe = widget.isMe;
-    final timeStr = DateFormat('h:mm a').format(message.timestamp);
+    final timeStr = formatTime(message.timestamp);
 
     return Align(
       alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
@@ -824,159 +894,235 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
   }
 
   // ==========================================
-  // SINGLE IMAGE WITH CAPTION (Image 3)
+  // 🔒 WHATSAPP STYLE VIEW ONCE BUBBLE
   // ==========================================
-  Widget _buildSingleImageContent(BuildContext context) {
+  Widget _buildViewOnceBubble() {
     final message = widget.message;
     final isMe = widget.isMe;
-    final currentTheme = ChatThemeService.instance.currentTheme;
-    final timeStr = DateFormat('h:mm a').format(message.timestamp);
-    final hasCaption = message.text.isNotEmpty && !_isDefaultPhotoPlaceholder(message.text);
+    final currentTheme = _effectiveTheme;
+    final timeStr = formatTime(message.timestamp);
 
     final extra = message.extraData;
-    final isEphemeral = (extra?['isViewOnce'] == true) || (extra?['viewMode'] != null);
-    final isConsumed = extra?['isConsumed'] == true;
-    final viewDuration = (extra?['viewDurationSeconds'] as num?)?.toInt();
-    final viewModeStr = (extra?['viewMode'] as String?) ?? (viewDuration != null ? "${viewDuration}s" : "1 view");
+    final isConsumed = (extra?['isConsumed'] == true) || _locallyConsumed;
+    final isVideo = message.type == DirectMessageType.video;
+    final mediaLabel = isVideo ? "Video" : "Photo";
 
-    // 🔒 If ephemeral message is already opened / consumed, show WhatsApp-style "Opened" pill
-    if (isEphemeral && isConsumed) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+    // Text & Subtitle determination
+    final String titleText = mediaLabel;
+    final String subtitleText;
+    final Color titleColor;
+    final Color subtitleColor;
+
+    if (isConsumed) {
+      subtitleText = "Opened";
+      titleColor = (isMe ? currentTheme.bubbleTextMe : currentTheme.bubbleTextOther)
+          .withValues(alpha: 0.55);
+      subtitleColor = (isMe ? currentTheme.bubbleTextMe : currentTheme.bubbleTextOther)
+          .withValues(alpha: 0.45);
+    } else {
+      subtitleText = isMe ? "Sent" : "Tap to view";
+      titleColor = isMe ? currentTheme.bubbleTextMe : currentTheme.bubbleTextOther;
+      subtitleColor = (isMe ? currentTheme.bubbleTextMe : currentTheme.bubbleTextOther)
+          .withValues(alpha: 0.70);
+    }
+
+    return InkWell(
+      onTap: () async {
+        HapticFeedback.lightImpact();
+        if (isConsumed) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text("This $mediaLabel was already viewed"),
+              backgroundColor: const Color(0xFF1E293B),
+              duration: const Duration(seconds: 1),
+            ),
+          );
+        } else if (isMe) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text("🔒 View once ${mediaLabel.toLowerCase()}s can only be opened by the recipient."),
+              backgroundColor: const Color(0xFF1E293B),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+        } else {
+          if (_isLoadingViewOnce) return;
+
+          setState(() {
+            _isLoadingViewOnce = true;
+          });
+
+          Uint8List? preloadedBytes;
+          try {
+            if (message.localFilePath != null && message.localFilePath!.isNotEmpty) {
+              final f = File(message.localFilePath!);
+              if (await f.exists()) {
+                preloadedBytes = await f.readAsBytes();
+              }
+            }
+            if ((preloadedBytes == null || preloadedBytes.isEmpty) &&
+                message.mediaUrl != null &&
+                message.mediaUrl!.isNotEmpty) {
+              final resp = await http.get(Uri.parse(message.mediaUrl!)).timeout(const Duration(seconds: 25));
+              if (resp.statusCode == 200) {
+                preloadedBytes = resp.bodyBytes;
+              }
+            }
+          } catch (e) {
+            debugPrint("Failed to preload view once media: $e");
+          }
+
+          if (!mounted) return;
+
+          if (preloadedBytes == null || preloadedBytes.isEmpty) {
+            setState(() {
+              _isLoadingViewOnce = false;
+            });
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text("⚠️ Failed to load $mediaLabel. Please check internet connection."),
+                backgroundColor: const Color(0xFFEF4444),
+                duration: const Duration(seconds: 2),
+              ),
+            );
+            return;
+          }
+
+          // 🔒 Preload complete! Mark locally and remotely consumed IMMEDIATELY before opening dialog
+          setState(() {
+            _isLoadingViewOnce = false;
+            _locallyConsumed = true;
+          });
+
+          context.read<DirectChatProvider>().consumeEphemeralMessage(
+            connectionId: widget.message.chatId,
+            messageId: widget.message.id,
+          );
+
+          ChatMediaViewerDialog.show(
+            context,
+            messages: [message],
+            preloadedBytes: preloadedBytes,
+            initialIndex: 0,
+            title: message.senderName,
+            onDismissEphemeral: () {
+              if (mounted) {
+                setState(() {
+                  _locallyConsumed = true;
+                });
+              }
+            },
+          );
+        }
+      },
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Row(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
+            // Left Icon (Fixed 32x32, never clipped or cut-off)
             Container(
-              padding: const EdgeInsets.all(7),
+              width: 32,
+              height: 32,
+              alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: Colors.grey.withValues(alpha: 0.18),
                 shape: BoxShape.circle,
+                color: isConsumed
+                    ? Colors.grey.withValues(alpha: 0.16)
+                    : (isMe
+                        ? currentTheme.bubbleTextMe.withValues(alpha: 0.15)
+                        : currentTheme.accentColor.withValues(alpha: 0.16)),
+                border: Border.all(
+                  color: isConsumed
+                      ? Colors.grey.withValues(alpha: 0.5)
+                      : (isMe
+                          ? currentTheme.bubbleTextMe.withValues(alpha: 0.85)
+                          : currentTheme.accentColor),
+                  width: 1.5,
+                ),
               ),
-              child: const Icon(
-                Icons.check_circle_outline_rounded,
-                color: Colors.grey,
-                size: 20,
-              ),
+              child: _isLoadingViewOnce
+                  ? SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: currentTheme.accentColor,
+                      ),
+                    )
+                  : isConsumed
+                      ? const Icon(
+                          Icons.check_circle_outline_rounded,
+                          color: Colors.grey,
+                          size: 18,
+                        )
+                      : Text(
+                          "1",
+                          style: TextStyle(
+                            color: isMe
+                                ? currentTheme.bubbleTextMe
+                                : currentTheme.accentColor,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.5,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
+
+            // Title + Subtitle Column
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  isMe ? "Photo (Opened)" : "Photo (Expired)",
-                  style: const TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.grey,
+                  titleText,
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.bold,
+                    color: titleColor,
+                    height: 1.15,
                   ),
                 ),
+                const SizedBox(height: 2),
                 Text(
-                  isMe ? "Opened by recipient" : "View expired",
+                  subtitleText,
                   style: TextStyle(
-                    fontSize: 11.5,
-                    color: Colors.grey.withValues(alpha: 0.8),
+                    fontSize: 12,
+                    color: subtitleColor,
+                    height: 1.15,
                   ),
                 ),
               ],
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: 10),
+
+            // Timestamp and delivery status
             _buildTimestampAndStatus(isMe, timeStr),
           ],
         ),
-      );
+      ),
+    );
+  }
+
+  // ==========================================
+  // SINGLE IMAGE WITH CAPTION (Image 3)
+  // ==========================================
+  Widget _buildSingleImageContent(BuildContext context) {
+    if (widget.message.isViewOnce) {
+      return _buildViewOnceBubble();
     }
 
-    // ⏱️ Unconsumed Ephemeral View Once / Timer Photo Bubble (WhatsApp / Telegram style pill)
-    if (isEphemeral) {
-      return InkWell(
-        onTap: isMe
-            ? () {
-                HapticFeedback.lightImpact();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text("🔒 View once photos can only be opened by the recipient."),
-                    backgroundColor: Color(0xFF1E293B),
-                    duration: Duration(seconds: 2),
-                  ),
-                );
-              }
-            : () {
-                HapticFeedback.lightImpact();
-                ChatMediaViewerDialog.show(
-                  context,
-                  messages: [message],
-                  initialIndex: 0,
-                  title: message.senderName,
-                  onDismissEphemeral: () {
-                    // Consume ephemeral media on close
-                    context.read<DirectChatProvider>().consumeEphemeralMessage(
-                      connectionId: widget.message.chatId,
-                      messageId: widget.message.id,
-                    );
-                  },
-                );
-              },
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: currentTheme.accentColor.withValues(alpha: 0.16),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: currentTheme.accentColor,
-                    width: 1.5,
-                  ),
-                ),
-                child: Center(
-                  child: Text(
-                    viewDuration != null ? "${viewDuration}s" : "1",
-                    style: TextStyle(
-                      color: currentTheme.accentColor,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    "Photo ($viewModeStr)",
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: currentTheme.isLight ? const Color(0xFF0F172A) : Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    isMe
-                        ? (viewDuration != null ? "Sent ($viewDuration s timer)" : "Sent (View once)")
-                        : (viewDuration != null ? "Tap to view for ${viewDuration}s" : "Tap to view once"),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: currentTheme.isLight ? const Color(0xFF64748B) : Colors.white70,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(width: 16),
-              _buildTimestampAndStatus(isMe, timeStr),
-            ],
-          ),
-        ),
-      );
-    }
+    final message = widget.message;
+    final isMe = widget.isMe;
+    final currentTheme = _effectiveTheme;
+    final timeStr = formatTime(message.timestamp);
+    final hasCaption = message.text.isNotEmpty && !_isDefaultPhotoPlaceholder(message.text);
+
+    final extra = message.extraData;
 
     // Dynamic natural aspect ratio (clamped to prevent awkward shapes)
     double? naturalRatio;
@@ -1063,8 +1209,8 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
       BuildContext context, List<DirectChatMessageModel> items) {
     final count = items.length;
     final isMe = widget.isMe;
-    final currentTheme = ChatThemeService.instance.currentTheme;
-    final timeStr = DateFormat('h:mm a').format(items.last.timestamp);
+    final currentTheme = _effectiveTheme;
+    final timeStr = formatTime(items.last.timestamp);
 
     // Look for caption in any of the album items
     String? caption;
@@ -1617,10 +1763,13 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
   // OTHER MESSAGE TYPES (Video, Audio, Link, etc.)
   // ==========================================
   Widget _buildVideoContent(BuildContext context) {
+    if (widget.message.isViewOnce) {
+      return _buildViewOnceBubble();
+    }
     final message = widget.message;
     final isMe = widget.isMe;
-    final currentTheme = ChatThemeService.instance.currentTheme;
-    final timeStr = DateFormat('h:mm a').format(message.timestamp);
+    final currentTheme = _effectiveTheme;
+    final timeStr = formatTime(message.timestamp);
     final hasCaption = message.text.isNotEmpty &&
         message.text != '🎥 Video' &&
         message.text != 'Video' &&
@@ -1863,7 +2012,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     required String timeStr,
   }) {
     final isMe = widget.isMe;
-    final currentTheme = ChatThemeService.instance.currentTheme;
+    final currentTheme = _effectiveTheme;
 
     // Clean title (strip leading symbols or extra spaces)
     final rawTitle = title.replaceFirst(RegExp(r'^[🔗🎬📁📺🖼️]\s*'), '').trim();
@@ -2702,12 +2851,12 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
   Widget _buildCallLogContent(BuildContext context) {
     final message = widget.message;
     final isMe = widget.isMe;
-    final currentTheme = ChatThemeService.instance.currentTheme;
+    final currentTheme = _effectiveTheme;
     final extra = message.extraData ?? {};
     final isVideo = (extra['callType']?.toString() == 'video') || message.text.toLowerCase().contains('video');
     final callStatus = extra['callStatus']?.toString().toLowerCase() ?? '';
     final durationSec = int.tryParse(extra['durationSeconds']?.toString() ?? '0') ?? 0;
-    final timeStr = DateFormat('h:mm a').format(message.timestamp);
+    final timeStr = formatTime(message.timestamp);
 
     final isMissed = callStatus == 'missed' || (callStatus == 'unanswered' && !isMe);
     final isDeclined = callStatus == 'declined';
@@ -2883,7 +3032,7 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
 
   /// 🚫 WhatsApp Style Deleted Message Content
   Widget _buildDeletedMessageContent(bool isMe, String timeStr) {
-    final currentTheme = ChatThemeService.instance.currentTheme;
+    final currentTheme = _effectiveTheme;
     final deletedText =
         isMe ? "You deleted this message" : "This message was deleted";
 

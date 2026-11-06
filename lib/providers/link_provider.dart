@@ -4,6 +4,7 @@ import '../models/link_model.dart';
 import '../services/cloudflare_db_service.dart';
 import '../services/url_extractor_service.dart';
 import '../services/watch_history_service.dart';
+import '../services/local_db_cache_service.dart';
 
 import '../utils/content_filter_util.dart';
 
@@ -18,6 +19,7 @@ class LinkProvider extends ChangeNotifier {
   List<LinkModel> _publicLinks = [];
   List<LinkModel> _uploadedLinks = [];
   List<LinkModel> _savedLinks = [];
+  int _savedLinksVersion = 0;
   String _selectedCategory = "All";
   String _searchQuery = "";
   bool _isLoading = false;
@@ -31,6 +33,7 @@ class LinkProvider extends ChangeNotifier {
   List<LinkModel> get publicLinks => _publicLinks;
   List<LinkModel> get uploadedLinks => _uploadedLinks;
   List<LinkModel> get savedLinks => _savedLinks;
+  int get savedLinksVersion => _savedLinksVersion;
   List<LinkModel> get allRawLinks => [..._publicLinks, ..._uploadedLinks, ..._savedLinks];
   List<LinkModel> get watchHistoryLinks =>
       _watchHistoryLinks
@@ -90,6 +93,7 @@ class LinkProvider extends ChangeNotifier {
     if (cachedUploaded != null && cachedUploaded.isNotEmpty) {
       _uploadedLinks = cachedUploaded.where((l) => !_isTempLink(l)).toList();
     }
+    _loadSavedLinks(currentUserId);
 
     _publicLinksSub?.cancel();
     _uploadedLinksSub?.cancel();
@@ -400,6 +404,50 @@ class LinkProvider extends ChangeNotifier {
     });
   }
 
+  // Check if a link is in user's manually added / recent added collection (uploadedLinks)
+  bool isLinkInRecentAdded(String userId, LinkModel? link) {
+    if (link == null || userId.isEmpty) return false;
+    final normOrig = _normalizeUrlForComparison(link.originalUrl);
+    final normExt = (link.extractedMp4Url != null && link.extractedMp4Url!.isNotEmpty)
+        ? _normalizeUrlForComparison(link.extractedMp4Url!)
+        : '';
+    return _uploadedLinks.any((item) {
+      if (item.userId != userId || _isTempLink(item)) return false;
+      if (item.id.isNotEmpty && link.id.isNotEmpty && item.id == link.id) return true;
+      if (normOrig.isNotEmpty) {
+        if (_normalizeUrlForComparison(item.originalUrl) == normOrig) return true;
+        if (item.extractedMp4Url != null && _normalizeUrlForComparison(item.extractedMp4Url!) == normOrig) return true;
+      }
+      if (normExt.isNotEmpty) {
+        if (item.extractedMp4Url != null && _normalizeUrlForComparison(item.extractedMp4Url!) == normExt) return true;
+        if (_normalizeUrlForComparison(item.originalUrl) == normExt) return true;
+      }
+      return false;
+    });
+  }
+
+  // Find user's matched link in recent added
+  LinkModel? findUserRecentLink(String userId, LinkModel? link) {
+    if (link == null || userId.isEmpty) return null;
+    final normOrig = _normalizeUrlForComparison(link.originalUrl);
+    final normExt = (link.extractedMp4Url != null && link.extractedMp4Url!.isNotEmpty)
+        ? _normalizeUrlForComparison(link.extractedMp4Url!)
+        : '';
+    for (final item in _uploadedLinks) {
+      if (item.userId != userId || _isTempLink(item)) continue;
+      if (item.id.isNotEmpty && link.id.isNotEmpty && item.id == link.id) return item;
+      if (normOrig.isNotEmpty) {
+        if (_normalizeUrlForComparison(item.originalUrl) == normOrig) return item;
+        if (item.extractedMp4Url != null && _normalizeUrlForComparison(item.extractedMp4Url!) == normOrig) return item;
+      }
+      if (normExt.isNotEmpty) {
+        if (item.extractedMp4Url != null && _normalizeUrlForComparison(item.extractedMp4Url!) == normExt) return item;
+        if (_normalizeUrlForComparison(item.originalUrl) == normExt) return item;
+      }
+    }
+    return null;
+  }
+
   // Toggle Bookmark / Save Link Action
   Future<void> toggleBookmarkLink(String userId, LinkModel link) async {
     final alreadySaved = isLinkSaved(userId, link);
@@ -441,9 +489,40 @@ class LinkProvider extends ChangeNotifier {
     final uIdx = _uploadedLinks.indexWhere((item) => item.id == link.id || item.id == targetId);
     if (uIdx != -1) _uploadedLinks[uIdx] = updatedLink;
 
+    _savedLinksVersion++;
     notifyListeners();
 
+    await _persistSavedLinks(userId);
     await _dbService.toggleBookmark(targetId, userId, alreadySaved);
+  }
+
+  Future<void> _persistSavedLinks(String userId) async {
+    if (userId.isEmpty) return;
+    try {
+      await LocalDbCacheService.instance.saveLinks('saved_$userId', _savedLinks);
+    } catch (e) {
+      debugPrint("Error persisting saved links: $e");
+    }
+  }
+
+  Future<void> _loadSavedLinks(String userId) async {
+    if (userId.isEmpty) return;
+    try {
+      final cached = await LocalDbCacheService.instance.loadLinks('saved_$userId');
+      if (cached.isNotEmpty) {
+        final existingIds = _savedLinks.map((l) => l.id).toSet();
+        for (final item in cached) {
+          if (!existingIds.contains(item.id)) {
+            _savedLinks.add(item);
+            existingIds.add(item.id);
+          }
+        }
+        _savedLinksVersion++;
+        notifyListeners();
+      }
+    } catch (e) {
+      debugPrint("Error loading saved links: $e");
+    }
   }
 
   // Add Link

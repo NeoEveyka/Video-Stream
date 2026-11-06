@@ -1,5 +1,11 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../utils/constants.dart';
 import '../../services/domain_resolver_service.dart';
@@ -78,6 +84,107 @@ class _ImageViewerScreenState extends State<ImageViewerScreen> {
     }
   }
 
+  Future<void> _shareImage() async {
+    final url = _activeUrl;
+    if (url.isEmpty) return;
+
+    File? fileToShare;
+    File? tempFileToDelete;
+
+    try {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Row(
+            children: [
+              SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+              ),
+              SizedBox(width: 12),
+              Text("Preparing image to share..."),
+            ],
+          ),
+          backgroundColor: Color(0xFF1E293B),
+          duration: Duration(milliseconds: 1000),
+        ),
+      );
+
+      // Local path check
+      if (url.startsWith('/data/') || url.startsWith('/storage/') || url.startsWith('file://')) {
+        final local = File(url.replaceFirst('file://', ''));
+        if (await local.exists()) {
+          fileToShare = local;
+        }
+      }
+
+      // Remote URL
+      if (fileToShare == null && url.startsWith('http')) {
+        try {
+          final fileInfo = await DefaultCacheManager().getFileFromCache(url);
+          if (fileInfo != null && await fileInfo.file.exists()) {
+            fileToShare = fileInfo.file;
+          }
+        } catch (_) {}
+
+        if (fileToShare == null) {
+          final resp = await http.get(Uri.parse(url), headers: AppConstants.imageHeaders)
+              .timeout(const Duration(seconds: 25));
+          if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
+            final tempDir = await getTemporaryDirectory();
+            final tempFile = File(p.join(
+              tempDir.path,
+              'share_${DateTime.now().millisecondsSinceEpoch}.jpg',
+            ));
+            await tempFile.writeAsBytes(resp.bodyBytes);
+            fileToShare = tempFile;
+            tempFileToDelete = tempFile;
+          }
+        }
+      }
+
+      if (fileToShare != null && await fileToShare.exists()) {
+        if (!mounted) return;
+        final box = context.findRenderObject() as RenderBox?;
+        final origin = box != null ? (box.localToGlobal(Offset.zero) & box.size) : null;
+        await SharePlus.instance.share(
+          ShareParams(
+            files: [XFile(fileToShare.path, mimeType: 'image/jpeg', name: 'IMG_${DateTime.now().millisecondsSinceEpoch}.jpg')],
+            sharePositionOrigin: origin,
+          ),
+        );
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text("⚠️ Unable to load image for sharing"),
+              backgroundColor: Color(0xFFEF4444),
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Share error: $e"),
+            backgroundColor: const Color(0xFFEF4444),
+          ),
+        );
+      }
+    } finally {
+      if (tempFileToDelete != null) {
+        Future.delayed(const Duration(seconds: 15), () async {
+          try {
+            if (await tempFileToDelete!.exists()) {
+              await tempFileToDelete!.delete();
+            }
+          } catch (_) {}
+        });
+      }
+    }
+  }
+
   Future<void> _openInBrowser() async {
     final uri = Uri.tryParse(_activeUrl);
     if (uri != null && await canLaunchUrl(uri)) {
@@ -113,6 +220,11 @@ class _ImageViewerScreenState extends State<ImageViewerScreen> {
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.share_rounded, color: Colors.white, size: 20),
+            tooltip: 'Share Image',
+            onPressed: _shareImage,
+          ),
           IconButton(
             icon: const Icon(Icons.copy_rounded, color: Colors.white, size: 20),
             tooltip: 'Copy Image Link',

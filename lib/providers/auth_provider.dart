@@ -233,6 +233,7 @@ class AuthProvider extends ChangeNotifier {
       await prefs.setBool(_keyIsGuest, true);
     } catch (_) {}
 
+    unawaited(AppNotificationService.syncFCMToken(_guestUid));
     notifyListeners();
   }
 

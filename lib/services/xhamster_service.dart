@@ -621,21 +621,22 @@ class XHamsterService {
     final userId = authProv.userModel.uid;
 
     final link = video.toLinkModel(userId, streamUrl: streamUrl);
-    final success = await linkProv.addLink(link);
+    await linkProv.toggleBookmarkLink(userId, link);
+    final isNowSaved = linkProv.isLinkSaved(userId, link);
 
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            success ? "Saved to your Library! 🎬" : "Failed to save link",
+            isNowSaved ? "Saved to Bookmarks! 📌" : "Removed from Bookmarks 🔖",
             style: const TextStyle(fontWeight: FontWeight.bold),
           ),
-          backgroundColor: success ? const Color(0xFFFF2D55) : Colors.redAccent,
+          backgroundColor: isNowSaved ? const Color(0xFFFF2D55) : Colors.redAccent,
           behavior: SnackBarBehavior.floating,
         ),
       );
     }
-    return success;
+    return isNowSaved;
   }
 
   // ── 7. EXTERNAL URL LAUNCHER ──────────────────────────────────────────────
