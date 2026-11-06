@@ -4340,6 +4340,37 @@ export default {
       }
     }
 
+    // POST /api/chat/mark-view-once (Persist View Once consumed state to D1 — prevents re-open after app restart)
+    if (url.pathname === "/api/chat/mark-view-once" && method === "POST") {
+      try {
+        const body = await parseRequestBody(request);
+        const { messageId, chatId } = body;
+        if (!messageId) return errorResponse("messageId is required.");
+
+        if (env?.DB) {
+          const row = await env.DB.prepare(
+            "SELECT extra_data FROM direct_messages WHERE id = ?"
+          ).bind(messageId).first();
+
+          if (row) {
+            let extra = {};
+            try { extra = JSON.parse(row.extra_data || '{}'); } catch (_) {}
+            // Idempotent — safe to call multiple times
+            extra.isConsumed = true;
+            extra.consumedAt = Date.now();
+            // Clear the media URL so the image is no longer fetchable from D1
+            await env.DB.prepare(
+              "UPDATE direct_messages SET media_url = NULL, extra_data = ? WHERE id = ?"
+            ).bind(JSON.stringify(extra), messageId).run();
+          }
+        }
+
+        return jsonResponse({ success: true, messageId });
+      } catch (e) {
+        return errorResponse("mark-view-once error: " + e.message, 500);
+      }
+    }
+
     // POST /api/chat/delete-message (Delete message for everyone - WhatsApp style within 48 hours)
     if (url.pathname === "/api/chat/delete-message" && method === "POST") {
       try {
