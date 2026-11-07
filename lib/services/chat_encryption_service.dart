@@ -116,18 +116,62 @@ class ChatEncryptionService {
   }
 
   /// Decrypt byte data (for media files or voice notes)
-  static Uint8List decryptBytes(Uint8List encryptedData, String connectionId) {
+  static Uint8List decryptBytes(Uint8List encryptedData, String connectionId, [String? fallbackConnectionId]) {
     if (encryptedData.length <= 16) return encryptedData;
     try {
       final ivBytes = encryptedData.sublist(0, 16);
       final cipherBytes = encryptedData.sublist(16);
 
       final iv = enc.IV(ivBytes);
-      final key = deriveChatKey(connectionId);
-      final encrypter = enc.Encrypter(enc.AES(key, mode: enc.AESMode.cbc));
+      final encrypted = enc.Encrypted(cipherBytes);
 
-      final decrypted = encrypter.decryptBytes(enc.Encrypted(cipherBytes), iv: iv);
-      return Uint8List.fromList(decrypted);
+      // 1. Try with normalized canonical key
+      try {
+        final key = deriveChatKey(connectionId);
+        final encrypter = enc.Encrypter(enc.AES(key, mode: enc.AESMode.cbc));
+        final decrypted = encrypter.decryptBytes(encrypted, iv: iv);
+        return Uint8List.fromList(decrypted);
+      } catch (_) {
+        // 2. Fallback: try raw un-normalized key
+        try {
+          final rawKeyBytes = sha256.convert(utf8.encode("$connectionId:$_appMasterSalt")).bytes;
+          final rawKey = enc.Key(Uint8List.fromList(rawKeyBytes));
+          final rawEnc = enc.Encrypter(enc.AES(rawKey, mode: enc.AESMode.cbc));
+          final decrypted = rawEnc.decryptBytes(encrypted, iv: iv);
+          return Uint8List.fromList(decrypted);
+        } catch (_) {
+          // 3. Fallback: try fallbackConnectionId if provided
+          if (fallbackConnectionId != null && fallbackConnectionId.isNotEmpty && fallbackConnectionId != connectionId) {
+            try {
+              final fbKey = deriveChatKey(fallbackConnectionId);
+              final fbEnc = enc.Encrypter(enc.AES(fbKey, mode: enc.AESMode.cbc));
+              final decrypted = fbEnc.decryptBytes(encrypted, iv: iv);
+              return Uint8List.fromList(decrypted);
+            } catch (_) {
+              try {
+                final fbRawBytes = sha256.convert(utf8.encode("$fallbackConnectionId:$_appMasterSalt")).bytes;
+                final fbRawKey = enc.Key(Uint8List.fromList(fbRawBytes));
+                final fbRawEnc = enc.Encrypter(enc.AES(fbRawKey, mode: enc.AESMode.cbc));
+                final decrypted = fbRawEnc.decryptBytes(encrypted, iv: iv);
+                return Uint8List.fromList(decrypted);
+              } catch (_) {}
+            }
+          }
+
+          // 4. Fallback: try swapped user IDs
+          final pair = DirectConnectionModel.parseUserIds(connectionId);
+          if (pair != null) {
+            try {
+              final swappedKey = deriveChatKey("${pair.$2}_${pair.$1}");
+              final swappedEnc = enc.Encrypter(enc.AES(swappedKey, mode: enc.AESMode.cbc));
+              final decrypted = swappedEnc.decryptBytes(encrypted, iv: iv);
+              return Uint8List.fromList(decrypted);
+            } catch (_) {}
+          }
+
+          return encryptedData;
+        }
+      }
     } catch (e) {
       debugPrint("E2EE Decrypt bytes error: $e");
       return encryptedData;

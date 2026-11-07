@@ -10,7 +10,12 @@ import '../main_layout_screen.dart';
 import 'widgets/otp_verification_sheet.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  final bool initialSignUp;
+
+  const LoginScreen({
+    super.key,
+    this.initialSignUp = false,
+  });
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -89,6 +94,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
+    _isSignUp = widget.initialSignUp;
     _pageController = PageController();
     _startAutoSlide();
   }
@@ -250,9 +256,10 @@ class _LoginScreenState extends State<LoginScreen> {
       // Auto redirect to main layout after celebration
       Future.delayed(const Duration(seconds: 3), () {
         if (mounted) {
-          Navigator.pushReplacement(
+          Navigator.pushAndRemoveUntil(
             context,
             MaterialPageRoute(builder: (context) => const MainLayoutScreen()),
+            (route) => false,
           );
         }
       });
@@ -274,9 +281,10 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!mounted) return;
 
     if (success) {
-      Navigator.pushReplacement(
+      Navigator.pushAndRemoveUntil(
         context,
         MaterialPageRoute(builder: (context) => const MainLayoutScreen()),
+        (route) => false,
       );
     } else if (auth.errorMessage != null) {
       _showSnackBar(context, auth.errorMessage!, isError: true);
@@ -451,6 +459,21 @@ class _LoginScreenState extends State<LoginScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if (Navigator.canPop(context))
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: IconButton(
+                              icon: Icon(
+                                Icons.arrow_back_rounded,
+                                color: AppColors.textPrimary,
+                              ),
+                              onPressed: () => Navigator.pop(context),
+                              tooltip: "Back",
+                            ),
+                          ),
+                        ),
                       // ── App Brand Header ─────────────────────────────────────
                       Center(
                         child: Column(
@@ -1442,9 +1465,10 @@ class _LoginScreenState extends State<LoginScreen> {
         const SizedBox(height: 16),
         ElevatedButton(
           onPressed: () {
-            Navigator.pushReplacement(
+            Navigator.pushAndRemoveUntil(
               context,
               MaterialPageRoute(builder: (context) => const MainLayoutScreen()),
+              (route) => false,
             );
           },
           style: ElevatedButton.styleFrom(

@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import '../models/app_update_model.dart';
 import '../services/app_update_service.dart';
+import '../services/in_app_notification_store.dart';
 import '../utils/constants.dart';
 
 enum UpdateProcessState {
@@ -71,6 +73,7 @@ class UpdateProvider extends ChangeNotifier {
 
       if (update != null) {
         _latestUpdate = update;
+        unawaited(InAppNotificationStore.instance.recordAppUpdate(update));
         // Check if an installer for this update is already cached on the device
         final cachedPath = await AppUpdateService.instance.getCachedInstallerPath(update);
         if (cachedPath != null) {

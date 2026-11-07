@@ -5,6 +5,7 @@ enum DirectMessageType {
   image,
   video,
   audio,
+  location,
   callLog,
   watchPartyInvite,
   linkShare,
@@ -115,7 +116,9 @@ class DirectChatMessageModel {
       type == DirectMessageType.image &&
       (extraData?['isSticker'] == true ||
           extraData?['format'] == 'sticker' ||
-          extraData?['format'] == 'gif');
+          extraData?['format'] == 'gif' ||
+          text.trim().toLowerCase() == 'sticker' ||
+          text.trim() == '🎨 Sticker');
 
   /// Check if this message is quoting another message
   bool get isReplying =>
@@ -124,6 +127,9 @@ class DirectChatMessageModel {
   /// Check if this message is a ephemeral view-once media message
   bool get isViewOnce =>
       (extraData?['isViewOnce'] == true) || (extraData?['viewMode'] != null);
+
+  /// Check if this media file has AES-256 E2EE binary encryption applied
+  bool get isMediaEncrypted => extraData?['isEncrypted'] == true;
 
   Map<String, dynamic> toMap() {
     return {
@@ -204,6 +210,8 @@ class DirectChatMessageModel {
         case 'audio':
         case 'voice':
           return DirectMessageType.audio;
+        case 'location':
+          return DirectMessageType.location;
         case 'callLog':
         case 'call_log':
           return DirectMessageType.callLog;

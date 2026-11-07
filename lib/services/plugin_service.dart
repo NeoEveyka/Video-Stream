@@ -1862,7 +1862,7 @@ class PluginService {
             streamUrl: v.directStreamUrl.isNotEmpty ? v.directStreamUrl : v.url,
             thumbnailUrl: v.posterUrl,
             description: "${v.duration} • ${v.views}${v.uploader.isNotEmpty ? ' • ${v.uploader}' : ''}",
-            category: 'PimpBunny',
+            category: v.categories.isNotEmpty ? v.categories.first : '18+ Adult',
           ));
         }
       } catch (e) {
@@ -2287,7 +2287,7 @@ class PluginService {
             streamUrl: v.directStreamUrl.isNotEmpty ? v.directStreamUrl : v.url,
             thumbnailUrl: v.posterUrl,
             description: "${v.duration} • ${v.views}${v.uploader.isNotEmpty ? ' • ${v.uploader}' : ''}",
-            category: 'PimpBunny',
+            category: v.categories.isNotEmpty ? v.categories.first : '18+ Adult',
           ));
         }
       } catch (e) {

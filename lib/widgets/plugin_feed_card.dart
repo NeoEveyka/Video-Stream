@@ -710,11 +710,30 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
   }
 
   Widget _buildTopBadges(Color accent) {
-    final bool is18Plus = item.pluginId.toLowerCase().contains('hotpic') ||
-        item.pluginId.toLowerCase().contains('kamababa') ||
-        item.pluginId.toLowerCase().contains('desi49') ||
-        item.category.toLowerCase().contains('18+') ||
-        item.category.toLowerCase().contains('adult');
+    final pId = item.pluginId.toLowerCase();
+    final cat = item.category.toLowerCase();
+    final url = item.originalUrl.toLowerCase();
+    final title = item.title.toLowerCase();
+
+    final bool is18Plus = (widget.plugin?.is18Plus == true) ||
+        pId.contains('pimpbunny') ||
+        pId.contains('hotpic') ||
+        pId.contains('kamababa') ||
+        pId.contains('desi49') ||
+        pId.contains('pornhub') ||
+        pId.contains('xhamster') ||
+        cat.contains('18+') ||
+        cat.contains('adult') ||
+        cat.contains('nsfw') ||
+        cat.contains('pimpbunny') ||
+        url.contains('pimpbunny') ||
+        url.contains('pornhub') ||
+        url.contains('xhamster') ||
+        url.contains('desi49') ||
+        url.contains('kamababa') ||
+        url.contains('hotpic') ||
+        title.contains('18+') ||
+        title.contains('[18+]');
 
     final bool showPlugin = widget.showPluginBadge;
 
@@ -864,7 +883,9 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
               ],
               if (item.category.isNotEmpty &&
                   item.category != 'All' &&
-                  !item.category.toLowerCase().contains('18+'))
+                  !item.category.toLowerCase().contains('18+') &&
+                  !item.category.toLowerCase().contains('adult') &&
+                  item.category.toLowerCase() != _pluginDisplayName.toLowerCase())
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2.5),
                   decoration: BoxDecoration(

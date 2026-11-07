@@ -86,6 +86,9 @@ class LinkProvider extends ChangeNotifier {
   void listenToStreams(String currentUserId) => listenToFirestoreStreams(currentUserId);
 
   void listenToFirestoreStreams(String currentUserId) {
+    if (_currentUserId == currentUserId && _publicLinksSub != null && _publicLinks.isNotEmpty) {
+      return;
+    }
     _currentUserId = currentUserId;
 
     // Load initial user cache immediately if available, strictly excluding temp/stream items

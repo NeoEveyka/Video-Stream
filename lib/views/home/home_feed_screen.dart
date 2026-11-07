@@ -37,6 +37,7 @@ import '../player/video_player_screen.dart';
 import '../watch_party/watch_party_lobby_screen.dart';
 import '../chat/direct_chat_list_screen.dart';
 import '../notifications/notifications_screen.dart';
+import '../../services/in_app_notification_store.dart';
 import '../hd_movies/hd_movies_screen.dart';
 import '../hd_movies/widgets/hd_episode_quality_sheet.dart';
 import '../../models/hd_media_model.dart';
@@ -46,6 +47,7 @@ import '../study/study_home_screen.dart';
 import '../plugins/plugins_screen.dart';
 import '../plugins/hotpic/hotpic_explorer_screen.dart';
 import '../plugins/kamababa/kamababa_explorer_screen.dart';
+import '../plugins/pimpbunny/pimpbunny_explorer_screen.dart';
 import '../plugins/vegamovies/vegamovies_explorer_screen.dart';
 import '../plugins/vegamovies/vegamovies_detail_screen.dart';
 import '../../services/vegamovies_service.dart';
@@ -118,7 +120,8 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
   final CloudflareDbService _dbService = CloudflareDbService.instance;
   List<String> _pinnedFeedIds = [];
   StreamSubscription<List<String>>? _pinnedSub;
-  List<WatchEntry> _localHistory = [];
+  List<WatchEntry> _localHistory =
+      WatchHistoryService.getDedupedEntriesSync(includeTemp: true);
 
   // ── Multi-Plugin Mixed Feed & Category Sub-Header State ─────────────
   String _selectedFeedFilter = 'all'; // 'all', 'public_posts', or plugin.id
@@ -1883,19 +1886,20 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                         ),
                                         const SizedBox(width: 8),
                                         // Notification Bell with Realtime Count Badge
-                                        Consumer<DirectChatProvider>(
-                                          builder: (context, chatProv, _) {
+                                        Consumer2<DirectChatProvider, InAppNotificationStore>(
+                                          builder: (context, chatProv, notifStore, _) {
                                             final incomingCount = chatProv
                                                 .getPendingRequestsCount(
                                                   authUser.uid,
                                                 );
+                                            final totalBadge = incomingCount + notifStore.unreadCount;
 
                                             return _HeaderActionButton(
                                               icon: Icons
                                                   .notifications_none_rounded,
                                               tooltip:
                                                   "Notifications & Requests",
-                                              badgeCount: incomingCount,
+                                              badgeCount: totalBadge,
                                               onTap: () {
                                                 AppRouter.push(
                                                   context,
@@ -2023,13 +2027,15 @@ class _HeaderActionButtonState extends State<_HeaderActionButton>
                   : const Color(0xFF334155),
               width: 1,
             ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isLight ? 0.05 : 0.2),
-                blurRadius: 4,
-                offset: const Offset(0, 1.5),
-              ),
-            ],
+            boxShadow: isLight
+                ? null
+                : [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.2),
+                      blurRadius: 4,
+                      offset: const Offset(0, 1.5),
+                    ),
+                  ],
           ),
           child: Stack(
             alignment: Alignment.center,
@@ -5018,6 +5024,10 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
     final isKamaBabaActive =
         pluginProv.isPluginActive('com.community.kamababa') ||
         pluginProv.activePlugins.any((p) => p.isKamaBaba);
+    final isPimpbunnyActive =
+        pluginProv.isPluginActive('com.community.pimpbunny') ||
+        pluginProv.activePlugins.any((p) => p.isPimpbunny) ||
+        pluginProv.installedPlugins.any((p) => p.isPimpbunny && p.isEnabled);
     final isPWStudyActive =
         pluginProv.isPluginActive('in.stream.pwstudy') ||
         pluginProv.activePlugins.any((p) => p.isPWStudy);
@@ -5181,6 +5191,26 @@ class _InstagramStoryBarState extends State<_InstagramStoryBar> {
                 AppRouter.push(
                   context,
                   const KamaBabaExplorerScreen(),
+                );
+              },
+            ),
+
+          // 5b. PimpBunny Story Avatar (18+ Badge)
+          if (isPimpbunnyActive)
+            _StoryAvatar(
+              title: "PimpBunny",
+              icon: Icons.play_circle_fill_rounded,
+              badgeText: "18+",
+              badgeGradientColors: const [Color(0xFFFF1744), Color(0xFFFF4081)],
+              gradientColors: const [
+                Color(0xFFE91E63),
+                Color(0xFFFF4081),
+                Color(0xFF880E4F),
+              ],
+              onTap: () {
+                AppRouter.push(
+                  context,
+                  const PimpbunnyExplorerScreen(),
                 );
               },
             ),

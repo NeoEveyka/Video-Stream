@@ -32,6 +32,15 @@ class DirectChatService {
   final GoRelayService _relay = GoRelayService.instance;
 
   final Map<String, List<DirectChatMessageModel>> _chatMemoryCache = {};
+  final Map<String, Future<List<DirectChatMessageModel>>> _loadingFutures = {};
+  static int _uniqueMessageCounter = 0;
+
+  static String generateMessageId(String prefix) {
+    final counter = ++_uniqueMessageCounter;
+    final now = DateTime.now();
+    return "${prefix}_${now.millisecondsSinceEpoch}_${now.microsecondsSinceEpoch}_$counter";
+  }
+
   final List<DirectConnectionModel> _connectionsCache = [];
   String? _activeChatId;
   bool _isAppInForeground = true;
@@ -54,6 +63,82 @@ class DirectChatService {
   bool _isSyncingOutbox = false;
   static const String _mainIsolatePortName = 'direct_chat_main_isolate_port';
   ReceivePort? _mainIsolateReceivePort;
+
+  // ⏱️ Ephemeral Persistent Cache (Survives app restarts & process kills)
+  static final Map<String, DateTime> _ephemeralExpiryMemoryCache = {};
+  static final Map<String, bool> _ephemeralConsumedMemoryCache = {};
+  static bool _hasLoadedEphemeralPrefs = false;
+
+  static Future<void> _ensureEphemeralPrefsLoaded() async {
+    if (_hasLoadedEphemeralPrefs) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final key in prefs.getKeys()) {
+        if (key.startsWith('ephem_exp_')) {
+          final msgId = key.substring('ephem_exp_'.length);
+          final val = prefs.getString(key);
+          if (val != null) {
+            final dt = DateTime.tryParse(val);
+            if (dt != null) {
+              _ephemeralExpiryMemoryCache[msgId] = dt;
+            }
+          }
+        } else if (key.startsWith('ephem_consumed_')) {
+          final msgId = key.substring('ephem_consumed_'.length);
+          _ephemeralConsumedMemoryCache[msgId] = true;
+        }
+      }
+      _hasLoadedEphemeralPrefs = true;
+    } catch (e) {
+      debugPrint("Error loading ephemeral prefs: $e");
+    }
+  }
+
+  static DateTime? getEphemeralExpiry(String messageId, [DirectChatMessageModel? message]) {
+    if (_ephemeralExpiryMemoryCache.containsKey(messageId)) {
+      return _ephemeralExpiryMemoryCache[messageId];
+    }
+    final raw = message?.extraData?['timerExpiresAt'] as String?;
+    if (raw != null) {
+      final dt = DateTime.tryParse(raw);
+      if (dt != null) {
+        _ephemeralExpiryMemoryCache[messageId] = dt;
+        return dt;
+      }
+    }
+    return null;
+  }
+
+  static bool isEphemeralConsumed(String messageId, [DirectChatMessageModel? message]) {
+    if (_ephemeralConsumedMemoryCache[messageId] == true) return true;
+    final exp = getEphemeralExpiry(messageId, message);
+    if (exp != null && DateTime.now().isAfter(exp)) {
+      _ephemeralConsumedMemoryCache[messageId] = true;
+      return true;
+    }
+    if (message?.extraData?['isConsumed'] == true) return true;
+    return false;
+  }
+
+  static void setEphemeralExpiry(String messageId, DateTime expiresAt) {
+    _ephemeralExpiryMemoryCache[messageId] = expiresAt;
+    unawaited(() async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('ephem_exp_$messageId', expiresAt.toIso8601String());
+      } catch (_) {}
+    }());
+  }
+
+  static void setEphemeralConsumed(String messageId) {
+    _ephemeralConsumedMemoryCache[messageId] = true;
+    unawaited(() async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool('ephem_consumed_$messageId', true);
+      } catch (_) {}
+    }());
+  }
 
   DirectChatService() {
     _initListeners();
@@ -178,6 +263,7 @@ class DirectChatService {
 
   void _initListeners() {
     _initMainIsolatePort();
+    unawaited(_ensureEphemeralPrefsLoaded());
     _relay.isConnectedNotifier.addListener(_onRelayConnectionChange);
     _startOutboxWorker();
     _startDisappearingMessagePurgeWorker();
@@ -282,7 +368,7 @@ class DirectChatService {
                 : "⏱️ $peerName changed disappearing messages timer to $durationStr";
 
             final sysNotice = DirectChatMessageModel(
-              id: "sys_${DateTime.now().millisecondsSinceEpoch}_${DateTime.now().microsecond}",
+              id: generateMessageId('sys'),
               chatId: conn.connectionId,
               senderId: peerId,
               senderName: peerName,
@@ -647,9 +733,13 @@ class DirectChatService {
                   newUnreadUser1 = 0;
                 }
               }
+              final expectedLastMsgText = latest.isSticker && (latest.text.trim().isEmpty || latest.text.trim().toLowerCase() == 'sticker' || latest.text.trim() == '📷 Photo')
+                  ? 'Sticker'
+                  : latest.text;
+              final expectedLastType = latest.isSticker ? 'sticker' : latest.type.name;
               _connectionsCache[cIdx] = conn.copyWith(
-                lastMessage: latest.text,
-                lastMessageType: latest.type.name,
+                lastMessage: expectedLastMsgText,
+                lastMessageType: expectedLastType,
                 lastMessageSenderId: latest.senderId,
                 lastMessageTime: latest.timestamp,
                 unreadCountUser1: newUnreadUser1,
@@ -982,7 +1072,7 @@ class DirectChatService {
       if (displayBody.isEmpty) {
         switch (msg.type) {
           case DirectMessageType.image:
-            displayBody = '📷 Photo';
+            displayBody = msg.isSticker ? 'Sticker' : '📷 Photo';
             break;
           case DirectMessageType.video:
             displayBody = '🎥 Video';
@@ -998,6 +1088,9 @@ class DirectChatService {
             break;
           case DirectMessageType.callLog:
             displayBody = '📞 Call';
+            break;
+          case DirectMessageType.location:
+            displayBody = '📍 Location';
             break;
           default:
             displayBody = 'Sent a message';
@@ -1310,9 +1403,13 @@ class DirectChatService {
               if (conn.user1Id == myUid) newUnreadUser2 = 0;
               if (conn.user2Id == myUid) newUnreadUser1 = 0;
             }
+            final expectedLastMsgText = latest.isSticker && (latest.text.trim().isEmpty || latest.text.trim().toLowerCase() == 'sticker' || latest.text.trim() == '📷 Photo')
+                ? 'Sticker'
+                : latest.text;
+            final expectedLastType = latest.isSticker ? 'sticker' : latest.type.name;
             _connectionsCache[cIdx] = conn.copyWith(
-              lastMessage: latest.text,
-              lastMessageType: latest.type.name,
+              lastMessage: expectedLastMsgText,
+              lastMessageType: expectedLastType,
               lastMessageSenderId: latest.senderId,
               lastMessageTime: latest.timestamp,
               unreadCountUser1: newUnreadUser1,
@@ -1362,10 +1459,14 @@ class DirectChatService {
       if (msgs.isNotEmpty) {
         final lastMsg = msgs.last;
         bool changed = false;
-        if (conn.lastMessage != lastMsg.text || conn.lastMessageSenderId != lastMsg.senderId) {
+        final expectedLastMsgText = lastMsg.isSticker && (lastMsg.text.trim().isEmpty || lastMsg.text.trim().toLowerCase() == 'sticker' || lastMsg.text.trim() == '📷 Photo')
+            ? 'Sticker'
+            : lastMsg.text;
+        final expectedLastType = lastMsg.isSticker ? 'sticker' : lastMsg.type.name;
+        if (conn.lastMessage != expectedLastMsgText || conn.lastMessageType != expectedLastType || conn.lastMessageSenderId != lastMsg.senderId) {
           conn = conn.copyWith(
-            lastMessage: lastMsg.text,
-            lastMessageType: lastMsg.type.name,
+            lastMessage: expectedLastMsgText,
+            lastMessageType: expectedLastType,
             lastMessageSenderId: lastMsg.senderId,
             lastMessageTime: lastMsg.timestamp,
           );
@@ -1577,8 +1678,10 @@ class DirectChatService {
         user2Photo: u2Photo,
         status: statusToUse,
         requestedBy: newRequestedBy.isNotEmpty ? newRequestedBy : oldConn.requestedBy,
-        lastMessage: msg.text,
-        lastMessageType: msg.type.name,
+        lastMessage: msg.isSticker && (msg.text.trim().isEmpty || msg.text.trim().toLowerCase() == 'sticker' || msg.text.trim() == '📷 Photo')
+            ? 'Sticker'
+            : msg.text,
+        lastMessageType: msg.isSticker ? 'sticker' : msg.type.name,
         lastMessageSenderId: msg.senderId,
         lastMessageTime: msg.createdAt,
         unreadCountUser1: isChatActiveAndViewing
@@ -1631,8 +1734,10 @@ class DirectChatService {
         user2Photo: isUser1 ? otherPhoto : (_relay.currentUser?.photoUrl ?? ''),
         status: newStatus,
         requestedBy: newRequestedBy.isNotEmpty ? newRequestedBy : msg.senderId,
-        lastMessage: msg.text,
-        lastMessageType: msg.type.name,
+        lastMessage: msg.isSticker && (msg.text.trim().isEmpty || msg.text.trim().toLowerCase() == 'sticker' || msg.text.trim() == '📷 Photo')
+            ? 'Sticker'
+            : msg.text,
+        lastMessageType: msg.isSticker ? 'sticker' : msg.type.name,
         lastMessageSenderId: msg.senderId,
         lastMessageTime: msg.createdAt,
         unreadCountUser1: (isFromOther && isUser1) ? (explicitUnreadCount ?? 1) : 0,
@@ -1780,44 +1885,75 @@ class DirectChatService {
   }
 
   Future<List<DirectChatMessageModel>> _getOrLoadMessages(
-      String chatId) async {
+      String chatId, {bool forceReload = false}) async {
     final canon = DirectConnectionModel.canonicalize(chatId);
-    final local =
-        await ChatLocalStorageService.loadLocalCachedMessages(canon);
-    local.removeWhere((m) => m.isExpired);
+    if (!forceReload && _chatMemoryCache.containsKey(canon) && _chatMemoryCache[canon] != null) {
+      return _chatMemoryCache[canon]!;
+    }
+    if (_loadingFutures.containsKey(canon)) {
+      return await _loadingFutures[canon]!;
+    }
+    final completer = Completer<List<DirectChatMessageModel>>();
+    _loadingFutures[canon] = completer.future;
 
-    final journal = await loadJournaledQuickReplies(canon);
-    final current = _chatMemoryCache[canon] ?? _chatMemoryCache[chatId] ?? [];
+    try {
+      final local =
+          await ChatLocalStorageService.loadLocalCachedMessages(canon);
+      local.removeWhere((m) => m.isExpired);
 
-    final map = <String, DirectChatMessageModel>{};
-    void mergeList(List<DirectChatMessageModel> list) {
-      for (final m in list) {
-        if (m.isExpired || m.id.isEmpty) continue;
-        final existing = map[m.id];
-        if (existing == null) {
-          map[m.id] = m;
-        } else {
-          final bestStatus = m.status.index > existing.status.index ? m.status : existing.status;
-          map[m.id] = m.copyWith(
-            status: bestStatus,
-            deliveredAt: m.deliveredAt ?? existing.deliveredAt,
-            readAt: m.readAt ?? existing.readAt,
-            localFilePath: (m.localFilePath != null && m.localFilePath!.isNotEmpty)
-                ? m.localFilePath
-                : existing.localFilePath,
-          );
+      final journal = await loadJournaledQuickReplies(canon);
+      final current = _chatMemoryCache[canon] ?? _chatMemoryCache[chatId] ?? [];
+
+      final map = <String, DirectChatMessageModel>{};
+      void mergeList(List<DirectChatMessageModel> list) {
+        for (final m in list) {
+          if (m.isExpired || m.id.isEmpty) continue;
+          final existing = map[m.id];
+          if (existing == null) {
+            map[m.id] = m;
+          } else {
+            final bestStatus = m.status.index > existing.status.index ? m.status : existing.status;
+            final mergedExtra = Map<String, dynamic>.from(existing.extraData ?? {});
+            if (m.extraData != null) {
+              mergedExtra.addAll(m.extraData!);
+            }
+            if (existing.extraData?['firstOpenedAt'] != null) {
+              mergedExtra['firstOpenedAt'] = existing.extraData!['firstOpenedAt'];
+            }
+            if (existing.extraData?['timerExpiresAt'] != null) {
+              mergedExtra['timerExpiresAt'] = existing.extraData!['timerExpiresAt'];
+            }
+            if (existing.extraData?['isConsumed'] == true) {
+              mergedExtra['isConsumed'] = true;
+            }
+            map[m.id] = m.copyWith(
+              status: bestStatus,
+              deliveredAt: m.deliveredAt ?? existing.deliveredAt,
+              readAt: m.readAt ?? existing.readAt,
+              localFilePath: (m.localFilePath != null && m.localFilePath!.isNotEmpty)
+                  ? m.localFilePath
+                  : existing.localFilePath,
+              extraData: mergedExtra,
+            );
+          }
         }
       }
+      mergeList(local);
+      mergeList(current);
+      mergeList(journal);
+      final merged = map.values.toList()..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      _chatMemoryCache[canon] = merged;
+      if (chatId != canon) {
+        _chatMemoryCache[chatId] = merged;
+      }
+      completer.complete(merged);
+      return merged;
+    } catch (e) {
+      completer.completeError(e);
+      rethrow;
+    } finally {
+      _loadingFutures.remove(canon);
     }
-    mergeList(local);
-    mergeList(current);
-    mergeList(journal);
-    final merged = map.values.toList()..sort((a, b) => a.timestamp.compareTo(b.timestamp));
-    _chatMemoryCache[canon] = merged;
-    if (chatId != canon) {
-      _chatMemoryCache[chatId] = merged;
-    }
-    return merged;
   }
 
   /// Reloads messages from disk cache, merges with in-memory messages, and notifies stream
@@ -1839,6 +1975,19 @@ class DirectChatService {
           map[m.id] = m;
         } else {
           final bestStatus = m.status.index > existing.status.index ? m.status : existing.status;
+          final mergedExtra = Map<String, dynamic>.from(existing.extraData ?? {});
+          if (m.extraData != null) {
+            mergedExtra.addAll(m.extraData!);
+          }
+          if (existing.extraData?['firstOpenedAt'] != null) {
+            mergedExtra['firstOpenedAt'] = existing.extraData!['firstOpenedAt'];
+          }
+          if (existing.extraData?['timerExpiresAt'] != null) {
+            mergedExtra['timerExpiresAt'] = existing.extraData!['timerExpiresAt'];
+          }
+          if (existing.extraData?['isConsumed'] == true) {
+            mergedExtra['isConsumed'] = true;
+          }
           map[m.id] = m.copyWith(
             status: bestStatus,
             deliveredAt: m.deliveredAt ?? existing.deliveredAt,
@@ -1846,6 +1995,7 @@ class DirectChatService {
             localFilePath: (m.localFilePath != null && m.localFilePath!.isNotEmpty)
                 ? m.localFilePath
                 : existing.localFilePath,
+            extraData: mergedExtra,
           );
         }
       }
@@ -2230,8 +2380,7 @@ class DirectChatService {
       }
     }
 
-    final msgId =
-        "${sender.uid}_${DateTime.now().millisecondsSinceEpoch}_${DateTime.now().microsecond}";
+    final msgId = generateMessageId(sender.uid);
 
     // ⚡ Calculate disappearing message expiry if active
     DateTime? effectiveExpiresAt = expiresAt;
@@ -2270,7 +2419,9 @@ class DirectChatService {
 
     // ⚡ 2. Immediately inject into in-memory list (0ms UI latency!)
     final messages = await _getOrLoadMessages(effectiveChatId);
-    messages.add(localDisplayMsg);
+    if (!messages.any((m) => m.id == localDisplayMsg.id)) {
+      messages.add(localDisplayMsg);
+    }
     _chatMemoryCache[effectiveChatId] = messages;
     _getChatController(effectiveChatId).add(List.of(messages));
     if (connectionId.isNotEmpty && connectionId != effectiveChatId) {
@@ -2280,6 +2431,9 @@ class DirectChatService {
 
     // Update connection preview in conversation list immediately
     _updateConnectionWithLastMessage(effectiveChatId, localDisplayMsg);
+
+    // 🔊 Audio feedback: Message Sent Sound
+    unawaited(AppSoundService.playMessageSentSound());
 
     // 🚀 3. Background Async Worker: E2EE Encryption + Go WebSocket Relay + Disk Cache
     unawaited(() async {
@@ -2484,6 +2638,7 @@ class DirectChatService {
     required String receiverId,
     required DirectMessageType type,
     required String localFilePath,
+    String? mediaUrl,
     String text = "📷 Photo",
     String? replyToMessageId,
     String? replyToText,
@@ -2494,8 +2649,7 @@ class DirectChatService {
         ? DirectConnectionModel.getCanonicalId(sender.uid, receiverId)
         : DirectConnectionModel.canonicalize(connectionId);
 
-    final msgId =
-        "${sender.uid}_${DateTime.now().millisecondsSinceEpoch}_${DateTime.now().microsecond}";
+    final msgId = generateMessageId(sender.uid);
 
     DateTime? effectiveExpiresAt;
     final connIdx = _connectionsCache.indexWhere((c) =>
@@ -2507,6 +2661,12 @@ class DirectChatService {
           Duration(hours: _connectionsCache[connIdx].disappearingTimerHours));
     }
 
+    final isSticker = extraData?['isSticker'] == true ||
+        extraData?['format'] == 'sticker';
+    final resolvedText = isSticker && (text.isEmpty || text == "📷 Photo")
+        ? "Sticker"
+        : text;
+
     final optimisticMsg = DirectChatMessageModel(
       id: msgId,
       chatId: effectiveChatId,
@@ -2514,9 +2674,9 @@ class DirectChatService {
       senderName: sender.displayName,
       senderPhoto: sender.photoUrl,
       receiverId: receiverId,
-      text: text,
+      text: resolvedText,
       type: type,
-      mediaUrl: null,
+      mediaUrl: mediaUrl,
       localFilePath: localFilePath,
       expiresAt: effectiveExpiresAt,
       mediaDurationSeconds: extraData?['durationSeconds'] as int?,
@@ -2532,7 +2692,9 @@ class DirectChatService {
     );
 
     final messages = await _getOrLoadMessages(effectiveChatId);
-    messages.add(optimisticMsg);
+    if (!messages.any((m) => m.id == optimisticMsg.id)) {
+      messages.add(optimisticMsg);
+    }
     _chatMemoryCache[effectiveChatId] = messages;
     _getChatController(effectiveChatId).add(List.of(messages));
     if (connectionId.isNotEmpty && connectionId != effectiveChatId) {
@@ -2540,6 +2702,9 @@ class DirectChatService {
       _getChatController(connectionId).add(List.of(messages));
     }
     _updateConnectionWithLastMessage(effectiveChatId, optimisticMsg);
+
+    // 🔊 Audio feedback: Message Sent Sound
+    unawaited(AppSoundService.playMessageSentSound());
 
     return optimisticMsg;
   }
@@ -2562,9 +2727,25 @@ class DirectChatService {
       return;
     }
 
-    final messages = _chatMemoryCache[connectionId] ?? await _getOrLoadMessages(connectionId);
-    final idx = messages.indexWhere((m) => m.id == messageId);
-    if (idx < 0) return;
+    final canon = DirectConnectionModel.canonicalize(connectionId);
+    List<DirectChatMessageModel> messages = _chatMemoryCache[canon] ??
+        _chatMemoryCache[connectionId] ??
+        await _getOrLoadMessages(canon);
+    int idx = messages.indexWhere((m) => m.id == messageId);
+    if (idx < 0) {
+      for (final entry in _chatMemoryCache.entries) {
+        final found = entry.value.indexWhere((m) => m.id == messageId);
+        if (found >= 0) {
+          messages = entry.value;
+          idx = found;
+          break;
+        }
+      }
+    }
+    if (idx < 0) {
+      debugPrint("⚠️ finalizeMediaMessage: Message $messageId not found in memory!");
+      return;
+    }
 
     final existing = messages[idx];
     final updatedExtra = Map<String, dynamic>.from(existing.extraData ?? {});
@@ -2576,7 +2757,7 @@ class DirectChatService {
         ? existing.chatId
         : ((existing.senderId.isNotEmpty && existing.recipientId.isNotEmpty && existing.senderId != existing.recipientId)
             ? DirectConnectionModel.getCanonicalId(existing.senderId, existing.recipientId)
-            : DirectConnectionModel.canonicalize(connectionId));
+            : canon);
 
     final finalizedMsg = existing.copyWith(
       chatId: effectiveChatId,
@@ -2600,19 +2781,19 @@ class DirectChatService {
     // Update connection preview
     _updateConnectionWithLastMessage(effectiveChatId, finalizedMsg);
 
-    // Save permanently to local storage
-    await ChatLocalStorageService.cacheMessagesLocally(
+    // Save permanently to local storage in background
+    unawaited(ChatLocalStorageService.cacheMessagesLocally(
       chatId: effectiveChatId,
-      messages: messages,
-    );
+      messages: List.of(messages),
+    ));
     if (connectionId.isNotEmpty && connectionId != effectiveChatId) {
-      await ChatLocalStorageService.cacheMessagesLocally(
+      unawaited(ChatLocalStorageService.cacheMessagesLocally(
         chatId: connectionId,
-        messages: messages,
-      );
+        messages: List.of(messages),
+      ));
     }
 
-    // Transmit via Go WebSocket Relay with E2EE
+    // Transmit via Go WebSocket Relay with E2EE immediately
     try {
       final encryptedText =
           ChatEncryptionService.encryptText(finalizedMsg.text, effectiveChatId);
@@ -2633,13 +2814,17 @@ class DirectChatService {
         'senderPhoto': outgoingWireMsg.senderPhoto,
         'recipientId': outgoingWireMsg.recipientId,
         'text': outgoingWireMsg.text,
-        'previewText': finalizedMsg.type == DirectMessageType.image
-            ? '📷 Photo'
-            : (finalizedMsg.type == DirectMessageType.video
-                ? '🎥 Video'
-                : (finalizedMsg.type == DirectMessageType.audio
-                    ? '🎤 Voice message'
-                    : finalizedMsg.text)),
+        'previewText': finalizedMsg.isSticker
+            ? 'Sticker'
+            : (finalizedMsg.type == DirectMessageType.image
+                ? '📷 Photo'
+                : (finalizedMsg.type == DirectMessageType.video
+                    ? '🎥 Video'
+                    : (finalizedMsg.type == DirectMessageType.audio
+                        ? '🎤 Voice message'
+                        : (finalizedMsg.type == DirectMessageType.location
+                            ? '📍 Location'
+                            : finalizedMsg.text)))),
         'type': outgoingWireMsg.type.name,
         'mediaUrl': outgoingWireMsg.mediaUrl,
         'mediaDurationSeconds': outgoingWireMsg.mediaDurationSeconds ?? 0,
@@ -2661,6 +2846,33 @@ class DirectChatService {
     } catch (e) {
       debugPrint("Finalize media message transmission error: $e");
     }
+  }
+
+  /// Update message localFilePath after background re-download
+  Future<void> updateMessageLocalPath({
+    required String connectionId,
+    required String messageId,
+    required String localPath,
+  }) async {
+    final effectiveChatId = DirectConnectionModel.canonicalize(connectionId);
+    final messages = _chatMemoryCache[effectiveChatId] ??
+        _chatMemoryCache[connectionId] ??
+        await _getOrLoadMessages(effectiveChatId);
+    final idx = messages.indexWhere((m) => m.id == messageId);
+    if (idx < 0) return;
+
+    final updated = messages[idx].copyWith(localFilePath: localPath);
+    messages[idx] = updated;
+    _chatMemoryCache[effectiveChatId] = messages;
+    _getChatController(effectiveChatId).add(List.of(messages));
+    if (connectionId.isNotEmpty && connectionId != effectiveChatId) {
+      _chatMemoryCache[connectionId] = messages;
+      _getChatController(connectionId).add(List.of(messages));
+    }
+    await ChatLocalStorageService.cacheMessagesLocally(
+      chatId: effectiveChatId,
+      messages: messages,
+    );
   }
 
   /// Mark an optimistic media message as failed if upload or processing fails
@@ -3137,7 +3349,7 @@ class DirectChatService {
           : "⏱️ You set messages to disappear after $durationStr";
 
       final sysNotice = DirectChatMessageModel(
-        id: "sys_${DateTime.now().millisecondsSinceEpoch}_${DateTime.now().microsecond}",
+        id: generateMessageId('sys'),
         chatId: conn.connectionId,
         senderId: myUid,
         senderName: "You",
@@ -3295,11 +3507,61 @@ class DirectChatService {
     }
   }
 
+  /// ⏱️ Record first opened timestamp and timer expiry for timed ephemeral messages
+  Future<void> recordEphemeralFirstOpened({
+    required String connectionId,
+    required String messageId,
+    required DateTime expiresAt,
+  }) async {
+    setEphemeralExpiry(messageId, expiresAt);
+    final effectiveChatId = DirectConnectionModel.canonicalize(connectionId);
+    List<DirectChatMessageModel> messages = _chatMemoryCache[effectiveChatId] ??
+        _chatMemoryCache[connectionId] ??
+        await _getOrLoadMessages(effectiveChatId);
+
+    int idx = messages.indexWhere((m) => m.id == messageId);
+    if (idx < 0 && connectionId != effectiveChatId) {
+      final alt = _chatMemoryCache[connectionId] ?? await _getOrLoadMessages(connectionId);
+      idx = alt.indexWhere((m) => m.id == messageId);
+      if (idx >= 0) {
+        messages = alt;
+      }
+    }
+    if (idx < 0) return;
+
+    final existing = messages[idx];
+    final updatedExtra = Map<String, dynamic>.from(existing.extraData ?? {});
+    if (updatedExtra['firstOpenedAt'] != null) return; // already recorded
+
+    updatedExtra['firstOpenedAt'] = DateTime.now().toIso8601String();
+    updatedExtra['timerExpiresAt'] = expiresAt.toIso8601String();
+
+    messages[idx] = existing.copyWith(extraData: updatedExtra);
+    _chatMemoryCache[effectiveChatId] = messages;
+    _getChatController(effectiveChatId).add(List.of(messages));
+    if (connectionId.isNotEmpty && connectionId != effectiveChatId) {
+      _chatMemoryCache[connectionId] = messages;
+      _getChatController(connectionId).add(List.of(messages));
+    }
+
+    await ChatLocalStorageService.cacheMessagesLocally(
+      chatId: effectiveChatId,
+      messages: messages,
+    );
+    if (connectionId.isNotEmpty && connectionId != effectiveChatId) {
+      await ChatLocalStorageService.cacheMessagesLocally(
+        chatId: connectionId,
+        messages: messages,
+      );
+    }
+  }
+
   /// 👁️ Ephemeral / View Once Consumed (auto closes & prevents re-viewing)
   Future<void> consumeEphemeralMessage({
     required String connectionId,
     required String messageId,
   }) async {
+    setEphemeralConsumed(messageId);
     final effectiveChatId = DirectConnectionModel.canonicalize(connectionId);
     List<DirectChatMessageModel> messages = _chatMemoryCache[effectiveChatId] ??
         _chatMemoryCache[connectionId] ??

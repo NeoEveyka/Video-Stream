@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 /// 🔊 Centralized Sound Service for App Audio Effects
 /// - In-Chat Message Received: `material_notification.ogg` (30% volume reduced -> 0.70 volume)
 /// - Incoming Call Ringtone: `phone_ring.mp3` (Looping)
-/// - Outgoing Calling Tone: `outgoing_calling.wav` (Connecting loop)
+/// - Outgoing Calling Tone: `outgoing_calling.mp3` (Connecting loop)
 /// - Outgoing Ringback Tone: `outgoing_ringback.mp3` (Ringing loop)
 /// - Call End Tone: `call_end.mp3`
 /// - Notification Alert: `material_chat_pop.ogg`
@@ -90,10 +90,10 @@ class AppSoundService {
       _outgoingCallPlayer ??= AudioPlayer();
       await _outgoingCallPlayer!.stop();
       await _outgoingCallPlayer!.setReleaseMode(ReleaseMode.loop);
-      await _outgoingCallPlayer!.setVolume(0.65);
+      await _outgoingCallPlayer!.setVolume(0.80);
       await _outgoingCallPlayer!.play(
-        AssetSource('sounds/outgoing_calling.wav'),
-        volume: 0.65,
+        AssetSource('sounds/outgoing_calling.mp3'),
+        volume: 0.80,
       );
     } catch (e) {
       debugPrint("AppSoundService.startOutgoingCallingSound error: $e");
@@ -137,6 +137,20 @@ class AppSoundService {
       );
     } catch (e) {
       debugPrint("AppSoundService.playCallEndSound error: $e");
+    }
+  }
+
+  /// 📤 Play Message Sent Sound (Crisp tactile feedback when sending chat message)
+  static Future<void> playMessageSentSound({String? customSound}) async {
+    try {
+      final player = AudioPlayer()..setPlayerMode(PlayerMode.lowLatency);
+      await player.setVolume(0.65);
+      await player.play(
+        AssetSource(customSound ?? 'sounds/message_sent_telegram.mp3'),
+        volume: 0.65,
+      );
+    } catch (e) {
+      debugPrint("AppSoundService.playMessageSentSound error: $e");
     }
   }
 }

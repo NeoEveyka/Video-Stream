@@ -3,7 +3,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import '../../../widgets/video_thumbnail_widget.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:geocoding/geocoding.dart';
 import '../../../services/chat_theme_service.dart';
 
 class ChatAttachmentPickerSheet extends StatefulWidget {
@@ -13,6 +14,7 @@ class ChatAttachmentPickerSheet extends StatefulWidget {
   final VoidCallback onWatchTogether;
   final Function(List<String> paths, String caption, {int? ephemeralViewSeconds})? onSendMediaBatch;
   final Function(String text)? onSendText;
+  final Function(double latitude, double longitude, {String? address, String? locationName})? onSendLocation;
 
   const ChatAttachmentPickerSheet({
     super.key,
@@ -22,6 +24,7 @@ class ChatAttachmentPickerSheet extends StatefulWidget {
     required this.onWatchTogether,
     this.onSendMediaBatch,
     this.onSendText,
+    this.onSendLocation,
   });
 
   static Future<void> show({
@@ -32,12 +35,14 @@ class ChatAttachmentPickerSheet extends StatefulWidget {
     required VoidCallback onWatchTogether,
     Function(List<String> paths, String caption, {int? ephemeralViewSeconds})? onSendMediaBatch,
     Function(String text)? onSendText,
+    Function(double latitude, double longitude, {String? address, String? locationName})? onSendLocation,
   }) {
     HapticFeedback.lightImpact();
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      barrierColor: Colors.black54,
       builder: (_) => ChatAttachmentPickerSheet(
         onPickGallery: onPickGallery,
         onPickCamera: onPickCamera,
@@ -45,8 +50,14 @@ class ChatAttachmentPickerSheet extends StatefulWidget {
         onWatchTogether: onWatchTogether,
         onSendMediaBatch: onSendMediaBatch,
         onSendText: onSendText,
+        onSendLocation: onSendLocation,
       ),
     );
+  }
+
+  /// ⚡ Preload media in the background so opening the sheet has 0ms latency
+  static Future<void> preloadMedia() async {
+    await _ChatAttachmentPickerSheetState.preloadMedia();
   }
 
   @override
@@ -114,6 +125,14 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
   static const MethodChannel _mediaChannel =
       MethodChannel('video.play.in.link_saver/media_scanner');
 
+  // ⚡ Static in-memory cache for 0ms instant warm-start without jank
+  static List<_MediaPreviewItem> _cachedDeviceMediaList = [];
+  static bool _isPreloading = false;
+  static final Map<String, Uint8List?> _videoThumbnailCache = {};
+
+  final DraggableScrollableController _sheetController =
+      DraggableScrollableController();
+
   final ImagePicker _picker = ImagePicker();
   final TextEditingController _captionController = TextEditingController();
   final TextEditingController _contactSearchController =
@@ -135,6 +154,13 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
   bool _hasLoadedContacts = false;
   bool _hasLoadedAudio = false;
 
+  // 📍 Location State
+  Position? _currentPosition;
+  String? _currentLocationName;
+  String? _currentAddress;
+  bool _isFetchingLocation = false;
+  String? _locationError;
+
   // Active Tab: 0: Gallery, 1: File, 2: Location, 3: Watch party, 4: Contact, 5: Audio
   int _activeTabIndex = 0;
 
@@ -142,21 +168,61 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
   String? _inSheetToastMessage;
   Timer? _inSheetToastTimer;
 
+  static Future<void> preloadMedia() async {
+    if (_cachedDeviceMediaList.isNotEmpty || _isPreloading) return;
+    _isPreloading = true;
+    if (Platform.isAndroid) {
+      try {
+        final dynamic rawMedia = await _mediaChannel
+            .invokeMethod('getDeviceMedia', {'limit': 120});
+        if (rawMedia is List) {
+          final List<_MediaPreviewItem> items = [];
+          for (final item in rawMedia) {
+            if (item is Map) {
+              final path = item['path']?.toString() ?? '';
+              final isVideo = item['isVideo'] == true;
+              final duration = item['duration']?.toString();
+              if (path.isNotEmpty) {
+                items.add(_MediaPreviewItem(
+                  path: path,
+                  isVideo: isVideo,
+                  duration: duration,
+                ));
+              }
+            }
+          }
+          if (items.isNotEmpty) {
+            _cachedDeviceMediaList = items;
+          }
+        }
+      } catch (_) {}
+    }
+    _isPreloading = false;
+  }
+
   @override
   void initState() {
     super.initState();
-    _initSampleContacts();
     _contactSearchController.addListener(_onFilterContacts);
     _audioSearchController.addListener(_onFilterAudio);
 
-    // Asynchronously load gallery media AFTER the bottom sheet slide animation completes
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadDeviceMediaAsync();
+    // ⚡ 0ms INSTANT WARM SEED: If already preloaded or previously loaded, use cache immediately
+    if (_cachedDeviceMediaList.isNotEmpty) {
+      _deviceMediaList = List.from(_cachedDeviceMediaList);
+      _hasLoadedMedia = true;
+    }
+
+    // Run background refresh AFTER slide animation completes (320ms) so no frames are dropped
+    Future.delayed(const Duration(milliseconds: 320), () {
+      if (mounted) {
+        _loadDeviceMediaAsync();
+      }
     });
   }
 
   @override
   void dispose() {
+    _sheetController.dispose();
     _inSheetToastTimer?.cancel();
     _captionController.dispose();
     _contactSearchController.dispose();
@@ -246,9 +312,8 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
 
   // 1. Asynchronously Load Media for Gallery Tab
   Future<void> _loadDeviceMediaAsync() async {
-    if (_hasLoadedMedia) return;
+    if (_hasLoadedMedia && _deviceMediaList.isNotEmpty) return;
     _hasLoadedMedia = true;
-
     final List<_MediaPreviewItem> mediaItems = [];
 
     if (Platform.isAndroid) {
@@ -277,11 +342,67 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
       }
     }
 
-    if (mounted && mediaItems.isNotEmpty) {
-      setState(() {
-        _deviceMediaList = mediaItems;
-      });
+    if (mediaItems.isNotEmpty) {
+      _cachedDeviceMediaList = mediaItems;
+      if (mounted) {
+        setState(() {
+          _deviceMediaList = mediaItems;
+          _hasLoadedMedia = true;
+        });
+      }
     }
+  }
+
+  Widget _buildVideoTileThumbnail(String path, bool isLight) {
+    if (_videoThumbnailCache.containsKey(path)) {
+      final bytes = _videoThumbnailCache[path];
+      if (bytes != null && bytes.isNotEmpty) {
+        return Image.memory(
+          bytes,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+        );
+      }
+      return Container(
+        color: isLight ? const Color(0xFFF1F5F9) : const Color(0xFF1E293B),
+        child: const Icon(Icons.videocam_rounded, color: Colors.white38, size: 28),
+      );
+    }
+
+    return FutureBuilder<Uint8List?>(
+      future: _fetchNativeVideoThumbnail(path),
+      builder: (context, snapshot) {
+        final bytes = snapshot.data;
+        if (bytes != null && bytes.isNotEmpty) {
+          return Image.memory(
+            bytes,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+          );
+        }
+        return Container(
+          color: isLight ? const Color(0xFFF1F5F9) : const Color(0xFF1E293B),
+          child: const Icon(Icons.videocam_rounded, color: Colors.white38, size: 28),
+        );
+      },
+    );
+  }
+
+  static Future<Uint8List?> _fetchNativeVideoThumbnail(String path) async {
+    if (_videoThumbnailCache.containsKey(path)) {
+      return _videoThumbnailCache[path];
+    }
+    if (!Platform.isAndroid) return null;
+    try {
+      final dynamic raw = await _mediaChannel
+          .invokeMethod('getVideoThumbnail', {'path': path});
+      if (raw is Uint8List) {
+        _videoThumbnailCache[path] = raw;
+        return raw;
+      }
+    } catch (_) {}
+    _videoThumbnailCache[path] = null;
+    return null;
   }
 
   // 2. Asynchronously Load Files for File Tab (Only when File tab is clicked)
@@ -509,20 +630,143 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
     }
   }
 
-  void _showComingSoon(String feature) {
-    HapticFeedback.lightImpact();
-    _inSheetToastTimer?.cancel();
+  Future<void> _fetchCurrentLocation() async {
+    if (_isFetchingLocation) return;
     setState(() {
-      _activeTabIndex = 2;
-      _inSheetToastMessage = "This feature is coming soon";
+      _isFetchingLocation = true;
+      _locationError = null;
     });
-    _inSheetToastTimer = Timer(const Duration(milliseconds: 2600), () {
+
+    try {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        if (mounted) {
+          setState(() {
+            _isFetchingLocation = false;
+            _locationError = "Location services (GPS) are turned off. Please enable GPS in device settings.";
+          });
+        }
+        return;
+      }
+
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.denied) {
+          if (mounted) {
+            setState(() {
+              _isFetchingLocation = false;
+              _locationError = "Location permission was denied. Please allow location access to share.";
+            });
+          }
+          return;
+        }
+      }
+
+      if (permission == LocationPermission.deniedForever) {
+        if (mounted) {
+          setState(() {
+            _isFetchingLocation = false;
+            _locationError = "Location permission is permanently denied. Please enable it in device settings.";
+          });
+        }
+        return;
+      }
+
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 12),
+        ),
+      );
+
+      String? locName = 'Current Location';
+      String? addressStr;
+
+      try {
+        final placemarks = await Geocoding().placemarkFromCoordinates(
+          position.latitude,
+          position.longitude,
+        ).timeout(const Duration(seconds: 4));
+
+        if (placemarks.isNotEmpty) {
+          final p = placemarks.first;
+          final parts = <String>[];
+
+          final isPlusCode = p.name != null && p.name!.contains('+');
+          final realName = (p.name != null && p.name!.isNotEmpty && !isPlusCode) ? p.name : null;
+          final bestLocality = p.subLocality?.isNotEmpty == true
+              ? p.subLocality
+              : (p.locality?.isNotEmpty == true
+                  ? p.locality
+                  : (p.thoroughfare?.isNotEmpty == true ? p.thoroughfare : null));
+
+          locName = realName ?? bestLocality ?? p.administrativeArea ?? 'Current Location';
+
+          if (realName != null && realName != p.street) parts.add(realName);
+          if (p.street != null && p.street!.isNotEmpty && p.street != realName && !p.street!.contains('+')) {
+            parts.add(p.street!);
+          }
+          if (p.subLocality != null && p.subLocality!.isNotEmpty && p.subLocality != realName) {
+            parts.add(p.subLocality!);
+          }
+          if (p.locality != null && p.locality!.isNotEmpty && !parts.contains(p.locality)) {
+            parts.add(p.locality!);
+          }
+          if (p.administrativeArea != null && p.administrativeArea!.isNotEmpty && !parts.contains(p.administrativeArea)) {
+            parts.add(p.administrativeArea!);
+          }
+          if (p.postalCode != null && p.postalCode!.isNotEmpty) {
+            parts.add(p.postalCode!);
+          }
+
+          if (parts.isNotEmpty) {
+            addressStr = parts.join(', ');
+          }
+        }
+      } catch (e) {
+        debugPrint("Geocoding lookup notice: $e");
+        addressStr = "${position.latitude.toStringAsFixed(5)}, ${position.longitude.toStringAsFixed(5)}";
+      }
+
       if (mounted) {
         setState(() {
-          _inSheetToastMessage = null;
+          _currentPosition = position;
+          _currentLocationName = locName;
+          _currentAddress = addressStr ?? "${position.latitude.toStringAsFixed(5)}, ${position.longitude.toStringAsFixed(5)}";
+          _isFetchingLocation = false;
+          _locationError = null;
         });
       }
-    });
+    } catch (e) {
+      debugPrint("Error fetching location: $e");
+      if (mounted) {
+        setState(() {
+          _isFetchingLocation = false;
+          _locationError = "Unable to get current GPS location. Please check your signal and try again.";
+        });
+      }
+    }
+  }
+
+  void _handleSendLocation() {
+    if (_currentPosition == null) return;
+    HapticFeedback.mediumImpact();
+    Navigator.of(context).pop();
+
+    if (widget.onSendLocation != null) {
+      widget.onSendLocation!(
+        _currentPosition!.latitude,
+        _currentPosition!.longitude,
+        address: _currentAddress,
+        locationName: _currentLocationName,
+      );
+    } else if (widget.onSendText != null) {
+      final name = _currentLocationName ?? 'Current Location';
+      final addr = _currentAddress ?? '';
+      final mapsUrl = 'https://www.google.com/maps/search/?api=1&query=${_currentPosition!.latitude},${_currentPosition!.longitude}';
+      widget.onSendText!("📍 $name\n$addr\n$mapsUrl");
+    }
   }
 
   @override
@@ -534,70 +778,99 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
         final isLight = currentTheme.isLight;
         final bottomInset = MediaQuery.of(context).viewInsets.bottom;
         final isKeyboardOpen = bottomInset > 0;
-        final screenHeight = MediaQuery.of(context).size.height;
-        final sheetHeight = isKeyboardOpen
-            ? (screenHeight * 0.72).clamp(480.0, 740.0)
-            : (screenHeight * 0.60).clamp(420.0, 620.0);
 
-        return Container(
-          height: sheetHeight + bottomInset,
-          padding: EdgeInsets.only(bottom: bottomInset),
-          decoration: BoxDecoration(
-            color: isLight ? const Color(0xFFFFFFFF) : currentTheme.podBackground,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isLight ? 0.08 : 0.40),
-                blurRadius: 16,
-                offset: const Offset(0, -4),
+        return DraggableScrollableSheet(
+          controller: _sheetController,
+          initialChildSize: isKeyboardOpen ? 0.78 : 0.58,
+          minChildSize: 0.35,
+          maxChildSize: 0.94,
+          snap: true,
+          snapSizes: const [0.58, 0.94],
+          expand: false,
+          builder: (context, scrollController) {
+            return Container(
+              decoration: BoxDecoration(
+                color: isLight ? const Color(0xFFFFFFFF) : currentTheme.podBackground,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isLight ? 0.10 : 0.45),
+                    blurRadius: 20,
+                    offset: const Offset(0, -4),
+                  ),
+                ],
               ),
-            ],
-          ),
-          child: SafeArea(
-            top: false,
-            child: Stack(
-              alignment: Alignment.topCenter,
-              children: [
-                Column(
+              child: SafeArea(
+                top: false,
+                bottom: true,
+                child: Stack(
+                  alignment: Alignment.topCenter,
                   children: [
-                    // Top Drag Handle Bar
-                    const SizedBox(height: 8),
-                    Center(
-                      child: Container(
-                        width: 38,
-                        height: 4.5,
-                        decoration: BoxDecoration(
-                          color: isLight ? Colors.black26 : Colors.white24,
-                          borderRadius: BorderRadius.circular(2.5),
+                    Column(
+                      children: [
+                        // Top Drag Handle Bar (Tappable & Draggable)
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            if (_sheetController.isAttached) {
+                              final current = _sheetController.size;
+                              if (current > 0.7) {
+                                _sheetController.animateTo(
+                                  0.58,
+                                  duration: const Duration(milliseconds: 250),
+                                  curve: Curves.easeOutCubic,
+                                );
+                              } else {
+                                _sheetController.animateTo(
+                                  0.94,
+                                  duration: const Duration(milliseconds: 250),
+                                  curve: Curves.easeOutCubic,
+                                );
+                              }
+                            }
+                          },
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(vertical: 9),
+                            child: Center(
+                              child: Container(
+                                width: 42,
+                                height: 4.5,
+                                decoration: BoxDecoration(
+                                  color: isLight ? Colors.black26 : Colors.white24,
+                                  borderRadius: BorderRadius.circular(2.5),
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
+
+                        // Selection Header Pill Bar (Shown when media items are selected in Gallery)
+                        if (_activeTabIndex == 0 && _selectedPaths.isNotEmpty)
+                          _buildSelectionHeader(currentTheme, isLight),
+
+                        // Active Tab Content View
+                        Expanded(
+                          child: _buildCurrentTabView(currentTheme, isLight, scrollController),
+                        ),
+
+                        // Caption & Send Bar (Shown when media items are selected in Gallery tab)
+                        if (_activeTabIndex == 0 && _selectedPaths.isNotEmpty)
+                          _buildCaptionBar(currentTheme, isLight),
+
+                        // Bottom Category Tab Bar (Shown ONLY when NO media items are selected and keyboard is closed)
+                        if (_selectedPaths.isEmpty && !isKeyboardOpen)
+                          _buildBottomTabBar(currentTheme, isLight),
+                      ],
                     ),
-                    const SizedBox(height: 6),
 
-                    // Selection Header Pill Bar (Shown when media items are selected in Gallery)
-                    if (_activeTabIndex == 0 && _selectedPaths.isNotEmpty)
-                      _buildSelectionHeader(currentTheme, isLight),
-
-                    // Active Tab Content View
-                    Expanded(
-                      child: _buildCurrentTabView(currentTheme, isLight),
-                    ),
-
-                    // Caption & Send Bar (Shown when media items are selected in Gallery tab)
-                    if (_activeTabIndex == 0 && _selectedPaths.isNotEmpty)
-                      _buildCaptionBar(currentTheme, isLight),
-
-                    // Bottom Category Tab Bar (Shown ONLY when NO media items are selected and keyboard is closed)
-                    if (_selectedPaths.isEmpty && !isKeyboardOpen)
-                      _buildBottomTabBar(currentTheme, isLight),
+                    // Floating in-sheet smooth toast notification
+                    _buildSmoothToastBanner(currentTheme, isLight),
                   ],
                 ),
-
-                // Floating in-sheet smooth toast notification
-                _buildSmoothToastBanner(currentTheme, isLight),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
     );
@@ -747,53 +1020,69 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
     );
   }
 
-  Widget _buildCurrentTabView(ChatThemeModel currentTheme, bool isLight) {
+  Widget _buildCurrentTabView(
+      ChatThemeModel currentTheme, bool isLight, ScrollController scrollController) {
     switch (_activeTabIndex) {
       case 0:
-        return _buildGalleryView(currentTheme, isLight);
+        return _buildGalleryView(currentTheme, isLight, scrollController);
       case 1:
-        return _buildFileView(currentTheme, isLight);
+        return _buildFileView(currentTheme, isLight, scrollController);
       case 2:
-        return _buildLocationView(currentTheme, isLight);
+        return _buildLocationView(currentTheme, isLight, scrollController);
       case 4:
-        return _buildContactView(currentTheme, isLight);
+        return _buildContactView(currentTheme, isLight, scrollController);
       case 5:
-        return _buildAudioView(currentTheme, isLight);
+        return _buildAudioView(currentTheme, isLight, scrollController);
       default:
-        return _buildGalleryView(currentTheme, isLight);
+        return _buildGalleryView(currentTheme, isLight, scrollController);
     }
   }
 
   // -------------------------------------------------------------
-  // TAB 2: LOCATION VIEW (Smooth Coming Soon Empty State)
+  // TAB 2: LOCATION VIEW (Interactive Live & Current GPS Sharing)
   // -------------------------------------------------------------
-  Widget _buildLocationView(ChatThemeModel currentTheme, bool isLight) {
+  Widget _buildLocationView(ChatThemeModel currentTheme, bool isLight,
+      [ScrollController? scrollController]) {
+    final bool hasLocation = _currentPosition != null;
+    final bool hasError = _locationError != null;
+
     return Center(
       child: SingleChildScrollView(
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
+        controller: scrollController,
+        physics: const ClampingScrollPhysics(
+          parent: AlwaysScrollableScrollPhysics(),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            // Glowing Pin Icon Circle
+            // 1. Glowing Pin / Status Icon Circle
             Container(
-              width: 86,
-              height: 86,
+              width: 82,
+              height: 82,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: RadialGradient(
                   colors: [
-                    currentTheme.accentColor.withValues(alpha: 0.22),
-                    currentTheme.accentColor.withValues(alpha: 0.05),
+                    hasError
+                        ? Colors.redAccent.withValues(alpha: 0.22)
+                        : currentTheme.accentColor.withValues(alpha: 0.22),
+                    hasError
+                        ? Colors.redAccent.withValues(alpha: 0.05)
+                        : currentTheme.accentColor.withValues(alpha: 0.05),
                   ],
                 ),
                 border: Border.all(
-                  color: currentTheme.accentColor.withValues(alpha: 0.35),
+                  color: hasError
+                      ? Colors.redAccent.withValues(alpha: 0.35)
+                      : currentTheme.accentColor.withValues(alpha: 0.35),
                   width: 2,
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: currentTheme.accentColor.withValues(alpha: 0.15),
+                    color: hasError
+                        ? Colors.redAccent.withValues(alpha: 0.15)
+                        : currentTheme.accentColor.withValues(alpha: 0.15),
                     blurRadius: 20,
                     spreadRadius: 2,
                   ),
@@ -801,23 +1090,33 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
               ),
               child: Center(
                 child: Container(
-                  width: 54,
-                  height: 54,
+                  width: 52,
+                  height: 52,
                   decoration: BoxDecoration(
-                    color: currentTheme.accentColor,
+                    color: hasError ? Colors.redAccent : currentTheme.accentColor,
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(
-                    Icons.location_on_rounded,
-                    size: 32,
-                    color: Colors.white,
-                  ),
+                  child: _isFetchingLocation
+                      ? const Padding(
+                          padding: EdgeInsets.all(14),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.5,
+                            valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                          ),
+                        )
+                      : Icon(
+                          hasError
+                              ? Icons.location_off_rounded
+                              : Icons.location_on_rounded,
+                          size: 30,
+                          color: Colors.white,
+                        ),
                 ),
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
 
-            // Feature Name
+            // 2. Feature Title
             Text(
               "Share Location",
               style: TextStyle(
@@ -827,16 +1126,24 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
                 letterSpacing: -0.2,
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
 
-            // Status Badge
+            // 3. Status Badge
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4.5),
               decoration: BoxDecoration(
-                color: currentTheme.accentColor.withValues(alpha: 0.12),
+                color: hasError
+                    ? Colors.redAccent.withValues(alpha: 0.12)
+                    : (hasLocation
+                        ? const Color(0xFF10B981).withValues(alpha: 0.14)
+                        : currentTheme.accentColor.withValues(alpha: 0.12)),
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(
-                  color: currentTheme.accentColor.withValues(alpha: 0.3),
+                  color: hasError
+                      ? Colors.redAccent.withValues(alpha: 0.3)
+                      : (hasLocation
+                          ? const Color(0xFF10B981).withValues(alpha: 0.4)
+                          : currentTheme.accentColor.withValues(alpha: 0.3)),
                   width: 1,
                 ),
               ),
@@ -844,15 +1151,35 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                    Icons.access_time_filled_rounded,
+                    hasError
+                        ? Icons.error_outline_rounded
+                        : (_isFetchingLocation
+                            ? Icons.sensors_rounded
+                            : (hasLocation
+                                ? Icons.check_circle_rounded
+                                : Icons.my_location_rounded)),
                     size: 13,
-                    color: currentTheme.accentColor,
+                    color: hasError
+                        ? Colors.redAccent
+                        : (hasLocation
+                            ? const Color(0xFF10B981)
+                            : currentTheme.accentColor),
                   ),
                   const SizedBox(width: 5),
                   Text(
-                    "This feature is coming soon",
+                    hasError
+                        ? "GPS Attention Required"
+                        : (_isFetchingLocation
+                            ? "Acquiring GPS Signal..."
+                            : (hasLocation
+                                ? "GPS Location Ready"
+                                : "Tap to Detect Location")),
                     style: TextStyle(
-                      color: currentTheme.accentColor,
+                      color: hasError
+                          ? Colors.redAccent
+                          : (hasLocation
+                              ? const Color(0xFF10B981)
+                              : currentTheme.accentColor),
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -862,54 +1189,279 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
             ),
             const SizedBox(height: 14),
 
-            // Description
-            Text(
-              "Real-time live location and nearby places sharing will be available in an upcoming update.",
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: isLight ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
-                fontSize: 13,
-                height: 1.45,
-              ),
-            ),
-            const SizedBox(height: 22),
-
-            // Back to gallery button
-            InkWell(
-              onTap: () {
-                HapticFeedback.selectionClick();
-                setState(() => _activeTabIndex = 0);
-              },
-              borderRadius: BorderRadius.circular(24),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8.5),
+            // 4. Content Area (Details Card or Error Notice)
+            if (hasError) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: isLight ? const Color(0xFFF1F5F9) : const Color(0xFF1E293B),
-                  borderRadius: BorderRadius.circular(24),
+                  color: isLight
+                      ? const Color(0xFFFEF2F2)
+                      : const Color(0xFF3B1818).withValues(alpha: 0.5),
+                  borderRadius: BorderRadius.circular(14),
                   border: Border.all(
-                    color: isLight ? const Color(0xFFE2E8F0) : const Color(0xFF334155),
+                    color: Colors.redAccent.withValues(alpha: 0.25),
                   ),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+                child: Column(
                   children: [
-                    Icon(
-                      Icons.arrow_back_rounded,
-                      size: 15,
-                      color: isLight ? const Color(0xFF475569) : const Color(0xFFCBD5E1),
-                    ),
-                    const SizedBox(width: 6),
                     Text(
-                      "Back to Gallery",
+                      _locationError!,
+                      textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: isLight ? const Color(0xFF475569) : const Color(0xFFCBD5E1),
+                        color: isLight ? const Color(0xFFB91C1C) : const Color(0xFFFCA5A5),
                         fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
+                        height: 1.4,
                       ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            HapticFeedback.lightImpact();
+                            Geolocator.openLocationSettings();
+                          },
+                          icon: const Icon(Icons.settings_rounded, size: 14),
+                          label: const Text("Open GPS Settings", style: TextStyle(fontSize: 12)),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: currentTheme.accentColor,
+                            side: BorderSide(color: currentTheme.accentColor.withValues(alpha: 0.5)),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ),
+                        ElevatedButton.icon(
+                          onPressed: _fetchCurrentLocation,
+                          icon: const Icon(Icons.refresh_rounded, size: 14),
+                          label: const Text("Try Again", style: TextStyle(fontSize: 12)),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: currentTheme.accentColor,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ),
+            ] else if (hasLocation) ...[
+              // Location Details Card
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: isLight ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: isLight ? const Color(0xFFE2E8F0) : const Color(0xFF334155),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: isLight ? 0.03 : 0.2),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: currentTheme.accentColor.withValues(alpha: 0.15),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            Icons.place_rounded,
+                            size: 18,
+                            color: currentTheme.accentColor,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _currentLocationName ?? "Current Location",
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: isLight ? const Color(0xFF0F172A) : Colors.white,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                _currentAddress ?? "Coordinates detected",
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: isLight ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
+                                  height: 1.3,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: isLight ? const Color(0xFFE2E8F0) : const Color(0xFF334155),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          "Lat: ${_currentPosition!.latitude.toStringAsFixed(4)}, Lng: ${_currentPosition!.longitude.toStringAsFixed(4)}",
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontFamily: 'monospace',
+                            color: isLight ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF10B981).withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            "±${_currentPosition!.accuracy.round()}m accuracy",
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF10B981),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // Primary CTA: Send This Location
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton.icon(
+                  onPressed: _handleSendLocation,
+                  icon: const Icon(Icons.send_rounded, size: 18),
+                  label: const Text(
+                    "Send Current Location",
+                    style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: currentTheme.accentColor,
+                    foregroundColor: Colors.white,
+                    elevation: 3,
+                    shadowColor: currentTheme.accentColor.withValues(alpha: 0.4),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                  ),
+                ),
+              ),
+            ] else ...[
+              // Prompt to detect
+              Text(
+                "Share your current GPS location directly with this contact. Tap below to detect your current position.",
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: isLight ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
+                  fontSize: 13,
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: ElevatedButton.icon(
+                  onPressed: _fetchCurrentLocation,
+                  icon: const Icon(Icons.my_location_rounded, size: 18),
+                  label: Text(
+                    _isFetchingLocation ? "Locating..." : "Detect My Location",
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: currentTheme.accentColor,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+
+            const SizedBox(height: 14),
+
+            // Secondary Actions Row
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (hasLocation && !_isFetchingLocation) ...[
+                  TextButton.icon(
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      _fetchCurrentLocation();
+                    },
+                    icon: Icon(
+                      Icons.refresh_rounded,
+                      size: 15,
+                      color: isLight ? const Color(0xFF475569) : const Color(0xFFCBD5E1),
+                    ),
+                    label: Text(
+                      "Refresh GPS",
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: isLight ? const Color(0xFF475569) : const Color(0xFFCBD5E1),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text("•", style: TextStyle(color: isLight ? const Color(0xFFCBD5E1) : const Color(0xFF475569))),
+                  const SizedBox(width: 8),
+                ],
+                TextButton.icon(
+                  onPressed: () {
+                    HapticFeedback.selectionClick();
+                    setState(() => _activeTabIndex = 0);
+                  },
+                  icon: Icon(
+                    Icons.arrow_back_rounded,
+                    size: 15,
+                    color: isLight ? const Color(0xFF475569) : const Color(0xFFCBD5E1),
+                  ),
+                  label: Text(
+                    "Back to Gallery",
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: isLight ? const Color(0xFF475569) : const Color(0xFFCBD5E1),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -920,12 +1472,14 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
   // -------------------------------------------------------------
   // TAB 0: GALLERY VIEW (Zero Lag, Fast GPU Texture Cache)
   // -------------------------------------------------------------
-  Widget _buildGalleryView(ChatThemeModel currentTheme, bool isLight) {
+  Widget _buildGalleryView(ChatThemeModel currentTheme, bool isLight,
+      [ScrollController? scrollController]) {
     final itemCount =
         1 + (_deviceMediaList.isNotEmpty ? _deviceMediaList.length : 0);
 
     return GridView.builder(
-      physics: const BouncingScrollPhysics(
+      controller: scrollController,
+      physics: const ClampingScrollPhysics(
         parent: AlwaysScrollableScrollPhysics(),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -1011,10 +1565,7 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
             Stack(
               fit: StackFit.expand,
               children: [
-                VideoThumbnailWidget(
-                  videoUrl: item.path,
-                  fit: BoxFit.cover,
-                ),
+                _buildVideoTileThumbnail(item.path, isLight),
                 Container(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
@@ -1047,8 +1598,8 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
             Image.file(
               File(item.path),
               fit: BoxFit.cover,
-              cacheWidth: 350,
-              filterQuality: FilterQuality.medium,
+              cacheWidth: 320,
+              filterQuality: FilterQuality.low,
               gaplessPlayback: true,
               errorBuilder: (ctx, err, stack) => Container(
                 color: isLight ? const Color(0xFFF1F5F9) : const Color(0xFF242F3D),
@@ -1548,8 +2099,13 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
   // -------------------------------------------------------------
   // TAB 1: FILE VIEW
   // -------------------------------------------------------------
-  Widget _buildFileView(ChatThemeModel currentTheme, bool isLight) {
+  Widget _buildFileView(ChatThemeModel currentTheme, bool isLight,
+      [ScrollController? scrollController]) {
     return ListView(
+      controller: scrollController,
+      physics: const ClampingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      ),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       children: [
         // 1. Internal Storage Option (Green)
@@ -1758,7 +2314,11 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
   // -------------------------------------------------------------
   // TAB 4: CONTACT VIEW
   // -------------------------------------------------------------
-  Widget _buildContactView(ChatThemeModel currentTheme, bool isLight) {
+  Widget _buildContactView(ChatThemeModel currentTheme, bool isLight,
+      [ScrollController? scrollController]) {
+    if (_allContacts.isEmpty) {
+      _initSampleContacts();
+    }
     return Column(
       children: [
         // Search Contacts Bar
@@ -1829,6 +2389,10 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
                   ),
                 )
               : ListView.builder(
+                  controller: scrollController,
+                  physics: const ClampingScrollPhysics(
+                    parent: AlwaysScrollableScrollPhysics(),
+                  ),
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   itemCount: _filteredContacts.length,
                   itemBuilder: (context, index) {
@@ -1895,7 +2459,8 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
   // -------------------------------------------------------------
   // TAB 5: AUDIO VIEW
   // -------------------------------------------------------------
-  Widget _buildAudioView(ChatThemeModel currentTheme, bool isLight) {
+  Widget _buildAudioView(ChatThemeModel currentTheme, bool isLight,
+      [ScrollController? scrollController]) {
     return Column(
       children: [
         // Search Audio Bar
@@ -1959,6 +2524,10 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
                   ),
                 )
               : ListView.builder(
+                  controller: scrollController,
+                  physics: const ClampingScrollPhysics(
+                    parent: AlwaysScrollableScrollPhysics(),
+                  ),
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   itemCount: _filteredAudioList.length,
                   itemBuilder: (context, index) {
@@ -2076,7 +2645,11 @@ class _ChatAttachmentPickerSheetState extends State<ChatAttachmentPickerSheet> {
             currentTheme: currentTheme,
             isLight: isLight,
             onTap: () {
-              _showComingSoon("Location");
+              HapticFeedback.selectionClick();
+              setState(() => _activeTabIndex = 2);
+              if (_currentPosition == null && !_isFetchingLocation) {
+                _fetchCurrentLocation();
+              }
             },
           ),
           _buildBottomTab(

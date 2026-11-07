@@ -105,11 +105,14 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
     ];
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       setMainLayoutMounted(true);
-      final user = context.read<AuthProvider>().userModel;
+      final auth = context.read<AuthProvider>();
+      final user = auth.userModel;
       context.read<LinkProvider>().listenToStreams(user.uid);
       context.read<AlbumProvider>().listenToAlbumStreams(user.uid);
-      context.read<DirectCallProvider>().init(user);
-      context.read<DirectChatProvider>().init(user);
+      if (!auth.isGuest) {
+        context.read<DirectCallProvider>().init(user);
+        context.read<DirectChatProvider>().init(user);
+      }
       await AppNotificationService.requestPermission();
       await AppNotificationService.syncFCMToken(user.uid);
       _initSharingListener();
@@ -650,7 +653,9 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                 activeIcon: Icons.chat_bubble_rounded,
                 label: "Direct Messages",
                 activeColor: Colors.tealAccent,
-                badgeCount: context.watch<DirectChatProvider>().getTotalUnreadCount(authUser.uid),
+                badgeCount: context.watch<AuthProvider>().isGuest
+                    ? 0
+                    : context.watch<DirectChatProvider>().getTotalUnreadCount(authUser.uid),
               ),
               _buildSidebarItem(
                 index: 9,
@@ -1017,7 +1022,9 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
               ),
               Builder(
                 builder: (ctx) {
-                  final unread = ctx.watch<DirectChatProvider>().getTotalUnreadCount(authUser.uid);
+                  final unread = ctx.watch<AuthProvider>().isGuest
+                      ? 0
+                      : ctx.watch<DirectChatProvider>().getTotalUnreadCount(authUser.uid);
                   if (unread <= 0) return const SizedBox.shrink();
                   return Positioned(
                     top: 6,
@@ -1251,9 +1258,11 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
                   unselectedIcon: Icons.chat_bubble_outline_rounded,
                   label: "Chat",
                   isSelected: _currentIndex == 1,
-                  badgeCount: context
-                      .watch<DirectChatProvider>()
-                      .getTotalUnreadCount(authUser.uid),
+                  badgeCount: context.watch<AuthProvider>().isGuest
+                      ? 0
+                      : context
+                          .watch<DirectChatProvider>()
+                          .getTotalUnreadCount(authUser.uid),
                 ),
                 _buildIslandNavItem(
                   theme: theme,

@@ -471,16 +471,25 @@ class _ChatEmojiPickerPanelState extends State<ChatEmojiPickerPanel> {
                           if (pack.iconUrl.isNotEmpty)
                             ClipRRect(
                               borderRadius: BorderRadius.circular(6),
-                              child: CachedNetworkImage(
-                                imageUrl: pack.iconUrl,
-                                width: 22,
-                                height: 22,
-                                fit: BoxFit.contain,
-                                errorWidget: (context, url, error) => const Icon(
-                                    Icons.sticky_note_2_rounded,
-                                    size: 16,
-                                    color: Colors.white54),
-                              ),
+                              child: pack.iconUrl.startsWith('assets/')
+                                  ? Image.asset(
+                                      pack.iconUrl,
+                                      width: 22,
+                                      height: 22,
+                                      fit: BoxFit.contain,
+                                      errorBuilder: (context, error, stackTrace) =>
+                                          const Icon(Icons.sticky_note_2_rounded,
+                                              size: 16, color: Colors.white54),
+                                    )
+                                  : CachedNetworkImage(
+                                      imageUrl: pack.iconUrl,
+                                      width: 22,
+                                      height: 22,
+                                      fit: BoxFit.contain,
+                                      errorWidget: (context, url, error) =>
+                                          const Icon(Icons.sticky_note_2_rounded,
+                                              size: 16, color: Colors.white54),
+                                    ),
                             )
                           else
                             const Icon(Icons.sticky_note_2_rounded,
@@ -560,22 +569,36 @@ class _ChatEmojiPickerPanelState extends State<ChatEmojiPickerPanel> {
                             padding: const EdgeInsets.all(6),
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(10),
-                              child: CachedNetworkImage(
-                                imageUrl: stk.url,
-                                fit: BoxFit.contain,
-                                placeholder: (context, url) => const Center(
-                                  child: SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2, color: Colors.white38),
-                                  ),
-                                ),
-                                errorWidget: (context, url, error) => const Center(
-                                  child: Icon(Icons.broken_image_rounded,
-                                      color: Colors.white38, size: 24),
-                                ),
-                              ),
+                              child: stk.url.startsWith('assets/')
+                                  ? Image.asset(
+                                      stk.url,
+                                      fit: BoxFit.contain,
+                                      errorBuilder:
+                                          (context, error, stackTrace) =>
+                                              const Center(
+                                        child: Icon(Icons.broken_image_rounded,
+                                            color: Colors.white38, size: 24),
+                                      ),
+                                    )
+                                  : CachedNetworkImage(
+                                      imageUrl: stk.url,
+                                      fit: BoxFit.contain,
+                                      placeholder: (context, url) =>
+                                          const Center(
+                                        child: SizedBox(
+                                          width: 20,
+                                          height: 20,
+                                          child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: Colors.white38),
+                                        ),
+                                      ),
+                                      errorWidget: (context, url, error) =>
+                                          const Center(
+                                        child: Icon(Icons.broken_image_rounded,
+                                            color: Colors.white38, size: 24),
+                                      ),
+                                    ),
                             ),
                           ),
                         );

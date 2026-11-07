@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../models/direct_chat_message_model.dart';
@@ -11,6 +12,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/direct_chat_provider.dart';
 import '../../providers/direct_call_provider.dart';
 import '../../services/direct_chat_service.dart';
+import '../../services/chat_theme_service.dart';
 import '../../utils/responsive_util.dart';
 import '../../utils/constants.dart';
 import '../../widgets/cnevoz_brand_header.dart';
@@ -20,6 +22,7 @@ import 'sub_screens/direct_call_screen.dart';
 import 'widgets/chat_qr_connect_sheet.dart';
 import 'widgets/chat_typing_indicator_widget.dart';
 import 'widgets/friend_requests_view.dart';
+import 'widgets/guest_chat_lock_widget.dart';
 
 /// Ultra Smooth Curved Spring Page Route for Chat Screens
 class SmoothChatPageRoute<T> extends PageRouteBuilder<T> {
@@ -92,17 +95,20 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final auth = context.read<AuthProvider>();
-      context.read<DirectChatProvider>().init(auth.userModel);
-      context.read<DirectCallProvider>().init(auth.userModel);
-      if (auth.isAuthenticated) {
-        DirectChatService.instance.probeAllPeersPresence(auth.userModel.uid);
+      if (!auth.isGuest) {
+        context.read<DirectChatProvider>().init(auth.userModel);
+        context.read<DirectCallProvider>().init(auth.userModel);
+        if (auth.isAuthenticated) {
+          DirectChatService.instance.probeAllPeersPresence(auth.userModel.uid);
+        }
+        ChatThemeService.instance.prewarmWallpapers(context: context);
       }
     });
 
     _presencePollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted && DirectChatService.instance.isAppInForeground) {
         final auth = context.read<AuthProvider>();
-        if (auth.isAuthenticated) {
+        if (!auth.isGuest && auth.isAuthenticated) {
           DirectChatService.instance.probeAllPeersPresence(auth.userModel.uid);
         }
       }
@@ -299,6 +305,9 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
   Widget build(BuildContext context) {
     super.build(context);
     final auth = context.watch<AuthProvider>();
+    if (auth.isGuest) {
+      return _buildGuestChatLockedScreen(context);
+    }
     final myUid = auth.userModel.uid;
     final chatProvider = context.watch<DirectChatProvider>();
     final rawConnections = chatProvider.connections;
@@ -1092,7 +1101,28 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
     IconData? mediaIcon;
     String displayMsg = lastMsg;
 
-    if (lastType == 'image' ||
+    final bool isStickerMsg = (latestMessage != null && latestMessage.isSticker) ||
+        lastType == 'sticker' ||
+        ((lastType == 'image' || lastType.isEmpty) &&
+            (lastMsg.toLowerCase() == 'sticker' ||
+                lastMsg.toLowerCase() == '🎨 sticker' ||
+                lastMsg.toLowerCase() == '👾 sticker' ||
+                lastMsg.toLowerCase().startsWith('[sticker]') ||
+                latestMessage?.extraData?['isSticker'] == true ||
+                latestMessage?.extraData?['format'] == 'sticker'));
+
+    final bool isGifMsg = !isStickerMsg &&
+        ((latestMessage != null && latestMessage.extraData?['format'] == 'gif') ||
+            lastType == 'gif' ||
+            lastMsg.toLowerCase() == 'gif');
+
+    if (isStickerMsg) {
+      mediaIcon = Icons.sticky_note_2_rounded;
+      displayMsg = "Sticker";
+    } else if (isGifMsg) {
+      mediaIcon = Icons.gif_box_rounded;
+      displayMsg = "GIF";
+    } else if (lastType == 'image' ||
         lastMsg == 'Sent a photo' ||
         lastMsg.startsWith('[photo]') ||
         lastMsg.toLowerCase().endsWith('.png') ||
@@ -2170,6 +2200,39 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildGuestChatLockedScreen(BuildContext context) {
+    final isDesktop =
+        ResponsiveUtil.isDesktop(context) ||
+        MediaQuery.sizeOf(context).width >= 750;
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: AppColors.background,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        title: Row(
+          children: [
+            const CnevozLogoIcon(size: 26, useBadge: false),
+            const SizedBox(width: 10),
+            Text(
+              "Direct Chat",
+              style: GoogleFonts.outfit(
+                color: AppColors.textPrimary,
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.3,
+              ),
+            ),
+          ],
+        ),
+      ),
+      body: SafeArea(
+        child: GuestChatLockWidget(isEmbedded: isDesktop),
       ),
     );
   }

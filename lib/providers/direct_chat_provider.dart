@@ -21,6 +21,7 @@ import '../services/app_notification_service.dart';
 import '../services/chat_privacy_service.dart';
 import '../services/chat_theme_service.dart';
 import '../services/media_deduplication_service.dart';
+import '../services/chat_encryption_service.dart';
 
 class DirectChatProvider extends ChangeNotifier {
   DirectChatProvider() {
@@ -167,7 +168,7 @@ class DirectChatProvider extends ChangeNotifier {
   }
 
   void _listenToConnections() {
-    if (_currentUser == null) return;
+    if (_currentUser == null || isGuestUser) return;
     _connectionsSubscription?.cancel();
     _connectionsSubscription =
         _chatService.streamUserConnections(_currentUser!.uid).listen((conns) {
@@ -179,9 +180,14 @@ class DirectChatProvider extends ChangeNotifier {
     });
   }
 
+  bool get isGuestUser =>
+      _currentUser == null ||
+      _currentUser!.uid.startsWith('guest_') ||
+      _currentUser!.email == 'guest@linkstream.app';
+
   /// Connect with a Friend
   Future<DirectConnectionModel?> connectWithFriend(String codeOrUid) async {
-    if (_currentUser == null) return null;
+    if (_currentUser == null || isGuestUser) return null;
     _isLoading = true;
     notifyListeners();
 
@@ -234,7 +240,7 @@ class DirectChatProvider extends ChangeNotifier {
 
   /// Decline / Cancel Connection Request
   Future<bool> declineConnectionRequest(String connectionId) async {
-    if (_currentUser == null) return false;
+    if (_currentUser == null || isGuestUser) return false;
     _isLoading = true;
     notifyListeners();
 
@@ -256,7 +262,7 @@ class DirectChatProvider extends ChangeNotifier {
 
   /// Delete / Remove a Connection completely
   Future<bool> deleteConnection(String connectionId) async {
-    if (_currentUser == null) return false;
+    if (_currentUser == null || isGuestUser) return false;
     _isLoading = true;
     notifyListeners();
 
@@ -293,7 +299,7 @@ class DirectChatProvider extends ChangeNotifier {
 
   /// 🚫 Check if a specific target user is blocked by me
   bool isUserBlocked(String targetUserId) {
-    if (_currentUser == null) return false;
+    if (_currentUser == null || isGuestUser) return false;
     return _connections.any((c) =>
         c.getOtherUserId(_currentUser!.uid) == targetUserId &&
         c.isBlockedByMe(_currentUser!.uid));
@@ -301,7 +307,7 @@ class DirectChatProvider extends ChangeNotifier {
 
   /// 🚫 Check if a connection is blocked by me
   bool isConnectionBlocked(String connectionId) {
-    if (_currentUser == null) return false;
+    if (_currentUser == null || isGuestUser) return false;
     final conn = _connections.firstWhere(
       (c) => c.connectionId == connectionId,
       orElse: () => DirectConnectionModel(
@@ -319,7 +325,7 @@ class DirectChatProvider extends ChangeNotifier {
 
   /// 🚫 Check if I am blocked by peer
   bool isBlockedByPeer(String connectionId) {
-    if (_currentUser == null) return false;
+    if (_currentUser == null || isGuestUser) return false;
     final conn = _connections.firstWhere(
       (c) => c.connectionId == connectionId,
       orElse: () => DirectConnectionModel(
@@ -488,18 +494,33 @@ class DirectChatProvider extends ChangeNotifier {
             }
           }
 
+          if (existing.extraData?['firstOpenedAt'] != null && mergedExtra['firstOpenedAt'] == null) {
+            mergedExtra['firstOpenedAt'] = existing.extraData!['firstOpenedAt'];
+          }
+          if (existing.extraData?['timerExpiresAt'] != null && mergedExtra['timerExpiresAt'] == null) {
+            mergedExtra['timerExpiresAt'] = existing.extraData!['timerExpiresAt'];
+          }
+          final expStr = mergedExtra['timerExpiresAt'] as String?;
+          if (expStr != null) {
+            final exp = DateTime.tryParse(expStr);
+            if (exp != null && DateTime.now().isAfter(exp)) {
+              mergedExtra['isConsumed'] = true;
+            }
+          }
+          final bool isConsumedFinal = isAlreadyConsumed || (mergedExtra['isConsumed'] == true);
+
           msgMap[m.id] = m.copyWith(
             status: bestStatus,
             deliveredAt: m.deliveredAt ?? existing.deliveredAt,
             readAt: shouldMarkRead
                 ? (m.readAt ?? DateTime.now())
                 : (m.readAt ?? existing.readAt),
-            localFilePath: isAlreadyConsumed
+            localFilePath: isConsumedFinal
                 ? null
                 : ((m.localFilePath != null && m.localFilePath!.isNotEmpty)
                     ? m.localFilePath
                     : existing.localFilePath),
-            mediaUrl: isAlreadyConsumed ? null : (m.mediaUrl ?? existing.mediaUrl),
+            mediaUrl: isConsumedFinal ? null : (m.mediaUrl ?? existing.mediaUrl),
             extraData: mergedExtra,
           );
         } else {
@@ -728,7 +749,7 @@ class DirectChatProvider extends ChangeNotifier {
 
   /// Set Typing Indicator Status
   void setTyping(String connectionId, bool isTyping, {bool? isUser1}) {
-    if (_currentUser == null) return;
+    if (_currentUser == null || isGuestUser) return;
 
     _chatService.setTypingStatus(
       connectionId: connectionId,
@@ -740,7 +761,7 @@ class DirectChatProvider extends ChangeNotifier {
 
   /// Set User Online / Offline Status
   void setUserOnline(String connectionId, bool isOnline, {bool? isUser1}) {
-    if (_currentUser == null) return;
+    if (_currentUser == null || isGuestUser) return;
     _chatService.setUserOnlineStatus(
       connectionId: connectionId,
       currentUserId: _currentUser!.uid,
@@ -755,7 +776,7 @@ class DirectChatProvider extends ChangeNotifier {
     required String receiverId,
     required String text,
   }) async {
-    if (_currentUser == null || text.trim().isEmpty) return;
+    if (_currentUser == null || isGuestUser || text.trim().isEmpty) return;
 
     // Instantly reset typing state when message is sent
     setTyping(connectionId, false);
@@ -774,16 +795,81 @@ class DirectChatProvider extends ChangeNotifier {
       replyToText: reply != null
           ? (reply.type == DirectMessageType.text
               ? reply.text
-              : reply.type == DirectMessageType.image
-                  ? "📷 Photo"
-                  : reply.type == DirectMessageType.video
-                      ? "🎥 Video"
-                      : "🎙️ Voice Message")
+              : reply.isSticker
+                  ? "Sticker"
+                  : reply.type == DirectMessageType.image
+                      ? "📷 Photo"
+                      : reply.type == DirectMessageType.video
+                          ? "🎥 Video"
+                          : "🎙️ Voice Message")
           : null,
       replyToSenderName: reply?.senderName,
     );
 
     // 0ms instant display check: Ensure local message appears in activeMessages immediately
+    if (!_activeMessages.any((m) => m.id == msg.id)) {
+      _activeMessages = [..._activeMessages, msg];
+      notifyListeners();
+    }
+  }
+
+  /// 📍 Send Location Message (0ms Instant Optimistic UI + Background E2EE)
+  Future<void> sendLocationMessage({
+    required String connectionId,
+    required String receiverId,
+    required double latitude,
+    required double longitude,
+    String? address,
+    String? locationName,
+  }) async {
+    if (_currentUser == null || isGuestUser) return;
+
+    setTyping(connectionId, false);
+
+    final reply = _replyingToMessage;
+    _replyingToMessage = null;
+    notifyListeners();
+
+    final cleanName = locationName?.trim().isNotEmpty == true
+        ? locationName!.trim()
+        : 'Current Location';
+    final cleanAddress = address?.trim().isNotEmpty == true
+        ? address!.trim()
+        : '${latitude.toStringAsFixed(6)}, ${longitude.toStringAsFixed(6)}';
+    final displayText = '📍 $cleanName - $cleanAddress';
+
+    final extraData = {
+      'latitude': latitude,
+      'longitude': longitude,
+      'address': cleanAddress,
+      'locationName': cleanName,
+      'mapsUrl': 'https://www.google.com/maps/search/?api=1&query=$latitude,$longitude',
+    };
+
+    final msg = await _chatService.sendMessage(
+      connectionId: connectionId,
+      sender: _currentUser!,
+      receiverId: receiverId,
+      text: displayText,
+      type: DirectMessageType.location,
+      replyToMessageId: reply?.id,
+      replyToText: reply != null
+          ? (reply.type == DirectMessageType.text
+              ? reply.text
+              : reply.type == DirectMessageType.location
+                  ? '📍 Location'
+                  : reply.isSticker
+                      ? 'Sticker'
+                      : reply.type == DirectMessageType.image
+                          ? '📷 Photo'
+                          : reply.type == DirectMessageType.video
+                              ? '🎥 Video'
+                              : '🎙️ Voice Message')
+          : null,
+      replyToSenderName: reply?.senderName,
+      extraData: extraData,
+    );
+
     if (!_activeMessages.any((m) => m.id == msg.id)) {
       _activeMessages = [..._activeMessages, msg];
       notifyListeners();
@@ -799,7 +885,7 @@ class DirectChatProvider extends ChangeNotifier {
     required String targetConnectionId,
     required String targetReceiverId,
   }) async {
-    if (_currentUser == null) return false;
+    if (_currentUser == null || isGuestUser) return false;
 
     // Ephemeral / View Once messages cannot be forwarded
     if (originalMessage.isViewOnce) {
@@ -850,7 +936,7 @@ class DirectChatProvider extends ChangeNotifier {
     required String videoTitle,
     required String videoUrl,
   }) async {
-    if (_currentUser == null) return;
+    if (_currentUser == null || isGuestUser) return;
     await _chatService.sendWatchPartyInvite(
       connectionId: connectionId,
       sender: _currentUser!,
@@ -881,7 +967,7 @@ class DirectChatProvider extends ChangeNotifier {
     int? itemCount,
     Map<String, dynamic>? extra,
   }) async {
-    if (_currentUser == null) return;
+    if (_currentUser == null || isGuestUser) return;
     await _chatService.sendRichMediaShare(
       connectionId: connectionId,
       sender: _currentUser!,
@@ -912,7 +998,7 @@ class DirectChatProvider extends ChangeNotifier {
     required String linkUrl,
     String? thumbnailUrl,
   }) async {
-    if (_currentUser == null) return;
+    if (_currentUser == null || isGuestUser) return;
     await _chatService.sendLinkShare(
       connectionId: connectionId,
       sender: _currentUser!,
@@ -940,12 +1026,39 @@ class DirectChatProvider extends ChangeNotifier {
     required String messageId,
     required String emoji,
   }) async {
-    if (_currentUser == null) return;
+    if (_currentUser == null || isGuestUser) return;
     await _chatService.toggleReaction(
       connectionId: connectionId,
       messageId: messageId,
       userId: _currentUser!.uid,
       emoji: emoji,
+    );
+  }
+
+  /// ⏱️ Record first opened timestamp and timer expiry for timed ephemeral messages
+  Future<void> recordEphemeralFirstOpened({
+    required String connectionId,
+    required String messageId,
+    required DateTime expiresAt,
+  }) async {
+    final idx = _activeMessages.indexWhere((m) => m.id == messageId);
+    if (idx >= 0) {
+      final existing = _activeMessages[idx];
+      final updatedExtra = Map<String, dynamic>.from(existing.extraData ?? {});
+      if (updatedExtra['firstOpenedAt'] == null) {
+        updatedExtra['firstOpenedAt'] = DateTime.now().toIso8601String();
+        updatedExtra['timerExpiresAt'] = expiresAt.toIso8601String();
+        _activeMessages[idx] = existing.copyWith(
+          extraData: updatedExtra,
+        );
+        notifyListeners();
+      }
+    }
+
+    await _chatService.recordEphemeralFirstOpened(
+      connectionId: connectionId,
+      messageId: messageId,
+      expiresAt: expiresAt,
     );
   }
 
@@ -1079,7 +1192,7 @@ class DirectChatProvider extends ChangeNotifier {
     String? customFilePath,
     int? ephemeralViewSeconds,
   }) async {
-    if (_currentUser == null) return false;
+    if (_currentUser == null || isGuestUser) return false;
 
     try {
       String? targetPath = customFilePath;
@@ -1101,6 +1214,8 @@ class DirectChatProvider extends ChangeNotifier {
           connectionId: connectionId,
           receiverId: receiverId,
           customFilePath: targetPath,
+          caption: caption,
+          ephemeralViewSeconds: ephemeralViewSeconds,
         );
         return true;
       }
@@ -1155,6 +1270,12 @@ class DirectChatProvider extends ChangeNotifier {
         },
       );
 
+      // ⚡ 0ms INSTANT OPTIMISTIC DISPLAY IN ACTIVE MESSAGES
+      if (!_activeMessages.any((m) => m.id == optimisticMsg.id)) {
+        _activeMessages = [..._activeMessages, optimisticMsg];
+        notifyListeners();
+      }
+
       _setUploadState(
         isUploading: true,
         progress: 0.15,
@@ -1182,7 +1303,12 @@ class DirectChatProvider extends ChangeNotifier {
             targetQuality: 80,
           );
 
-          final bytes = compressed.webpBytes;
+          var bytes = compressed.webpBytes;
+
+          // 🔒 SMART E2EE: If view_once image, encrypt raw bytes with AES-256 before uploading to Cloudflare R2!
+          if (isViewOnce) {
+            bytes = ChatEncryptionService.encryptBytes(bytes, connectionId);
+          }
 
           final localPath = isViewOnce
               ? null
@@ -1197,13 +1323,15 @@ class DirectChatProvider extends ChangeNotifier {
             _setUploadState(
               isUploading: true,
               progress: 0.50,
-              statusText: 'Uploading image...',
+              statusText: isViewOnce ? 'Encrypting & uploading photo...' : 'Uploading image...',
             );
 
             final r2Result = await ChatR2StorageService.uploadChatMedia(
               bytes: bytes,
-              fileName: "img_${DateTime.now().millisecondsSinceEpoch}.jpg",
-              expiryDays: 30,
+              fileName: isViewOnce
+                  ? "e2ee_vo_${DateTime.now().millisecondsSinceEpoch}.bin"
+                  : "img_${DateTime.now().millisecondsSinceEpoch}.jpg",
+              expiryDays: isViewOnce ? 7 : 30, // View once files expire in 7 days
             );
 
             // 🛡️ Ensure media was uploaded successfully before sending
@@ -1242,7 +1370,7 @@ class DirectChatProvider extends ChangeNotifier {
             fileHash: fileHash,
             expiresAt: null,
             extraData: {
-              if (compressed.microThumbnailBase64.isNotEmpty)
+              if (compressed.microThumbnailBase64.isNotEmpty && !isViewOnce)
                 'thumb': compressed.microThumbnailBase64,
               'width': finalWidth,
               'height': finalHeight,
@@ -1250,6 +1378,7 @@ class DirectChatProvider extends ChangeNotifier {
               'originalSize': compressed.originalSizeBytes,
               'compressedSize': compressed.compressedSizeBytes,
               'fileHash': fileHash,
+              if (isViewOnce) 'isEncrypted': true,
             },
           );
 
@@ -1278,7 +1407,7 @@ class DirectChatProvider extends ChangeNotifier {
     required String mimeType,
     String? caption,
   }) async {
-    if (_currentUser == null || bytes.isEmpty) return false;
+    if (_currentUser == null || isGuestUser || bytes.isEmpty) return false;
 
     try {
       final isGif = mimeType.toLowerCase().contains('gif');
@@ -1321,6 +1450,12 @@ class DirectChatProvider extends ChangeNotifier {
           if (caption != null && caption.trim().isNotEmpty) 'caption': caption.trim(),
         },
       );
+
+      // ⚡ 0ms INSTANT OPTIMISTIC DISPLAY IN ACTIVE MESSAGES
+      if (!_activeMessages.any((m) => m.id == optimisticMsg.id)) {
+        _activeMessages = [..._activeMessages, optimisticMsg];
+        notifyListeners();
+      }
 
       // 🚀 2. Background Cloudflare R2 Upload (Non-blocking)
       unawaited(() async {
@@ -1374,7 +1509,7 @@ class DirectChatProvider extends ChangeNotifier {
     String? stickerName,
     bool isAnimated = false,
   }) async {
-    if (_currentUser == null || stickerUrl.isEmpty) return false;
+    if (_currentUser == null || isGuestUser || stickerUrl.isEmpty) return false;
 
     try {
       final reply = _replyingToMessage;
@@ -1385,13 +1520,18 @@ class DirectChatProvider extends ChangeNotifier {
       final isWebp = stickerUrl.toLowerCase().contains('.webp');
       final format = isGif ? 'gif' : 'sticker';
 
+      final canonicalId = (receiverId.isNotEmpty && _currentUser?.uid.isNotEmpty == true && _currentUser!.uid != receiverId)
+          ? DirectConnectionModel.getCanonicalId(_currentUser!.uid, receiverId)
+          : DirectConnectionModel.canonicalize(connectionId);
+
       // ⚡ 1. 0ms INSTANT OPTIMISTIC RENDERING ON CHAT SCREEN
       final optimisticMsg = await _chatService.addOptimisticMediaMessage(
-        connectionId: connectionId,
+        connectionId: canonicalId,
         sender: _currentUser!,
         receiverId: receiverId,
         type: DirectMessageType.image,
         localFilePath: '',
+        mediaUrl: stickerUrl,
         text: isGif ? 'GIF' : (stickerName?.isNotEmpty == true ? stickerName! : 'Sticker'),
         replyToMessageId: reply?.id,
         replyToText: reply?.text,
@@ -1405,9 +1545,15 @@ class DirectChatProvider extends ChangeNotifier {
         },
       );
 
+      // ⚡ 0ms INSTANT OPTIMISTIC DISPLAY IN ACTIVE MESSAGES
+      if (!_activeMessages.any((m) => m.id == optimisticMsg.id)) {
+        _activeMessages = [..._activeMessages, optimisticMsg];
+        notifyListeners();
+      }
+
       // Finalize immediately since mediaUrl is already hosted on Cloudflare R2
       await _chatService.finalizeMediaMessage(
-        connectionId: connectionId,
+        connectionId: canonicalId,
         messageId: optimisticMsg.id,
         mediaUrl: stickerUrl,
         localFilePath: '',
@@ -1453,7 +1599,7 @@ class DirectChatProvider extends ChangeNotifier {
     String? caption,
     int? ephemeralViewSeconds,
   }) async {
-    if (_currentUser == null || filePaths.isEmpty) return false;
+    if (_currentUser == null || isGuestUser || filePaths.isEmpty) return false;
 
     if (filePaths.length == 1) {
       final path = filePaths.first;
@@ -1462,6 +1608,8 @@ class DirectChatProvider extends ChangeNotifier {
           connectionId: connectionId,
           receiverId: receiverId,
           customFilePath: path,
+          caption: caption,
+          ephemeralViewSeconds: ephemeralViewSeconds,
         );
         return true;
       }
@@ -1513,6 +1661,11 @@ class DirectChatProvider extends ChangeNotifier {
             'format': isVideo ? 'mp4' : 'webp',
           },
         );
+
+        if (!_activeMessages.any((m) => m.id == optimisticMsg.id)) {
+          _activeMessages = [..._activeMessages, optimisticMsg];
+          notifyListeners();
+        }
 
         itemsToProcess.add({
           'msgId': optimisticMsg.id,
@@ -1692,8 +1845,10 @@ class DirectChatProvider extends ChangeNotifier {
     required String receiverId,
     ImageSource source = ImageSource.gallery,
     String? customFilePath,
+    String? caption,
+    int? ephemeralViewSeconds,
   }) async {
-    if (_currentUser == null) return "User not logged in";
+    if (_currentUser == null || isGuestUser) return "User not logged in";
 
     try {
       String? targetPath = customFilePath;
@@ -1706,6 +1861,7 @@ class DirectChatProvider extends ChangeNotifier {
       final rawFile = File(targetPath);
       if (!rawFile.existsSync()) return "Video file not found";
 
+      final isViewOnce = ephemeralViewSeconds != null && ephemeralViewSeconds > 0;
       final reply = _replyingToMessage;
       _replyingToMessage = null;
 
@@ -1715,17 +1871,34 @@ class DirectChatProvider extends ChangeNotifier {
         sender: _currentUser!,
         receiverId: receiverId,
         type: DirectMessageType.video,
-        localFilePath: rawFile.path,
-        text: "🎥 Video",
+        localFilePath: isViewOnce ? '' : rawFile.path,
+        text: (caption != null && caption.trim().isNotEmpty)
+            ? caption.trim()
+            : "🎥 Video",
         replyToMessageId: reply?.id,
         replyToText: reply?.text,
         replyToSenderName: reply?.senderName,
+        extraData: {
+          if (caption != null && caption.trim().isNotEmpty) 'caption': caption.trim(),
+          if (isViewOnce) ...{
+            'isViewOnce': true,
+            'viewDurationSeconds': ephemeralViewSeconds == 1 ? null : ephemeralViewSeconds,
+            'viewMode': ephemeralViewSeconds == 1 ? 'view_once' : '${ephemeralViewSeconds}s',
+            'isConsumed': false,
+          },
+        },
       );
+
+      // ⚡ 0ms INSTANT OPTIMISTIC DISPLAY IN ACTIVE MESSAGES
+      if (!_activeMessages.any((m) => m.id == optimisticMsg.id)) {
+        _activeMessages = [..._activeMessages, optimisticMsg];
+        notifyListeners();
+      }
 
       _setUploadState(
         isUploading: true,
         progress: 0.15,
-        statusText: 'Compressing video...',
+        statusText: isViewOnce ? 'Preparing view-once video...' : 'Compressing video...',
       );
 
       // 🚀 2. Background Video Compression & Upload
@@ -1738,28 +1911,41 @@ class DirectChatProvider extends ChangeNotifier {
           final vidFile = (compResult.success && compResult.compressedFile != null)
               ? compResult.compressedFile!
               : rawFile;
-          final videoBytes = await vidFile.readAsBytes();
+          var videoBytes = await vidFile.readAsBytes();
 
-          final localPath = await ChatLocalStorageService.saveMediaLocally(
-            bytes: videoBytes,
-            extension: '.mp4',
-            type: DirectMessageType.video,
-          );
+          // 🔒 View Once E2EE: Encrypt bytes with AES-256 before uploading to Cloudflare R2
+          if (isViewOnce) {
+            videoBytes = ChatEncryptionService.encryptBytes(videoBytes, connectionId);
+          }
 
-          // ⚡ SMART DEDUPLICATION: Check if identical video was already uploaded
+          final localPath = isViewOnce
+              ? null
+              : await ChatLocalStorageService.saveMediaLocally(
+                  bytes: videoBytes,
+                  extension: '.mp4',
+                  type: DirectMessageType.video,
+                );
+
+          // ⚡ SMART DEDUPLICATION: Only for non-view-once
           final fileHash = MediaDeduplicationService.instance.calculateHash(videoBytes);
-          String? mediaUrl = await MediaDeduplicationService.instance.getExistingMediaUrl(fileHash);
+          String? mediaUrl;
+          if (!isViewOnce) {
+            mediaUrl = await MediaDeduplicationService.instance.getExistingMediaUrl(fileHash);
+          }
 
           if (mediaUrl == null || mediaUrl.isEmpty) {
             _setUploadState(
               isUploading: true,
               progress: 0.55,
-              statusText: 'Uploading video...',
+              statusText: isViewOnce ? 'Encrypting & uploading video...' : 'Uploading video...',
             );
 
             final r2Result = await ChatR2StorageService.uploadChatMedia(
               bytes: videoBytes,
-              fileName: "vid_${DateTime.now().millisecondsSinceEpoch}.mp4",
+              fileName: isViewOnce
+                  ? "e2ee_vo_vid_${DateTime.now().millisecondsSinceEpoch}.bin"
+                  : "vid_${DateTime.now().millisecondsSinceEpoch}.mp4",
+              expiryDays: isViewOnce ? 7 : 30,
             );
 
             // 🛡️ Ensure media was uploaded successfully before sending
@@ -1771,7 +1957,7 @@ class DirectChatProvider extends ChangeNotifier {
             }
 
             mediaUrl = r2Result.url;
-            if (mediaUrl != null && mediaUrl.isNotEmpty) {
+            if (!isViewOnce && mediaUrl != null && mediaUrl.isNotEmpty) {
               await MediaDeduplicationService.instance.saveMediaHash(fileHash, mediaUrl);
             }
           } else {
@@ -1784,31 +1970,34 @@ class DirectChatProvider extends ChangeNotifier {
             statusText: 'Finalizing...',
           );
 
-          Uint8List? thumbBytes = compResult.thumbnailBytes;
-          if (thumbBytes == null) {
-            final tPath = await VideoThumbnailService.instance.getThumbnail(rawFile.path);
-            if (tPath != null && File(tPath).existsSync()) {
-              thumbBytes = await File(tPath).readAsBytes();
-            }
-          }
-
-          // Micro-thumbnail generation (< 5KB) to prevent WebSocket frame explosion
+          // For view once, do not attach microThumb to prevent video content leaking on bubble
           String microThumb = '';
-          if (thumbBytes != null && thumbBytes.isNotEmpty) {
-            try {
-              final tiny = await FlutterImageCompress.compressWithList(
-                thumbBytes,
-                minWidth: 60,
-                minHeight: 60,
-                quality: 25,
-                format: CompressFormat.jpeg,
-              );
-              if (tiny.isNotEmpty && tiny.length < 15000) {
-                microThumb = base64Encode(tiny);
+          if (!isViewOnce) {
+            Uint8List? thumbBytes = compResult.thumbnailBytes;
+            if (thumbBytes == null) {
+              final tPath = await VideoThumbnailService.instance.getThumbnail(rawFile.path);
+              if (tPath != null && File(tPath).existsSync()) {
+                thumbBytes = await File(tPath).readAsBytes();
               }
-            } catch (_) {
-              if (thumbBytes.length < 10000) {
-                microThumb = base64Encode(thumbBytes);
+            }
+
+            // Micro-thumbnail generation (< 5KB) to prevent WebSocket frame explosion
+            if (thumbBytes != null && thumbBytes.isNotEmpty) {
+              try {
+                final tiny = await FlutterImageCompress.compressWithList(
+                  thumbBytes,
+                  minWidth: 60,
+                  minHeight: 60,
+                  quality: 25,
+                  format: CompressFormat.jpeg,
+                );
+                if (tiny.isNotEmpty && tiny.length < 15000) {
+                  microThumb = base64Encode(tiny);
+                }
+              } catch (_) {
+                if (thumbBytes.length < 10000) {
+                  microThumb = base64Encode(thumbBytes);
+                }
               }
             }
           }
@@ -1818,15 +2007,23 @@ class DirectChatProvider extends ChangeNotifier {
             connectionId: connectionId,
             messageId: optimisticMsg.id,
             mediaUrl: mediaUrl,
-            localFilePath: localPath,
+            localFilePath: localPath ?? '',
             fileSizeBytes: compResult.fileSizeBytes > 0 ? compResult.fileSizeBytes : videoBytes.length,
             fileHash: fileHash,
             expiresAt: null,
             extraData: {
               'durationSeconds': compResult.durationSeconds,
-              if (microThumb.isNotEmpty)
+              if (microThumb.isNotEmpty && !isViewOnce)
                 'thumb': microThumb,
               'fileHash': fileHash,
+              if (caption != null && caption.trim().isNotEmpty) 'caption': caption.trim(),
+              if (isViewOnce) ...{
+                'isViewOnce': true,
+                'viewDurationSeconds': ephemeralViewSeconds == 1 ? null : ephemeralViewSeconds,
+                'viewMode': ephemeralViewSeconds == 1 ? 'view_once' : '${ephemeralViewSeconds}s',
+                'isConsumed': false,
+                'isEncrypted': true,
+              },
             },
           );
 
@@ -1854,7 +2051,7 @@ class DirectChatProvider extends ChangeNotifier {
     required int durationSeconds,
     String? caption,
   }) async {
-    if (_currentUser == null || audioBytes.isEmpty) return false;
+    if (_currentUser == null || isGuestUser || audioBytes.isEmpty) return false;
 
     try {
       final uint8Bytes = Uint8List.fromList(audioBytes);
@@ -1889,6 +2086,12 @@ class DirectChatProvider extends ChangeNotifier {
           if (trimmedCaption != null && trimmedCaption.isNotEmpty) 'caption': trimmedCaption,
         },
       );
+
+      // ⚡ 0ms INSTANT OPTIMISTIC DISPLAY IN ACTIVE MESSAGES
+      if (!_activeMessages.any((m) => m.id == optimisticMsg.id)) {
+        _activeMessages = [..._activeMessages, optimisticMsg];
+        notifyListeners();
+      }
 
       // 🚀 2. Background Upload & Finalize
       unawaited(() async {
@@ -2105,7 +2308,7 @@ class DirectChatProvider extends ChangeNotifier {
     String otherName = '',
     String otherPhoto = '',
   }) async {
-    if (_currentUser == null) return false;
+    if (_currentUser == null || isGuestUser) return false;
     final conn = _connections.where((c) => c.connectionId == connectionId).firstOrNull;
     final name = otherName.isNotEmpty
         ? otherName
@@ -2133,7 +2336,7 @@ class DirectChatProvider extends ChangeNotifier {
     required String connectionId,
     required String otherUid,
   }) async {
-    if (_currentUser == null) return false;
+    if (_currentUser == null || isGuestUser) return false;
     final res = await _chatService.unblockUser(
       currentUser: _currentUser!,
       connectionId: connectionId,

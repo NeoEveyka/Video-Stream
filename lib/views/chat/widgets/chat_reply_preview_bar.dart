@@ -25,6 +25,7 @@ class ChatReplyPreviewBar extends StatelessWidget {
   String _getPreviewText() {
     // 🔒 View Once: show lock label — no content preview
     if (replyMessage.isViewOnce) return "🔒 View once photo";
+    if (replyMessage.isSticker) return "🎨 Sticker";
     if (replyMessage.type == DirectMessageType.image) return "📷 Photo";
     if (replyMessage.type == DirectMessageType.video) return "🎥 Video";
     if (replyMessage.type == DirectMessageType.audio) return "🎙️ Voice Message";
@@ -61,6 +62,17 @@ class ChatReplyPreviewBar extends StatelessWidget {
         );
       } else if (replyMessage.mediaUrl != null &&
           replyMessage.mediaUrl!.isNotEmpty) {
+        if (replyMessage.mediaUrl!.startsWith('assets/')) {
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: Image.asset(
+              replyMessage.mediaUrl!,
+              width: 36,
+              height: 36,
+              fit: BoxFit.contain,
+            ),
+          );
+        }
         return ClipRRect(
           borderRadius: BorderRadius.circular(6),
           child: CachedNetworkImage(

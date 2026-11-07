@@ -408,7 +408,10 @@ class Desi49Service {
       if (video.directStreamUrl.isNotEmpty &&
           (video.directStreamUrl.contains('.mp4') || video.directStreamUrl.contains('.m3u8')) &&
           !video.directStreamUrl.contains('/ads/')) {
-        return video.directStreamUrl;
+        return BackendExtractorService.getProxiedStreamUrl(
+          video.directStreamUrl,
+          referer: 'https://www.desi49.nl/',
+        );
       }
 
       final headers = {
@@ -453,7 +456,7 @@ class Desi49Service {
         if (metaMatch != null) {
           final cand = metaMatch.group(1) ?? '';
           if (cand.isNotEmpty && !cand.contains('/ads/') && !cand.contains('trailer')) {
-            return cand;
+            return BackendExtractorService.getProxiedStreamUrl(cand, referer: 'https://www.desi49.nl/');
           }
         }
 
@@ -462,7 +465,7 @@ class Desi49Service {
         if (sourceMatch != null) {
           final cand = sourceMatch.group(1) ?? '';
           if (cand.isNotEmpty && !cand.contains('/ads/') && !cand.contains('trailer')) {
-            return cand;
+            return BackendExtractorService.getProxiedStreamUrl(cand, referer: 'https://www.desi49.nl/');
           }
         }
 
@@ -471,7 +474,7 @@ class Desi49Service {
         if (videoMatch != null) {
           final cand = videoMatch.group(1) ?? '';
           if (cand.isNotEmpty && !cand.contains('/ads/') && !cand.contains('trailer')) {
-            return cand;
+            return BackendExtractorService.getProxiedStreamUrl(cand, referer: 'https://www.desi49.nl/');
           }
         }
 
@@ -479,7 +482,9 @@ class Desi49Service {
         final pvtMatch = RegExp(r'''https?://[a-zA-Z0-9.\-_]*pvtcdn[a-zA-Z0-9.\-_]*/[^\s"'<>]+\.(?:mp4|m3u8)[^\s"'<>]*''', caseSensitive: false).firstMatch(htmlBody);
         if (pvtMatch != null) {
           final cand = pvtMatch.group(0) ?? '';
-          if (cand.isNotEmpty && !cand.contains('/ads/')) return cand;
+          if (cand.isNotEmpty && !cand.contains('/ads/')) {
+            return BackendExtractorService.getProxiedStreamUrl(cand, referer: 'https://www.desi49.nl/');
+          }
         }
       }
     } catch (e) {

@@ -772,6 +772,16 @@ class PimpbunnyService {
 
   static final Map<String, Future<PimpbunnyVideoDetail?>> _detailInflight = {};
 
+  /// Returns cached detail if available and not expired
+  PimpbunnyVideoDetail? getCachedDetail(String url) {
+    final clean = url.trim();
+    final cached = _detailCache[clean];
+    if (cached != null && !cached.isExpired) {
+      return cached.data;
+    }
+    return null;
+  }
+
   /// Relay URL resolved by the Go engine, keyed by watch page URL. The player
   /// reads this so its retry can switch to the relay without another round trip.
   final Map<String, String> _relayUrls = {};

@@ -23,6 +23,7 @@ class ChatInputBarWidget extends StatefulWidget {
   final VoidCallback? onToggleEmojiPicker;
   final VoidCallback? onWatchTogether;
   final Function(List<String> paths, String caption, {int? ephemeralViewSeconds})? onSendMediaBatch;
+  final Function(double latitude, double longitude, {String? address, String? locationName})? onSendLocation;
   final Function(KeyboardInsertedContent content)? onContentInserted;
   final DirectChatMessageModel? replyMessage;
   final VoidCallback? onCancelReply;
@@ -45,6 +46,7 @@ class ChatInputBarWidget extends StatefulWidget {
     this.onToggleEmojiPicker,
     this.onWatchTogether,
     this.onSendMediaBatch,
+    this.onSendLocation,
     this.onContentInserted,
     this.replyMessage,
     this.onCancelReply,
@@ -205,6 +207,11 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
         weight: 60,
       ),
     ]).animate(_sendAnimController);
+
+    // ⚡ Pre-warm attachment picker media in background so tapping '+' is 0ms instant
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(ChatAttachmentPickerSheet.preloadMedia());
+    });
   }
 
   @override
@@ -633,6 +640,7 @@ class _ChatInputBarWidgetState extends State<ChatInputBarWidget>
       onWatchTogether: () => widget.onWatchTogether?.call(),
       onSendMediaBatch: widget.onSendMediaBatch,
       onSendText: widget.onSendText,
+      onSendLocation: widget.onSendLocation,
     );
   }
 

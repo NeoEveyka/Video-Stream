@@ -380,6 +380,7 @@ class _LinkCardState extends State<LinkCard> {
     final linkProv = context.watch<LinkProvider>();
     final isBookmarked =
         _optimisticBookmarked ?? linkProv.isLinkSaved(currentUserId, link);
+    final bool is18Plus = ContentFilterUtil.is18PlusLink(link);
 
     final VoidCallback effectiveExtractTap =
         widget.onExtractTap ?? () => _handleDefaultReExtract(context, link);
@@ -671,6 +672,38 @@ class _LinkCardState extends State<LinkCard> {
                                       fontSize: 9.5,
                                       fontWeight: FontWeight.w800,
                                       letterSpacing: 0.2,
+                                    ),
+                                  ),
+                                ),
+                              if (is18Plus)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 3.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    gradient: const LinearGradient(
+                                      colors: [
+                                        Color(0xFFFF1744),
+                                        Color(0xFFFF5252),
+                                      ],
+                                    ),
+                                    borderRadius: BorderRadius.circular(7),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Colors.black45,
+                                        blurRadius: 4,
+                                        offset: Offset(0, 1),
+                                      ),
+                                    ],
+                                  ),
+                                  child: const Text(
+                                    "18+",
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: 0.3,
                                     ),
                                   ),
                                 ),
@@ -1505,14 +1538,18 @@ class _LinkCardState extends State<LinkCard> {
                                       vertical: 1.5,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: AppColors.surfaceLight.withValues(
-                                        alpha: 0.8,
-                                      ),
+                                      color: is18Plus
+                                          ? const Color(0xFFFF1744).withValues(alpha: 0.15)
+                                          : AppColors.surfaceLight.withValues(
+                                              alpha: 0.8,
+                                            ),
                                       borderRadius: BorderRadius.circular(5),
                                       border: Border.all(
-                                        color: AppColors.glassBorder.withValues(
-                                          alpha: 0.75,
-                                        ),
+                                        color: is18Plus
+                                            ? const Color(0xFFFF1744).withValues(alpha: 0.5)
+                                            : AppColors.glassBorder.withValues(
+                                                alpha: 0.75,
+                                              ),
                                         width: 0.7,
                                       ),
                                     ),
@@ -1520,7 +1557,9 @@ class _LinkCardState extends State<LinkCard> {
                                       link.category,
                                       maxLines: 1,
                                       style: TextStyle(
-                                        color: AppColors.textSecondary,
+                                        color: is18Plus
+                                            ? const Color(0xFFFF5252)
+                                            : AppColors.textSecondary,
                                         fontSize: 9.5,
                                         fontWeight: FontWeight.w600,
                                       ),

@@ -306,10 +306,15 @@ class ChatMessageInfoSheet extends StatelessWidget {
             SizedBox(
               height: 100,
               child: Center(
-                child: CachedNetworkImage(
-                  imageUrl: message.mediaUrl!,
-                  fit: BoxFit.contain,
-                ),
+                child: message.mediaUrl!.startsWith('assets/')
+                    ? Image.asset(
+                        message.mediaUrl!,
+                        fit: BoxFit.contain,
+                      )
+                    : CachedNetworkImage(
+                        imageUrl: message.mediaUrl!,
+                        fit: BoxFit.contain,
+                      ),
               ),
             ),
           ] else ...[

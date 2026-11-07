@@ -46,6 +46,7 @@ import '../../models/framextv_model.dart';
 import '../../services/vegamovies_service.dart';
 import '../../models/desi49_model.dart';
 import '../../services/desi49_service.dart';
+import '../../models/pimpbunny_model.dart';
 import '../../services/pimpbunny_service.dart';
 import '../../providers/in_app_mini_player_provider.dart';
 import '../../providers/watch_party_provider.dart';
@@ -1042,6 +1043,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   bool _showDoubleTapLeft = false;
   bool _showDoubleTapRight = false;
   Timer? _doubleTapTimer;
+  int _doubleTapAccumulatedSeconds = 0;
+  Duration? _doubleTapBasePosition;
 
   // ðŸš€ Playback Speed & 2X Long Press Boost
   double _currentPlaybackSpeed = 1.0;
@@ -1456,29 +1459,108 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   void _onDoubleTapDown(TapDownDetails details, double screenWidth) {
     _dismissResumePrompt();
     final dx = details.globalPosition.dx;
+    final isLeft = dx < (screenWidth * 0.42);
+    final isRight = dx > (screenWidth * 0.58);
+    if (!isLeft && !isRight) return;
+
+    if (_isYouTube && _youtubeController != null) {
+      final pos = _youtubeController!.value.position;
+      final dur = _effectiveTotalDuration ?? _youtubeController!.metadata.duration;
+      final isSessionActive =
+          _doubleTapTimer?.isActive == true && _doubleTapBasePosition != null;
+      if (!isSessionActive) {
+        _doubleTapBasePosition = pos;
+        _doubleTapAccumulatedSeconds = 0;
+      }
+      _doubleTapTimer?.cancel();
+      if (isLeft) {
+        if (_doubleTapAccumulatedSeconds > 0) {
+          _doubleTapAccumulatedSeconds = -10;
+        } else {
+          _doubleTapAccumulatedSeconds -= 10;
+        }
+        final target = _doubleTapBasePosition! +
+            Duration(seconds: _doubleTapAccumulatedSeconds);
+        final clamped = target < Duration.zero ? Duration.zero : target;
+        _youtubeController!.seekTo(clamped);
+        setState(() {
+          _showDoubleTapLeft = true;
+          _showDoubleTapRight = false;
+        });
+      } else {
+        if (_doubleTapAccumulatedSeconds < 0) {
+          _doubleTapAccumulatedSeconds = 10;
+        } else {
+          _doubleTapAccumulatedSeconds += 10;
+        }
+        final target = _doubleTapBasePosition! +
+            Duration(seconds: _doubleTapAccumulatedSeconds);
+        final clamped = dur > Duration.zero && target > dur ? dur : target;
+        _youtubeController!.seekTo(clamped);
+        setState(() {
+          _showDoubleTapRight = true;
+          _showDoubleTapLeft = false;
+        });
+      }
+      _doubleTapTimer = Timer(const Duration(milliseconds: 650), () {
+        if (mounted) {
+          setState(() {
+            _showDoubleTapLeft = false;
+            _showDoubleTapRight = false;
+            _doubleTapAccumulatedSeconds = 0;
+            _doubleTapBasePosition = null;
+          });
+        }
+      });
+      return;
+    }
+
     final controller = _videoPlayerController;
     if (controller == null || !controller.value.isInitialized) return;
 
+    final duration = _effectiveTotalDuration ?? controller.value.duration;
+    final isSessionActive =
+        _doubleTapTimer?.isActive == true && _doubleTapBasePosition != null;
+
+    if (!isSessionActive) {
+      final livePos = AppMediaKitVideoPlayer.getLivePosition(controller);
+      _doubleTapBasePosition = (livePos != null && livePos > Duration.zero)
+          ? livePos
+          : controller.value.position;
+      _doubleTapAccumulatedSeconds = 0;
+    }
+
     _doubleTapTimer?.cancel();
 
-    final livePos = AppMediaKitVideoPlayer.getLivePosition(controller);
-    final pos = (livePos != null && livePos > Duration.zero)
-        ? livePos
-        : controller.value.position;
-    final duration = _effectiveTotalDuration ?? controller.value.duration;
-
-    if (dx < (screenWidth * 0.42)) {
-      final target = pos - const Duration(seconds: 10);
-      _safeSeekTo(target < Duration.zero ? Duration.zero : target, duration);
+    if (isLeft) {
+      if (_doubleTapAccumulatedSeconds > 0) {
+        _doubleTapAccumulatedSeconds = -10;
+      } else {
+        _doubleTapAccumulatedSeconds -= 10;
+      }
+      final target = _doubleTapBasePosition! +
+          Duration(seconds: _doubleTapAccumulatedSeconds);
+      final clamped = target < Duration.zero ? Duration.zero : target;
+      _safeSeekTo(clamped, duration);
 
       setState(() {
         _showDoubleTapLeft = true;
         _showDoubleTapRight = false;
       });
-    } else if (dx > (screenWidth * 0.58)) {
-      final target = pos + const Duration(seconds: 10);
-      final clamped = (duration > Duration.zero && target > duration)
-          ? duration
+    } else {
+      if (_doubleTapAccumulatedSeconds < 0) {
+        _doubleTapAccumulatedSeconds = 10;
+      } else {
+        _doubleTapAccumulatedSeconds += 10;
+      }
+      final target = _doubleTapBasePosition! +
+          Duration(seconds: _doubleTapAccumulatedSeconds);
+      final clamped = duration > Duration.zero
+          ? (target >= duration
+              ? (duration > const Duration(seconds: 1)
+                  ? duration - const Duration(milliseconds: 300)
+                  : duration)
+              : target)
           : target;
       _safeSeekTo(clamped, duration);
 
@@ -1493,6 +1575,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         setState(() {
           _showDoubleTapLeft = false;
           _showDoubleTapRight = false;
+          _doubleTapAccumulatedSeconds = 0;
+          _doubleTapBasePosition = null;
         });
       }
     });
@@ -1932,6 +2016,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     _pipModeUnsubscribe?.call();
     _pipActionUnsubscribe?.call();
     _resumePromptTimer?.cancel();
+    _doubleTapTimer?.cancel();
     _cancelCountdown();
     _saveCurrentWatchPosition();
     _isDisposed = true;
@@ -2774,7 +2859,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       final uploadDate = video.uploadDate != null
           ? DateFormat('MMM dd, yyyy').format(video.uploadDate!)
           : null;
-      final views = video.engagement.viewCount ?? 0;
+      final views = video.engagement.viewCount;
       final description = video.description;
       final author = video.author;
 
@@ -4111,6 +4196,41 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       );
     }
 
+    // 🔒 HotPic & Kiwi CDN CF Worker Hard Gate — ALWAYS route kiwi/hotpic CDN media
+    // streams through Cloudflare Worker proxy to eliminate severe ISP throttling,
+    // connection stalls, and high latency routing in India.
+    if ((lowerEffectiveUrl.contains('kiwi') ||
+            lowerEffectiveUrl.contains('hotpic')) &&
+        (lowerEffectiveUrl.contains('.space') ||
+            lowerEffectiveUrl.contains('/uploads/') ||
+            lowerEffectiveUrl.contains('/videos/')) &&
+        !lowerEffectiveUrl.contains('workers.dev') &&
+        !lowerEffectiveUrl.contains('surify.online') &&
+        !lowerEffectiveUrl.contains('/proxy?url=')) {
+      effectiveUrl =
+          '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://hotpic2.cc/')}';
+      debugPrint(
+        '🔒 HotPic/Kiwi CF-Gate: Wrapped stream through Cloudflare Worker',
+      );
+    }
+
+    // 🔒 Desi49 / Pvtcdn CF Worker Hard Gate — ALWAYS route pvtcdn/desi49 CDN media
+    // streams through Cloudflare Worker proxy to eliminate severe ISP throttling,
+    // 403 hotlink blocks, and enable instant byte-range buffering.
+    if ((lowerEffectiveUrl.contains('pvtcdn') ||
+            lowerEffectiveUrl.contains('desi49')) &&
+        (lowerEffectiveUrl.contains('.mp4') ||
+            lowerEffectiveUrl.contains('.m3u8')) &&
+        !lowerEffectiveUrl.contains('workers.dev') &&
+        !lowerEffectiveUrl.contains('surify.online') &&
+        !lowerEffectiveUrl.contains('/proxy?url=')) {
+      effectiveUrl =
+          '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://www.desi49.nl/')}';
+      debugPrint(
+        '🔒 Desi49/Pvtcdn CF-Gate: Wrapped stream through Cloudflare Worker',
+      );
+    }
+
     if (!_parsedQualities.containsKey("Auto (Adaptive)")) {
       _parsedQualities["Auto (Adaptive)"] = effectiveUrl;
     }
@@ -4456,6 +4576,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         clean.contains('.m3u8') ||
         clean.contains('tnmr.org') ||
         clean.contains('pvtcdn') ||
+        clean.contains('kiwi') ||
         clean.contains('googlevideo') ||
         clean.contains('cloudfront');
   }
@@ -4856,52 +4977,64 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (isPimpbunnyLink) {
       _activeStreamHeaders = {
         'Referer': 'https://pimpbunny.com/',
+        'Origin': 'https://pimpbunny.com',
         'User-Agent':
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
       };
 
-      // 1. Same-Host Relay Priority:
-      // Direct PimpBunny CDN URLs are IP-bound and fail with HTTP 403 on mobile
-      // players. The Go same-host relay (/api/pb-stream) streams with the matching
-      // server IP and succeeds 100% reliably. We prioritize the relay stream FIRST
-      // so video plays immediately without 403 timeout or delays!
-      var candidateStream = _currentLink.extractedMp4Url;
-      final String relayToTry =
-          (candidateStream != null &&
-              candidateStream.contains('/api/pb-stream'))
-          ? candidateStream
-          : (_pbRelayUrl ??
-                PimpbunnyService.instance.cachedRelayUrl(originalUrl) ??
-                BackendExtractorService.buildPimpBunnyRelayUrl(originalUrl));
+      final pbVideo = PimpbunnyVideoItem(
+        id: _currentLink.id.replaceFirst(RegExp(r'^pimpbunny_'), ''),
+        title: _currentLink.title,
+        url: originalUrl,
+        posterUrl: _currentLink.thumbnailUrl,
+      );
 
-      if (relayToTry.isNotEmpty) {
-        _pbRelayUrl = relayToTry;
-        _pbRelayPageUrl = originalUrl;
+      // Check cached detail first
+      final cachedDetail =
+          PimpbunnyService.instance.getCachedDetail(originalUrl);
+      if (cachedDetail != null && cachedDetail.qualities.isNotEmpty) {
+        _parsedQualities.clear();
+        _parsedQualities.addAll(cachedDetail.qualities);
+      }
+
+      var candidateStream = _currentLink.extractedMp4Url;
+      if ((candidateStream == null || candidateStream.isEmpty) &&
+          cachedDetail != null) {
+        candidateStream = cachedDetail.streamUrl;
+      }
+
+      // 1. If candidateStream is already a direct playable media URL, try it first
+      if (candidateStream != null &&
+          candidateStream.isNotEmpty &&
+          _isValidDirectMediaUrl(candidateStream, originalUrl)) {
         if (!mounted) return;
         setState(() => _statusMessage = "Buffering PimpBunny HD stream...");
-        final ok = await _tryPlay(relayToTry, startAtPosition: startPosition);
+        final ok =
+            await _tryPlay(candidateStream, startAtPosition: startPosition);
         if (ok) {
-          _healLinkWithWorkingUrl(relayToTry);
+          _healLinkWithWorkingUrl(candidateStream);
           return;
         }
       }
 
-      // 2. Direct Media URL Fallback (only if candidateStream is present and not relay)
+      // 2. If candidate is a same-host relay URL, try relay
       if (candidateStream != null &&
-          _isValidDirectMediaUrl(candidateStream, originalUrl) &&
-          candidateStream != relayToTry) {
+          candidateStream.contains('/api/pb-stream')) {
+        _pbRelayUrl = candidateStream;
+        _pbRelayPageUrl = originalUrl;
         if (!mounted) return;
-        setState(
-          () => _statusMessage = "Buffering PimpBunny stream fallback...",
-        );
-        final ok = await _tryPlay(
-          candidateStream,
-          startAtPosition: startPosition,
-        );
-        if (ok) return;
+        setState(() => _statusMessage = "Buffering PimpBunny relay stream...");
+        final ok =
+            await _tryPlay(candidateStream, startAtPosition: startPosition);
+        if (ok) {
+          _healLinkWithWorkingUrl(candidateStream);
+          return;
+        }
       }
 
-      // 3. Fresh extraction via Go Backend Extractor
+      // 3. Resolve stream dynamically:
+      // Primary: Client-side extraction via PimpbunnyService (mints device-bound IP token).
+      // Fallback: Go backend relay extraction if client resolution was empty or failed.
       if (!mounted) return;
       setState(() {
         _isExtractingInBackground = true;
@@ -4909,28 +5042,53 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       });
 
       String? resolvedUrl;
+      Map<String, String>? resolvedQualities;
+
       try {
-        final res = await BackendExtractorService.extractPimpBunnyRelay(
-          originalUrl,
-          forceRefresh: true,
-        ).timeout(const Duration(seconds: 15));
-        if (res.success) {
-          if (res.relayUrl != null && res.relayUrl!.isNotEmpty) {
-            resolvedUrl = res.relayUrl;
-            _pbRelayUrl = res.relayUrl;
-            _pbRelayPageUrl = originalUrl;
-          } else if (res.extractedMp4Url != null &&
-              res.extractedMp4Url!.isNotEmpty) {
-            resolvedUrl = res.extractedMp4Url;
-          }
-          if (res.relayQualities != null && res.relayQualities!.isNotEmpty) {
-            _parsedQualities.clear();
-            _parsedQualities.addAll(res.relayQualities!);
+        final detail = await PimpbunnyService.instance
+            .fetchVideoDetail(pbVideo)
+            .timeout(const Duration(seconds: 14));
+        if (detail != null && detail.streamUrl.isNotEmpty) {
+          resolvedUrl = detail.streamUrl;
+          resolvedQualities = detail.qualities;
+          if (detail.title.isNotEmpty && _currentLink.title.isEmpty) {
+            _currentLink = _currentLink.copyWith(title: detail.title);
           }
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint("PimpBunny client detail resolution note: $e");
+      }
+
+      // If client resolution didn't yield a stream, fallback to Go backend relay
+      if (resolvedUrl == null || resolvedUrl.isEmpty) {
+        try {
+          final res = await BackendExtractorService.extractPimpBunnyRelay(
+            originalUrl,
+            forceRefresh: true,
+          ).timeout(const Duration(seconds: 15));
+          if (res.success) {
+            if (res.relayUrl != null && res.relayUrl!.isNotEmpty) {
+              resolvedUrl = res.relayUrl;
+              _pbRelayUrl = res.relayUrl;
+              _pbRelayPageUrl = originalUrl;
+            } else if (res.extractedMp4Url != null &&
+                res.extractedMp4Url!.isNotEmpty) {
+              resolvedUrl = res.extractedMp4Url;
+            }
+            if (res.relayQualities != null &&
+                res.relayQualities!.isNotEmpty) {
+              resolvedQualities = res.relayQualities;
+            }
+          }
+        } catch (_) {}
+      }
 
       if (mounted) setState(() => _isExtractingInBackground = false);
+
+      if (resolvedQualities != null && resolvedQualities.isNotEmpty) {
+        _parsedQualities.clear();
+        _parsedQualities.addAll(resolvedQualities);
+      }
 
       if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
         _healLinkWithWorkingUrl(resolvedUrl);
@@ -4938,7 +5096,56 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         setState(() => _statusMessage = "Buffering PimpBunny HD stream...");
         bool ok = await _tryPlay(resolvedUrl, startAtPosition: startPosition);
         if (ok) return;
+
+        // If direct stream failed, try the Go relay as fallback
+        final relayFallback = _pbRelayUrl ??
+            PimpbunnyService.instance.cachedRelayUrl(originalUrl) ??
+            BackendExtractorService.buildPimpBunnyRelayUrl(originalUrl);
+        if (relayFallback.isNotEmpty && relayFallback != resolvedUrl) {
+          _pbRelayUrl = relayFallback;
+          _pbRelayPageUrl = originalUrl;
+          if (!mounted) return;
+          setState(
+            () => _statusMessage = "Buffering PimpBunny stream fallback...",
+          );
+          ok = await _tryPlay(relayFallback, startAtPosition: startPosition);
+          if (ok) {
+            _healLinkWithWorkingUrl(relayFallback);
+            return;
+          }
+        }
+
+        // Try any alternative qualities
+        if (_parsedQualities.isNotEmpty) {
+          for (final altUrl in _parsedQualities.values) {
+            if (altUrl != resolvedUrl &&
+                altUrl != relayFallback &&
+                altUrl.isNotEmpty) {
+              ok = await _tryPlay(altUrl, startAtPosition: startPosition);
+              if (ok) {
+                _healLinkWithWorkingUrl(altUrl);
+                return;
+              }
+            }
+          }
+        }
       }
+
+      // Final fallback: UrlExtractorService race
+      try {
+        final extResult = await UrlExtractorService.extractMediaUrl(
+          originalUrl,
+          forceRefresh: true,
+        ).timeout(const Duration(seconds: 10));
+        if (extResult.success && extResult.extractedMp4Url != null) {
+          final stream = extResult.extractedMp4Url!;
+          _healLinkWithWorkingUrl(stream);
+          if (!mounted) return;
+          setState(() => _statusMessage = "Buffering PimpBunny HD stream...");
+          final ok = await _tryPlay(stream, startAtPosition: startPosition);
+          if (ok) return;
+        }
+      } catch (_) {}
 
       if (!mounted) return;
       setState(() {
@@ -11002,8 +11209,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       ),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
-                        children: const [
-                          Icon(
+                        children: [
+                          const Icon(
                             Icons.fast_rewind_rounded,
                             color: Colors.white,
                             size: 38,
@@ -11011,10 +11218,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               Shadow(color: Colors.black54, blurRadius: 10),
                             ],
                           ),
-                          SizedBox(height: 4),
+                          const SizedBox(height: 4),
                           Text(
-                            "-10s",
-                            style: TextStyle(
+                            "-${_doubleTapAccumulatedSeconds != 0 ? _doubleTapAccumulatedSeconds.abs() : 10}s",
+                            style: const TextStyle(
                               color: Colors.white,
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
@@ -11045,8 +11252,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       ),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
-                        children: const [
-                          Icon(
+                        children: [
+                          const Icon(
                             Icons.fast_forward_rounded,
                             color: Colors.white,
                             size: 38,
@@ -11054,10 +11261,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               Shadow(color: Colors.black54, blurRadius: 10),
                             ],
                           ),
-                          SizedBox(height: 4),
+                          const SizedBox(height: 4),
                           Text(
-                            "+10s",
-                            style: TextStyle(
+                            "+${_doubleTapAccumulatedSeconds != 0 ? _doubleTapAccumulatedSeconds.abs() : 10}s",
+                            style: const TextStyle(
                               color: Colors.white,
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
@@ -11075,74 +11282,120 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             if (_showBrightnessHUD)
               Positioned(
                 left: 20,
-                top: 20,
-                bottom: 20,
-                child: IgnorePointer(
-                  child: AnimatedOpacity(
-                    opacity: _showBrightnessHUD ? 1.0 : 0.0,
-                    duration: const Duration(milliseconds: 180),
-                    child: Container(
-                      width: 46,
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 10,
-                        horizontal: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.8),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: Colors.amberAccent.withValues(alpha: 0.5),
-                          width: 1.2,
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Icon(
-                            _brightness > 0.6
-                                ? Icons.brightness_7_rounded
-                                : (_brightness > 0.3
-                                      ? Icons.brightness_6_rounded
-                                      : Icons.brightness_4_rounded),
-                            color: Colors.amberAccent,
-                            size: 20,
-                          ),
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              child: Stack(
-                                alignment: Alignment.bottomCenter,
-                                children: [
-                                  Container(
-                                    width: 6,
-                                    decoration: BoxDecoration(
-                                      color: Colors.white24,
-                                      borderRadius: BorderRadius.circular(3),
-                                    ),
-                                  ),
-                                  FractionallySizedBox(
-                                    heightFactor: _brightness,
-                                    child: Container(
-                                      width: 6,
-                                      decoration: BoxDecoration(
-                                        color: Colors.amberAccent,
-                                        borderRadius: BorderRadius.circular(3),
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: IgnorePointer(
+                    child: AnimatedOpacity(
+                      opacity: _showBrightnessHUD ? 1.0 : 0.0,
+                      duration: const Duration(milliseconds: 180),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(22),
+                        child: BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                          child: Container(
+                            width: 44,
+                            height: 160,
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 12,
+                              horizontal: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xE012131C),
+                              borderRadius: BorderRadius.circular(22),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.16),
+                                width: 1.2,
                               ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.45),
+                                  blurRadius: 18,
+                                  spreadRadius: 2,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Icon(
+                                  _brightness > 0.6
+                                      ? Icons.brightness_7_rounded
+                                      : (_brightness > 0.3
+                                            ? Icons.brightness_6_rounded
+                                            : Icons.brightness_4_rounded),
+                                  color: const Color(0xFFFFB300),
+                                  size: 20,
+                                  shadows: const [
+                                    Shadow(color: Colors.black45, blurRadius: 6),
+                                  ],
+                                ),
+                                Expanded(
+                                  child: Padding(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 10),
+                                    child: Stack(
+                                      alignment: Alignment.bottomCenter,
+                                      children: [
+                                        Container(
+                                          width: 7,
+                                          decoration: BoxDecoration(
+                                            color: Colors.white
+                                                .withValues(alpha: 0.15),
+                                            borderRadius:
+                                                BorderRadius.circular(4),
+                                          ),
+                                        ),
+                                        FractionallySizedBox(
+                                          heightFactor:
+                                              _brightness.clamp(0.01, 1.0),
+                                          child: Container(
+                                            width: 7,
+                                            decoration: BoxDecoration(
+                                              gradient: const LinearGradient(
+                                                begin: Alignment.bottomCenter,
+                                                end: Alignment.topCenter,
+                                                colors: [
+                                                  Color(0xFFFF8F00),
+                                                  Color(0xFFFFE082),
+                                                ],
+                                              ),
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: const Color(0xFFFFB300)
+                                                      .withValues(alpha: 0.4),
+                                                  blurRadius: 6,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  "${(_brightness * 100).toInt()}%",
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.bold,
+                                    letterSpacing: 0.3,
+                                    shadows: [
+                                      Shadow(
+                                        color: Colors.black87,
+                                        blurRadius: 6,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          Text(
-                            "${(_brightness * 100).toInt()}%",
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -11151,74 +11404,122 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             if (_showVolumeHUD)
               Positioned(
                 right: 20,
-                top: 20,
-                bottom: 20,
-                child: IgnorePointer(
-                  child: AnimatedOpacity(
-                    opacity: _showVolumeHUD ? 1.0 : 0.0,
-                    duration: const Duration(milliseconds: 180),
-                    child: Container(
-                      width: 46,
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 10,
-                        horizontal: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.8),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: Colors.amberAccent.withValues(alpha: 0.5),
-                          width: 1.2,
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Icon(
-                            _volume == 0
-                                ? Icons.volume_off_rounded
-                                : (_volume < 0.5
-                                      ? Icons.volume_down_rounded
-                                      : Icons.volume_up_rounded),
-                            color: Colors.amberAccent,
-                            size: 20,
-                          ),
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              child: Stack(
-                                alignment: Alignment.bottomCenter,
-                                children: [
-                                  Container(
-                                    width: 6,
-                                    decoration: BoxDecoration(
-                                      color: Colors.white24,
-                                      borderRadius: BorderRadius.circular(3),
-                                    ),
-                                  ),
-                                  FractionallySizedBox(
-                                    heightFactor: _volume,
-                                    child: Container(
-                                      width: 6,
-                                      decoration: BoxDecoration(
-                                        color: Colors.amberAccent,
-                                        borderRadius: BorderRadius.circular(3),
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: IgnorePointer(
+                    child: AnimatedOpacity(
+                      opacity: _showVolumeHUD ? 1.0 : 0.0,
+                      duration: const Duration(milliseconds: 180),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(22),
+                        child: BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                          child: Container(
+                            width: 44,
+                            height: 160,
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 12,
+                              horizontal: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xE012131C),
+                              borderRadius: BorderRadius.circular(22),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.16),
+                                width: 1.2,
                               ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.45),
+                                  blurRadius: 18,
+                                  spreadRadius: 2,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Icon(
+                                  _volume == 0
+                                      ? Icons.volume_off_rounded
+                                      : (_volume < 0.35
+                                            ? Icons.volume_mute_rounded
+                                            : (_volume < 0.7
+                                                  ? Icons.volume_down_rounded
+                                                  : Icons.volume_up_rounded)),
+                                  color: const Color(0xFF29B6F6),
+                                  size: 20,
+                                  shadows: const [
+                                    Shadow(color: Colors.black45, blurRadius: 6),
+                                  ],
+                                ),
+                                Expanded(
+                                  child: Padding(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 10),
+                                    child: Stack(
+                                      alignment: Alignment.bottomCenter,
+                                      children: [
+                                        Container(
+                                          width: 7,
+                                          decoration: BoxDecoration(
+                                            color: Colors.white
+                                                .withValues(alpha: 0.15),
+                                            borderRadius:
+                                                BorderRadius.circular(4),
+                                          ),
+                                        ),
+                                        FractionallySizedBox(
+                                          heightFactor:
+                                              _volume.clamp(0.0, 1.0),
+                                          child: Container(
+                                            width: 7,
+                                            decoration: BoxDecoration(
+                                              gradient: const LinearGradient(
+                                                begin: Alignment.bottomCenter,
+                                                end: Alignment.topCenter,
+                                                colors: [
+                                                  Color(0xFF0288D1),
+                                                  Color(0xFF81D4FA),
+                                                ],
+                                              ),
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: const Color(0xFF29B6F6)
+                                                      .withValues(alpha: 0.4),
+                                                  blurRadius: 6,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  "${(_volume * 100).toInt()}%",
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.bold,
+                                    letterSpacing: 0.3,
+                                    shadows: [
+                                      Shadow(
+                                        color: Colors.black87,
+                                        blurRadius: 6,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          Text(
-                            "${(_volume * 100).toInt()}%",
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -14905,9 +15206,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               final sanitizedThumb = _sanitizeThumbnailUrl(
                                 rawThumb,
                               );
-                              final headers = _getNetworkImageHeaders(
-                                sanitizedThumb,
-                              );
                               final isItemPoster = _isPosterMedia(item);
                               final itemThumbWidth = isItemPoster
                                   ? 58.0
@@ -15226,7 +15524,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         video.originalUrl.contains('kiwi');
     final isPoster = _isPosterMedia(video);
     final sanitizedThumb = _sanitizeThumbnailUrl(video.thumbnailUrl);
-    final thumbHeaders = _getNetworkImageHeaders(sanitizedThumb);
     final displayTitle = _formatDisplayTitle(
       video.title.isNotEmpty ? video.title : "Untitled Stream",
       link: video,
@@ -15598,7 +15895,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             video.originalUrl.contains('kiwi');
         final sheetThumb = _sanitizeThumbnailUrl(video.thumbnailUrl);
         final isPoster = _isPosterMedia(video);
-        final sheetHeaders = _getNetworkImageHeaders(sheetThumb);
         final sheetTitle = _formatDisplayTitle(
           video.title.isNotEmpty ? video.title : "Video Stream",
         );
@@ -16183,41 +16479,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       return PimpbunnyService.sanitizePimpbunnyImageUrl(u);
     }
     return u;
-  }
-
-  /// Headers needed to bypass anti-hotlinking CDN protections (e.g. Kiwi / HotPic / KamaBaba / Desi49)
-  Map<String, String>? _getNetworkImageHeaders(String url) {
-    final lower = url.toLowerCase();
-    if (lower.contains('kiwi') || lower.contains('hotpic')) {
-      return const {
-        'Referer': 'https://hotpic2.cc/',
-        'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-      };
-    }
-    if (lower.contains('kamababa') || lower.contains('kb_')) {
-      return const {
-        'Referer': 'https://www.mykamababa.com/',
-        'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-      };
-    }
-    if (lower.contains('pimpbunny')) {
-      return const {
-        'Referer': 'https://pimpbunny.com/',
-        'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-      };
-    }
-    if (lower.contains('desi49') || lower.contains('pvtcdn')) {
-      return const {
-        'Referer': 'https://www.desi49.nl/',
-        'Origin': 'https://www.desi49.nl',
-        'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-      };
-    }
-    return null;
   }
 
   /// ðŸŽ¬ Web Series Recommendation Widget:
@@ -17379,11 +17640,6 @@ class _AppChewieControlsState extends State<AppChewieControls>
   bool _isLocked = false;
   Timer? _positionUpdateTimer;
 
-  // Double tap seek ripple indicators
-  int _seekFeedbackSeconds = 0;
-  bool _isSeekingForward = true;
-  Timer? _seekFeedbackTimer;
-
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -17402,7 +17658,6 @@ class _AppChewieControlsState extends State<AppChewieControls>
   void dispose() {
     _positionUpdateTimer?.cancel();
     _hideTimer?.cancel();
-    _seekFeedbackTimer?.cancel();
     _lastController?.removeListener(_onControllerUpdate);
     super.dispose();
   }
@@ -17483,49 +17738,6 @@ class _AppChewieControlsState extends State<AppChewieControls>
     try {
       controller.seekTo(target);
     } catch (_) {}
-  }
-
-  void _triggerDoubleTapSeek(bool forward) {
-    widget.onUserInteraction?.call();
-    if (_isLocked) return;
-    final chewie = ChewieController.of(context);
-    final controller = chewie.videoPlayerController;
-    if (!controller.value.isInitialized) return;
-
-    final livePos = AppMediaKitVideoPlayer.getLivePosition(controller);
-    final curPos = (livePos != null && livePos > Duration.zero)
-        ? livePos
-        : controller.value.position;
-    final liveDur = AppMediaKitVideoPlayer.getLiveDuration(controller);
-    final totalDur = controller.value.duration > Duration.zero
-        ? controller.value.duration
-        : ((liveDur != null && liveDur > Duration.zero)
-              ? liveDur
-              : (widget.fallbackDuration ?? Duration.zero));
-    final delta = const Duration(seconds: 10);
-    final target = forward
-        ? (curPos + delta > totalDur ? totalDur : curPos + delta)
-        : (curPos - delta < Duration.zero ? Duration.zero : curPos - delta);
-
-    _safeSeekTo(controller, target, totalDur);
-
-    setState(() {
-      _isSeekingForward = forward;
-      _seekFeedbackSeconds = forward
-          ? (_seekFeedbackSeconds + 10)
-          : (_seekFeedbackSeconds - 10);
-    });
-
-    _seekFeedbackTimer?.cancel();
-    _seekFeedbackTimer = Timer(const Duration(milliseconds: 700), () {
-      if (mounted) {
-        setState(() {
-          _seekFeedbackSeconds = 0;
-        });
-      }
-    });
-
-    _startHideTimer();
   }
 
   String _formatTime(Duration d) {
@@ -17652,71 +17864,13 @@ class _AppChewieControlsState extends State<AppChewieControls>
     return Stack(
       fit: StackFit.expand,
       children: [
-        // 1. Double tap seek gesture zones (left & right halves when controls are hidden)
-        Row(
-          children: [
-            Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onTap: _showControlsNow,
-                onDoubleTap: () => _triggerDoubleTapSeek(false),
-              ),
-            ),
-            Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onTap: _showControlsNow,
-                onDoubleTap: () => _triggerDoubleTapSeek(true),
-              ),
-            ),
-          ],
+        // 1. Tap gesture zone when controls are hidden to reveal them
+        GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: _showControlsNow,
         ),
 
-        // 2. Animated Double-tap Seek Feedback Bubbles
-        if (_seekFeedbackSeconds != 0)
-          Align(
-            alignment: _isSeekingForward
-                ? const Alignment(0.65, 0.0)
-                : const Alignment(-0.65, 0.0),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(
-                color: Colors.black87,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.white24),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.5),
-                    blurRadius: 12,
-                  ),
-                ],
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    _isSeekingForward
-                        ? Icons.fast_forward_rounded
-                        : Icons.fast_rewind_rounded,
-                    color: Colors.white,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    "${_seekFeedbackSeconds > 0 ? '+' : ''}$_seekFeedbackSeconds sec",
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.3,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-        // 3. Main Controls Overlay (Single click dismiss anywhere on scrim, frosted glass controls)
+        // 2. Main Controls Overlay (Single click dismiss anywhere on scrim, frosted glass controls)
         AnimatedOpacity(
           opacity: _hideControls ? 0.0 : 1.0,
           duration: const Duration(milliseconds: 240),
@@ -17727,14 +17881,6 @@ class _AppChewieControlsState extends State<AppChewieControls>
               behavior: HitTestBehavior.opaque,
               onTap:
                   _hideControlsNow, // SINGLE CLICK ON OVERLAY HIDES IT IMMEDIATELY
-              onDoubleTapDown: (details) {
-                final width = MediaQuery.of(context).size.width;
-                if (details.localPosition.dx < width / 2) {
-                  _triggerDoubleTapSeek(false);
-                } else {
-                  _triggerDoubleTapSeek(true);
-                }
-              },
               child: Container(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -17845,195 +17991,225 @@ class _AppChewieControlsState extends State<AppChewieControls>
                                   ),
                                 ),
                               )
-                            : Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  // REPLAY -10s BUTTON (Frosted glass circle)
-                                  Material(
-                                    color: Colors.transparent,
-                                    child: InkWell(
-                                      onTap: () {
-                                        widget.onUserInteraction?.call();
-                                        _startHideTimer();
-                                        final cur = position;
-                                        final target =
-                                            cur - const Duration(seconds: 10);
-                                        _safeSeekTo(
-                                          controller,
-                                          target < Duration.zero
-                                              ? Duration.zero
-                                              : target,
-                                          duration,
-                                        );
-                                      },
-                                      borderRadius: BorderRadius.circular(28),
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(28),
-                                        child: BackdropFilter(
-                                          filter: ImageFilter.blur(
-                                            sigmaX: 8,
-                                            sigmaY: 8,
+                            : Builder(
+                                builder: (context) {
+                                  final hasPrev = widget.hasPrevious &&
+                                      widget.onPrevious != null;
+                                  final hasNxt = widget.hasNext &&
+                                      widget.onNext != null;
+
+                                  return Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
+                                    children: [
+                                      // PREVIOUS VIDEO BUTTON (Glassmorphic Circle)
+                                      Material(
+                                        color: Colors.transparent,
+                                        child: InkWell(
+                                          onTap: hasPrev
+                                              ? () {
+                                                  widget.onUserInteraction
+                                                      ?.call();
+                                                  _startHideTimer();
+                                                  widget.onPrevious?.call();
+                                                }
+                                              : null,
+                                          borderRadius:
+                                              BorderRadius.circular(28),
+                                          child: ClipRRect(
+                                            borderRadius:
+                                                BorderRadius.circular(28),
+                                            child: BackdropFilter(
+                                              filter: ImageFilter.blur(
+                                                sigmaX: 8,
+                                                sigmaY: 8,
+                                              ),
+                                              child: Container(
+                                                width: 52,
+                                                height: 52,
+                                                decoration: BoxDecoration(
+                                                  color: Colors.black
+                                                      .withValues(
+                                                    alpha: hasPrev
+                                                        ? 0.45
+                                                        : 0.20,
+                                                  ),
+                                                  shape: BoxShape.circle,
+                                                  border: Border.all(
+                                                    color: Colors.white
+                                                        .withValues(
+                                                      alpha: hasPrev
+                                                          ? 0.25
+                                                          : 0.10,
+                                                    ),
+                                                    width: 1.2,
+                                                  ),
+                                                  boxShadow: hasPrev
+                                                      ? [
+                                                          BoxShadow(
+                                                            color: Colors.black
+                                                                .withValues(
+                                                              alpha: 0.4,
+                                                            ),
+                                                            blurRadius: 10,
+                                                          ),
+                                                        ]
+                                                      : null,
+                                                ),
+                                                child: Icon(
+                                                  Icons.skip_previous_rounded,
+                                                  color: hasPrev
+                                                      ? Colors.white
+                                                      : Colors.white
+                                                          .withValues(
+                                                              alpha: 0.30),
+                                                  size: 32,
+                                                ),
+                                              ),
+                                            ),
                                           ),
+                                        ),
+                                      ),
+
+                                      const SizedBox(width: 36),
+
+                                      // PLAY / PAUSE / REPLAY CENTER BUTTON (Radiant Neon Gradient)
+                                      Material(
+                                        color: Colors.transparent,
+                                        child: InkWell(
+                                          onTap: () {
+                                            widget.onUserInteraction?.call();
+                                            _startHideTimer();
+                                            if (isEnded) {
+                                              _safeSeekTo(
+                                                controller,
+                                                Duration.zero,
+                                                duration,
+                                              );
+                                              controller.play();
+                                            } else if (isPlaying) {
+                                              controller.pause();
+                                            } else {
+                                              controller.play();
+                                            }
+                                          },
+                                          borderRadius:
+                                              BorderRadius.circular(36),
                                           child: Container(
-                                            width: 50,
-                                            height: 50,
+                                            width: 66,
+                                            height: 66,
                                             decoration: BoxDecoration(
-                                              color: Colors.black.withValues(
-                                                alpha: 0.45,
+                                              gradient: LinearGradient(
+                                                begin: Alignment.topLeft,
+                                                end: Alignment.bottomRight,
+                                                colors: [
+                                                  AppColors.primary,
+                                                  AppColors.primaryLight,
+                                                ],
                                               ),
                                               shape: BoxShape.circle,
-                                              border: Border.all(
-                                                color: Colors.white.withValues(
-                                                  alpha: 0.25,
-                                                ),
-                                                width: 1.2,
-                                              ),
                                               boxShadow: [
                                                 BoxShadow(
+                                                  color: AppColors.primary
+                                                      .withValues(alpha: 0.50),
+                                                  blurRadius: 20,
+                                                  spreadRadius: 2,
+                                                ),
+                                                BoxShadow(
                                                   color: Colors.black
-                                                      .withValues(alpha: 0.4),
-                                                  blurRadius: 10,
+                                                      .withValues(alpha: 0.6),
+                                                  blurRadius: 12,
                                                 ),
                                               ],
                                             ),
-                                            child: const Icon(
-                                              Icons.replay_10_rounded,
+                                            child: Icon(
+                                              isEnded
+                                                  ? Icons.replay_rounded
+                                                  : (isPlaying
+                                                      ? Icons.pause_rounded
+                                                      : Icons
+                                                          .play_arrow_rounded),
                                               color: Colors.white,
-                                              size: 28,
+                                              size: 40,
                                             ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                  ),
 
-                                  const SizedBox(width: 22),
+                                      const SizedBox(width: 36),
 
-                                  // PLAY / PAUSE / REPLAY CENTER BUTTON (Radiant Neon Gradient)
-                                  Material(
-                                    color: Colors.transparent,
-                                    child: InkWell(
-                                      onTap: () {
-                                        widget.onUserInteraction?.call();
-                                        _startHideTimer();
-                                        if (isEnded) {
-                                          _safeSeekTo(
-                                            controller,
-                                            Duration.zero,
-                                            duration,
-                                          );
-                                          controller.play();
-                                        } else if (isPlaying) {
-                                          controller.pause();
-                                        } else {
-                                          controller.play();
-                                        }
-                                      },
-                                      borderRadius: BorderRadius.circular(36),
-                                      child: Container(
-                                        width: 64,
-                                        height: 64,
-                                        decoration: BoxDecoration(
-                                          gradient: LinearGradient(
-                                            begin: Alignment.topLeft,
-                                            end: Alignment.bottomRight,
-                                            colors: [
-                                              AppColors.primary,
-                                              AppColors.primaryLight,
-                                            ],
-                                          ),
-                                          shape: BoxShape.circle,
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: AppColors.primary
-                                                  .withValues(alpha: 0.50),
-                                              blurRadius: 20,
-                                              spreadRadius: 2,
-                                            ),
-                                            BoxShadow(
-                                              color: Colors.black.withValues(
-                                                alpha: 0.6,
+                                      // NEXT VIDEO BUTTON (Glassmorphic Circle)
+                                      Material(
+                                        color: Colors.transparent,
+                                        child: InkWell(
+                                          onTap: hasNxt
+                                              ? () {
+                                                  widget.onUserInteraction
+                                                      ?.call();
+                                                  _startHideTimer();
+                                                  widget.onNext?.call();
+                                                }
+                                              : null,
+                                          borderRadius:
+                                              BorderRadius.circular(28),
+                                          child: ClipRRect(
+                                            borderRadius:
+                                                BorderRadius.circular(28),
+                                            child: BackdropFilter(
+                                              filter: ImageFilter.blur(
+                                                sigmaX: 8,
+                                                sigmaY: 8,
                                               ),
-                                              blurRadius: 12,
-                                            ),
-                                          ],
-                                        ),
-                                        child: Icon(
-                                          isEnded
-                                              ? Icons.replay_rounded
-                                              : (isPlaying
-                                                    ? Icons.pause_rounded
-                                                    : Icons.play_arrow_rounded),
-                                          color: Colors.white,
-                                          size: 38,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-
-                                  const SizedBox(width: 22),
-
-                                  // FORWARD +10s BUTTON (Frosted glass circle)
-                                  Material(
-                                    color: Colors.transparent,
-                                    child: InkWell(
-                                      onTap: () {
-                                        widget.onUserInteraction?.call();
-                                        _startHideTimer();
-                                        final cur = position;
-                                        final dur = duration;
-                                        final target =
-                                            cur + const Duration(seconds: 10);
-                                        _safeSeekTo(
-                                          controller,
-                                          dur > Duration.zero && target > dur
-                                              ? dur
-                                              : target,
-                                          dur,
-                                        );
-                                      },
-                                      borderRadius: BorderRadius.circular(28),
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(28),
-                                        child: BackdropFilter(
-                                          filter: ImageFilter.blur(
-                                            sigmaX: 8,
-                                            sigmaY: 8,
-                                          ),
-                                          child: Container(
-                                            width: 50,
-                                            height: 50,
-                                            decoration: BoxDecoration(
-                                              color: Colors.black.withValues(
-                                                alpha: 0.45,
-                                              ),
-                                              shape: BoxShape.circle,
-                                              border: Border.all(
-                                                color: Colors.white.withValues(
-                                                  alpha: 0.25,
-                                                ),
-                                                width: 1.2,
-                                              ),
-                                              boxShadow: [
-                                                BoxShadow(
+                                              child: Container(
+                                                width: 52,
+                                                height: 52,
+                                                decoration: BoxDecoration(
                                                   color: Colors.black
-                                                      .withValues(alpha: 0.4),
-                                                  blurRadius: 10,
+                                                      .withValues(
+                                                    alpha: hasNxt
+                                                        ? 0.45
+                                                        : 0.20,
+                                                  ),
+                                                  shape: BoxShape.circle,
+                                                  border: Border.all(
+                                                    color: Colors.white
+                                                        .withValues(
+                                                      alpha: hasNxt
+                                                          ? 0.25
+                                                          : 0.10,
+                                                    ),
+                                                    width: 1.2,
+                                                  ),
+                                                  boxShadow: hasNxt
+                                                      ? [
+                                                          BoxShadow(
+                                                            color: Colors.black
+                                                                .withValues(
+                                                              alpha: 0.4,
+                                                            ),
+                                                            blurRadius: 10,
+                                                          ),
+                                                        ]
+                                                      : null,
                                                 ),
-                                              ],
-                                            ),
-                                            child: const Icon(
-                                              Icons.forward_10_rounded,
-                                              color: Colors.white,
-                                              size: 28,
+                                                child: Icon(
+                                                  Icons.skip_next_rounded,
+                                                  color: hasNxt
+                                                      ? Colors.white
+                                                      : Colors.white
+                                                          .withValues(
+                                                              alpha: 0.30),
+                                                  size: 32,
+                                                ),
+                                              ),
                                             ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                  ),
-                                ],
+                                    ],
+                                  );
+                                },
                               ),
                       ),
                     ),

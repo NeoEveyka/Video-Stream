@@ -10,6 +10,7 @@ import '../services/cloudflare_db_service.dart';
 import '../services/go_relay_service.dart';
 import '../services/app_notification_service.dart';
 import '../services/direct_chat_service.dart';
+import '../services/in_app_notification_store.dart';
 import '../models/user_model.dart';
 
 class AuthProvider extends ChangeNotifier {
@@ -125,6 +126,7 @@ class AuthProvider extends ChangeNotifier {
 
       GoRelayService.instance.connect(userModel);
       unawaited(AppNotificationService.syncFCMToken(userModel.uid));
+      unawaited(InAppNotificationStore.instance.recordLoginSuccess(email: email));
       notifyListeners();
       return true;
     } catch (e) {
@@ -160,6 +162,7 @@ class AuthProvider extends ChangeNotifier {
 
       GoRelayService.instance.connect(userModel);
       unawaited(AppNotificationService.syncFCMToken(userModel.uid));
+      unawaited(InAppNotificationStore.instance.recordSignUpSuccess(email: email, displayName: displayName));
       notifyListeners();
       return true;
     } catch (e) {

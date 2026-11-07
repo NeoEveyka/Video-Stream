@@ -17,12 +17,110 @@ class StickerService {
   static const String _gifsSettingKey = 'app_gifs';
 
   final ValueNotifier<List<StickerPackModel>> stickerPacksNotifier =
-      ValueNotifier<List<StickerPackModel>>([]);
+      ValueNotifier<List<StickerPackModel>>(defaultAssetStickerPacks);
   final ValueNotifier<List<GifItemModel>> gifsNotifier =
       ValueNotifier<List<GifItemModel>>([]);
 
+  /// Built-in Premium Animated Sticker Packs from local assets
+  static List<StickerPackModel> get defaultAssetStickerPacks => [
+        StickerPackModel(
+          id: 'pack_reactions',
+          name: 'Reactions',
+          category: 'Reactions',
+          iconUrl: 'assets/stickers/reactions/fire.webp',
+          isAnimated: true,
+          stickers: [
+            StickerMediaModel(id: 'stk_fire', url: 'assets/stickers/reactions/fire.webp', name: 'Fire', isAnimated: true),
+            StickerMediaModel(id: 'stk_mind_blown', url: 'assets/stickers/reactions/mind_blown.webp', name: 'Mind Blown', isAnimated: true),
+            StickerMediaModel(id: 'stk_rofl', url: 'assets/stickers/reactions/rofl.webp', name: 'ROFL', isAnimated: true),
+            StickerMediaModel(id: 'stk_star_eyes', url: 'assets/stickers/reactions/star_eyes.webp', name: 'Star Eyes', isAnimated: true),
+            StickerMediaModel(id: 'stk_party_popper', url: 'assets/stickers/reactions/party_popper.webp', name: 'Party Popper', isAnimated: true),
+            StickerMediaModel(id: 'stk_partying_face', url: 'assets/stickers/reactions/partying_face.webp', name: 'Partying Face', isAnimated: true),
+            StickerMediaModel(id: 'stk_sunglasses', url: 'assets/stickers/reactions/sunglasses.webp', name: 'Cool Sunglasses', isAnimated: true),
+            StickerMediaModel(id: 'stk_hundred_points', url: 'assets/stickers/reactions/hundred_points.webp', name: '100 Percent', isAnimated: true),
+            StickerMediaModel(id: 'stk_thumbs_up', url: 'assets/stickers/reactions/thumbs_up.webp', name: 'Thumbs Up', isAnimated: true),
+            StickerMediaModel(id: 'stk_clapping', url: 'assets/stickers/reactions/clapping.webp', name: 'Clapping', isAnimated: true),
+            StickerMediaModel(id: 'stk_rocket', url: 'assets/stickers/reactions/rocket.webp', name: 'Rocket', isAnimated: true),
+            StickerMediaModel(id: 'stk_bomb', url: 'assets/stickers/reactions/bomb.webp', name: 'Exploding Bomb', isAnimated: true),
+          ],
+        ),
+        StickerPackModel(
+          id: 'pack_love',
+          name: 'Love & Hearts',
+          category: 'Love',
+          iconUrl: 'assets/stickers/love/red_heart.webp',
+          isAnimated: true,
+          stickers: [
+            StickerMediaModel(id: 'stk_red_heart', url: 'assets/stickers/love/red_heart.webp', name: 'Red Heart', isAnimated: true),
+            StickerMediaModel(id: 'stk_heart_on_fire', url: 'assets/stickers/love/heart_on_fire.webp', name: 'Heart on Fire', isAnimated: true),
+            StickerMediaModel(id: 'stk_kissing_heart', url: 'assets/stickers/love/kissing_heart.webp', name: 'Kissing Heart', isAnimated: true),
+            StickerMediaModel(id: 'stk_heart_eyes', url: 'assets/stickers/love/heart_eyes.webp', name: 'Heart Eyes', isAnimated: true),
+            StickerMediaModel(id: 'stk_smiling_hearts', url: 'assets/stickers/love/smiling_hearts.webp', name: 'Smiling Hearts', isAnimated: true),
+            StickerMediaModel(id: 'stk_two_hearts', url: 'assets/stickers/love/two_hearts.webp', name: 'Two Hearts', isAnimated: true),
+            StickerMediaModel(id: 'stk_sparkling_heart', url: 'assets/stickers/love/sparkling_heart.webp', name: 'Sparkling Heart', isAnimated: true),
+            StickerMediaModel(id: 'stk_warm_hug', url: 'assets/stickers/love/warm_hug.webp', name: 'Warm Hug', isAnimated: true),
+            StickerMediaModel(id: 'stk_rose', url: 'assets/stickers/love/rose.webp', name: 'Red Rose', isAnimated: true),
+            StickerMediaModel(id: 'stk_bouquet', url: 'assets/stickers/love/bouquet.webp', name: 'Flower Bouquet', isAnimated: true),
+          ],
+        ),
+        StickerPackModel(
+          id: 'pack_cute_cat',
+          name: 'Cute & Pets',
+          category: 'Cute',
+          iconUrl: 'assets/stickers/cute_cat/cat_grinning.webp',
+          isAnimated: true,
+          stickers: [
+            StickerMediaModel(id: 'stk_cat_grinning', url: 'assets/stickers/cute_cat/cat_grinning.webp', name: 'Cat Grinning', isAnimated: true),
+            StickerMediaModel(id: 'stk_cat_heart_eyes', url: 'assets/stickers/cute_cat/cat_heart_eyes.webp', name: 'Cat Heart Eyes', isAnimated: true),
+            StickerMediaModel(id: 'stk_cat_tears_joy', url: 'assets/stickers/cute_cat/cat_tears_joy.webp', name: 'Cat Tears of Joy', isAnimated: true),
+            StickerMediaModel(id: 'stk_cat_kissing', url: 'assets/stickers/cute_cat/cat_kissing.webp', name: 'Cat Kissing', isAnimated: true),
+            StickerMediaModel(id: 'stk_cat_shocked', url: 'assets/stickers/cute_cat/cat_shocked.webp', name: 'Cat Shocked', isAnimated: true),
+            StickerMediaModel(id: 'stk_cat_crying', url: 'assets/stickers/cute_cat/cat_crying.webp', name: 'Cat Crying', isAnimated: true),
+            StickerMediaModel(id: 'stk_cat_pouting', url: 'assets/stickers/cute_cat/cat_pouting.webp', name: 'Cat Pouting', isAnimated: true),
+            StickerMediaModel(id: 'stk_cute_kitty', url: 'assets/stickers/cute_cat/cute_kitty.webp', name: 'Cute Kitty', isAnimated: true),
+            StickerMediaModel(id: 'stk_monkey_see_no_evil', url: 'assets/stickers/cute_cat/monkey_see_no_evil.webp', name: 'See No Evil', isAnimated: true),
+            StickerMediaModel(id: 'stk_monkey_hear_no_evil', url: 'assets/stickers/cute_cat/monkey_hear_no_evil.webp', name: 'Hear No Evil', isAnimated: true),
+            StickerMediaModel(id: 'stk_monkey_speak_no_evil', url: 'assets/stickers/cute_cat/monkey_speak_no_evil.webp', name: 'Speak No Evil', isAnimated: true),
+            StickerMediaModel(id: 'stk_unicorn', url: 'assets/stickers/cute_cat/unicorn.webp', name: 'Magical Unicorn', isAnimated: true),
+          ],
+        ),
+        StickerPackModel(
+          id: 'pack_moods',
+          name: 'Moods & Vibes',
+          category: 'Moods',
+          iconUrl: 'assets/stickers/moods/crown.webp',
+          isAnimated: true,
+          stickers: [
+            StickerMediaModel(id: 'stk_loudly_crying', url: 'assets/stickers/moods/loudly_crying.webp', name: 'Loudly Crying', isAnimated: true),
+            StickerMediaModel(id: 'stk_melting_face', url: 'assets/stickers/moods/melting_face.webp', name: 'Melting Face', isAnimated: true),
+            StickerMediaModel(id: 'stk_saluting_face', url: 'assets/stickers/moods/saluting_face.webp', name: 'Saluting Face', isAnimated: true),
+            StickerMediaModel(id: 'stk_screaming', url: 'assets/stickers/moods/screaming.webp', name: 'Screaming', isAnimated: true),
+            StickerMediaModel(id: 'stk_zany_face', url: 'assets/stickers/moods/zany_face.webp', name: 'Zany Face', isAnimated: true),
+            StickerMediaModel(id: 'stk_shushing_face', url: 'assets/stickers/moods/shushing_face.webp', name: 'Shushing Face', isAnimated: true),
+            StickerMediaModel(id: 'stk_drooling_face', url: 'assets/stickers/moods/drooling_face.webp', name: 'Drooling Face', isAnimated: true),
+            StickerMediaModel(id: 'stk_smirking_face', url: 'assets/stickers/moods/smirking_face.webp', name: 'Smirking Face', isAnimated: true),
+            StickerMediaModel(id: 'stk_thinking_face', url: 'assets/stickers/moods/thinking_face.webp', name: 'Thinking Face', isAnimated: true),
+            StickerMediaModel(id: 'stk_money_face', url: 'assets/stickers/moods/money_face.webp', name: 'Money Face', isAnimated: true),
+            StickerMediaModel(id: 'stk_crown', url: 'assets/stickers/moods/crown.webp', name: 'Golden Crown', isAnimated: true),
+            StickerMediaModel(id: 'stk_trophy', url: 'assets/stickers/moods/trophy.webp', name: 'Winner Trophy', isAnimated: true),
+          ],
+        ),
+      ];
+
   bool _isLoaded = false;
   bool get isLoaded => _isLoaded;
+
+  /// Merge custom packs with default asset packs so built-in stickers are always available
+  List<StickerPackModel> _mergePacks(List<StickerPackModel> customPacks) {
+    final customIds = customPacks.map((p) => p.id).toSet();
+    final result = <StickerPackModel>[...customPacks];
+    for (final def in defaultAssetStickerPacks) {
+      if (!customIds.contains(def.id)) {
+        result.add(def);
+      }
+    }
+    return result;
+  }
 
   /// Load cached data from local disk first (0ms UI), then sync fresh data from Cloudflare D1
   Future<void> loadLocalAndSyncCloud() async {
@@ -33,10 +131,13 @@ class StickerService {
       final rawStickers = prefs.getString(_stickersPrefsKey);
       if (rawStickers != null && rawStickers.isNotEmpty) {
         final List<dynamic> list = jsonDecode(rawStickers);
-        stickerPacksNotifier.value = list
+        final loaded = list
             .map((item) =>
                 StickerPackModel.fromMap(Map<String, dynamic>.from(item)))
             .toList();
+        stickerPacksNotifier.value = _mergePacks(loaded);
+      } else {
+        stickerPacksNotifier.value = defaultAssetStickerPacks;
       }
 
       // 2. Load Local GIFs
@@ -71,14 +172,18 @@ class StickerService {
               .map((item) =>
                   StickerPackModel.fromMap(Map<String, dynamic>.from(item)))
               .toList();
-          stickerPacksNotifier.value = packs;
+          stickerPacksNotifier.value = _mergePacks(packs);
 
           final prefs = await SharedPreferences.getInstance();
           await prefs.setString(_stickersPrefsKey, raw);
         } else if (raw == '[]') {
-          stickerPacksNotifier.value = [];
+          stickerPacksNotifier.value = defaultAssetStickerPacks;
           final prefs = await SharedPreferences.getInstance();
           await prefs.setString(_stickersPrefsKey, '[]');
+        }
+      } else {
+        if (stickerPacksNotifier.value.isEmpty) {
+          stickerPacksNotifier.value = defaultAssetStickerPacks;
         }
       }
 

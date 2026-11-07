@@ -1,11 +1,15 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:video_player/video_player.dart';
 import '../../../models/direct_chat_message_model.dart';
 import '../../../models/link_model.dart';
 import '../../../widgets/video_thumbnail_widget.dart';
 import '../../../services/global_playback_manager.dart';
+import '../../../services/chat_local_storage_service.dart';
+import '../../../services/direct_chat_service.dart';
 import '../../player/video_player_screen.dart';
 import 'package:provider/provider.dart';
 import '../../../providers/direct_chat_provider.dart';
@@ -34,6 +38,7 @@ class _ChatInlineVideoPlayerState extends State<ChatInlineVideoPlayer> {
   bool _isMuted = false;
   bool _showControls = true;
   bool _hasError = false;
+  String? _errorMessage;
   String? _playbackSessionId;
 
   void _requestInlineAuthority() {
@@ -90,25 +95,50 @@ class _ChatInlineVideoPlayerState extends State<ChatInlineVideoPlayer> {
       setState(() {
         _isLoading = true;
         _hasError = false;
+        _errorMessage = null;
       });
 
       try {
-        final hasLocal = widget.message.localFilePath != null &&
-            File(widget.message.localFilePath!).existsSync();
+        String? validFilePath;
+        final localPath = widget.message.localFilePath;
 
-        if (hasLocal) {
-          _controller = VideoPlayerController.file(
-            File(widget.message.localFilePath!),
-          );
-        } else if (widget.message.mediaUrl != null &&
-            widget.message.mediaUrl!.isNotEmpty) {
-          _controller = VideoPlayerController.networkUrl(
-            Uri.parse(widget.message.mediaUrl!),
-          );
+        // 1. Play directly from downloaded local file if it exists on device storage
+        if (localPath != null && localPath.isNotEmpty && File(localPath).existsSync()) {
+          validFilePath = localPath;
         } else {
+          // 2. Local file missing or deleted: Try to download from Cloud URL & save to phone storage
+          final cloudUrl = widget.message.mediaUrl;
+          if (cloudUrl != null && cloudUrl.isNotEmpty) {
+            try {
+              final downloadedPath = await ChatLocalStorageService.downloadAndCacheMedia(
+                mediaUrl: cloudUrl,
+                type: DirectMessageType.video,
+                connectionId: widget.message.chatId,
+                isEncrypted: widget.message.extraData?['isEncrypted'] == true,
+              );
+              if (downloadedPath != null && File(downloadedPath).existsSync()) {
+                validFilePath = downloadedPath;
+                // Update localFilePath in chat service & local cache
+                DirectChatService.instance.updateMessageLocalPath(
+                  connectionId: widget.message.chatId,
+                  messageId: widget.message.id,
+                  localPath: downloadedPath,
+                );
+              }
+            } catch (dlErr) {
+              debugPrint("Download video error: $dlErr");
+            }
+          }
+        }
+
+        if (validFilePath != null && File(validFilePath).existsSync()) {
+          _controller = VideoPlayerController.file(File(validFilePath));
+        } else {
+          // 3. Neither local file nor cloud URL available (or cloud URL expired past 30 days)
           setState(() {
             _isLoading = false;
             _hasError = true;
+            _errorMessage = "Video is not available";
           });
           return;
         }
@@ -132,6 +162,7 @@ class _ChatInlineVideoPlayerState extends State<ChatInlineVideoPlayer> {
           setState(() {
             _isLoading = false;
             _hasError = true;
+            _errorMessage = "Video is not available";
           });
         }
       }
@@ -164,16 +195,113 @@ class _ChatInlineVideoPlayerState extends State<ChatInlineVideoPlayer> {
     });
   }
 
-  void _openFullScreen(String playablePath) {
+  Future<void> _saveToGallery() async {
+    HapticFeedback.lightImpact();
+    Uint8List? videoBytes;
+    final localPath = widget.message.localFilePath;
+
+    if (localPath != null && localPath.isNotEmpty && File(localPath).existsSync()) {
+      videoBytes = await File(localPath).readAsBytes();
+    } else if (widget.message.mediaUrl != null && widget.message.mediaUrl!.isNotEmpty) {
+      try {
+        final resp = await http
+            .get(Uri.parse(widget.message.mediaUrl!))
+            .timeout(const Duration(seconds: 45));
+        if (resp.statusCode == 200) {
+          videoBytes = resp.bodyBytes;
+          // Also save to app storage
+          final savedAppPath = await ChatLocalStorageService.saveMediaLocally(
+            bytes: videoBytes,
+            extension: '.mp4',
+            type: DirectMessageType.video,
+          );
+          DirectChatService.instance.updateMessageLocalPath(
+            connectionId: widget.message.chatId,
+            messageId: widget.message.id,
+            localPath: savedAppPath,
+          );
+        }
+      } catch (e) {
+        debugPrint("Error downloading video for gallery: $e");
+      }
+    }
+
+    if (videoBytes != null && videoBytes.isNotEmpty) {
+      final fileName = "vid_${DateTime.now().millisecondsSinceEpoch}.mp4";
+      await ChatLocalStorageService.saveFileToPublicGallery(
+        bytes: videoBytes,
+        fileName: fileName,
+        type: DirectMessageType.video,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("Saved to Gallery"),
+            backgroundColor: Color(0xFF10B981),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+    } else {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("Video is not available"),
+            backgroundColor: Color(0xFFEF4444),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _openFullScreen() async {
     _controller?.pause();
+    String? validPath;
+    final localPath = widget.message.localFilePath;
+
+    if (localPath != null && localPath.isNotEmpty && File(localPath).existsSync()) {
+      validPath = localPath;
+    } else if (widget.message.mediaUrl != null && widget.message.mediaUrl!.isNotEmpty) {
+      final dlPath = await ChatLocalStorageService.downloadAndCacheMedia(
+        mediaUrl: widget.message.mediaUrl!,
+        type: DirectMessageType.video,
+        connectionId: widget.message.chatId,
+      );
+      if (dlPath != null && File(dlPath).existsSync()) {
+        validPath = dlPath;
+        DirectChatService.instance.updateMessageLocalPath(
+          connectionId: widget.message.chatId,
+          messageId: widget.message.id,
+          localPath: dlPath,
+        );
+      } else {
+        validPath = widget.message.mediaUrl;
+      }
+    }
+
+    if (validPath == null || validPath.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("Video is not available"),
+            backgroundColor: Color(0xFFEF4444),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+      return;
+    }
+
     final tempLink = LinkModel(
       id: 'chat_vid_${widget.message.id}',
       userId: '',
       title: 'Video Message',
-      originalUrl: playablePath,
-      extractedMp4Url: playablePath,
+      originalUrl: validPath,
+      extractedMp4Url: validPath,
       createdAt: DateTime.now(),
     );
+    if (!mounted) return;
     Navigator.of(context).push(VideoPlayerScreen.route(link: tempLink, isTempPlayback: true));
   }
 
@@ -185,8 +313,6 @@ class _ChatInlineVideoPlayerState extends State<ChatInlineVideoPlayer> {
     final hasCloud = message.mediaUrl != null && message.mediaUrl!.isNotEmpty;
     final isSending = message.status == MessageDeliveryStatus.sending;
     final isFailed = message.status == MessageDeliveryStatus.failed;
-    final playablePath =
-        hasLocal ? message.localFilePath! : (message.mediaUrl ?? '');
 
     if (!hasLocal && !hasCloud && !isSending && !isFailed) {
       return Container(
@@ -202,7 +328,7 @@ class _ChatInlineVideoPlayerState extends State<ChatInlineVideoPlayer> {
             Icon(Icons.videocam_off_rounded,
                 color: Colors.white54, size: 26),
             SizedBox(height: 4),
-            Text("Video unavailable",
+            Text("Video is not available",
                 style: TextStyle(color: Colors.white70, fontSize: 11)),
           ],
         ),
@@ -376,7 +502,7 @@ class _ChatInlineVideoPlayerState extends State<ChatInlineVideoPlayer> {
                 ),
               ),
 
-            // 6. TOP BAR: Mute Button & Fullscreen Button (Visible when controls shown)
+            // 6. TOP BAR: Mute Button, Save to Gallery & Fullscreen Button (Visible when controls shown)
             if (_isInitialized && _showControls)
               Positioned(
                 top: 6,
@@ -403,7 +529,23 @@ class _ChatInlineVideoPlayerState extends State<ChatInlineVideoPlayer> {
                     ),
                     const SizedBox(width: 6),
                     GestureDetector(
-                      onTap: () => _openFullScreen(playablePath),
+                      onTap: _saveToGallery,
+                      child: Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.black.withValues(alpha: 0.55),
+                        ),
+                        child: const Icon(
+                          Icons.save_alt_rounded,
+                          color: Colors.white,
+                          size: 16,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    GestureDetector(
+                      onTap: _openFullScreen,
                       child: Container(
                         padding: const EdgeInsets.all(5),
                         decoration: BoxDecoration(
@@ -479,32 +621,53 @@ class _ChatInlineVideoPlayerState extends State<ChatInlineVideoPlayer> {
             if (_hasError)
               Positioned.fill(
                 child: Container(
-                  color: Colors.black54,
+                  color: Colors.black87,
                   child: Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.error_outline_rounded,
-                            color: Colors.amber, size: 24),
-                        const SizedBox(height: 4),
-                        const Text(
-                          "Failed to play video",
-                          style: TextStyle(color: Colors.white70, fontSize: 11),
-                        ),
+                        const Icon(Icons.videocam_off_rounded,
+                            color: Colors.white54, size: 28),
                         const SizedBox(height: 6),
+                        Text(
+                          _errorMessage ?? "Video is not available",
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
                         GestureDetector(
-                          onTap: () => _openFullScreen(playablePath),
+                          onTap: () {
+                            setState(() {
+                              _hasError = false;
+                              _errorMessage = null;
+                            });
+                            _initAndTogglePlay();
+                          },
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
+                                horizontal: 12, vertical: 5),
                             decoration: BoxDecoration(
                               color: const Color(0xFF0284C7),
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(14),
                             ),
-                            child: const Text(
-                              "Open in Player",
-                              style:
-                                  TextStyle(color: Colors.white, fontSize: 11),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.refresh_rounded,
+                                    color: Colors.white, size: 14),
+                                SizedBox(width: 4),
+                                Text(
+                                  "Retry",
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),

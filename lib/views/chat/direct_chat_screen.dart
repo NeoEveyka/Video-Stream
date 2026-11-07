@@ -28,6 +28,7 @@ import 'widgets/chat_input_bar_widget.dart';
 import 'widgets/chat_reaction_bar_widget.dart';
 import 'widgets/chat_header_status_ticker.dart';
 import 'widgets/chat_privacy_settings_sheet.dart';
+import 'widgets/guest_chat_lock_widget.dart';
 import '../../services/chat_theme_service.dart';
 import '../../services/direct_chat_service.dart';
 
@@ -102,10 +103,15 @@ class _DirectChatScreenState extends State<DirectChatScreen>
   List<_ChatDisplayGroup> _cachedReversedGroups = [];
 
   List<_ChatDisplayGroup> _getReversedDisplayGroups(List<DirectChatMessageModel> messages) {
-    int contentHash = 0;
+    int contentHash = 17;
     for (int k = 0; k < messages.length; k++) {
       final m = messages[k];
-      contentHash ^= m.id.hashCode ^ (m.status.index << 2) ^ m.reactions.length ^ m.text.hashCode ^ (m.isDeleted ? 1 : 0);
+      contentHash = 37 * contentHash +
+          m.id.hashCode +
+          (m.status.index << 2) +
+          m.reactions.length +
+          m.text.hashCode +
+          (m.isDeleted ? 1 : 0);
     }
     final currentHash = Object.hash(messages.length, contentHash);
     if (_lastMessagesHash == currentHash && _cachedReversedGroups.isNotEmpty) {
@@ -127,12 +133,26 @@ class _DirectChatScreenState extends State<DirectChatScreen>
         continue;
       }
 
-      if (msg.type == DirectMessageType.image) {
+      // 🛡️ CRITICAL: ONLY group standard photos into an album collage!
+      // NEVER group stickers or GIFs into an album! Every sticker must be rendered individually!
+      final bool isStickerOrGif = msg.isSticker ||
+          msg.extraData?['isSticker'] == true ||
+          msg.extraData?['format'] == 'sticker' ||
+          msg.extraData?['format'] == 'gif' ||
+          (msg.mediaUrl != null &&
+              (msg.mediaUrl!.toLowerCase().endsWith('.gif') ||
+                  msg.mediaUrl!.toLowerCase().endsWith('.webp')));
+
+      if (msg.type == DirectMessageType.image && !isStickerOrGif) {
         final List<DirectChatMessageModel> albumList = [msg];
         int j = i + 1;
         while (j < messages.length &&
             !messages[j].isDeleted &&
             messages[j].type == DirectMessageType.image &&
+            !messages[j].isSticker &&
+            messages[j].extraData?['isSticker'] != true &&
+            messages[j].extraData?['format'] != 'sticker' &&
+            messages[j].extraData?['format'] != 'gif' &&
             messages[j].senderId == msg.senderId &&
             ((albumId != null && messages[j].extraData?['albumId'] == albumId) ||
              (albumId == null && messages[j].extraData?['albumId'] == null &&
@@ -234,9 +254,9 @@ class _DirectChatScreenState extends State<DirectChatScreen>
 
       final customPath = ChatThemeService.instance.getEffectiveWallpaperPath(widget.connection.connectionId);
       if (customPath != null && customPath.isNotEmpty) {
-        final file = File(customPath);
-        if (file.existsSync()) {
-          precacheImage(FileImage(file), context);
+        final provider = ChatThemeService.instance.getOptimizedImageProvider(customPath);
+        if (provider != null) {
+          precacheImage(provider, context);
         }
       }
     });
@@ -552,6 +572,36 @@ class _DirectChatScreenState extends State<DirectChatScreen>
           text: text,
         );
     // Smooth 0ms anchor to bottom without jarring jumps
+    if (_scrollController.hasClients && _scrollController.offset > 40) {
+      _scrollController.animateTo(
+        0.0,
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
+  void _handleSendLocation(
+    String otherUid,
+    double latitude,
+    double longitude, {
+    String? address,
+    String? locationName,
+  }) {
+    final myUid = _authProvider?.userModel.uid ?? '';
+    final canonicalConnId = (myUid.isNotEmpty && otherUid.isNotEmpty && myUid != otherUid)
+        ? DirectConnectionModel.getCanonicalId(myUid, otherUid)
+        : DirectConnectionModel.canonicalize(widget.connection.connectionId);
+
+    _chatProvider?.setViewingLatestMessages(true, canonicalConnId);
+    context.read<DirectChatProvider>().sendLocationMessage(
+          connectionId: canonicalConnId,
+          receiverId: otherUid,
+          latitude: latitude,
+          longitude: longitude,
+          address: address,
+          locationName: locationName,
+        );
     if (_scrollController.hasClients && _scrollController.offset > 40) {
       _scrollController.animateTo(
         0.0,
@@ -1670,6 +1720,33 @@ class _DirectChatScreenState extends State<DirectChatScreen>
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    if (auth.isGuest) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(
+          backgroundColor: AppColors.background,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          leading: widget.isEmbedded
+              ? null
+              : IconButton(
+                  icon: Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary),
+                  onPressed: () => Navigator.pop(context),
+                ),
+          title: Text(
+            "Chat Locked",
+            style: TextStyle(
+              color: AppColors.textPrimary,
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+        body: SafeArea(
+          child: GuestChatLockWidget(isEmbedded: widget.isEmbedded),
+        ),
+      );
+    }
     final myUid = auth.userModel.uid;
 
     final chatProvider = context.watch<DirectChatProvider>();
@@ -1778,13 +1855,13 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                           return ListView.builder(
                             controller: _scrollController,
                             reverse: true,
-                            physics: const BouncingScrollPhysics(
-                              parent: AlwaysScrollableScrollPhysics(),
-                            ),
+                            physics: Platform.isIOS
+                                ? const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics())
+                                : const ClampingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
                             // ignore: deprecated_member_use
-                            cacheExtent: 500.0,
+                            cacheExtent: 1500.0,
                             addRepaintBoundaries: true,
-                            addAutomaticKeepAlives: false,
+                            addAutomaticKeepAlives: true,
                             padding: EdgeInsets.only(
                               top: MediaQuery.paddingOf(context).top + 62,
                               bottom: totalBottomPadding,
@@ -1807,11 +1884,11 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                               final msg = group.primaryMessage;
                               final isMe = (myUid.isNotEmpty && msg.senderId == myUid) ||
                                   (otherUid.isNotEmpty && msg.senderId != otherUid && (msg.receiverId == otherUid || msg.senderId == currentConn.user1Id || msg.senderId == currentConn.user2Id) && msg.senderId == myUid);
-                              final isBrandNew = !_isFirstLoad &&
-                                  !_animatedMessageIds.contains(msg.id);
-                              if (isBrandNew) {
-                                _animatedMessageIds.add(msg.id);
-                              }
+                              final isBrandNew = actualIdx == 0 &&
+                                  !_isFirstLoad &&
+                                  !_animatedMessageIds.contains(msg.id) &&
+                                  DateTime.now().difference(msg.timestamp).inSeconds.abs() <= 8;
+                              _animatedMessageIds.add(msg.id);
 
                               final showDate =
                                   actualIdx == reversedGroups.length - 1 ||
@@ -1835,7 +1912,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                                       ChatDatePillWidget(
                                           date: msg.timestamp, currentTheme: currentTheme),
                                     ChatMessageBubbleWidget(
-                                      key: ValueKey("bubble_${msg.id}_${msg.status.name}_${msg.extraData?['isConsumed']}"),
+                                      key: ValueKey("bubble_${msg.id}_${msg.status.name}_${msg.extraData?['isConsumed']}_${msg.extraData?['timerExpiresAt']}"),
                                       message: msg,
                                       albumMessages: group.albumMessages,
                                       isMe: isMe,
@@ -2010,6 +2087,9 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                                 context, otherUid, otherName),
                             onSendText: (text) =>
                                 _handleSendText(otherUid, text),
+                            onSendLocation: (lat, lng, {address, locationName}) =>
+                                _handleSendLocation(otherUid, lat, lng,
+                                    address: address, locationName: locationName),
                             onSendAudio: (audioBytes, durationSecs, {caption}) {
                               final myUid = auth.userModel.uid;
                               final canonicalConnId = (myUid.isNotEmpty && otherUid.isNotEmpty && myUid != otherUid)
@@ -2062,7 +2142,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                               if (bytes != null && bytes.isNotEmpty) {
                                 HapticFeedback.lightImpact();
                                 chatProvider.sendStickerOrRichContent(
-                                  connectionId: currentConn.connectionId,
+                                  connectionId: canonicalConnId,
                                   receiverId: otherUid,
                                   bytes: bytes,
                                   mimeType: content.mimeType,
@@ -2074,21 +2154,21 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                             },
                             onPickGalleryImage: () {
                               chatProvider.sendImage(
-                                connectionId: currentConn.connectionId,
+                                connectionId: canonicalConnId,
                                 receiverId: otherUid,
                                 source: ImageSource.gallery,
                               );
                             },
                             onPickCameraImage: () {
                               chatProvider.sendImage(
-                                connectionId: currentConn.connectionId,
+                                connectionId: canonicalConnId,
                                 receiverId: otherUid,
                                 source: ImageSource.camera,
                               );
                             },
                             onPickVideo: () async {
                               final err = await chatProvider.sendVideo(
-                                connectionId: currentConn.connectionId,
+                                connectionId: canonicalConnId,
                                 receiverId: otherUid,
                                 source: ImageSource.gallery,
                               );
@@ -2103,7 +2183,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                             },
                             onTypingChanged: (isTyping) {
                               chatProvider.setTyping(
-                                currentConn.connectionId,
+                                canonicalConnId,
                                 isTyping,
                                 isUser1: currentConn.user1Id == myUid,
                               );
@@ -2118,7 +2198,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                                     onStickerSelected: (sticker) {
                                       HapticFeedback.lightImpact();
                                       chatProvider.sendStickerMedia(
-                                        connectionId: currentConn.connectionId,
+                                        connectionId: canonicalConnId,
                                         receiverId: otherUid,
                                         stickerUrl: sticker.url,
                                         stickerName: sticker.name,
@@ -2131,7 +2211,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
                                     onGifSelected: (gif) {
                                       HapticFeedback.lightImpact();
                                       chatProvider.sendGifMedia(
-                                        connectionId: currentConn.connectionId,
+                                        connectionId: canonicalConnId,
                                         receiverId: otherUid,
                                         gifUrl: gif.url,
                                         gifTitle: gif.title,

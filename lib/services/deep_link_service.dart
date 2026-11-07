@@ -18,6 +18,11 @@ import '../providers/watch_party_provider.dart';
 import 'recent_stream_service.dart';
 import 'plugin_playback_helper.dart';
 import 'plugin_service.dart';
+import 'cloudflare_db_service.dart';
+import '../models/direct_connection_model.dart';
+import '../providers/direct_chat_provider.dart';
+import '../views/chat/direct_chat_screen.dart';
+import '../views/chat/widgets/chat_connect_invite_sheet.dart';
 import '../views/plugins/hotpic/hotpic_album_detail_screen.dart';
 
 class DeepLinkService {
@@ -307,6 +312,23 @@ class DeepLinkService {
     return "$baseShareHost/room?code=$roomCode";
   }
 
+  /// 6b. Create a Universal Clickable Direct Chat Connect URL
+  static String createConnectUrl({
+    required String connectCode,
+    required String uid,
+    required String displayName,
+    String? photoUrl,
+  }) {
+    final cleanCode = connectCode.replaceAll('#', '').trim();
+    final cleanName = Uri.encodeComponent(
+      displayName.trim().isNotEmpty ? displayName.trim() : 'User',
+    );
+    final cleanPhoto = (photoUrl != null && photoUrl.trim().isNotEmpty)
+        ? '&photo=${Uri.encodeComponent(photoUrl.trim())}'
+        : '';
+    return '$baseShareHost/connect?code=$cleanCode&uid=$uid&name=$cleanName$cleanPhoto';
+  }
+
   /// 7. Initialize Deep Link Listening (both cold start and live streams)
   static void init() {
     if (_isInitialized) return;
@@ -339,7 +361,7 @@ class DeepLinkService {
     );
   }
 
-  /// 8. Handle any incoming deep link URI (cnevoz://, heyev://, or https://...)
+  /// 8. Handle any incoming deep link URI (cnevoz://, heyev://, linkstream://, or https://...)
   static Future<void> handleUri(Uri uri) async {
     try {
       debugPrint("DeepLinkService handling incoming URI: $uri");
@@ -348,6 +370,12 @@ class DeepLinkService {
       if (navContext == null) {
         // Retry once navigator is ready
         Future.delayed(const Duration(milliseconds: 600), () => handleUri(uri));
+        return;
+      }
+
+      // Check if this is a Direct Chat Connect link (cnevoz://connect, linkstream://connect, or https://.../connect)
+      if (_isConnectUri(uri)) {
+        await _handleConnectUri(navContext, uri);
         return;
       }
 
@@ -725,6 +753,212 @@ class DeepLinkService {
         );
       }
     });
+  }
+
+  /// Check if the URI represents a Direct Chat connect link
+  static bool _isConnectUri(Uri uri) {
+    final scheme = uri.scheme.toLowerCase();
+    final host = uri.host.toLowerCase();
+    final path = uri.path.toLowerCase();
+
+    if (scheme == 'linkstream' || scheme == 'cnevoz' || scheme == 'heyev') {
+      if (host == 'connect' || path == '/connect' || path.startsWith('/connect')) {
+        return true;
+      }
+    }
+
+    if (path == '/connect' ||
+        path.startsWith('/connect') ||
+        path == '/c' ||
+        path.startsWith('/c/')) {
+      return true;
+    }
+
+    if (uri.queryParameters.containsKey('code') &&
+        (uri.queryParameters.containsKey('uid') ||
+            uri.queryParameters.containsKey('name') ||
+            uri.toString().contains('connect'))) {
+      return true;
+    }
+
+    return false;
+  }
+
+  /// Handle incoming connect link with automatic routing
+  static Future<void> _handleConnectUri(BuildContext navContext, Uri uri) async {
+    try {
+      String code = uri.queryParameters['code'] ?? '';
+      if (code.isEmpty &&
+          uri.pathSegments.length >= 2 &&
+          (uri.pathSegments[0] == 'c' || uri.pathSegments[0] == 'connect')) {
+        code = uri.pathSegments[1];
+      }
+      code = code.replaceAll('#', '').trim();
+
+      String targetUid =
+          uri.queryParameters['uid'] ?? uri.queryParameters['userId'] ?? '';
+      String targetName =
+          uri.queryParameters['name'] ?? uri.queryParameters['userName'] ?? '';
+      String targetPhoto =
+          uri.queryParameters['photo'] ?? uri.queryParameters['avatar'] ?? '';
+
+      // If missing name or UID, attempt to resolve via Cloudflare Edge
+      if ((targetName.isEmpty || targetUid.isEmpty) && code.length == 6) {
+        try {
+          final resolved =
+              await CloudflareDbService.instance.resolveConnectCode(code);
+          if (resolved != null) {
+            if (targetUid.isEmpty && resolved['userId'] != null) {
+              targetUid = resolved['userId'].toString();
+            }
+            if (targetName.isEmpty && resolved['userName'] != null) {
+              targetName = resolved['userName'].toString();
+            }
+            if (targetPhoto.isEmpty && resolved['userPhoto'] != null) {
+              targetPhoto = resolved['userPhoto'].toString();
+            }
+          }
+        } catch (e) {
+          debugPrint("DeepLinkService: Error resolving connect code: $e");
+        }
+      }
+
+      if (targetName.isEmpty) targetName = 'Friend';
+
+      final activeContext = appNavigatorKey.currentContext;
+      if (activeContext == null || !activeContext.mounted) return;
+
+      // Check current authentication state
+      final auth = activeContext.read<AuthProvider>();
+      if (!auth.isAuthenticated || auth.userModel.uid.isEmpty) {
+        ScaffoldMessenger.of(activeContext).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(
+                  Icons.lock_outline_rounded,
+                  color: Colors.white,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    "Please sign in to connect with $targetName.",
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+            backgroundColor: const Color(0xFFEF4444),
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+        );
+        return;
+      }
+
+      final myUid = auth.userModel.uid;
+      final chatProvider = activeContext.read<DirectChatProvider>();
+
+      // Check if connecting with self
+      if ((targetUid.isNotEmpty && targetUid == myUid) ||
+          (code.isNotEmpty &&
+              chatProvider.userConnectCode.isNotEmpty &&
+              chatProvider.userConnectCode == code)) {
+        ScaffoldMessenger.of(activeContext).showSnackBar(
+          SnackBar(
+            content: const Row(
+              children: [
+                Icon(
+                  Icons.info_outline_rounded,
+                  color: Colors.white,
+                  size: 20,
+                ),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    "This is your own connect link!",
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+            backgroundColor: const Color(0xFF3B82F6),
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+        );
+        return;
+      }
+
+      // Check if already connected
+      DirectConnectionModel? existingConn;
+      for (final c in chatProvider.connections) {
+        final otherId = c.getOtherUserId(myUid);
+        if ((targetUid.isNotEmpty && otherId == targetUid) ||
+            (targetUid.isNotEmpty &&
+                c.connectionId ==
+                    DirectConnectionModel.getCanonicalId(
+                      myUid,
+                      targetUid,
+                    ))) {
+          existingConn = c;
+          break;
+        }
+      }
+
+      // If already connected, take directly to chat as requested!
+      if (existingConn != null && existingConn.isConnected) {
+        Navigator.of(activeContext).push(
+          MaterialPageRoute(
+            builder: (_) => DirectChatScreen(connection: existingConn!),
+          ),
+        );
+
+        ScaffoldMessenger.of(activeContext).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(
+                  Icons.chat_bubble_outline_rounded,
+                  color: Colors.white,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    "Already connected with $targetName! Opening chat...",
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+            backgroundColor: const Color(0xFF10B981),
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+        return;
+      }
+
+      // If not connected yet or request is pending, show the systematic Connect Invite sheet!
+      ChatConnectInviteSheet.show(
+        activeContext,
+        targetCode: code,
+        targetUid: targetUid,
+        targetName: targetName,
+        targetPhoto: targetPhoto,
+      );
+    } catch (e) {
+      debugPrint("DeepLinkService: Error handling connect URI: $e");
+    }
   }
 
   static void dispose() {

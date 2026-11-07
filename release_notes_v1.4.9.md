@@ -3,3 +3,4 @@
 - ⚡ **Real-Time Reactive Updates:** Library aur Home Screen cards par save/like status bina kisi delay ya reload ke instantly update hoti hai.
 - 🎬 **Video Playback & Engine Polish:** Playback controls, thumbnail prefetching aur streaming pipelines ko pehle se jyada fast aur smooth banaya gaya hai.
 - 🛡️ **App Stability & Performance Boost:** Memory consumption optimise kiya gaya hai jisse long-duration video browsing aur chatting lag-free rahegi.
+

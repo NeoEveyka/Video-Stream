@@ -2280,185 +2280,285 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                         // â”€â”€ Left Side Vertical Drag Brightness Overlay HUD â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
                         if (_showBrightnessHUD && !_isLocked)
                           Positioned(
-                            left: 36,
-                            top: screenSize.height * 0.22,
-                            bottom: screenSize.height * 0.22,
+                            left: 32,
+                            top: 0,
+                            bottom: 0,
                             child: Center(
                               child: AnimatedOpacity(
                                 opacity: _showBrightnessHUD ? 1.0 : 0.0,
                                 duration: const Duration(milliseconds: 180),
-                                child: Container(
-                                  width: 54,
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 16,
-                                    horizontal: 8,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.black.withValues(alpha: 0.85),
-                                    borderRadius: BorderRadius.circular(30),
-                                    border: Border.all(
-                                      color: Colors.white24,
-                                      width: 1.0,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(23),
+                                  child: BackdropFilter(
+                                    filter: ImageFilter.blur(
+                                      sigmaX: 16,
+                                      sigmaY: 16,
                                     ),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withValues(
-                                          alpha: 0.4,
+                                    child: Container(
+                                      width: 46,
+                                      height: 165,
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 14,
+                                        horizontal: 8,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xE012131C),
+                                        borderRadius: BorderRadius.circular(23),
+                                        border: Border.all(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.16),
+                                          width: 1.2,
                                         ),
-                                        blurRadius: 10,
-                                        spreadRadius: 1,
-                                      ),
-                                    ],
-                                  ),
-                                  child: Column(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Icon(
-                                        _brightness > 0.6
-                                            ? Icons.brightness_7_rounded
-                                            : (_brightness > 0.3
-                                                  ? Icons.brightness_6_rounded
-                                                  : Icons.brightness_4_rounded),
-                                        color: Colors.white,
-                                        size: 22,
-                                      ),
-                                      Expanded(
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 12,
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: Colors.black
+                                                .withValues(alpha: 0.45),
+                                            blurRadius: 18,
+                                            spreadRadius: 2,
+                                            offset: const Offset(0, 4),
                                           ),
-                                          child: Stack(
-                                            alignment: Alignment.bottomCenter,
-                                            children: [
-                                              Container(
-                                                width: 6,
-                                                decoration: BoxDecoration(
-                                                  color: Colors.white24,
-                                                  borderRadius:
-                                                      BorderRadius.circular(3),
-                                                ),
-                                              ),
-                                              FractionallySizedBox(
-                                                heightFactor: _brightness,
-                                                child: Container(
-                                                  width: 6,
-                                                  decoration: BoxDecoration(
-                                                    color: Colors.white,
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          3,
-                                                        ),
-                                                  ),
-                                                ),
+                                        ],
+                                      ),
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Icon(
+                                            _brightness > 0.6
+                                                ? Icons.brightness_7_rounded
+                                                : (_brightness > 0.3
+                                                    ? Icons.brightness_6_rounded
+                                                    : Icons.brightness_4_rounded),
+                                            color: const Color(0xFFFFB300),
+                                            size: 21,
+                                            shadows: const [
+                                              Shadow(
+                                                color: Colors.black45,
+                                                blurRadius: 6,
                                               ),
                                             ],
                                           ),
-                                        ),
+                                          Expanded(
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                vertical: 10,
+                                              ),
+                                              child: Stack(
+                                                alignment:
+                                                    Alignment.bottomCenter,
+                                                children: [
+                                                  Container(
+                                                    width: 7,
+                                                    decoration: BoxDecoration(
+                                                      color: Colors.white
+                                                          .withValues(
+                                                              alpha: 0.15),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              4),
+                                                    ),
+                                                  ),
+                                                  FractionallySizedBox(
+                                                    heightFactor: _brightness
+                                                        .clamp(0.01, 1.0),
+                                                    child: Container(
+                                                      width: 7,
+                                                      decoration: BoxDecoration(
+                                                        gradient:
+                                                            const LinearGradient(
+                                                          begin: Alignment
+                                                              .bottomCenter,
+                                                          end: Alignment
+                                                              .topCenter,
+                                                          colors: [
+                                                            Color(0xFFFF8F00),
+                                                            Color(0xFFFFE082),
+                                                          ],
+                                                        ),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(4),
+                                                        boxShadow: [
+                                                          BoxShadow(
+                                                            color: const Color(
+                                                                    0xFFFFB300)
+                                                                .withValues(
+                                                                    alpha: 0.4),
+                                                            blurRadius: 6,
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                          Text(
+                                            "${(_brightness * 100).toInt()}%",
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                              letterSpacing: 0.3,
+                                              shadows: [
+                                                Shadow(
+                                                  color: Colors.black87,
+                                                  blurRadius: 6,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                      Text(
-                                        "${(_brightness * 100).toInt()}%",
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ],
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
 
-                        // â”€â”€ Right Side Vertical Drag Volume Overlay HUD â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+                        // Right Side Vertical Drag Volume Overlay HUD
                         if (_showVolumeHUD && !_isLocked)
                           Positioned(
-                            right: 36,
-                            top: screenSize.height * 0.22,
-                            bottom: screenSize.height * 0.22,
+                            right: 32,
+                            top: 0,
+                            bottom: 0,
                             child: Center(
                               child: AnimatedOpacity(
                                 opacity: _showVolumeHUD ? 1.0 : 0.0,
                                 duration: const Duration(milliseconds: 180),
-                                child: Container(
-                                  width: 54,
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 16,
-                                    horizontal: 8,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.black.withValues(alpha: 0.85),
-                                    borderRadius: BorderRadius.circular(30),
-                                    border: Border.all(
-                                      color: Colors.white24,
-                                      width: 1.0,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(23),
+                                  child: BackdropFilter(
+                                    filter: ImageFilter.blur(
+                                      sigmaX: 16,
+                                      sigmaY: 16,
                                     ),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withValues(
-                                          alpha: 0.4,
+                                    child: Container(
+                                      width: 46,
+                                      height: 165,
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 14,
+                                        horizontal: 8,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xE012131C),
+                                        borderRadius: BorderRadius.circular(23),
+                                        border: Border.all(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.16),
+                                          width: 1.2,
                                         ),
-                                        blurRadius: 10,
-                                        spreadRadius: 1,
-                                      ),
-                                    ],
-                                  ),
-                                  child: Column(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Icon(
-                                        _volume == 0
-                                            ? Icons.volume_off_rounded
-                                            : (_volume < 0.5
-                                                  ? Icons.volume_down_rounded
-                                                  : Icons.volume_up_rounded),
-                                        color: Colors.white,
-                                        size: 22,
-                                      ),
-                                      Expanded(
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 12,
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: Colors.black
+                                                .withValues(alpha: 0.45),
+                                            blurRadius: 18,
+                                            spreadRadius: 2,
+                                            offset: const Offset(0, 4),
                                           ),
-                                          child: Stack(
-                                            alignment: Alignment.bottomCenter,
-                                            children: [
-                                              Container(
-                                                width: 6,
-                                                decoration: BoxDecoration(
-                                                  color: Colors.white24,
-                                                  borderRadius:
-                                                      BorderRadius.circular(3),
-                                                ),
-                                              ),
-                                              FractionallySizedBox(
-                                                heightFactor: _volume,
-                                                child: Container(
-                                                  width: 6,
-                                                  decoration: BoxDecoration(
-                                                    color: Colors.white,
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          3,
-                                                        ),
-                                                  ),
-                                                ),
+                                        ],
+                                      ),
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Icon(
+                                            _volume == 0
+                                                ? Icons.volume_off_rounded
+                                                : (_volume < 0.35
+                                                    ? Icons.volume_mute_rounded
+                                                    : (_volume < 0.7
+                                                        ? Icons
+                                                            .volume_down_rounded
+                                                        : Icons
+                                                            .volume_up_rounded)),
+                                            color: const Color(0xFF29B6F6),
+                                            size: 21,
+                                            shadows: const [
+                                              Shadow(
+                                                color: Colors.black45,
+                                                blurRadius: 6,
                                               ),
                                             ],
                                           ),
-                                        ),
+                                          Expanded(
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                vertical: 10,
+                                              ),
+                                              child: Stack(
+                                                alignment:
+                                                    Alignment.bottomCenter,
+                                                children: [
+                                                  Container(
+                                                    width: 7,
+                                                    decoration: BoxDecoration(
+                                                      color: Colors.white
+                                                          .withValues(
+                                                              alpha: 0.15),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              4),
+                                                    ),
+                                                  ),
+                                                  FractionallySizedBox(
+                                                    heightFactor:
+                                                        _volume.clamp(0.0, 1.0),
+                                                    child: Container(
+                                                      width: 7,
+                                                      decoration: BoxDecoration(
+                                                        gradient:
+                                                            const LinearGradient(
+                                                          begin: Alignment
+                                                              .bottomCenter,
+                                                          end: Alignment
+                                                              .topCenter,
+                                                          colors: [
+                                                            Color(0xFF0288D1),
+                                                            Color(0xFF81D4FA),
+                                                          ],
+                                                        ),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(4),
+                                                        boxShadow: [
+                                                          BoxShadow(
+                                                            color: const Color(
+                                                                    0xFF29B6F6)
+                                                                .withValues(
+                                                                    alpha: 0.4),
+                                                            blurRadius: 6,
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                          Text(
+                                            "${(_volume * 100).toInt()}%",
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                              letterSpacing: 0.3,
+                                              shadows: [
+                                                Shadow(
+                                                  color: Colors.black87,
+                                                  blurRadius: 6,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                      Text(
-                                        "${(_volume * 100).toInt()}%",
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -3190,46 +3290,48 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                                 final isBuffering =
                                     value.isBuffering || !value.isInitialized;
                                 final isPlaying = value.isPlaying;
+                                final hasPrev =
+                                    widget.hasPrevious && widget.onPrevious != null;
+                                final hasNxt =
+                                    widget.hasNext && widget.onNext != null;
 
                                 return Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    if (widget.hasPrevious) ...[
-                                      IconButton(
-                                        padding: const EdgeInsets.all(8),
-                                        icon: const Icon(
-                                          Icons.skip_previous_rounded,
-                                          color: Colors.white,
-                                          size: 36,
-                                        ),
-                                        tooltip: "Previous Video",
-                                        onPressed: widget.onPrevious,
-                                      ),
-                                      const SizedBox(width: 16),
-                                    ],
+                                    // PREVIOUS VIDEO BUTTON
                                     IconButton(
                                       padding: const EdgeInsets.all(12),
-                                      icon: const Icon(
-                                        Icons.replay_10_rounded,
-                                        color: Colors.white,
+                                      icon: Icon(
+                                        Icons.skip_previous_rounded,
+                                        color: hasPrev
+                                            ? Colors.white
+                                            : Colors.white.withValues(alpha: 0.30),
                                         size: 40,
                                       ),
-                                      onPressed: () => _seekRelative(-10),
+                                      tooltip: hasPrev ? "Previous Video" : null,
+                                      onPressed: hasPrev
+                                          ? () {
+                                              _startControlsHideTimer();
+                                              widget.onPrevious?.call();
+                                            }
+                                          : null,
                                     ),
-                                    const SizedBox(width: 32),
+                                    const SizedBox(width: 44),
+
+                                    // PLAY / PAUSE / BUFFERING CENTER BUTTON
                                     CircleAvatar(
-                                      radius: 28,
+                                      radius: 32,
                                       backgroundColor: Colors.white24,
                                       child: isBuffering
                                           ? const SizedBox(
-                                              width: 24,
-                                              height: 24,
+                                              width: 26,
+                                              height: 26,
                                               child: CircularProgressIndicator(
                                                 strokeWidth: 2.5,
                                                 valueColor:
-                                                    AlwaysStoppedAnimation<
-                                                      Color
-                                                    >(Colors.white),
+                                                    AlwaysStoppedAnimation<Color>(
+                                                  Colors.white,
+                                                ),
                                               ),
                                             )
                                           : IconButton(
@@ -3238,34 +3340,34 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                                                     ? Icons.pause_rounded
                                                     : Icons.play_arrow_rounded,
                                                 color: Colors.white,
-                                                size: 32,
+                                                size: 38,
                                               ),
-                                              onPressed: _togglePlay,
+                                              onPressed: () {
+                                                _startControlsHideTimer();
+                                                _togglePlay();
+                                              },
                                             ),
                                     ),
-                                    const SizedBox(width: 32),
+                                    const SizedBox(width: 44),
+
+                                    // NEXT VIDEO BUTTON
                                     IconButton(
                                       padding: const EdgeInsets.all(12),
-                                      icon: const Icon(
-                                        Icons.forward_10_rounded,
-                                        color: Colors.white,
+                                      icon: Icon(
+                                        Icons.skip_next_rounded,
+                                        color: hasNxt
+                                            ? Colors.white
+                                            : Colors.white.withValues(alpha: 0.30),
                                         size: 40,
                                       ),
-                                      onPressed: () => _seekRelative(10),
+                                      tooltip: hasNxt ? "Next Video" : null,
+                                      onPressed: hasNxt
+                                          ? () {
+                                              _startControlsHideTimer();
+                                              widget.onNext?.call();
+                                            }
+                                          : null,
                                     ),
-                                    if (widget.hasNext) ...[
-                                      const SizedBox(width: 16),
-                                      IconButton(
-                                        padding: const EdgeInsets.all(8),
-                                        icon: const Icon(
-                                          Icons.skip_next_rounded,
-                                          color: Colors.white,
-                                          size: 36,
-                                        ),
-                                        tooltip: "Next Video",
-                                        onPressed: widget.onNext,
-                                      ),
-                                    ],
                                   ],
                                 );
                               },

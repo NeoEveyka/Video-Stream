@@ -14,6 +14,8 @@ import 'plugin_service.dart';
 import 'domain_resolver_service.dart';
 import 'hotpic_service.dart';
 import 'kamababa_service.dart';
+import 'desi49_service.dart';
+import '../models/desi49_model.dart';
 import 'xhamster_service.dart';
 import '../models/xhamster_model.dart';
 import 'framextv_stream_extractor.dart';
@@ -784,6 +786,58 @@ class UrlExtractorService {
         }
       } catch (e) {
         debugPrint("Local KamaBaba extraction note: $e");
+      }
+    }
+
+    // 1d-2. Desi49 Dedicated Fast-Path (Instant Client-side Extraction + Proxy Shield)
+    if (clean.contains('desi49.nl') || clean.contains('desi49')) {
+      // Direct stream link (0ms)
+      if (clean.toLowerCase().endsWith('.mp4') || clean.toLowerCase().contains('.mp4?')) {
+        final proxied = BackendExtractorService.getProxiedStreamUrl(clean, referer: 'https://www.desi49.nl/');
+        return ExtractionResult(
+          success: true,
+          extractedMp4Url: proxied,
+          title: extractTitleFromUrl(clean).isNotEmpty ? extractTitleFromUrl(clean) : "Desi49 Video",
+          thumbnailUrl: "",
+          category: "18+ / Adult",
+          headers: const {
+            'Referer': 'https://www.desi49.nl/',
+            'Origin': 'https://www.desi49.nl',
+            'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          },
+          message: "Desi49 stream ready ⚡",
+        );
+      }
+
+      // Priority 1: High-Speed Client-side Desi49Service extraction
+      try {
+        final dummy = Desi49VideoItem(
+          id: clean.hashCode.abs().toString(),
+          title: 'Desi49 Video',
+          url: clean,
+          posterUrl: '',
+        );
+        final streamCand = await Desi49Service.instance.resolveStreamFast(dummy);
+        if (streamCand != null && streamCand.isNotEmpty) {
+          final proxied = BackendExtractorService.getProxiedStreamUrl(streamCand, referer: 'https://www.desi49.nl/');
+          return ExtractionResult(
+            success: true,
+            extractedMp4Url: proxied,
+            title: extractTitleFromUrl(clean).isNotEmpty ? extractTitleFromUrl(clean) : "Desi49 HD Video",
+            thumbnailUrl: "",
+            category: "18+ / Adult",
+            headers: const {
+              'Referer': 'https://www.desi49.nl/',
+              'Origin': 'https://www.desi49.nl',
+              'User-Agent':
+                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            },
+            message: "Extracted via Desi49 Engine ⚡",
+          );
+        }
+      } catch (e) {
+        debugPrint("Local Desi49 extraction note: $e");
       }
     }
 

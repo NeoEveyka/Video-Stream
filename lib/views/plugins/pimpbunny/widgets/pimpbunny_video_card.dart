@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 import '../../../../models/pimpbunny_model.dart';
-import '../../../../services/deep_link_service.dart';
+import '../../../../providers/auth_provider.dart';
 import '../../../../services/pimpbunny_service.dart';
 import '../../../../widgets/fast_network_image.dart';
+import '../../../chat/widgets/direct_media_share_sheet.dart';
 import '../pimpbunny_detail_screen.dart';
 import '../pimpbunny_explorer_screen.dart';
 
@@ -51,12 +53,34 @@ class _PimpbunnyVideoCardState extends State<PimpbunnyVideoCard> {
 
   void _shareVideo() {
     HapticFeedback.lightImpact();
-    DeepLinkService.shareMediaWithThumbnail(
-      title: widget.video.title,
-      url: widget.video.url,
-      thumbnailUrl: widget.video.posterUrl,
-      category: '18+ Adult',
+    final authUser = context.read<AuthProvider>().userModel;
+    final cachedDetail =
+        PimpbunnyService.instance.getCachedDetail(widget.video.url);
+    final streamUrl = cachedDetail?.streamUrl ?? widget.video.directStreamUrl;
+    final link = widget.video.toLinkModel(
+      authUser.uid,
+      streamUrl: streamUrl,
     );
+    DirectMediaShareSheet.showForLink(
+      context,
+      link,
+      extraData: {
+        'pluginId': PimpbunnyService.pluginId,
+        'linkId': 'pimpbunny_${widget.video.id}',
+        'originalUrl': widget.video.url,
+        if (streamUrl.isNotEmpty)
+          'extractedMp4Url': streamUrl,
+        if (cachedDetail?.qualities.isNotEmpty ?? false)
+          'qualities': cachedDetail!.qualities,
+      },
+    );
+
+    // Warm up detail in background if not already cached
+    if (cachedDetail == null) {
+      PimpbunnyService.instance
+          .fetchVideoDetail(widget.video)
+          .catchError((_) => null);
+    }
   }
 
   Widget _buildActionButton(

@@ -55,6 +55,10 @@ analyze_out.txt
 *.hprof
 scratch/
 scratch_*
+temp_*
+check_*.py
+upload_*.py
+fetch_*.py
 
 
 

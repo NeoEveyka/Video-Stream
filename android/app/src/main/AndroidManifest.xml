@@ -26,6 +26,8 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <application
         android:label="CNEVOZ"
@@ -71,12 +73,19 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="heyev" />
             </intent-filter>
-            <!-- CNEVOZ Custom Scheme Deep Links (cnevoz://watch, cnevoz://room, cnevoz://play, cnevoz://s) -->
+            <!-- CNEVOZ Custom Scheme Deep Links (cnevoz://watch, cnevoz://room, cnevoz://play, cnevoz://s, cnevoz://connect) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="cnevoz" />
+            </intent-filter>
+            <!-- LinkStream Custom Scheme Deep Links (linkstream://connect) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="linkstream" />
             </intent-filter>
             <!-- CNEVOZ Universal Web App Links (Cloudflare Edge & Direct Share) -->
             <intent-filter android:autoVerify="true">
@@ -84,6 +93,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <!-- Custom Domain: cnevoz.surify.online -->
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/connect" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/c" />
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/s" />
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/v" />
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/w" />
@@ -95,6 +106,8 @@
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/album" />
                 <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/a" />
                 <!-- Legacy Cloudflare Workers Domain (for existing shared links) -->
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/connect" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/c" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/s" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/v" />
                 <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/w" />

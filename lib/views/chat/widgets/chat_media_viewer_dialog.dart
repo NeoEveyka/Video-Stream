@@ -11,12 +11,15 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:path/path.dart' as p;
+import 'package:video_player/video_player.dart';
 import '../../../models/direct_chat_message_model.dart';
 import '../../../services/chat_local_storage_service.dart';
+import '../../../services/chat_encryption_service.dart';
 import '../../../services/domain_resolver_service.dart';
 
 class ChatMediaItem {
   final String? messageId;
+  final String? chatId;
   final String? localFilePath;
   final String? mediaUrl;
   final String? caption;
@@ -24,11 +27,14 @@ class ChatMediaItem {
   final DateTime? timestamp;
   final String? thumbBase64;
   final bool isViewOnce;
+  final bool isEncrypted;
   final int? viewDurationSeconds;
   final Uint8List? preloadedBytes;
+  final bool isVideo;
 
   const ChatMediaItem({
     this.messageId,
+    this.chatId,
     this.localFilePath,
     this.mediaUrl,
     this.caption,
@@ -36,28 +42,39 @@ class ChatMediaItem {
     this.timestamp,
     this.thumbBase64,
     this.isViewOnce = false,
+    this.isEncrypted = false,
     this.viewDurationSeconds,
     this.preloadedBytes,
+    this.isVideo = false,
   });
 
   factory ChatMediaItem.fromMessage(DirectChatMessageModel message, {Uint8List? preloadedBytes}) {
     final extra = message.extraData;
     final isViewOnce = (extra?['isViewOnce'] == true) || (extra?['viewMode'] != null);
+    final isEncrypted = extra?['isEncrypted'] == true;
     final duration = (extra?['viewDurationSeconds'] as num?)?.toInt();
+    final isVideo = message.type == DirectMessageType.video ||
+        (message.mediaUrl?.toLowerCase().contains('.mp4') ?? false) ||
+        (message.localFilePath?.toLowerCase().endsWith('.mp4') ?? false);
 
     return ChatMediaItem(
       messageId: message.id,
+      chatId: message.chatId,
       localFilePath: message.localFilePath,
       mediaUrl: message.mediaUrl,
-      caption: (message.text.isNotEmpty && message.text != '📷 Photo')
+      caption: (message.text.isNotEmpty &&
+              message.text != '📷 Photo' &&
+              message.text != '🎥 Video')
           ? message.text
           : (message.extraData?['caption'] as String?),
       senderName: message.senderName,
       timestamp: message.timestamp,
       thumbBase64: message.extraData?['thumb'] as String?,
       isViewOnce: isViewOnce,
+      isEncrypted: isEncrypted,
       viewDurationSeconds: duration,
       preloadedBytes: preloadedBytes,
+      isVideo: isVideo,
     );
   }
 }
@@ -66,14 +83,18 @@ class ChatMediaViewerDialog extends StatefulWidget {
   final List<ChatMediaItem> items;
   final int initialIndex;
   final String title;
+  final int? effectiveDurationSeconds;
   final VoidCallback? onDismissEphemeral;
+  final VoidCallback? onTimerExpired;
 
   const ChatMediaViewerDialog({
     super.key,
     required this.items,
     this.initialIndex = 0,
     this.title = 'Photo',
+    this.effectiveDurationSeconds,
     this.onDismissEphemeral,
+    this.onTimerExpired,
   });
 
   static void show(
@@ -89,7 +110,9 @@ class ChatMediaViewerDialog extends StatefulWidget {
     List<ChatMediaItem>? customItems,
     int initialIndex = 0,
     String title = 'Photo',
+    int? effectiveDurationSeconds,
     VoidCallback? onDismissEphemeral,
+    VoidCallback? onTimerExpired,
   }) {
     List<ChatMediaItem> items = [];
 
@@ -100,6 +123,8 @@ class ChatMediaViewerDialog extends StatefulWidget {
           .map((m) => ChatMediaItem.fromMessage(m, preloadedBytes: preloadedBytes))
           .toList();
     } else {
+      final isVideo = (mediaUrl?.toLowerCase().contains('.mp4') ?? false) ||
+          (localFilePath?.toLowerCase().endsWith('.mp4') ?? false);
       items = [
         ChatMediaItem(
           localFilePath: localFilePath,
@@ -109,6 +134,7 @@ class ChatMediaViewerDialog extends StatefulWidget {
           timestamp: timestamp,
           thumbBase64: thumbBase64,
           preloadedBytes: preloadedBytes,
+          isVideo: isVideo,
         ),
       ];
     }
@@ -121,7 +147,9 @@ class ChatMediaViewerDialog extends StatefulWidget {
           items: items,
           initialIndex: initialIndex.clamp(0, items.isEmpty ? 0 : items.length - 1),
           title: title,
+          effectiveDurationSeconds: effectiveDurationSeconds,
           onDismissEphemeral: onDismissEphemeral,
+          onTimerExpired: onTimerExpired,
         ),
         transitionsBuilder: (context, anim, secAnim, child) {
           return FadeTransition(opacity: anim, child: child);
@@ -196,11 +224,18 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
                 headers: const {
                   'User-Agent':
                       'Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36',
-                  'Accept': 'image/*,*/*',
+                  'Accept': '*/*',
                 })
-            .timeout(const Duration(seconds: 30));
+            .timeout(const Duration(seconds: 60));
         if (response.statusCode == 200) {
-          bytes = response.bodyBytes;
+          var fetchedBytes = response.bodyBytes;
+          if (item.isEncrypted && fetchedBytes.isNotEmpty) {
+            fetchedBytes = ChatEncryptionService.decryptBytes(
+              fetchedBytes,
+              item.chatId ?? '',
+            );
+          }
+          bytes = fetchedBytes;
         } else {
           _viewOnceError[index] = 'Failed to load (${response.statusCode})';
         }
@@ -279,7 +314,7 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
           _viewOnceInMemoryBytes[_currentIndex] == null) {
         return;
       }
-      final duration = item.viewDurationSeconds;
+      final duration = widget.effectiveDurationSeconds ?? item.viewDurationSeconds;
       if (duration != null && duration > 0) {
         _remainingSeconds = duration;
         _ephemeralTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
@@ -289,7 +324,8 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
           }
           if (_remainingSeconds <= 1) {
             timer.cancel();
-            _triggerEphemeralClose();
+            widget.onTimerExpired?.call();
+            _triggerEphemeralClose(popRoute: true);
           } else {
             setState(() {
               _remainingSeconds--;
@@ -300,14 +336,14 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
     }
   }
 
-  void _triggerEphemeralClose() {
+  void _triggerEphemeralClose({bool popRoute = true}) {
     if (_isEphemeralConsumed) return;
     _isEphemeralConsumed = true;
     _ephemeralTimer?.cancel();
     _setNativeSecureScreen(false);
     _clearViewOnceMemory();
     widget.onDismissEphemeral?.call();
-    if (mounted && Navigator.of(context).canPop()) {
+    if (popRoute && mounted && Navigator.of(context).canPop()) {
       Navigator.of(context).pop();
     }
   }
@@ -396,7 +432,7 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
       if (bytes != null && bytes.isNotEmpty) {
         final fileName =
             "${type.name}_${DateTime.now().millisecondsSinceEpoch}$ext";
-        final savedPath = await ChatLocalStorageService.saveFileToPublicGallery(
+        await ChatLocalStorageService.saveFileToPublicGallery(
           bytes: bytes,
           fileName: fileName,
           type: type,
@@ -404,21 +440,19 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
 
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(savedPath != null
-                  ? "💾 Saved to phone gallery"
-                  : "💾 Saved to phone gallery"),
-              backgroundColor: const Color(0xFF10B981),
-              duration: const Duration(seconds: 2),
+            const SnackBar(
+              content: Text("Saved to Gallery"),
+              backgroundColor: Color(0xFF10B981),
+              duration: Duration(seconds: 2),
             ),
           );
         }
       } else {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text("⚠️ Failed to load media to save"),
-              backgroundColor: Color(0xFFEF4444),
+            SnackBar(
+              content: Text(item.isVideo ? "Video is not available" : "Photo is not available"),
+              backgroundColor: const Color(0xFFEF4444),
             ),
           );
         }
@@ -427,7 +461,7 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text("Error saving to gallery: $e"),
+            content: Text(item.isVideo ? "Video is not available" : "Photo is not available"),
             backgroundColor: const Color(0xFFEF4444),
           ),
         );
@@ -612,7 +646,7 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
       canPop: true,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) {
-          _triggerEphemeralClose();
+          _triggerEphemeralClose(popRoute: false);
         }
       },
       child: Scaffold(
@@ -727,9 +761,11 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
                               Text(
                                 _remainingSeconds > 0
                                     ? "$_remainingSeconds s"
-                                    : (currentItem?.viewDurationSeconds != null
-                                        ? "${currentItem!.viewDurationSeconds}s"
-                                        : "View Once"),
+                                    : (widget.effectiveDurationSeconds != null
+                                        ? "${widget.effectiveDurationSeconds}s"
+                                        : (currentItem?.viewDurationSeconds != null
+                                            ? "${currentItem!.viewDurationSeconds}s"
+                                            : "View Once")),
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontWeight: FontWeight.w800,
@@ -938,7 +974,7 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
   Widget _buildPhotoPage(ChatMediaItem item) {
     final itemIndex = widget.items.indexOf(item);
 
-    // 🔒 View Once: render ONLY from in-memory bytes — never from disk or CachedNetworkImage
+    // 🔒 View Once: render ONLY from in-memory bytes — never from permanent disk or CachedNetworkImage
     if (item.isViewOnce) {
       final bytes = _viewOnceInMemoryBytes[itemIndex];
       final isLoading = _viewOnceLoading[itemIndex] ?? false;
@@ -952,31 +988,20 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
       }
 
       if (isLoading) {
-        // Show blurred thumbnail while loading
         return Center(
-          child: Stack(
-            alignment: Alignment.center,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              if (item.thumbBase64 != null && item.thumbBase64!.isNotEmpty)
-                Opacity(
-                  opacity: 0.35,
-                  child: Image.memory(
-                    base64Decode(item.thumbBase64!),
-                    fit: BoxFit.contain,
-                    width: double.infinity,
-                    height: double.infinity,
-                  ),
-                ),
               const CircularProgressIndicator(
                 color: Color(0xFF2AABEE),
                 strokeWidth: 2.5,
               ),
-              const Positioned(
-                bottom: 60,
-                child: Text(
-                  "🔒 Loading view-once photo...",
-                  style: TextStyle(color: Colors.white70, fontSize: 13),
-                ),
+              const SizedBox(height: 12),
+              Text(
+                item.isVideo
+                    ? "🔒 Loading view-once video..."
+                    : "🔒 Loading view-once photo...",
+                style: const TextStyle(color: Colors.white70, fontSize: 13),
               ),
             ],
           ),
@@ -992,7 +1017,7 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
                   color: Colors.white54, size: 54),
               const SizedBox(height: 10),
               Text(
-                error ?? "View-once photo unavailable",
+                error ?? (item.isVideo ? "View-once video unavailable" : "View-once photo unavailable"),
                 style: const TextStyle(color: Colors.white54),
                 textAlign: TextAlign.center,
               ),
@@ -1001,7 +1026,16 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
         );
       }
 
-      // Render from in-memory bytes only
+      // 🎥 If Video: play via ephemeral in-memory video player
+      if (item.isVideo) {
+        return _ChatMediaVideoPlayerView(
+          bytes: bytes,
+          isViewOnce: true,
+          onTap: _toggleControls,
+        );
+      }
+
+      // 🖼️ If Photo: render from in-memory bytes only
       return Center(
         child: InteractiveViewer(
           minScale: 0.85,
@@ -1017,7 +1051,16 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
       );
     }
 
-    // Normal (non-view-once) photo display
+    // Normal (non-view-once) display
+    if (item.isVideo) {
+      return _ChatMediaVideoPlayerView(
+        localFilePath: item.localFilePath,
+        mediaUrl: item.mediaUrl,
+        isViewOnce: false,
+        onTap: _toggleControls,
+      );
+    }
+
     final hasLocal =
         item.localFilePath != null && File(item.localFilePath!).existsSync();
 
@@ -1032,8 +1075,15 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
                 width: double.infinity,
                 height: double.infinity,
               )
-            : item.mediaUrl != null
-                ? CachedNetworkImage(
+            : (item.mediaUrl != null && item.mediaUrl!.startsWith('assets/'))
+                ? Image.asset(
+                    item.mediaUrl!,
+                    fit: BoxFit.contain,
+                    width: double.infinity,
+                    height: double.infinity,
+                  )
+                : item.mediaUrl != null
+                    ? CachedNetworkImage(
                     imageUrl: DomainResolverService.isHotPicUrl(item.mediaUrl!)
                         ? DomainResolverService.buildHotPicFullUrl(
                             item.mediaUrl!)
@@ -1116,13 +1166,14 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
     final hasLocal =
         item.localFilePath != null && File(item.localFilePath!).existsSync();
 
+    Widget thumbWidget;
     if (hasLocal) {
-      return Image.file(
+      thumbWidget = Image.file(
         File(item.localFilePath!),
         fit: BoxFit.cover,
       );
     } else if (item.mediaUrl != null) {
-      return CachedNetworkImage(
+      thumbWidget = CachedNetworkImage(
         imageUrl: DomainResolverService.isHotPicUrl(item.mediaUrl!)
             ? DomainResolverService.buildHotPicFullUrl(item.mediaUrl!)
             : item.mediaUrl!,
@@ -1155,10 +1206,291 @@ class _ChatMediaViewerDialogState extends State<ChatMediaViewerDialog> {
           );
         },
       );
+    } else {
+      thumbWidget = Container(
+        color: Colors.grey[900],
+        child: const Icon(Icons.image, color: Colors.white24, size: 16),
+      );
     }
-    return Container(
-      color: Colors.grey[900],
-      child: const Icon(Icons.image, color: Colors.white24, size: 16),
+
+    if (item.isVideo) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          thumbWidget,
+          Container(
+            color: Colors.black26,
+            child: const Center(
+              child: Icon(
+                Icons.play_arrow_rounded,
+                color: Colors.white,
+                size: 20,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return thumbWidget;
+  }
+}
+
+/// 🎥 Secure Ephemeral Video Player View for Chat Media Viewer
+/// Handles in-memory View-Once bytes via an isolated temporary cache file
+/// and deletes the temp file immediately when closed or expired.
+class _ChatMediaVideoPlayerView extends StatefulWidget {
+  final Uint8List? bytes;
+  final String? localFilePath;
+  final String? mediaUrl;
+  final bool isViewOnce;
+  final VoidCallback? onTap;
+
+  const _ChatMediaVideoPlayerView({
+    this.bytes,
+    this.localFilePath,
+    this.mediaUrl,
+    this.isViewOnce = false,
+    this.onTap,
+  });
+
+  @override
+  State<_ChatMediaVideoPlayerView> createState() => _ChatMediaVideoPlayerViewState();
+}
+
+class _ChatMediaVideoPlayerViewState extends State<_ChatMediaVideoPlayerView> {
+  VideoPlayerController? _controller;
+  File? _tempFile;
+  bool _isInitialized = false;
+  bool _isLoading = true;
+  String? _errorMessage;
+  bool _isPlaying = true;
+  bool _showCenterControl = false;
+  Timer? _hideControlTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _initPlayer();
+  }
+
+  Future<void> _initPlayer() async {
+    try {
+      if (widget.bytes != null && widget.bytes!.isNotEmpty) {
+        final tempDir = await getTemporaryDirectory();
+        final fileName = 'vo_vid_${DateTime.now().millisecondsSinceEpoch}_${identityHashCode(this)}.mp4';
+        _tempFile = File('${tempDir.path}/$fileName');
+        await _tempFile!.writeAsBytes(widget.bytes!, flush: true);
+        _controller = VideoPlayerController.file(_tempFile!);
+      } else if (widget.localFilePath != null && File(widget.localFilePath!).existsSync()) {
+        _controller = VideoPlayerController.file(File(widget.localFilePath!));
+      } else if (widget.mediaUrl != null && widget.mediaUrl!.isNotEmpty) {
+        _controller = VideoPlayerController.networkUrl(Uri.parse(widget.mediaUrl!));
+      } else {
+        throw Exception("No video source provided");
+      }
+
+      await _controller!.initialize();
+      await _controller!.setLooping(true);
+      await _controller!.play();
+      _controller!.addListener(_videoListener);
+
+      if (mounted) {
+        setState(() {
+          _isInitialized = true;
+          _isLoading = false;
+          _isPlaying = true;
+        });
+      }
+    } catch (e) {
+      debugPrint("Video initialization failed: $e");
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = "Failed to play video: $e";
+        });
+      }
+    }
+  }
+
+  void _videoListener() {
+    if (!mounted || _controller == null) return;
+    final isPlaying = _controller!.value.isPlaying;
+    if (isPlaying != _isPlaying) {
+      setState(() {
+        _isPlaying = isPlaying;
+      });
+    }
+  }
+
+  void _togglePlayPause() {
+    if (_controller == null || !_isInitialized) return;
+    if (_controller!.value.isPlaying) {
+      _controller!.pause();
+      setState(() {
+        _isPlaying = false;
+        _showCenterControl = true;
+      });
+    } else {
+      _controller!.play();
+      setState(() {
+        _isPlaying = true;
+        _showCenterControl = true;
+      });
+      _hideControlTimer?.cancel();
+      _hideControlTimer = Timer(const Duration(milliseconds: 1200), () {
+        if (mounted) setState(() => _showCenterControl = false);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _hideControlTimer?.cancel();
+    _controller?.removeListener(_videoListener);
+    try {
+      _controller?.pause();
+      _controller?.dispose();
+    } catch (_) {}
+    if (_tempFile != null && _tempFile!.existsSync()) {
+      try {
+        _tempFile!.deleteSync();
+      } catch (e) {
+        debugPrint("Error removing ephemeral video temp file: $e");
+      }
+    }
+    super.dispose();
+  }
+
+  String _formatDuration(Duration d) {
+    final m = d.inMinutes;
+    final s = d.inSeconds % 60;
+    return "$m:${s.toString().padLeft(2, '0')}";
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isLoading) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(
+              color: Color(0xFF2AABEE),
+              strokeWidth: 2.5,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              widget.isViewOnce ? "🔒 Loading view-once video..." : "Loading video...",
+              style: const TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_errorMessage != null || _controller == null || !_isInitialized) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline_rounded, color: Colors.white54, size: 48),
+            const SizedBox(height: 10),
+            Text(
+              _errorMessage ?? "Video unavailable",
+              style: const TextStyle(color: Colors.white54),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      );
+    }
+
+    final val = _controller!.value;
+    final pos = val.position;
+    final dur = val.duration;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        _togglePlayPause();
+        widget.onTap?.call();
+      },
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Center(
+            child: AspectRatio(
+              aspectRatio: val.aspectRatio > 0 ? val.aspectRatio : 16 / 9,
+              child: VideoPlayer(_controller!),
+            ),
+          ),
+
+          // Center play/pause indicator animation
+          if (_showCenterControl || !_isPlaying)
+            AnimatedOpacity(
+              opacity: (_showCenterControl || !_isPlaying) ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 200),
+              child: Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.65),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  _isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  color: Colors.white,
+                  size: 38,
+                ),
+              ),
+            ),
+
+          // Bottom scrub & timeline pill
+          Positioned(
+            bottom: 40,
+            left: 20,
+            right: 20,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: Colors.white12),
+              ),
+              child: Row(
+                children: [
+                  Text(
+                    _formatDuration(pos),
+                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: VideoProgressIndicator(
+                        _controller!,
+                        allowScrubbing: true,
+                        colors: const VideoProgressColors(
+                          playedColor: Color(0xFF2AABEE),
+                          bufferedColor: Colors.white24,
+                          backgroundColor: Colors.white12,
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    _formatDuration(dur),
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

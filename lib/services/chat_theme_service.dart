@@ -215,6 +215,8 @@ class ChatThemeService extends ChangeNotifier {
   String? _currentUserId;
   bool _hasCustomUserSelection = false;
 
+  final Map<String, bool> _pathExistsCache = {};
+
   Color? _appAccentColor;
   Color? _appAccentLightColor;
 
@@ -547,13 +549,61 @@ class ChatThemeService extends ChangeNotifier {
   String? getEffectiveWallpaperPath(String? chatId) {
     final config = getEffectiveConfig(chatId);
     if (config.wallpaperType == 'image') {
-      if (config.wallpaperPath != null &&
-          config.wallpaperPath!.isNotEmpty &&
-          File(config.wallpaperPath!).existsSync()) {
-        return config.wallpaperPath;
+      final p = config.wallpaperPath;
+      if (p != null && p.isNotEmpty) {
+        if (_pathExistsCache[p] ?? (_pathExistsCache[p] = File(p).existsSync())) {
+          return p;
+        }
       }
     }
     return null;
+  }
+
+  /// High-performance memory-cached image provider with display-bounded decoding.
+  /// Prevents decoding massive 12MP/48MP camera images at full size which causes 1s UI stall.
+  ImageProvider? getOptimizedImageProvider(String? path, {int targetWidth = 1080}) {
+    if (path == null || path.isEmpty) return null;
+    final exists = _pathExistsCache[path] ?? (_pathExistsCache[path] = File(path).existsSync());
+    if (!exists) return null;
+    return ResizeImage(
+      FileImage(File(path)),
+      width: targetWidth,
+      policy: ResizeImagePolicy.fit,
+    );
+  }
+
+  /// Pre-warms wallpaper images into Flutter's in-memory decoded image cache.
+  /// When a user opens any chat, the wallpaper is already in RAM and paints instantly (0ms).
+  Future<void> prewarmWallpapers({BuildContext? context, int targetWidth = 1080}) async {
+    try {
+      final pathsToPrewarm = <String>{};
+      final globalPath = getEffectiveWallpaperPath(null);
+      if (globalPath != null) pathsToPrewarm.add(globalPath);
+
+      for (final config in _customChatConfigs.values) {
+        if (config.isCustom && config.wallpaperType == 'image' && config.wallpaperPath != null) {
+          final p = config.wallpaperPath!;
+          if (_pathExistsCache[p] ?? (_pathExistsCache[p] = File(p).existsSync())) {
+            pathsToPrewarm.add(p);
+          }
+        }
+      }
+
+      for (final p in pathsToPrewarm) {
+        final provider = getOptimizedImageProvider(p, targetWidth: targetWidth);
+        if (provider != null) {
+          if (context != null && context.mounted) {
+            unawaited(precacheImage(provider, context));
+          } else {
+            final configuration = ImageConfiguration.empty;
+            final stream = provider.resolve(configuration);
+            stream.addListener(ImageStreamListener((image, syncCall) {}, onError: (error, stack) {}));
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint("Wallpaper prewarm note: $e");
+    }
   }
 
   String? getEffectiveWallpaperUrl(String? chatId) {
@@ -708,6 +758,7 @@ class ChatThemeService extends ChangeNotifier {
       }
 
       notifyListeners();
+      unawaited(prewarmWallpapers());
 
       // 3. Background Cloud Sync
       if (_currentUserId != null && _currentUserId!.isNotEmpty) {
@@ -722,14 +773,15 @@ class ChatThemeService extends ChangeNotifier {
     try {
       final settings = await CloudflareDbService.instance.getAppSettings();
       final globalRemote = settings['user_${uid}_global_chat_theme'];
+      bool changed = false;
       if (globalRemote != null && globalRemote.isNotEmpty) {
         try {
           final conf = ChatThemeConfig.fromJson(jsonDecode(globalRemote));
           if (conf.updatedAt.isAfter(_globalConfig.updatedAt)) {
             _globalConfig = conf;
+            changed = true;
             final sp = await SharedPreferences.getInstance();
             await sp.setString('global_chat_theme_config', jsonEncode(conf.toJson()));
-            notifyListeners();
           }
         } catch (_) {}
       }
@@ -739,7 +791,10 @@ class ChatThemeService extends ChangeNotifier {
           final cid = entry.key.substring('user_${uid}_chat_theme_'.length);
           if (cid.isEmpty) continue;
           if (entry.value.isEmpty || entry.value == 'null') {
-            _customChatConfigs.remove(cid);
+            if (_customChatConfigs.containsKey(cid)) {
+              _customChatConfigs.remove(cid);
+              changed = true;
+            }
           } else {
             try {
               final conf = ChatThemeConfig.fromJson(jsonDecode(entry.value));
@@ -748,6 +803,7 @@ class ChatThemeService extends ChangeNotifier {
                 if (current == null || conf.updatedAt.isAfter(current.updatedAt)) {
                   _customChatConfigs[cid] = conf;
                   _customChatConfigs[DirectConnectionModel.canonicalize(cid)] = conf;
+                  changed = true;
                   final sp = await SharedPreferences.getInstance();
                   await sp.setString('chat_theme_config_$cid', jsonEncode(conf.toJson()));
                   final list = sp.getStringList('custom_chat_theme_ids') ?? [];
@@ -761,7 +817,10 @@ class ChatThemeService extends ChangeNotifier {
           }
         }
       }
-      notifyListeners();
+      if (changed) {
+        notifyListeners();
+        unawaited(prewarmWallpapers());
+      }
     } catch (_) {}
   }
 
@@ -782,6 +841,7 @@ class ChatThemeService extends ChangeNotifier {
 
   Future<void> setGlobalCustomImage(String localPath, {String? remoteUrl}) async {
     final permanentPath = await _copyToPermanentWallpaperDir(localPath, 'global_wallpaper');
+    _pathExistsCache[permanentPath] = true;
     _globalConfig = _globalConfig.copyWith(
       wallpaperType: 'image',
       wallpaperPath: permanentPath,
@@ -790,6 +850,7 @@ class ChatThemeService extends ChangeNotifier {
     );
     notifyListeners();
     await _saveGlobalConfig();
+    unawaited(prewarmWallpapers());
   }
 
   Future<void> clearGlobalCustomImage() async {
@@ -872,6 +933,7 @@ class ChatThemeService extends ChangeNotifier {
   Future<void> setChatCustomImage(String chatId, String localPath, {String? remoteUrl}) async {
     final cleanId = chatId.replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '_');
     final permanentPath = await _copyToPermanentWallpaperDir(localPath, 'chat_${cleanId}_wallpaper');
+    _pathExistsCache[permanentPath] = true;
     final current = getEffectiveConfig(chatId);
     final updated = current.copyWith(
       chatId: chatId,
@@ -883,6 +945,7 @@ class ChatThemeService extends ChangeNotifier {
     );
     _applyChatConfig(chatId, updated);
     await _saveChatConfig(chatId, updated);
+    unawaited(prewarmWallpapers());
   }
 
   Future<void> clearChatCustomImage(String chatId) async {

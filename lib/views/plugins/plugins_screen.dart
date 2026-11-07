@@ -759,6 +759,263 @@ class _PluginsScreenState extends State<PluginsScreen>
     );
   }
 
+  // ── Plugin Options Menu (Unified Single Button Header) ────────────────────
+
+  void _showPluginOptionsMenu(
+    BuildContext context,
+    PluginProvider prov,
+    bool hideAdult,
+  ) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) {
+        final theme = Provider.of<ThemeProvider>(ctx, listen: false);
+        return Container(
+          decoration: BoxDecoration(
+            color: theme.cardBgColor,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+            border: Border.all(color: AppColors.glassBorder),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.35),
+                blurRadius: 20,
+                offset: const Offset(0, -4),
+              ),
+            ],
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Drag handle
+                Center(
+                  child: Container(
+                    width: 38,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppColors.textMuted.withValues(alpha: 0.35),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // Header
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF38BDF8), Color(0xFF6366F1)],
+                        ),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(Icons.extension_rounded, color: Colors.white, size: 20),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            "Plugins & Extensions",
+                            style: TextStyle(
+                              color: AppColors.textPrimary,
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            "Tools, custom scrapers and preferences",
+                            style: TextStyle(
+                              color: AppColors.textMuted,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                      color: AppColors.textMuted,
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Divider(height: 1, color: AppColors.glassBorder),
+                const SizedBox(height: 10),
+
+                // Option 1: Add Website as Plugin
+                _buildMenuActionTile(
+                  icon: Icons.add_link_rounded,
+                  iconColor: const Color(0xFF38BDF8),
+                  title: "Add Any Website as Plugin",
+                  subtitle: "Turn any streaming website into a custom plugin",
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _showAddWebsitePluginDialog(context);
+                  },
+                ),
+
+                // Option 2: Import Custom Plugin
+                _buildMenuActionTile(
+                  icon: Icons.file_download_outlined,
+                  iconColor: const Color(0xFF8B5CF6),
+                  title: "Import Custom Plugin",
+                  subtitle: "Import plugin from JSON manifest or GitHub URL",
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _showImportCustomPluginDialog(context);
+                  },
+                ),
+
+                // Option 3: Refresh Repositories
+                _buildMenuActionTile(
+                  icon: Icons.refresh_rounded,
+                  iconColor: const Color(0xFF10B981),
+                  title: "Refresh Repositories",
+                  subtitle: "Check for updates and re-sync all plugins",
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    prov.refresh();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text("Refreshing plugins & repositories..."),
+                        behavior: SnackBarBehavior.floating,
+                        duration: Duration(seconds: 2),
+                      ),
+                    );
+                  },
+                ),
+
+                // Option 4: Add Git Repository
+                _buildMenuActionTile(
+                  icon: Icons.public_rounded,
+                  iconColor: const Color(0xFFF59E0B),
+                  title: "Add Git Repository",
+                  subtitle: "Add a new GitHub community repository",
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _showAddRepositoryDialog(context);
+                  },
+                ),
+
+                // Option 5: 18+ Adult Filter
+                _buildMenuActionTile(
+                  icon: hideAdult ? Icons.shield_rounded : Icons.eighteen_up_rating_rounded,
+                  iconColor: hideAdult ? const Color(0xFF10B981) : const Color(0xFFFF1744),
+                  title: "18+ Adult Content Filter",
+                  subtitle: hideAdult ? "Safe Mode is ON (Adult plugins hidden)" : "Adult content is currently ALLOWED",
+                  badge: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: (hideAdult ? const Color(0xFF10B981) : const Color(0xFFFF1744)).withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: (hideAdult ? const Color(0xFF10B981) : const Color(0xFFFF1744)).withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: Text(
+                      hideAdult ? "SAFE" : "18+ ON",
+                      style: TextStyle(
+                        color: hideAdult ? const Color(0xFF10B981) : const Color(0xFFFF1744),
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const AdultContentSettingsScreen(),
+                      ),
+                    );
+                    if (mounted) setState(() {});
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildMenuActionTile({
+    required IconData icon,
+    required Color iconColor,
+    required String title,
+    required String subtitle,
+    Widget? badge,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: iconColor.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: iconColor.withValues(alpha: 0.25)),
+                ),
+                child: Icon(icon, color: iconColor, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (badge != null) ...[
+                const SizedBox(width: 8),
+                badge,
+              ],
+              const SizedBox(width: 4),
+              Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.textMuted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   // ── Main Build (Overflow Fixed) ───────────────────────────────────────────
 
   @override
@@ -793,135 +1050,95 @@ class _PluginsScreenState extends State<PluginsScreen>
                 )
               : null,
           title: Row(
-          children: [
-            const SizedBox(width: 4),
-            Container(
-              padding: const EdgeInsets.all(5),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF38BDF8), Color(0xFF6366F1)],
+            children: [
+              const SizedBox(width: 4),
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF38BDF8), Color(0xFF6366F1)],
+                  ),
+                  borderRadius: BorderRadius.circular(8),
                 ),
-                borderRadius: BorderRadius.circular(8),
+                child: const Icon(Icons.extension_rounded, color: Colors.white, size: 17),
               ),
-              child: const Icon(Icons.extension_rounded, color: Colors.white, size: 16),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
+                  "Plugins & Extensions",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            IconButton(
+              icon: Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceLight,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.glassBorder),
+                ),
+                child: const Icon(Icons.more_vert_rounded, size: 19),
+              ),
+              tooltip: "Plugin Options & Tools",
+              onPressed: () => _showPluginOptionsMenu(context, pluginProv, hideAdult),
             ),
             const SizedBox(width: 8),
-            const Expanded(
-              child: Text(
-                "Plugins & Extensions",
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
           ],
-        ),
-        actions: [
-          // 18+ Filter Icon Button
-          Tooltip(
-            message: hideAdult ? "18+ Adult Filter: Safe Mode ON" : "18+ Adult Filter: Allowed",
-            child: IconButton(
-              icon: Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: hideAdult
-                      ? const Color(0xFF10B981).withValues(alpha: 0.15)
-                      : const Color(0xFFFF1744).withValues(alpha: 0.15),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: hideAdult
-                        ? const Color(0xFF10B981).withValues(alpha: 0.5)
-                        : const Color(0xFFFF1744).withValues(alpha: 0.5),
-                    width: 1,
-                  ),
-                ),
-                child: Icon(
-                  hideAdult ? Icons.shield_rounded : Icons.eighteen_up_rating_rounded,
-                  color: hideAdult ? const Color(0xFF10B981) : const Color(0xFFFF1744),
-                  size: 16,
-                ),
-              ),
-              onPressed: () async {
-                await Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const AdultContentSettingsScreen(),
-                  ),
-                );
-                if (mounted) setState(() {});
-              },
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded, size: 20),
-            color: AppColors.textSecondary,
-            tooltip: "Refresh Repositories",
-            onPressed: () => pluginProv.refresh(),
-          ),
-          IconButton(
-            icon: const Icon(Icons.add_link_rounded, size: 22),
-            color: AppColors.primaryLight,
-            tooltip: "Add Website Plugin",
-            onPressed: () => _showAddWebsitePluginDialog(context),
-          ),
-          IconButton(
-            icon: const Icon(Icons.add_box_outlined, size: 20),
-            color: AppColors.textSecondary,
-            tooltip: "Import Custom Plugin",
-            onPressed: () => _showImportCustomPluginDialog(context),
-          ),
-          const SizedBox(width: 4),
-        ],
-        bottom: TabBar(
-          controller: _tabController,
-          indicatorColor: AppColors.primaryLight,
-          indicatorWeight: 2,
-          labelColor: AppColors.primaryLight,
-          unselectedLabelColor: AppColors.textMuted,
-          labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
-          tabs: [
-            Tab(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Text("Installed"),
-                  const SizedBox(width: 5),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.25),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      "${installedAll.length}",
-                      style: TextStyle(
-                        color: AppColors.primaryLight,
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
+          bottom: TabBar(
+            controller: _tabController,
+            indicatorColor: AppColors.primaryLight,
+            indicatorWeight: 2.5,
+            labelColor: AppColors.primaryLight,
+            unselectedLabelColor: AppColors.textMuted,
+            labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            tabs: [
+              Tab(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Text("Installed"),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withValues(alpha: 0.25),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        "${installedAll.length}",
+                        style: TextStyle(
+                          color: AppColors.primaryLight,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            const Tab(text: "Discover"),
-            const Tab(text: "Repositories"),
+              const Tab(text: "Discover"),
+              const Tab(text: "Repositories"),
+            ],
+          ),
+        ),
+        body: TabBarView(
+          controller: _tabController,
+          children: [
+            _buildInstalledTab(context, pluginProv, theme, hideAdult),
+            _buildDiscoverTab(context, pluginProv, theme, hideAdult),
+            _buildRepositoriesTab(context, pluginProv, theme),
           ],
         ),
       ),
-      body: TabBarView(
-        controller: _tabController,
-        children: [
-          _buildInstalledTab(context, pluginProv, theme, hideAdult),
-          _buildDiscoverTab(context, pluginProv, theme, hideAdult),
-          _buildRepositoriesTab(context, pluginProv, theme),
-        ],
-      ),
-    ),
-  );
+    );
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -1185,7 +1402,7 @@ class _PluginsScreenState extends State<PluginsScreen>
                             itemCount: displayList.length,
                             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                               crossAxisCount: cols,
-                              mainAxisExtent: 118,
+                              mainAxisExtent: 145,
                               crossAxisSpacing: 10,
                               mainAxisSpacing: 10,
                             ),
@@ -1422,7 +1639,7 @@ class _PluginsScreenState extends State<PluginsScreen>
                         itemCount: catPlugins.length,
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: cols,
-                          mainAxisExtent: 118,
+                          mainAxisExtent: 145,
                           crossAxisSpacing: 10,
                           mainAxisSpacing: 10,
                         ),
@@ -1501,7 +1718,7 @@ class _PluginsScreenState extends State<PluginsScreen>
     );
   }
 
-  // ── Compact Installed Plugin Card (~110px) ─────────────────────────────────
+  // ── Systematic & Structured Installed Plugin Card ─────────────────────────
 
   Widget _buildInstalledPluginCard(
     BuildContext context,
@@ -1511,234 +1728,284 @@ class _PluginsScreenState extends State<PluginsScreen>
   ) {
     final isEnabled = plugin.isEnabled;
     final catColor = _getCategoryColor(plugin.categoryGroup);
+    final isCorePlugin = plugin.isHdhub || plugin.isFrameXTV;
 
     return RepaintBoundary(
       child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      decoration: BoxDecoration(
-        color: theme.cardBgColor,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isEnabled
-              ? (plugin.is18Plus
-                  ? const Color(0xFFFF1744).withValues(alpha: 0.35)
-                  : AppColors.primary.withValues(alpha: 0.35))
-              : AppColors.glassBorder.withValues(alpha: 0.6),
-          width: 1.0,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isEnabled ? 0.15 : 0.05),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        decoration: BoxDecoration(
+          color: theme.cardBgColor,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isEnabled
+                ? (plugin.is18Plus
+                    ? const Color(0xFFFF1744).withValues(alpha: 0.35)
+                    : AppColors.primary.withValues(alpha: 0.35))
+                : AppColors.glassBorder.withValues(alpha: 0.5),
+            width: 1.0,
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Row 1: Icon + Title & Badges + Switch
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              _buildPluginIcon(plugin, size: 36),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            plugin.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: isEnabled ? AppColors.textPrimary : AppColors.textSecondary,
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isEnabled ? 0.08 : 0.03),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Row 1: Icon + Title & Badges + Switch
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildPluginIcon(plugin, size: 38),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              plugin.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: isEnabled ? AppColors.textPrimary : AppColors.textSecondary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 5),
-                        if (plugin.is18Plus) ...[
-                          _build18PlusBadge(),
-                          const SizedBox(width: 4),
-                        ],
-                        if (plugin.isPWStudy) ...[
-                          _buildStudyBadge(),
-                          const SizedBox(width: 4),
-                        ],
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: AppColors.surfaceLight,
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: AppColors.glassBorder),
-                          ),
-                          child: Text(
-                            "v${plugin.version}",
-                            style: TextStyle(color: AppColors.textMuted, fontSize: 9, fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: isEnabled
-                                ? AppColors.success.withValues(alpha: 0.15)
-                                : Colors.red.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            isEnabled ? "● ON" : "○ OFF",
-                            style: TextStyle(
-                              color: isEnabled ? AppColors.success : const Color(0xFFEF4444),
-                              fontSize: 9,
-                              fontWeight: FontWeight.bold,
+                          const SizedBox(width: 5),
+                          if (plugin.is18Plus) ...[
+                            _build18PlusBadge(),
+                            const SizedBox(width: 4),
+                          ],
+                          if (plugin.isPWStudy) ...[
+                            _buildStudyBadge(),
+                            const SizedBox(width: 4),
+                          ],
+                          if (isCorePlugin) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF6366F1).withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(4),
+                                border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.35)),
+                              ),
+                              child: const Text(
+                                "CORE",
+                                style: TextStyle(
+                                  color: Color(0xFF6366F1),
+                                  fontSize: 8.5,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 0.3,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: AppColors.surfaceLight,
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(color: AppColors.glassBorder),
+                            ),
+                            child: Text(
+                              "v${plugin.version}",
+                              style: TextStyle(color: AppColors.textMuted, fontSize: 9, fontWeight: FontWeight.w600),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: catColor.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(4),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: isEnabled
+                                  ? AppColors.success.withValues(alpha: 0.15)
+                                  : Colors.red.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              isEnabled ? "● ON" : "○ OFF",
+                              style: TextStyle(
+                                color: isEnabled ? AppColors.success : const Color(0xFFEF4444),
+                                fontSize: 9,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                           ),
-                          child: Text(
-                            _getPluginCategoryDisplayName(plugin),
-                            style: TextStyle(color: catColor, fontSize: 9, fontWeight: FontWeight.bold),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: catColor.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              _getPluginCategoryDisplayName(plugin),
+                              style: TextStyle(color: catColor, fontSize: 9, fontWeight: FontWeight.bold),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
+                          Text(
                             "by ${plugin.author}",
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(color: AppColors.textMuted, fontSize: 10),
                           ),
-                        ),
-                      ],
-                    ),
-                  ],
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 6),
-              Transform.scale(
-                scale: 0.75,
-                child: Switch(
-                  value: isEnabled,
-                  activeThumbColor: plugin.is18Plus ? const Color(0xFFFF1744) : AppColors.primaryLight,
-                  activeTrackColor: plugin.is18Plus
-                      ? const Color(0xFFFF1744).withValues(alpha: 0.4)
-                      : AppColors.primary.withValues(alpha: 0.5),
-                  inactiveThumbColor: Colors.grey.shade400,
-                  inactiveTrackColor: Colors.grey.shade800,
-                  onChanged: (val) {
-                    HapticFeedback.selectionClick();
-                    prov.togglePlugin(plugin.id, val);
-                  },
+                const SizedBox(width: 6),
+                Transform.scale(
+                  scale: 0.78,
+                  child: Switch(
+                    value: isEnabled,
+                    activeThumbColor: plugin.is18Plus ? const Color(0xFFFF1744) : AppColors.primaryLight,
+                    activeTrackColor: plugin.is18Plus
+                        ? const Color(0xFFFF1744).withValues(alpha: 0.4)
+                        : AppColors.primary.withValues(alpha: 0.5),
+                    inactiveThumbColor: Colors.grey.shade400,
+                    inactiveTrackColor: Colors.grey.shade800,
+                    onChanged: (val) {
+                      HapticFeedback.selectionClick();
+                      prov.togglePlugin(plugin.id, val);
+                    },
+                  ),
                 ),
+              ],
+            ),
+
+            // Row 2: Description
+            if (plugin.description.isNotEmpty) ...[
+              const SizedBox(height: 7),
+              Text(
+                plugin.description,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 11.5, height: 1.3),
               ),
             ],
-          ),
 
-          // Row 2: 1-line Description
-          if (plugin.description.isNotEmpty) ...[
-            const SizedBox(height: 5),
-            Text(
-              plugin.description,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
-            ),
-          ],
+            // Row 3: Systematic Bottom Actions Row
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                // Primary Action Button (Open / Explore)
+                Flexible(
+                  child: _buildPluginActionButton(context, plugin, prov, isEnabled),
+                ),
+                const SizedBox(width: 8),
 
-          // Row 3: Bottom Actions Row (Compact)
-          const SizedBox(height: 7),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _buildPluginActionButton(context, plugin, prov, isEnabled),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.info_outline_rounded, size: 17),
-                    color: AppColors.textMuted,
-                    tooltip: "Details",
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                    onPressed: () => _showPluginInfoDialog(context, plugin),
-                  ),
-                  if (!plugin.isHdhub && !plugin.isFrameXTV) ...[
-                    const SizedBox(width: 8),
+                // Utility Actions (Info & Delete / Uninstall)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Info Button
+                    Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () => _showPluginInfoDialog(context, plugin),
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceLight,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: AppColors.glassBorder),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.info_outline_rounded, size: 14, color: AppColors.textSecondary),
+                              const SizedBox(width: 3.5),
+                              Text(
+                                "Info",
+                                style: TextStyle(
+                                  color: AppColors.textSecondary,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+
+                    // Delete / Uninstall Button (Unified on EVERY card)
                     if (prov.isPluginUninstalling(plugin.id))
-                      const SizedBox(
-                        width: 28,
-                        height: 28,
-                        child: Center(
-                          child: SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Color(0xFFEF4444),
-                            ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEF4444).withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Color(0xFFEF4444),
                           ),
                         ),
                       )
                     else
-                      IconButton(
-                        icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 17),
-                        tooltip: "Uninstall",
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                        onPressed: prov.isPluginBusy(plugin.id)
-                            ? null
-                            : () => _showUninstallDialog(context, plugin, prov),
-                      ),
-                  ] else ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF6366F1).withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.verified_rounded, size: 11, color: Color(0xFF6366F1)),
-                          SizedBox(width: 3),
-                          Text(
-                            "CORE",
-                            style: TextStyle(
-                              color: Color(0xFF6366F1),
-                              fontSize: 9,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 0.3,
+                      Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          onTap: prov.isPluginBusy(plugin.id)
+                              ? null
+                              : () => _showUninstallDialog(context, plugin, prov),
+                          borderRadius: BorderRadius.circular(8),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEF4444).withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: const Color(0xFFEF4444).withValues(alpha: 0.25),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: const [
+                                Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 14),
+                                SizedBox(width: 3.5),
+                                Text(
+                                  "Delete",
+                                  style: TextStyle(
+                                    color: Color(0xFFEF4444),
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ],
+                        ),
                       ),
-                    ),
                   ],
-                ],
-              ),
-            ],
-          ),
-        ],
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
-    ),
     );
   }
 
@@ -1853,54 +2120,127 @@ class _PluginsScreenState extends State<PluginsScreen>
       };
     } else {
       return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
         decoration: BoxDecoration(
           color: isEnabled ? AppColors.success.withValues(alpha: 0.12) : Colors.grey.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: isEnabled ? AppColors.success.withValues(alpha: 0.3) : AppColors.glassBorder),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(isEnabled ? Icons.check_circle_rounded : Icons.radio_button_unchecked, color: isEnabled ? AppColors.success : AppColors.textMuted, size: 12),
+            Icon(isEnabled ? Icons.check_circle_rounded : Icons.radio_button_unchecked, color: isEnabled ? AppColors.success : AppColors.textMuted, size: 13),
             const SizedBox(width: 4),
-            Text(isEnabled ? "Active in URL Extractor" : "Disabled in Extractor", style: TextStyle(color: isEnabled ? AppColors.success : AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.bold)),
+            Flexible(
+              child: Text(
+                isEnabled ? "Active in Extractor" : "Disabled in Extractor",
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: isEnabled ? AppColors.success : AppColors.textMuted, fontSize: 10.5, fontWeight: FontWeight.bold),
+              ),
+            ),
           ],
         ),
       );
     }
 
-    return InkWell(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap();
-      },
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 13, color: Colors.white),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5.5),
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(8),
+            boxShadow: [
+              BoxShadow(
+                color: color.withValues(alpha: 0.3),
+                blurRadius: 4,
+                offset: const Offset(0, 1.5),
               ),
-            ),
-          ],
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14, color: Colors.white),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
   void _showUninstallDialog(BuildContext context, PluginModel plugin, PluginProvider prov) {
+    if (plugin.isHdhub || plugin.isFrameXTV) {
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: AppColors.glassBorder),
+          ),
+          title: Row(
+            children: const [
+              Icon(Icons.shield_rounded, color: Color(0xFF6366F1), size: 22),
+              SizedBox(width: 8),
+              Text("Core Built-in Plugin", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ],
+          ),
+          content: Text(
+            "${plugin.name} is a core built-in system plugin and cannot be uninstalled. However, you can easily disable it using the switch toggle if you do not want to use it.",
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text("Got it"),
+            ),
+            if (plugin.isEnabled)
+              ElevatedButton.icon(
+                icon: const Icon(Icons.power_settings_new_rounded, size: 14),
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  prov.togglePlugin(plugin.id, false);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text("Disabled ${plugin.name}"),
+                      behavior: SnackBarBehavior.floating,
+                      duration: const Duration(seconds: 2),
+                    ),
+                  );
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFEF4444),
+                  foregroundColor: Colors.white,
+                ),
+                label: const Text("Turn OFF"),
+              ),
+          ],
+        ),
+      );
+      return;
+    }
+
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -1909,14 +2249,24 @@ class _PluginsScreenState extends State<PluginsScreen>
           borderRadius: BorderRadius.circular(16),
           side: BorderSide(color: AppColors.glassBorder),
         ),
-        title: const Text("Uninstall Plugin?"),
-        content: Text("Are you sure you want to remove ${plugin.name}?"),
+        title: Row(
+          children: const [
+            Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 22),
+            SizedBox(width: 8),
+            Text("Uninstall Plugin?", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          ],
+        ),
+        content: Text(
+          "Are you sure you want to remove ${plugin.name}? You can reinstall it anytime from the Discover tab.",
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text("Cancel"),
           ),
-          ElevatedButton(
+          ElevatedButton.icon(
+            icon: const Icon(Icons.delete_forever_rounded, size: 14),
             onPressed: () async {
               Navigator.pop(ctx);
               final messenger = ScaffoldMessenger.of(context);
@@ -1935,7 +2285,7 @@ class _PluginsScreenState extends State<PluginsScreen>
               backgroundColor: const Color(0xFFEF4444),
               foregroundColor: Colors.white,
             ),
-            child: const Text("Uninstall"),
+            label: const Text("Uninstall"),
           ),
         ],
       ),
@@ -2076,7 +2426,7 @@ class _PluginsScreenState extends State<PluginsScreen>
                                 itemCount: filtered.length,
                                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                                   crossAxisCount: cols,
-                                  mainAxisExtent: 96,
+                                  mainAxisExtent: 145,
                                   crossAxisSpacing: 10,
                                   mainAxisSpacing: 10,
                                 ),
@@ -2143,7 +2493,7 @@ class _PluginsScreenState extends State<PluginsScreen>
                         itemCount: catPlugins.length,
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: cols,
-                          mainAxisExtent: 96,
+                          mainAxisExtent: 145,
                           crossAxisSpacing: 10,
                           mainAxisSpacing: 10,
                         ),
@@ -2179,231 +2529,339 @@ class _PluginsScreenState extends State<PluginsScreen>
     ThemeProvider theme,
   ) {
     final catColor = _getCategoryColor(plugin.categoryGroup);
+    final isCorePlugin = plugin.isHdhub || plugin.isFrameXTV;
 
     return RepaintBoundary(
       child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      decoration: BoxDecoration(
-        color: theme.cardBgColor,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: plugin.is18Plus
-              ? const Color(0xFFFF1744).withValues(alpha: 0.3)
-              : AppColors.glassBorder.withValues(alpha: 0.6),
-          width: 1.0,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 4,
-            offset: const Offset(0, 1),
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        decoration: BoxDecoration(
+          color: theme.cardBgColor,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: plugin.is18Plus
+                ? const Color(0xFFFF1744).withValues(alpha: 0.35)
+                : AppColors.glassBorder.withValues(alpha: 0.6),
+            width: 1.0,
           ),
-        ],
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          _buildPluginIcon(plugin, size: 36),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.05),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Top Row: Icon + Title & Badges
+            Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        plugin.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: AppColors.textPrimary,
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.bold,
-                        ),
+                _buildPluginIcon(plugin, size: 38),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              plugin.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: AppColors.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          if (plugin.is18Plus) ...[
+                            _build18PlusBadge(),
+                            const SizedBox(width: 4),
+                          ],
+                          if (plugin.isPWStudy) ...[
+                            _buildStudyBadge(),
+                            const SizedBox(width: 4),
+                          ],
+                          if (isCorePlugin) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF6366F1).withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(4),
+                                border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.35)),
+                              ),
+                              child: const Text(
+                                "CORE",
+                                style: TextStyle(
+                                  color: Color(0xFF6366F1),
+                                  fontSize: 8.5,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 0.3,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: AppColors.surfaceLight,
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(color: AppColors.glassBorder),
+                            ),
+                            child: Text(
+                              "v${plugin.version}",
+                              style: TextStyle(color: AppColors.textMuted, fontSize: 9, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(width: 4),
-                    if (plugin.is18Plus) ...[
-                      _build18PlusBadge(),
-                      const SizedBox(width: 4),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: catColor.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              _getPluginCategoryDisplayName(plugin),
+                              style: TextStyle(color: catColor, fontSize: 9.5, fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                          Text(
+                            "by ${plugin.author}",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: AppColors.textMuted, fontSize: 10),
+                          ),
+                        ],
+                      ),
                     ],
-                    if (plugin.isPWStudy) ...[
-                      _buildStudyBadge(),
-                      const SizedBox(width: 4),
-                    ],
-                    Text(
-                      "v${plugin.version}",
-                      style: TextStyle(color: AppColors.textMuted, fontSize: 9.5),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                      decoration: BoxDecoration(
-                        color: catColor.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        _getPluginCategoryDisplayName(plugin),
-                        style: TextStyle(color: catColor, fontSize: 9, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    const SizedBox(width: 5),
-                    Expanded(
-                      child: Text(
-                        "• ${plugin.author}",
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: AppColors.textMuted, fontSize: 10),
-                      ),
-                    ),
-                  ],
-                ),
-                if (plugin.description.isNotEmpty) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    plugin.description,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
                   ),
-                ],
+                ),
               ],
             ),
-          ),
-          const SizedBox(width: 8),
 
-          // Action Button
-          if (isInstalled)
+            // Description
+            if (plugin.description.isNotEmpty) ...[
+              const SizedBox(height: 7),
+              Text(
+                plugin.description,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 11.5, height: 1.3),
+              ),
+            ],
+
+            // Action Row: Systematic & Consistent
+            const SizedBox(height: 10),
             Row(
-              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: AppColors.success.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: AppColors.success.withValues(alpha: 0.3)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.check_circle_rounded, color: AppColors.success, size: 12),
-                      const SizedBox(width: 3),
-                      Text(
-                        "Installed",
-                        style: TextStyle(
-                          color: AppColors.success,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.bold,
-                        ),
+                // Left: Primary Action (Install OR Open)
+                if (isInstalled)
+                  Flexible(
+                    child: _buildPluginActionButton(
+                      context,
+                      prov.installedPlugins.firstWhere(
+                        (p) => p.id == plugin.id,
+                        orElse: () => plugin,
                       ),
-                    ],
-                  ),
-                ),
-                if (!plugin.isHdhub && !plugin.isFrameXTV) ...[
-                  const SizedBox(width: 4),
-                  if (prov.isPluginUninstalling(plugin.id))
-                    const SizedBox(
-                      width: 26,
-                      height: 26,
-                      child: Center(
-                        child: SizedBox(
+                      prov,
+                      true,
+                    ),
+                  )
+                else if (prov.isPluginInstalling(plugin.id))
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: (plugin.is18Plus ? const Color(0xFFFF1744) : AppColors.primary).withValues(alpha: 0.7),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
                           width: 13,
                           height: 13,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: Color(0xFFEF4444),
+                            color: Colors.white,
+                          ),
+                        ),
+                        SizedBox(width: 6),
+                        Text(
+                          "Installing...",
+                          style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: prov.isPluginBusy(plugin.id)
+                          ? null
+                          : () async {
+                              HapticFeedback.mediumImpact();
+                              final messenger = ScaffoldMessenger.of(context);
+                              final success = await prov.installPlugin(plugin);
+                              if (context.mounted) {
+                                messenger.showSnackBar(
+                                  SnackBar(
+                                    content: Text(success ? "Installed ${plugin.name}!" : "Failed to install plugin."),
+                                    backgroundColor: success ? AppColors.success : const Color(0xFFEF4444),
+                                    behavior: SnackBarBehavior.floating,
+                                    duration: const Duration(seconds: 2),
+                                  ),
+                                );
+                              }
+                            },
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: plugin.is18Plus
+                                ? [const Color(0xFFFF1744), const Color(0xFFFF5252)]
+                                : [AppColors.primary, AppColors.primaryLight],
+                          ),
+                          borderRadius: BorderRadius.circular(8),
+                          boxShadow: [
+                            BoxShadow(
+                              color: (plugin.is18Plus ? const Color(0xFFFF1744) : AppColors.primary).withValues(alpha: 0.3),
+                              blurRadius: 6,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.download_rounded, size: 14, color: Colors.white),
+                            SizedBox(width: 5),
+                            Text(
+                              "Install",
+                              style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.bold),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+
+                const SizedBox(width: 8),
+
+                // Right: Utility Actions (Info & Delete if installed)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Info Button
+                    Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () => _showPluginInfoDialog(context, plugin),
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceLight,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: AppColors.glassBorder),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.info_outline_rounded, size: 14, color: AppColors.textSecondary),
+                              const SizedBox(width: 3.5),
+                              Text(
+                                "Info",
+                                style: TextStyle(
+                                  color: AppColors.textSecondary,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                    )
-                  else
-                    IconButton(
-                      icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 16),
-                      tooltip: "Uninstall",
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                      onPressed: prov.isPluginBusy(plugin.id)
-                          ? null
-                          : () => _showUninstallDialog(context, plugin, prov),
                     ),
-                ],
-              ],
-            )
-          else if (prov.isPluginInstalling(plugin.id))
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: (plugin.is18Plus ? const Color(0xFFFF1744) : AppColors.primary).withValues(alpha: 0.7),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(
-                    width: 12,
-                    height: 12,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  ),
-                  SizedBox(width: 5),
-                  Text(
-                    "Installing...",
-                    style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
-                  ),
-                ],
-              ),
-            )
-          else
-            InkWell(
-              onTap: prov.isPluginBusy(plugin.id)
-                  ? null
-                  : () async {
-                      HapticFeedback.mediumImpact();
-                      final messenger = ScaffoldMessenger.of(context);
-                      final success = await prov.installPlugin(plugin);
-                      if (context.mounted) {
-                        messenger.showSnackBar(
-                          SnackBar(
-                            content: Text(success ? "Installed ${plugin.name}!" : "Failed to install plugin."),
-                            backgroundColor: success ? AppColors.success : const Color(0xFFEF4444),
-                            behavior: SnackBarBehavior.floating,
-                            duration: const Duration(seconds: 2),
+
+                    if (isInstalled) ...[
+                      const SizedBox(width: 6),
+                      // Delete / Uninstall button
+                      if (prov.isPluginUninstalling(plugin.id))
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEF4444).withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
                           ),
-                        );
-                      }
-                    },
-              borderRadius: BorderRadius.circular(8),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: plugin.is18Plus ? const Color(0xFFFF1744) : AppColors.primary,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.download_rounded, size: 13, color: Colors.white),
-                    SizedBox(width: 4),
-                    Text(
-                      "Install",
-                      style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
-                    ),
+                          child: const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Color(0xFFEF4444),
+                            ),
+                          ),
+                        )
+                      else
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: prov.isPluginBusy(plugin.id)
+                                ? null
+                                : () => _showUninstallDialog(context, plugin, prov),
+                            borderRadius: BorderRadius.circular(8),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEF4444).withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: const Color(0xFFEF4444).withValues(alpha: 0.25),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: const [
+                                  Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 14),
+                                  SizedBox(width: 3.5),
+                                  Text(
+                                    "Delete",
+                                    style: TextStyle(
+                                      color: Color(0xFFEF4444),
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ],
                 ),
-              ),
+              ],
             ),
-        ],
+          ],
+        ),
       ),
-    ),
     );
   }
 

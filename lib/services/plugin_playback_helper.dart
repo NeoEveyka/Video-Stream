@@ -6,10 +6,12 @@ import '../models/link_model.dart';
 import '../models/plugin_model.dart';
 import '../models/hd_media_model.dart';
 import '../models/framextv_model.dart';
+import '../models/pimpbunny_model.dart';
 import '../providers/hd_movies_provider.dart';
 import '../providers/plugin_provider.dart';
 import '../services/plugin_service.dart';
 import '../services/framextv_service.dart';
+import '../services/pimpbunny_service.dart';
 import '../views/player/video_player_screen.dart';
 import '../views/plugins/hotpic/hotpic_album_detail_screen.dart';
 
@@ -651,6 +653,51 @@ class PluginPlaybackHelper {
       } else if (det.isVegaMovies && !finalId.startsWith('vm_')) {
         finalId = 'vm_$finalId';
       }
+    }
+
+    // Dedicated PimpBunny Pre-Resolution Handler:
+    final isPimpbunny = (det?.isPimpbunny ?? false) ||
+        finalId.startsWith('pimpbunny_') ||
+        cleanOriginalUrl.contains('pimpbunny');
+
+    if (isPimpbunny) {
+      final pbId = finalId.startsWith('pimpbunny_')
+          ? finalId
+          : 'pimpbunny_$finalId';
+      LinkModel pbCleanLink = link.copyWith(
+        id: pbId,
+        originalUrl: cleanOriginalUrl,
+      );
+
+      final cached =
+          PimpbunnyService.instance.getCachedDetail(cleanOriginalUrl);
+      if (cached != null && cached.streamUrl.isNotEmpty) {
+        pbCleanLink = pbCleanLink.copyWith(extractedMp4Url: cached.streamUrl);
+      } else if (pbCleanLink.extractedMp4Url == null ||
+          pbCleanLink.extractedMp4Url!.isEmpty) {
+        try {
+          final pbVideo = PimpbunnyVideoItem(
+            id: pbId.replaceFirst(RegExp(r'^pimpbunny_'), ''),
+            title: link.title,
+            url: cleanOriginalUrl,
+            posterUrl: link.thumbnailUrl,
+          );
+          final detail = await PimpbunnyService.instance
+              .fetchVideoDetail(pbVideo)
+              .timeout(const Duration(milliseconds: 3500));
+          if (detail != null && detail.streamUrl.isNotEmpty) {
+            pbCleanLink =
+                pbCleanLink.copyWith(extractedMp4Url: detail.streamUrl);
+          }
+        } catch (_) {}
+      }
+
+      if (!context.mounted) return;
+      Navigator.push(
+        context,
+        VideoPlayerScreen.route(link: pbCleanLink, isTempPlayback: true),
+      );
+      return;
     }
 
     final cleanLink = link.copyWith(id: finalId, originalUrl: cleanOriginalUrl);

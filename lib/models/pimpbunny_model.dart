@@ -215,6 +215,8 @@ class PimpbunnyVideoDetail {
   });
 
   bool get hasDirectStream => streamUrl.isNotEmpty;
+  String get title => video.title;
+  String get posterUrl => video.posterUrl;
 
   /// Returns all creators for this detail page (prioritizing detail uploaders over video item).
   List<String> get uploaderList {

@@ -334,7 +334,7 @@ class ChatReactionBarWidget {
       if (bytes != null && bytes.isNotEmpty) {
         final fileName =
             "${type.name}_${DateTime.now().millisecondsSinceEpoch}$ext";
-        final savedPath = await ChatLocalStorageService.saveFileToPublicGallery(
+        await ChatLocalStorageService.saveFileToPublicGallery(
           bytes: bytes,
           fileName: fileName,
           type: type,
@@ -342,21 +342,21 @@ class ChatReactionBarWidget {
 
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(savedPath != null
-                  ? "💾 Saved to phone gallery"
-                  : "💾 Saved to phone gallery"),
-              backgroundColor: const Color(0xFF10B981),
-              duration: const Duration(seconds: 2),
+            const SnackBar(
+              content: Text("Saved to Gallery"),
+              backgroundColor: Color(0xFF10B981),
+              duration: Duration(seconds: 2),
             ),
           );
         }
       } else {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text("⚠️ Media could not be loaded to save"),
-              backgroundColor: Color(0xFFEF4444),
+            SnackBar(
+              content: Text(type == DirectMessageType.video
+                  ? "Video is not available"
+                  : "Photo is not available"),
+              backgroundColor: const Color(0xFFEF4444),
             ),
           );
         }
@@ -365,7 +365,9 @@ class ChatReactionBarWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text("Error saving to gallery: $e"),
+            content: Text(message.type == DirectMessageType.video
+                ? "Video is not available"
+                : "Photo is not available"),
             backgroundColor: const Color(0xFFEF4444),
           ),
         );

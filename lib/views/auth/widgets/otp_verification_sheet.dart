@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../services/cloudflare_auth_service.dart';
+import '../../../services/in_app_notification_store.dart';
 import '../../../utils/constants.dart';
 
 enum OtpFlowType { emailVerification, forgotPassword }
@@ -150,6 +151,7 @@ class _OtpVerificationSheetState extends State<OtpVerificationSheet> {
         otpCode: _enteredOtp,
         newPassword: pass,
       );
+      unawaited(InAppNotificationStore.instance.recordPasswordChanged(email: widget.email));
       if (mounted) {
         widget.onSuccess?.call();
       }

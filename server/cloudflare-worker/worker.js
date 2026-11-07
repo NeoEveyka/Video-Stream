@@ -765,6 +765,147 @@ function generateShortShareId(len = 6) {
   return id;
 }
 
+function renderConnectLandingHTML({ origin, code, userId, userName, userPhoto }) {
+  const safeName = escapeHtml(userName || "Friend");
+  const safeCode = escapeHtml(code || "");
+  const safePhoto = escapeHtml(userPhoto || "");
+  const canonicalUrl = `${origin}/connect?code=${encodeURIComponent(code || "")}&uid=${encodeURIComponent(userId || "")}&name=${encodeURIComponent(userName || "")}`;
+  const currentAppVersion = "1.5.0";
+  const apkDownloadUrl = `https://github.com/NeoEveyka/EV-Public/releases/download/v${currentAppVersion}/CNEVOZ-v${currentAppVersion}.apk`;
+
+  const appScheme = `cnevoz://connect?code=${encodeURIComponent(code || "")}&uid=${encodeURIComponent(userId || "")}&name=${encodeURIComponent(userName || "")}&photo=${encodeURIComponent(userPhoto || "")}`;
+  const androidIntent = `intent://connect?code=${encodeURIComponent(code || "")}&uid=${encodeURIComponent(userId || "")}&name=${encodeURIComponent(userName || "")}&photo=${encodeURIComponent(userPhoto || "")}#Intent;scheme=cnevoz;package=video.play.in;end;`;
+
+  return `<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Connect with ${safeName} • CNEVOZ Direct Chat</title>
+
+  <!-- Open Graph / WhatsApp Preview -->
+  <meta property="og:type" content="profile">
+  <meta property="og:site_name" content="CNEVOZ Direct Chat">
+  <meta property="og:url" content="${canonicalUrl}">
+  <meta property="og:title" content="👋 Connect with ${safeName} on CNEVOZ">
+  <meta property="og:description" content="${safeName} invited you to connect on CNEVOZ Direct Chat for private messaging, synchronized watch party & free HD calls. PIN: #${safeCode}">
+  <meta property="og:image" content="${safePhoto || 'https://cnevoz.surify.online/icon-192.png'}">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: #07090e;
+      background-image: 
+        radial-gradient(at 0% 0%, rgba(139, 92, 246, 0.22) 0px, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(59, 130, 246, 0.18) 0px, transparent 50%);
+      min-height: 100vh;
+    }
+    .brand-font { font-family: 'Outfit', sans-serif; }
+    .glass-card {
+      background: rgba(15, 18, 28, 0.85);
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.8);
+    }
+    .glow-pulse { animation: pulseGlow 2.5s infinite; }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 20px rgba(139, 92, 246, 0.4); transform: scale(1); }
+      50% { box-shadow: 0 0 35px rgba(139, 92, 246, 0.75); transform: scale(1.02); }
+    }
+  </style>
+
+  <script>
+    const appScheme = "${appScheme}";
+    const androidIntent = "${androidIntent}";
+    const isAndroid = /Android/i.test(navigator.userAgent);
+
+    function launchApp() {
+      if (isAndroid) {
+        window.location.href = androidIntent;
+      } else {
+        window.location.href = appScheme;
+      }
+    }
+
+    // Auto-launch once on page visit for mobile users
+    window.addEventListener("DOMContentLoaded", () => {
+      const key = "cnevoz_autolaunch_connect_${safeCode}";
+      if (!sessionStorage.getItem(key)) {
+        sessionStorage.setItem(key, "1");
+        setTimeout(launchApp, 700);
+      }
+    });
+
+    function copyLink() {
+      navigator.clipboard.writeText(window.location.href).then(() => {
+        const btn = document.getElementById("copy-btn");
+        if (btn) btn.innerHTML = '<i class="fa-solid fa-check mr-2"></i>Link Copied!';
+        setTimeout(() => {
+          if (btn) btn.innerHTML = '<i class="fa-solid fa-copy mr-2"></i>Copy Connect Link';
+        }, 2000);
+      });
+    }
+  </script>
+</head>
+<body class="flex flex-col items-center justify-center p-4 text-white">
+  <div class="w-full max-w-md glass-card rounded-3xl p-6 sm:p-8 text-center flex flex-col items-center relative overflow-hidden">
+    <!-- Brand Pill -->
+    <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-violet-600/20 border border-violet-500/30 text-violet-400 text-xs font-bold tracking-wider uppercase mb-6">
+      <i class="fa-solid fa-link text-[10px]"></i> CNEVOZ Direct Chat
+    </div>
+
+    <!-- Avatar -->
+    <div class="relative mb-4">
+      <div class="w-24 h-24 rounded-full p-1 bg-gradient-to-tr from-violet-600 to-sky-400 glow-pulse">
+        ${safePhoto ? `
+          <img src="${safePhoto}" alt="${safeName}" class="w-full h-full object-cover rounded-full bg-slate-900">
+        ` : `
+          <div class="w-full h-full rounded-full bg-slate-900 flex items-center justify-center text-3xl font-bold text-white uppercase">
+            ${safeName.charAt(0) || "?"}
+          </div>
+        `}
+      </div>
+      <div class="absolute bottom-1 right-1 w-5 h-5 bg-emerald-500 rounded-full border-2 border-slate-950"></div>
+    </div>
+
+    <!-- User Name -->
+    <h1 class="brand-font text-2xl font-bold text-white mb-1">${safeName}</h1>
+    ${safeCode ? `
+      <div class="inline-block px-3 py-1 bg-slate-800/80 border border-slate-700/60 rounded-xl text-sky-400 font-mono text-sm font-bold tracking-wider mb-3">
+        PIN: #${safeCode}
+      </div>
+    ` : ""}
+
+    <p class="text-slate-300 text-sm leading-relaxed mb-6">
+      Invited you to connect on <span class="text-violet-400 font-semibold">CNEVOZ Direct Chat</span> for private encrypted messaging, synchronized watch parties, and free HD calls.
+    </p>
+
+    <!-- Connect / Open App Button -->
+    <button onclick="launchApp()" class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white font-bold text-base shadow-lg shadow-violet-600/30 transition transform active:scale-95 flex items-center justify-center gap-2 mb-3">
+      <i class="fa-solid fa-bolt"></i> Open App & Connect
+    </button>
+
+    <!-- Download APK Button -->
+    <a href="${apkDownloadUrl}" class="w-full py-3 px-6 rounded-2xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-slate-200 font-semibold text-sm transition flex items-center justify-center gap-2 mb-3">
+      <i class="fa-solid fa-download"></i> Download CNEVOZ APK
+    </a>
+
+    <!-- Copy Link Button -->
+    <button id="copy-btn" onclick="copyLink()" class="text-xs text-slate-400 hover:text-slate-200 transition flex items-center gap-1.5 py-1">
+      <i class="fa-solid fa-copy mr-1"></i>Copy Connect Link
+    </button>
+  </div>
+</body>
+</html>`;
+}
+
 function renderShareLandingHTML({ origin, shortId, title, url, thumb, category, roomCode, shareType }) {
   const safeTitle = escapeHtml(title || "Shared Stream Video");
   const safeThumb = escapeHtml(thumb || "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=800&auto=format&fit=crop&q=80");
@@ -2799,6 +2940,68 @@ export default {
           shareType: share.share_type,
           createdAt: share.created_at,
           clicks: (share.clicks || 0) + 1,
+        },
+      });
+    }
+
+    // ── PUBLIC DIRECT CHAT CONNECT LANDING & DEEP LINK HANDLER ─────────────────
+    // Handles /connect, /connect/:code, /c, /c/:code
+    const isConnectRoute =
+      url.pathname === "/connect" ||
+      url.pathname.startsWith("/connect/") ||
+      url.pathname === "/c" ||
+      url.pathname.startsWith("/c/");
+
+    if (isConnectRoute && method === "GET") {
+      let code = url.searchParams.get("code") || "";
+      if (!code && (url.pathname.startsWith("/c/") || url.pathname.startsWith("/connect/"))) {
+        const parts = url.pathname.split("/").filter(Boolean);
+        if (parts.length >= 2) code = parts[1];
+      }
+      code = code.replace("#", "").trim();
+
+      let targetUid = url.searchParams.get("uid") || url.searchParams.get("userId") || "";
+      let targetName = url.searchParams.get("name") || url.searchParams.get("userName") || "";
+      let targetPhoto = url.searchParams.get("photo") || url.searchParams.get("userPhoto") || "";
+
+      if ((!targetName || !targetUid) && code.length === 6 && env?.DB) {
+        try {
+          const row = await env.DB.prepare(
+            "SELECT * FROM connect_codes WHERE code = ? OR user_id = ?"
+          ).bind(code, code).first();
+          if (row) {
+            targetUid = targetUid || row.user_id;
+            targetName = targetName || row.user_name || "Friend";
+            targetPhoto = targetPhoto || row.user_photo || "";
+          }
+        } catch (_) {}
+      }
+
+      if (!targetName) targetName = "CNEVOZ User";
+
+      if (acceptHeader.includes("application/json") || url.searchParams.get("format") === "json") {
+        return jsonResponse({
+          success: true,
+          code: code,
+          userId: targetUid,
+          userName: targetName,
+          userPhoto: targetPhoto,
+        });
+      }
+
+      const html = renderConnectLandingHTML({
+        origin: url.origin,
+        code: code,
+        userId: targetUid,
+        userName: targetName,
+        userPhoto: targetPhoto,
+      });
+
+      return new Response(html, {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "public, max-age=60",
+          ...CORS_HEADERS,
         },
       });
     }

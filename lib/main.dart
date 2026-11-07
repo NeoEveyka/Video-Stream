@@ -37,6 +37,7 @@ import 'services/chat_privacy_service.dart';
 import 'services/chat_local_storage_service.dart';
 import 'services/direct_chat_service.dart';
 import 'services/study_key_service.dart';
+import 'services/in_app_notification_store.dart';
 import 'services/app_media_kit_video_player.dart';
 import 'services/global_playback_manager.dart';
 import 'services/deep_link_service.dart';
@@ -103,6 +104,10 @@ Future<void> _navigateToDirectChat(Map<String, dynamic> data) async {
   try {
     final chatProvider = activeCtx.read<DirectChatProvider>();
     final authProvider = activeCtx.read<AuthProvider>();
+    if (authProvider.isGuest) {
+      debugPrint("⚠️ Direct chat navigation skipped: User is in Guest mode.");
+      return;
+    }
     final myUser = authProvider.userModel;
     final myUid = myUser.uid;
 
@@ -522,6 +527,7 @@ class LinkSaverApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => UpdateProvider()),
         ChangeNotifierProvider(create: (_) => PluginProvider()),
         ChangeNotifierProvider(create: (_) => LikedVideosProvider()),
+        ChangeNotifierProvider(create: (_) => InAppNotificationStore.instance),
       ],
       child: Consumer<ThemeProvider>(
         builder: (context, themeProvider, _) {

@@ -447,7 +447,7 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
     final player = Player(
       configuration: const PlayerConfiguration(
         pitch: true,
-        bufferSize: 64 * 1024 * 1024,
+        bufferSize: 32 * 1024 * 1024,
       ),
     );
 
@@ -516,14 +516,14 @@ class AppMediaKitVideoPlayer extends VideoPlayerPlatform {
         await plat.setProperty('hr-seek-framedrop', 'yes');
         await plat.setProperty('cache', 'yes');
         await plat.setProperty('cache-secs', '120');
-        await plat.setProperty('demuxer-max-bytes', '134217728');
-        await plat.setProperty('demuxer-max-back-bytes', '67108864');
-        await plat.setProperty('demuxer-readahead-secs', '60');
-        await plat.setProperty('cache-pause', 'no');
-        await plat.setProperty('cache-pause-wait', '0.1');
-        await plat.setProperty('cache-pause-initial', 'no');
-        await plat.setProperty('demuxer-lavf-buffersize', '2097152');
-        await plat.setProperty('stream-buffer-size', '2097152');
+        await plat.setProperty('demuxer-max-bytes', '33554432');
+        await plat.setProperty('demuxer-max-back-bytes', '16777216');
+        await plat.setProperty('demuxer-readahead-secs', '25');
+        await plat.setProperty('cache-pause', 'yes');
+        await plat.setProperty('cache-pause-wait', '1.5');
+        await plat.setProperty('cache-pause-initial', 'yes');
+        await plat.setProperty('demuxer-lavf-buffersize', '131072');
+        await plat.setProperty('stream-buffer-size', '131072');
         await plat.setProperty('demuxer-reopen-streaming', 'yes');
         await plat.setProperty('network-timeout', '15');
         // ðŸ›¡ï¸ Downmix 5.1/7.1 surround audio to stereo to prevent OpenSL ES crash on Vivo/Xiaomi/Samsung devices

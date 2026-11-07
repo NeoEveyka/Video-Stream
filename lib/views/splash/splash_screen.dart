@@ -5,14 +5,23 @@ import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
 import '../../providers/favourite_channels_provider.dart';
+import '../../providers/link_provider.dart';
+import '../../providers/album_provider.dart';
+import '../../providers/hd_movies_provider.dart';
+import '../../providers/plugin_provider.dart';
+import '../../providers/direct_chat_provider.dart';
+import '../../providers/direct_call_provider.dart';
 import '../../services/app_update_service.dart';
+import '../../services/watch_history_service.dart';
+import '../../services/framextv_service.dart';
+import '../../services/chat_theme_service.dart';
 import '../../widgets/app_update_dialog.dart';
 import '../auth/login_screen.dart';
 import '../main_layout_screen.dart';
 
 /// Minimalist, high-performance Video Stream Splash Screen
-/// Matches the custom video loading indicator design:
-/// Pitch-black OLED background with a centered white play icon and smooth red progress bar.
+/// Adapts dynamically to the app's selected theme & color preset:
+/// Background, play icon, and loading progress indicator seamlessly match the active theme.
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
@@ -53,12 +62,13 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   /// Coordinates smooth visual progress with actual app initialization
-  /// Home screen opens smoothly only after all background loading completes.
+  /// Preloads all Home Screen data in the background so the home feed opens
+  /// instantly with zero lag, zero skeleton flicker, and zero stutter.
   Future<void> _runStartupSequence() async {
-    // 1. Begin smooth visual progression towards 88% while loading
+    // 1. Begin smooth visual progression towards 85% while loading
     _progressController.animateTo(
-      0.88,
-      duration: const Duration(milliseconds: 1300),
+      0.85,
+      duration: const Duration(milliseconds: 1400),
       curve: Curves.easeOutCubic,
     );
 
@@ -86,17 +96,101 @@ class _SplashScreenState extends State<SplashScreen>
 
     if (!mounted || _hasNavigated) return;
 
-    // 4. Preload favourite channels if authenticated
+    // 4. Preload all Home Screen & App data in the background if authenticated
     if (auth.isAuthenticated) {
+      final uid = auth.userModel.uid;
+      final user = auth.userModel;
+
+      final linkProv = context.read<LinkProvider>();
+      final albumProv = context.read<AlbumProvider>();
+      final favProv = context.read<FavouriteChannelsProvider>();
+      final hdMoviesProv = context.read<HdMoviesProvider>();
+      final pluginProv = context.read<PluginProvider>();
+      final directChatProv = context.read<DirectChatProvider>();
+      final directCallProv = context.read<DirectCallProvider>();
+
+      final preloadTasks = <Future<void>>[
+        // A. Preload favourite channels
+        favProv.load(uid).catchError((e) {
+          debugPrint("Preload favourite channels note: $e");
+        }),
+
+        // B. Preload watch history into memory
+        WatchHistoryService.loadDeduped(includeTemp: true).catchError((e) {
+          debugPrint("Preload watch history note: $e");
+          return <WatchEntry>[];
+        }),
+
+        // C. Preload HDHub4u movies catalog for Trending Now
+        (() async {
+          try {
+            if (hdMoviesProv.catalog.isEmpty) {
+              await hdMoviesProv.loadCatalog();
+            }
+          } catch (e) {
+            debugPrint("Preload HD movies note: $e");
+          }
+        })(),
+
+        // D. Preload FrameXTV trending items into TMDB in-memory cache
+        (() async {
+          try {
+            await FrameXTVService.instance.fetchTrending(page: 1);
+          } catch (e) {
+            debugPrint("Preload FrameXTV trending note: $e");
+          }
+        })(),
+
+        // E. Preload plugins registry
+        pluginProv.init().catchError((e) {
+          debugPrint("Preload plugins note: $e");
+        }),
+
+        // F. Preload Direct Chat & Calling presence and Wallpaper Cache
+        directChatProv.init(user).catchError((e) {
+          debugPrint("Preload direct chat note: $e");
+        }),
+        directCallProv.init(user).catchError((e) {
+          debugPrint("Preload direct call note: $e");
+        }),
+        ChatThemeService.instance.prewarmWallpapers(context: context).catchError((e) {
+          debugPrint("Preload chat wallpapers note: $e");
+        }),
+
+        // G. Initialize real-time streams and wait for public & user links
+        (() async {
+          try {
+            linkProv.listenToStreams(uid);
+            albumProv.listenToAlbumStreams(uid);
+
+            // Wait until initial links are in memory (either from local cache or remote)
+            int waitIterations = 0;
+            while (linkProv.publicLinks.isEmpty && waitIterations < 30) {
+              await Future.delayed(const Duration(milliseconds: 40));
+              waitIterations++;
+              if (!mounted) return;
+            }
+          } catch (e) {
+            debugPrint("Preload link/album streams note: $e");
+          }
+        })(),
+      ];
+
+      // Await all background home screen loading with a safety timeout so app never hangs
       try {
-        context.read<FavouriteChannelsProvider>().load(auth.userModel.uid);
-      } catch (_) {}
+        await Future.wait(preloadTasks)
+            .timeout(const Duration(milliseconds: 2800));
+      } catch (e) {
+        debugPrint("Background preload completed or reached timeout: $e");
+      }
     }
 
-    // 5. Smoothly glide progress to 100% (1.0)
+    if (!mounted || _hasNavigated) return;
+
+    // 5. Home screen data is completely loaded! Smoothly glide progress to 100% (1.0)
     await _progressController.animateTo(
       1.0,
-      duration: const Duration(milliseconds: 400),
+      duration: const Duration(milliseconds: 380),
       curve: Curves.easeInOutCubic,
     );
 
@@ -132,19 +226,30 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final screenWidth = MediaQuery.sizeOf(context).width;
     final barWidth = (screenWidth * 0.52).clamp(180.0, 240.0);
 
+    final backgroundColor = theme.scaffoldBackgroundColor;
+    final iconColor = theme.colorScheme.onSurface;
+    final primaryColor = theme.colorScheme.primary;
+    final trackColor = theme.progressIndicatorTheme.linearTrackColor ??
+        (isDark ? const Color(0xFF34414D) : const Color(0xFFE2E8F0));
+
+    final overlayStyle = SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+      statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+      systemNavigationBarColor: backgroundColor,
+      systemNavigationBarIconBrightness:
+          isDark ? Brightness.light : Brightness.dark,
+    );
+
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: const SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.light,
-        statusBarBrightness: Brightness.dark,
-        systemNavigationBarColor: Colors.black,
-        systemNavigationBarIconBrightness: Brightness.light,
-      ),
+      value: overlayStyle,
       child: Scaffold(
-        backgroundColor: Colors.black,
+        backgroundColor: backgroundColor,
         body: Center(
           child: AnimatedBuilder(
             animation: _progressController,
@@ -155,10 +260,10 @@ class _SplashScreenState extends State<SplashScreen>
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    // Clean, sharp white play icon
-                    const CustomPaint(
-                      size: Size(18, 22),
-                      painter: _PlayTrianglePainter(color: Colors.white),
+                    // Dynamic theme-adaptive play icon
+                    CustomPaint(
+                      size: const Size(18, 22),
+                      painter: _PlayTrianglePainter(color: iconColor),
                     ),
                     const SizedBox(width: 14),
                     // Video player style loading progress bar
@@ -166,7 +271,7 @@ class _SplashScreenState extends State<SplashScreen>
                       width: barWidth,
                       height: 3.5,
                       decoration: BoxDecoration(
-                        color: const Color(0xFF6E6E6E),
+                        color: trackColor,
                         borderRadius: BorderRadius.circular(2),
                       ),
                       child: Align(
@@ -175,11 +280,11 @@ class _SplashScreenState extends State<SplashScreen>
                           widthFactor: _progressController.value.clamp(0.0, 1.0),
                           child: Container(
                             decoration: BoxDecoration(
-                              color: const Color(0xFFE50914),
+                              color: primaryColor,
                               borderRadius: BorderRadius.circular(2),
                               boxShadow: [
                                 BoxShadow(
-                                  color: const Color(0xFFE50914).withValues(alpha: 0.5),
+                                  color: primaryColor.withValues(alpha: 0.5),
                                   blurRadius: 6,
                                   spreadRadius: 0.5,
                                 ),

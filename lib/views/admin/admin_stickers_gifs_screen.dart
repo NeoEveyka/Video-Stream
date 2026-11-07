@@ -224,15 +224,23 @@ class _AdminStickersGifsScreenState extends State<AdminStickersGifsScreen>
             height: 44,
             color: const Color(0xFF0F172A),
             child: pack.iconUrl.isNotEmpty
-                ? CachedNetworkImage(
-                    imageUrl: pack.iconUrl,
-                    fit: BoxFit.cover,
-                    placeholder: (c, u) =>
-                        const Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                    errorWidget: (c, u, e) => const Icon(
-                        Icons.sticky_note_2_rounded,
-                        color: Colors.white54),
-                  )
+                ? (pack.iconUrl.startsWith('assets/')
+                    ? Image.asset(
+                        pack.iconUrl,
+                        fit: BoxFit.contain,
+                        errorBuilder: (c, u, e) => const Icon(
+                            Icons.sticky_note_2_rounded,
+                            color: Colors.white54),
+                      )
+                    : CachedNetworkImage(
+                        imageUrl: pack.iconUrl,
+                        fit: BoxFit.cover,
+                        placeholder: (c, u) =>
+                            const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                        errorWidget: (c, u, e) => const Icon(
+                            Icons.sticky_note_2_rounded,
+                            color: Colors.white54),
+                      ))
                 : const Icon(Icons.sticky_note_2_rounded,
                     color: Colors.white54),
           ),
@@ -351,17 +359,26 @@ class _AdminStickersGifsScreenState extends State<AdminStickersGifsScreen>
                             ),
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(10),
-                              child: CachedNetworkImage(
-                                imageUrl: stk.url,
-                                fit: BoxFit.contain,
-                                placeholder: (c, u) => const Center(
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 1.5)),
-                                errorWidget: (c, u, e) => const Icon(
-                                    Icons.broken_image_rounded,
-                                    color: Colors.white38,
-                                    size: 20),
-                              ),
+                              child: stk.url.startsWith('assets/')
+                                  ? Image.asset(
+                                      stk.url,
+                                      fit: BoxFit.contain,
+                                      errorBuilder: (c, u, e) => const Icon(
+                                          Icons.broken_image_rounded,
+                                          color: Colors.white38,
+                                          size: 20),
+                                    )
+                                  : CachedNetworkImage(
+                                      imageUrl: stk.url,
+                                      fit: BoxFit.contain,
+                                      placeholder: (c, u) => const Center(
+                                          child: CircularProgressIndicator(
+                                              strokeWidth: 1.5)),
+                                      errorWidget: (c, u, e) => const Icon(
+                                          Icons.broken_image_rounded,
+                                          color: Colors.white38,
+                                          size: 20),
+                                    ),
                             ),
                           ),
                           Positioned(

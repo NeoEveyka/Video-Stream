@@ -117,6 +117,9 @@ class CnevozLogoIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final themeData = Theme.of(context);
+    final isLight = themeData.brightness == Brightness.light;
+
     if (useAppIconAsset || customAssetPath != null) {
       String assetPath = customAssetPath ?? 'assets/icons/app_icon.png';
       try {
@@ -130,17 +133,21 @@ class CnevozLogoIcon extends StatelessWidget {
         height: size,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(badgeRadius),
-          border: Border.all(
-            color: Colors.white.withValues(alpha: 0.32),
-            width: 1.0,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.40),
-              blurRadius: size * 0.35,
-              offset: Offset(0, size * 0.08),
-            ),
-          ],
+          border: isLight
+              ? null
+              : Border.all(
+                  color: Colors.white.withValues(alpha: 0.32),
+                  width: 1.0,
+                ),
+          boxShadow: isLight
+              ? null
+              : [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.40),
+                    blurRadius: size * 0.35,
+                    offset: Offset(0, size * 0.08),
+                  ),
+                ],
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(badgeRadius),
@@ -172,8 +179,6 @@ class CnevozLogoIcon extends StatelessWidget {
 
     final double badgeRadius = (size * 0.28).clamp(8.0, 32.0);
     final double innerSize = size * 0.58;
-    final theme = Theme.of(context);
-    final isLight = theme.brightness == Brightness.light;
     final primaryBrand = color ?? (isLight ? const Color(0xFF0284C7) : AppColors.primary);
     final accentGlow = isLight ? const Color(0xFF38BDF8) : AppColors.primaryLight;
 
@@ -187,32 +192,32 @@ class CnevozLogoIcon extends StatelessWidget {
           color: Colors.white.withValues(alpha: isLight ? 0.45 : 0.32),
           width: 1.2,
         ),
-        boxShadow: [
-          // 1. Omnidirectional Radiant Side Glow (Visible all around the left, right, top & bottom)
-          BoxShadow(
-            color: primaryBrand.withValues(
-              alpha: isLight ? 0.45 : 0.55,
-            ),
-            blurRadius: size * 0.38,
-            spreadRadius: 1.5,
-          ),
-          // 2. Wide Soft Ambient Aura
-          BoxShadow(
-            color: accentGlow.withValues(
-              alpha: isLight ? 0.30 : 0.35,
-            ),
-            blurRadius: size * 0.65,
-            spreadRadius: 0.5,
-          ),
-          // 3. Crisp Depth & Grounding Shadow
-          BoxShadow(
-            color: isLight
-                ? const Color(0xFF0F172A).withValues(alpha: 0.18)
-                : Colors.black.withValues(alpha: 0.45),
-            blurRadius: size * 0.25,
-            offset: Offset(0, size * 0.10),
-          ),
-        ],
+        boxShadow: isLight
+            ? null
+            : [
+                // 1. Omnidirectional Radiant Side Glow (Visible all around the left, right, top & bottom)
+                BoxShadow(
+                  color: primaryBrand.withValues(
+                    alpha: 0.55,
+                  ),
+                  blurRadius: size * 0.38,
+                  spreadRadius: 1.5,
+                ),
+                // 2. Wide Soft Ambient Aura
+                BoxShadow(
+                  color: accentGlow.withValues(
+                    alpha: 0.35,
+                  ),
+                  blurRadius: size * 0.65,
+                  spreadRadius: 0.5,
+                ),
+                // 3. Crisp Depth & Grounding Shadow
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.45),
+                  blurRadius: size * 0.25,
+                  offset: Offset(0, size * 0.10),
+                ),
+              ],
       ),
       child: Center(
         child: SizedBox(

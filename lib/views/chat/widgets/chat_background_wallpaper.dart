@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../../services/chat_theme_service.dart';
@@ -27,13 +26,8 @@ class _ChatBackgroundWallpaperState extends State<ChatBackgroundWallpaper> {
     if (path == _lastLoadedPath) return;
     _lastLoadedPath = path;
     if (path != null && path.isNotEmpty) {
-      try {
-        final file = File(path);
-        if (file.existsSync()) {
-          _cachedImageProvider = FileImage(file);
-          return;
-        }
-      } catch (_) {}
+      _cachedImageProvider = ChatThemeService.instance.getOptimizedImageProvider(path);
+      return;
     }
     _cachedImageProvider = null;
   }
@@ -82,46 +76,52 @@ class _ChatBackgroundWallpaperState extends State<ChatBackgroundWallpaper> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      // Dynamic Theme Gradient Background or Custom Image Wallpaper
+                      // Primary Structured Gradient Foundation (Always active underneath so zero blank/white flicker occurs)
+                      Container(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: currentTheme.gradientColors,
+                          ),
+                        ),
+                      ),
+
+                      // Atmospheric Warmth
+                      Positioned.fill(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            gradient: RadialGradient(
+                              center: const Alignment(0.0, -0.3),
+                              radius: 1.2,
+                              colors: [
+                                currentTheme.primaryGlow.withValues(alpha: currentTheme.isLight ? 0.03 : 0.08),
+                                Colors.transparent,
+                              ],
+                              stops: const [0.0, 1.0],
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      // Custom Image Wallpaper Layer (Pre-warmed, memory-cached, display-bounded)
                       if (_cachedImageProvider != null) ...[
                         Positioned.fill(
                           child: Image(
                             image: _cachedImageProvider!,
                             fit: BoxFit.cover,
                             gaplessPlayback: true,
+                            frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+                              if (wasSynchronouslyLoaded || frame != null) {
+                                return child;
+                              }
+                              return const SizedBox.shrink();
+                            },
                           ),
                         ),
                         Positioned.fill(
                           child: Container(
                             color: Colors.black.withValues(alpha: wallpaperDim),
-                          ),
-                        ),
-                      ] else ...[
-                        // Primary Structured Gradient Foundation
-                        Container(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: currentTheme.gradientColors,
-                            ),
-                          ),
-                        ),
-
-                        // Atmospheric Warmth
-                        Positioned.fill(
-                          child: Container(
-                            decoration: BoxDecoration(
-                              gradient: RadialGradient(
-                                center: const Alignment(0.0, -0.3),
-                                radius: 1.2,
-                                colors: [
-                                  currentTheme.primaryGlow.withValues(alpha: currentTheme.isLight ? 0.03 : 0.08),
-                                  Colors.transparent,
-                                ],
-                                stops: const [0.0, 1.0],
-                              ),
-                            ),
                           ),
                         ),
                       ],

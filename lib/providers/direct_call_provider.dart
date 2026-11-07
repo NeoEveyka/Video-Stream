@@ -177,6 +177,11 @@ class DirectCallProvider extends ChangeNotifier {
     });
   }
 
+  bool get isGuestUser =>
+      _currentUser == null ||
+      _currentUser!.uid.startsWith('guest_') ||
+      _currentUser!.email == 'guest@linkstream.app';
+
   /// Start an Outgoing Audio or Video Call
   Future<CallSessionModel?> makeCall({
     required String receiverId,
@@ -184,7 +189,7 @@ class DirectCallProvider extends ChangeNotifier {
     String receiverPhoto = '',
     required DirectCallType callType,
   }) async {
-    if (_currentUser == null) return null;
+    if (_currentUser == null || isGuestUser) return null;
 
     try {
       _currentCall = await callService.startCall(

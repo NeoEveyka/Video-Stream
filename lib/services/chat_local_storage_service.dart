@@ -208,27 +208,26 @@ class ChatLocalStorageService {
     return null;
   }
 
-  static final Map<String, Completer<void>?> _chatWriteLocks = {};
+  static final Map<String, Future<void>> _writeQueues = {};
 
   /// Save messages list for a chat to local phone JSON storage with atomic write and deduplication
   static Future<void> cacheMessagesLocally({
     required String chatId,
     required List<DirectChatMessageModel> messages,
   }) async {
-    // Wait for any ongoing write for this chatId to finish (prevent concurrent write race conditions)
-    while (_chatWriteLocks[chatId] != null) {
-      try {
-        await _chatWriteLocks[chatId]!.future;
-      } catch (_) {}
-    }
-
+    final canon = DirectConnectionModel.canonicalize(chatId);
+    final previousWrite = _writeQueues[canon] ?? Future.value();
     final completer = Completer<void>();
-    _chatWriteLocks[chatId] = completer;
+    _writeQueues[canon] = completer.future;
+
+    try {
+      await previousWrite;
+    } catch (_) {}
 
     try {
       final cacheDir = await _messagesCacheDir;
-      final file = File(p.join(cacheDir.path, 'chat_$chatId.json'));
-      final tmpFile = File(p.join(cacheDir.path, 'chat_${chatId}_${DateTime.now().microsecondsSinceEpoch}.tmp'));
+      final file = File(p.join(cacheDir.path, 'chat_$canon.json'));
+      final tmpFile = File(p.join(cacheDir.path, 'chat_${canon}_${DateTime.now().microsecondsSinceEpoch}.tmp'));
 
       // Deduplicate messages by id preserving the most updated instance
       final Map<String, DirectChatMessageModel> uniqueMap = {};
@@ -261,6 +260,19 @@ class ChatLocalStorageService {
             final bestStatus = m.status.index > existingOnDisk.status.index
                 ? m.status
                 : existingOnDisk.status;
+            final mergedExtra = Map<String, dynamic>.from(existingOnDisk.extraData ?? {});
+            if (m.extraData != null) {
+              mergedExtra.addAll(m.extraData!);
+            }
+            if (existingOnDisk.extraData?['firstOpenedAt'] != null) {
+              mergedExtra['firstOpenedAt'] = existingOnDisk.extraData!['firstOpenedAt'];
+            }
+            if (existingOnDisk.extraData?['timerExpiresAt'] != null) {
+              mergedExtra['timerExpiresAt'] = existingOnDisk.extraData!['timerExpiresAt'];
+            }
+            if (existingOnDisk.extraData?['isConsumed'] == true) {
+              mergedExtra['isConsumed'] = true;
+            }
             uniqueMap[m.id] = m.copyWith(
               status: bestStatus,
               deliveredAt: m.deliveredAt ?? existingOnDisk.deliveredAt,
@@ -268,6 +280,7 @@ class ChatLocalStorageService {
               localFilePath: (m.localFilePath != null && m.localFilePath!.isNotEmpty)
                   ? m.localFilePath
                   : existingOnDisk.localFilePath,
+              extraData: mergedExtra,
             );
           } else {
             uniqueMap[m.id] = m;
@@ -295,14 +308,13 @@ class ChatLocalStorageService {
       // Direct write fallback
       try {
         final cacheDir = await _messagesCacheDir;
-        final file = File(p.join(cacheDir.path, 'chat_$chatId.json'));
+        final file = File(p.join(cacheDir.path, 'chat_$canon.json'));
         final jsonList = messages.map((m) => m.toMap()).toList();
         await file.writeAsString(jsonEncode(jsonList), flush: true);
       } catch (innerErr) {
         debugPrint("Cache messages locally fallback error: $innerErr");
       }
     } finally {
-      _chatWriteLocks.remove(chatId);
       if (!completer.isCompleted) {
         completer.complete();
       }
@@ -312,10 +324,15 @@ class ChatLocalStorageService {
   /// Load cached messages for a chat from local phone JSON storage (Permanent retention until user deletes)
   static Future<List<DirectChatMessageModel>> loadLocalCachedMessages(String chatId) async {
     try {
+      final canon = DirectConnectionModel.canonicalize(chatId);
       final cacheDir = await _messagesCacheDir;
-      final file = File(p.join(cacheDir.path, 'chat_$chatId.json'));
-      if (await file.exists()) {
-        final content = await file.readAsString();
+      final file = File(p.join(cacheDir.path, 'chat_$canon.json'));
+      final altFile = (chatId != canon && chatId.isNotEmpty)
+          ? File(p.join(cacheDir.path, 'chat_$chatId.json'))
+          : null;
+      final targetFile = (await file.exists()) ? file : ((altFile != null && await altFile.exists()) ? altFile : null);
+      if (targetFile != null) {
+        final content = await targetFile.readAsString();
         if (content.trim().isEmpty) return [];
         final List<dynamic> list = jsonDecode(content);
         final Map<String, DirectChatMessageModel> uniqueMap = {};

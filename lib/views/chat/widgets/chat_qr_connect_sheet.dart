@@ -7,9 +7,11 @@ import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../../models/user_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/direct_chat_provider.dart';
+import '../../../services/deep_link_service.dart';
 import '../../../services/direct_chat_service.dart';
 import '../../../utils/constants.dart';
 import '../direct_chat_screen.dart';
@@ -216,21 +218,36 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
   }
 
   String _generateQrPayload(UserModel user, String connectCode) {
-    return 'linkstream://connect?code=$connectCode&uid=${user.uid}&name=${Uri.encodeComponent(user.displayName)}';
+    return DeepLinkService.createConnectUrl(
+      connectCode: connectCode,
+      uid: user.uid,
+      displayName: user.displayName,
+      photoUrl: user.photoUrl,
+    );
   }
 
   String _extractCodeOrUid(String rawValue) {
     final trimmed = rawValue.trim();
     if (trimmed.isEmpty) return '';
 
-    // 1. Check URI scheme linkstream://connect?code=...
-    if (trimmed.startsWith('linkstream://')) {
+    // 1. Check URI schemes (https, cnevoz, linkstream, heyev)
+    if (trimmed.contains('://') ||
+        trimmed.contains('/connect') ||
+        trimmed.contains('/c')) {
       try {
         final uri = Uri.parse(trimmed);
         final code = uri.queryParameters['code'];
-        final uid = uri.queryParameters['uid'];
+        final uid = uri.queryParameters['uid'] ?? uri.queryParameters['userId'];
         if (code != null && code.isNotEmpty) return code;
         if (uid != null && uid.isNotEmpty) return uid;
+
+        if (uri.pathSegments.isNotEmpty &&
+            (uri.pathSegments.first == 'c' ||
+                uri.pathSegments.first == 'connect')) {
+          if (uri.pathSegments.length > 1 && uri.pathSegments[1].isNotEmpty) {
+            return uri.pathSegments[1];
+          }
+        }
       } catch (_) {}
     }
 
@@ -685,23 +702,68 @@ class _ChatQrConnectSheetState extends State<ChatQrConnectSheet>
                 ),
                 const SizedBox(height: 10),
 
-                // Copy Connect Link
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.primary,
-                      side: BorderSide(color: AppColors.primary.withValues(alpha: 0.4)),
-                      padding: const EdgeInsets.symmetric(vertical: 9),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                // Copy & Share Connect Link
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.primary,
+                          side: BorderSide(
+                            color: AppColors.primary.withValues(alpha: 0.4),
+                          ),
+                          padding: const EdgeInsets.symmetric(vertical: 9.5),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        onPressed: () => _copyToClipboard(
+                          qrData,
+                          "Connect link copied! Anyone can tap to connect.",
+                        ),
+                        icon: const Icon(Icons.link_rounded, size: 16),
+                        label: const Text(
+                          "Copy Connect Link",
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
                     ),
-                    onPressed: () => _copyToClipboard(qrData, "Connect link copied to clipboard!"),
-                    icon: const Icon(Icons.link_rounded, size: 16),
-                    label: const Text(
-                      "Copy Connect Link",
-                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    const SizedBox(width: 8),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: AppColors.primary.withValues(alpha: 0.3),
+                        ),
+                      ),
+                      child: IconButton(
+                        style: IconButton.styleFrom(
+                          foregroundColor: AppColors.primary,
+                          padding: const EdgeInsets.all(9),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: () {
+                          HapticFeedback.lightImpact();
+                          SharePlus.instance.share(
+                            ShareParams(
+                              text:
+                                  "👋 Let's connect on CNEVOZ Direct Chat!\n\n"
+                                  "Tap this link to connect with ${user.displayName}:\n$qrData\n\n"
+                                  "Or enter PIN: #$myCode directly in the app.",
+                              subject:
+                                  "Connect with ${user.displayName} on CNEVOZ",
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.share_rounded, size: 16),
+                        tooltip: "Share Connect Link",
+                      ),
                     ),
-                  ),
+                  ],
                 ),
               ],
             ),

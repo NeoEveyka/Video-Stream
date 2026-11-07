@@ -55,6 +55,8 @@ class _ChatThemePickerSheetState extends State<ChatThemePickerSheet> {
       final XFile? file = await picker.pickImage(
         source: ImageSource.gallery,
         imageQuality: 92,
+        maxWidth: 1920,
+        maxHeight: 2560,
       );
 
       if (file != null) {
