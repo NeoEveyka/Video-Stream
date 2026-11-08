@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../models/hotpic_model.dart';
 import '../../../models/link_model.dart';
 import '../../../providers/auth_provider.dart';
@@ -69,7 +70,7 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
           });
         } else {
           setState(() {
-            _errorMessage = "Failed to load album content. Check your connection.";
+            _errorMessage = "Unable to load album content. The server may be busy or unreachable. Tap Retry to try alternative mirrors.";
             _isLoading = false;
           });
         }
@@ -326,6 +327,14 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
                             scrollDirection: Axis.horizontal,
                             child: Row(
                               children: [
+                                if (_detail!.isLocked) ...[
+                                  _buildBadge(
+                                    icon: Icons.lock_rounded,
+                                    text: "Exclusive Drop",
+                                    color: const Color(0xFFFF5252),
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
                                 if (_detail!.album.uploader.isNotEmpty) ...[
                                   _buildBadge(
                                     icon: Icons.person_rounded,
@@ -334,18 +343,20 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
                                   ),
                                   const SizedBox(width: 6),
                                 ],
-                                _buildBadge(
-                                  icon: Icons.photo_library_rounded,
-                                  text: "${_detail!.imageCount} Photos",
-                                  color: Colors.purpleAccent,
-                                ),
-                                if (_detail!.videoCount > 0) ...[
-                                  const SizedBox(width: 6),
+                                if (!_detail!.isLocked) ...[
                                   _buildBadge(
-                                    icon: Icons.play_circle_fill_rounded,
-                                    text: "${_detail!.videoCount} Videos",
-                                    color: const Color(0xFFFF1744),
+                                    icon: Icons.photo_library_rounded,
+                                    text: "${_detail!.imageCount} Photos",
+                                    color: Colors.purpleAccent,
                                   ),
+                                  if (_detail!.videoCount > 0) ...[
+                                    const SizedBox(width: 6),
+                                    _buildBadge(
+                                      icon: Icons.play_circle_fill_rounded,
+                                      text: "${_detail!.videoCount} Videos",
+                                      color: const Color(0xFFFF1744),
+                                    ),
+                                  ],
                                 ],
                                 if (_detail!.album.views != '0') ...[
                                   const SizedBox(width: 6),
@@ -375,149 +386,150 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
           ),
 
           // ── 2. Compact Control Panel (Actions, Tabs & Single-row Tags) ────
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Action Buttons (Play All & Save)
-                  Row(
-                    children: [
-                      if ((_detail?.videoCount ?? 0) > 0) ...[
+          if (_detail == null || !_detail!.isLocked)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Action Buttons (Play All & Save)
+                    Row(
+                      children: [
+                        if ((_detail?.videoCount ?? 0) > 0) ...[
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              onPressed: _playAllVideos,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFFFF1744),
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(vertical: 11),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                elevation: 2,
+                              ),
+                              icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                              label: const Text(
+                                "Play All Videos",
+                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                        ],
                         Expanded(
-                          child: ElevatedButton.icon(
-                            onPressed: _playAllVideos,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFFFF1744),
-                              foregroundColor: Colors.white,
+                          child: OutlinedButton.icon(
+                            onPressed: _isImporting ? null : _importToApp,
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: isDark ? Colors.white : AppColors.textPrimary,
+                              side: BorderSide(
+                                color: isDark
+                                    ? Colors.white.withValues(alpha: 0.2)
+                                    : AppColors.glassBorder.withValues(alpha: 0.9),
+                                width: 1.2,
+                              ),
+                              backgroundColor: isDark
+                                  ? AppColors.surface
+                                  : AppColors.surfaceLight,
                               padding: const EdgeInsets.symmetric(vertical: 11),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                               ),
-                              elevation: 2,
+                              elevation: isDark ? 0 : 1,
+                              shadowColor: Colors.black.withValues(alpha: 0.08),
                             ),
-                            icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                            label: const Text(
-                              "Play All Videos",
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                            icon: _isImporting
+                                ? SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: isDark ? Colors.white : AppColors.textPrimary,
+                                    ),
+                                  )
+                                : Icon(
+                                    Icons.lock_outline_rounded,
+                                    size: 18,
+                                    color: isDark ? Colors.amberAccent : const Color(0xFFD97706),
+                                  ),
+                            label: Text(
+                              _isImporting ? "Saving Private..." : "Save to Private Albums",
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                                color: isDark ? Colors.white : AppColors.textPrimary,
+                              ),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 10),
                       ],
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: _isImporting ? null : _importToApp,
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: isDark ? Colors.white : AppColors.textPrimary,
-                            side: BorderSide(
-                              color: isDark
-                                  ? Colors.white.withValues(alpha: 0.2)
-                                  : AppColors.glassBorder.withValues(alpha: 0.9),
-                              width: 1.2,
-                            ),
-                            backgroundColor: isDark
-                                ? AppColors.surface
-                                : AppColors.surfaceLight,
-                            padding: const EdgeInsets.symmetric(vertical: 11),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            elevation: isDark ? 0 : 1,
-                            shadowColor: Colors.black.withValues(alpha: 0.08),
-                          ),
-                          icon: _isImporting
-                              ? SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: isDark ? Colors.white : AppColors.textPrimary,
-                                  ),
-                                )
-                              : Icon(
-                                  Icons.lock_outline_rounded,
-                                  size: 18,
-                                  color: isDark ? Colors.amberAccent : const Color(0xFFD97706),
+                    ),
+                    const SizedBox(height: 10),
+
+                    // Media Filter Tabs (All, Videos, Photos)
+                    if (_detail != null && _detail!.totalCount > 0)
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        physics: const BouncingScrollPhysics(),
+                        child: Row(
+                          children: [
+                            _buildFilterTab("all", "All Media (${_detail!.totalCount})", isDark),
+                            const SizedBox(width: 8),
+                            if (_detail!.videoCount > 0) ...[
+                              _buildFilterTab("videos", "Videos (${_detail!.videoCount})", isDark),
+                              const SizedBox(width: 8),
+                            ],
+                            _buildFilterTab("photos", "Photos (${_detail!.imageCount})", isDark),
+                          ],
+                        ),
+                      ),
+
+                    // Horizontal Scrollable Single-Row Tags
+                    if (_detail != null && _detail!.tags.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 28,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          physics: const BouncingScrollPhysics(),
+                          itemCount: _detail!.tags.length,
+                          separatorBuilder: (context, index) => const SizedBox(width: 6),
+                          itemBuilder: (context, idx) {
+                            final tag = _detail!.tags[idx];
+                            return Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? AppColors.surfaceLight.withValues(alpha: 0.5)
+                                    : AppColors.surfaceLight,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: isDark
+                                      ? AppColors.glassBorder.withValues(alpha: 0.4)
+                                      : AppColors.glassBorder.withValues(alpha: 0.8),
+                                  width: 0.8,
                                 ),
-                          label: Text(
-                            _isImporting ? "Saving Private..." : "Save to Private Albums",
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
-                              color: isDark ? Colors.white : AppColors.textPrimary,
-                            ),
-                          ),
+                              ),
+                              child: Center(
+                                child: Text(
+                                  "#$tag",
+                                  style: TextStyle(
+                                    color: isDark ? AppColors.textSecondary : AppColors.textPrimary,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
                         ),
                       ),
                     ],
-                  ),
-                  const SizedBox(height: 10),
-
-                  // Media Filter Tabs (All, Videos, Photos)
-                  if (_detail != null)
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      physics: const BouncingScrollPhysics(),
-                      child: Row(
-                        children: [
-                          _buildFilterTab("all", "All Media (${_detail!.totalCount})", isDark),
-                          const SizedBox(width: 8),
-                          if (_detail!.videoCount > 0) ...[
-                            _buildFilterTab("videos", "Videos (${_detail!.videoCount})", isDark),
-                            const SizedBox(width: 8),
-                          ],
-                          _buildFilterTab("photos", "Photos (${_detail!.imageCount})", isDark),
-                        ],
-                      ),
-                    ),
-
-                  // Horizontal Scrollable Single-Row Tags
-                  if (_detail != null && _detail!.tags.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      height: 28,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        physics: const BouncingScrollPhysics(),
-                        itemCount: _detail!.tags.length,
-                        separatorBuilder: (context, index) => const SizedBox(width: 6),
-                        itemBuilder: (context, idx) {
-                          final tag = _detail!.tags[idx];
-                          return Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? AppColors.surfaceLight.withValues(alpha: 0.5)
-                                  : AppColors.surfaceLight,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: isDark
-                                    ? AppColors.glassBorder.withValues(alpha: 0.4)
-                                    : AppColors.glassBorder.withValues(alpha: 0.8),
-                                width: 0.8,
-                              ),
-                            ),
-                            child: Center(
-                              child: Text(
-                                "#$tag",
-                                style: TextStyle(
-                                  color: isDark ? AppColors.textSecondary : AppColors.textPrimary,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
                   ],
-                ],
+                ),
               ),
             ),
-          ),
 
           // ── 3. Content Grid ───────────────────────────────────────────────
           if (_isLoading)
@@ -562,6 +574,10 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
                 ),
               ),
             )
+          else if (_detail != null && _detail!.isLocked)
+            _buildLockedAlbumView(isDark)
+          else if (_detail != null && _detail!.totalCount == 0)
+            _buildEmptyAlbumView(isDark)
           else ...[
             _buildMediaGrid(isDark),
             const SliverToBoxAdapter(child: SizedBox(height: 40)),
@@ -570,6 +586,168 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
       ),
     ),
   );
+  }
+
+  Widget _buildLockedAlbumView(bool isDark) {
+    final releaseTs = _detail?.album.releaseTimestamp;
+    String? countdownText;
+    if (releaseTs != null && releaseTs > 0) {
+      final releaseTime = DateTime.fromMillisecondsSinceEpoch(releaseTs * 1000);
+      final remaining = releaseTime.difference(DateTime.now());
+      if (remaining.isNegative) {
+        countdownText = "Unlocking shortly...";
+      } else {
+        final days = remaining.inDays;
+        final hours = remaining.inHours % 24;
+        final mins = remaining.inMinutes % 60;
+        countdownText = days > 0
+            ? "Unlocks in $days days, $hours hrs"
+            : "Unlocks in $hours hrs, $mins mins";
+      }
+    }
+
+    return SliverFillRemaining(
+      hasScrollBody: false,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 68,
+                height: 68,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFFFF1744).withValues(alpha: 0.15),
+                  border: Border.all(
+                    color: const Color(0xFFFF1744).withValues(alpha: 0.4),
+                    width: 1.5,
+                  ),
+                ),
+                child: const Icon(
+                  Icons.lock_outline_rounded,
+                  size: 34,
+                  color: Color(0xFFFF1744),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFF1744).withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: const Color(0xFFFF1744).withValues(alpha: 0.4),
+                  ),
+                ),
+                child: const Text(
+                  "EXCLUSIVE DROP",
+                  style: TextStyle(
+                    color: Color(0xFFFF5252),
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                _detail?.album.title ?? "Locked Exclusive Album",
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: isDark ? Colors.white : AppColors.textPrimary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                countdownText != null
+                    ? "This album is currently gated on HotPic.\n$countdownText (or instant access for members)."
+                    : "This album requires member access on HotPic or is scheduled to unlock in an upcoming drop.",
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 13,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 22),
+              ElevatedButton.icon(
+                onPressed: () async {
+                  final url = _detail?.album.url ?? widget.albumUrlOrId;
+                  final uri = Uri.tryParse(url.startsWith('http')
+                      ? url
+                      : '${HotPicService.instance.activeBaseUrl}/album/${url.replaceAll('/', '')}');
+                  if (uri != null) {
+                    await launchUrl(uri, mode: LaunchMode.externalApplication);
+                  }
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFFF1744),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                icon: const Icon(Icons.open_in_browser_rounded, size: 18),
+                label: const Text("View on HotPic Website", style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyAlbumView(bool isDark) {
+    return SliverFillRemaining(
+      hasScrollBody: false,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.photo_library_outlined,
+                size: 54,
+                color: isDark ? Colors.white38 : Colors.black26,
+              ),
+              const SizedBox(height: 16),
+              Text(
+                "No Media Found",
+                style: TextStyle(
+                  color: isDark ? Colors.white : AppColors.textPrimary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                "The creator may have removed this content, or it is currently being processed by HotPic servers.",
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+              ),
+              const SizedBox(height: 20),
+              ElevatedButton.icon(
+                onPressed: _loadAlbum,
+                style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: const Text("Retry Loading"),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildBadge({

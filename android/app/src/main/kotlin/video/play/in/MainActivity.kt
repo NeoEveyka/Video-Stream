@@ -44,6 +44,67 @@ class MainActivity : FlutterFragmentActivity() {
     private val EXTRA_CONTROL_TYPE = "control_type"
     private val CONTROL_TYPE_PLAY_PAUSE = 1
 
+    private var soundEffectPool: android.media.SoundPool? = null
+    private val soundCache = mutableMapOf<String, Int>()
+
+    private fun initSoundEffectPool() {
+        if (soundEffectPool == null) {
+            soundEffectPool = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                val attrs = android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                android.media.SoundPool.Builder()
+                    .setMaxStreams(8)
+                    .setAudioAttributes(attrs)
+                    .build()
+            } else {
+                @Suppress("DEPRECATION")
+                android.media.SoundPool(8, AudioManager.STREAM_SYSTEM, 0)
+            }
+        }
+    }
+
+    private fun playSoundEffect(assetKey: String, volume: Float) {
+        try {
+            initSoundEffectPool()
+            val pool = soundEffectPool ?: return
+            val cachedSoundId = soundCache[assetKey]
+            if (cachedSoundId != null && cachedSoundId > 0) {
+                pool.play(cachedSoundId, volume, volume, 1, 0, 1.0f)
+                return
+            }
+            val flutterLoader = io.flutter.FlutterInjector.instance().flutterLoader()
+            val assetLookup = flutterLoader.getLookupKeyForAsset(assetKey)
+            val soundId: Int = try {
+                val afd = assets.openFd(assetLookup)
+                val id = pool.load(afd, 1)
+                try { afd.close() } catch (_: Exception) {}
+                id
+            } catch (_: Exception) {
+                val tempFile = java.io.File(cacheDir, "snd_${assetKey.hashCode()}.tmp")
+                if (!tempFile.exists()) {
+                    assets.open(assetLookup).use { input ->
+                        tempFile.outputStream().use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                }
+                pool.load(tempFile.absolutePath, 1)
+            }
+            if (soundId > 0) {
+                soundCache[assetKey] = soundId
+                pool.setOnLoadCompleteListener { sp, sampleId, status ->
+                    if (status == 0 && sampleId == soundId) {
+                        sp.play(sampleId, volume, volume, 1, 0, 1.0f)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("MainActivity", "playSoundEffect error: ${e.message}")
+        }
+    }
+
     private val pipReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent == null || intent.action != ACTION_PIP_CONTROL) return
@@ -61,6 +122,11 @@ class MainActivity : FlutterFragmentActivity() {
             window.attributes.layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -160,6 +226,16 @@ class MainActivity : FlutterFragmentActivity() {
                 return@setMethodCallHandler
             }
             when (call.method) {
+                "playSoundEffect" -> {
+                    val asset = call.argument<String>("asset") ?: ""
+                    val volume = (call.argument<Double>("volume") ?: 0.65).toFloat()
+                    if (asset.isNotEmpty()) {
+                        playSoundEffect(asset, volume)
+                        result.success(true)
+                    } else {
+                        result.success(false)
+                    }
+                }
                 "scanFile" -> {
                     val path = call.argument<String>("path")
                     val mimeType = call.argument<String>("mimeType")
@@ -571,6 +647,11 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onDestroy() {
         try {
             unregisterReceiver(pipReceiver)
+        } catch (_: Exception) {}
+        try {
+            soundEffectPool?.release()
+            soundEffectPool = null
+            soundCache.clear()
         } catch (_: Exception) {}
         super.onDestroy()
     }

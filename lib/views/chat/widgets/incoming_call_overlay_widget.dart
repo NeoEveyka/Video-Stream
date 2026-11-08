@@ -123,13 +123,13 @@ class IncomingCallOverlayWidget extends StatelessWidget {
 
               // Accept Button (Green)
               InkWell(
-                onTap: () async {
-                  await callProvider.answerCall(incomingCall);
+                onTap: () {
                   appNavigatorKey.currentState?.push(
                     MaterialPageRoute(
                       builder: (_) => DirectCallScreen(call: incomingCall),
                     ),
                   );
+                  callProvider.answerCall(incomingCall);
                 },
                 borderRadius: BorderRadius.circular(20),
                 child: Container(

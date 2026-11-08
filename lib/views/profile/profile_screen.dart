@@ -22,6 +22,7 @@ import 'sub_screens/security_screen.dart';
 import 'sub_screens/help_faq_screen.dart';
 import 'sub_screens/feedback_screen.dart';
 import 'sub_screens/about_app_screen.dart';
+import 'sub_screens/legal_document_screen.dart';
 import 'sub_screens/app_update_screen.dart';
 import 'sub_screens/adult_content_settings_screen.dart';
 import '../home/history_screen.dart';
@@ -63,130 +64,350 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   void _handleLogout(BuildContext context) async {
+    HapticFeedback.mediumImpact();
+    bool isSigningOut = false;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: AppColors.glassBorder),
-        ),
-        title: Text(
-          "Sign Out?",
-          style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold),
-        ),
-        content: Text(
-          "Are you sure you want to sign out of your account?",
-          style: TextStyle(color: AppColors.textSecondary),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text("Cancel", style: TextStyle(color: AppColors.textMuted)),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              Navigator.pop(ctx);
-              try {
-                context.read<DirectChatProvider>().reset();
-              } catch (_) {}
-              final auth = context.read<AuthProvider>();
-              await auth.signOut();
-              if (context.mounted) {
-                Navigator.pushAndRemoveUntil(
-                  context,
-                  MaterialPageRoute(builder: (context) => const LoginScreen()),
-                  (route) => false,
-                );
-              }
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFEF4444),
-              foregroundColor: Colors.white,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => PopScope(
+          canPop: !isSigningOut,
+          child: AlertDialog(
+            backgroundColor: AppColors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: BorderSide(color: AppColors.glassBorder),
             ),
-            child: const Text("Sign Out"),
+            title: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEF4444).withValues(alpha: 0.15),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.logout_rounded,
+                    color: Color(0xFFEF4444),
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  "Sign Out?",
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 18,
+                  ),
+                ),
+              ],
+            ),
+            content: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 200),
+              child: isSigningOut
+                  ? Container(
+                      key: const ValueKey('signing_out_loading'),
+                      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                      child: Row(
+                        children: [
+                          const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.2,
+                              valueColor: AlwaysStoppedAnimation<Color>(Color(0xFFEF4444)),
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Text(
+                              "Signing out, please wait...",
+                              style: TextStyle(
+                                color: AppColors.textSecondary,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : Text(
+                      key: const ValueKey('sign_out_confirm'),
+                      "Are you sure you want to sign out of your account?",
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 13.5,
+                      ),
+                    ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSigningOut ? null : () => Navigator.pop(ctx),
+                child: Text(
+                  "Cancel",
+                  style: TextStyle(
+                    color: isSigningOut
+                        ? AppColors.textMuted.withValues(alpha: 0.4)
+                        : AppColors.textMuted,
+                  ),
+                ),
+              ),
+              ElevatedButton(
+                onPressed: isSigningOut
+                    ? null
+                    : () async {
+                        setDialogState(() => isSigningOut = true);
+                        try {
+                          try {
+                            context.read<DirectChatProvider>().reset();
+                          } catch (_) {}
+                          final auth = context.read<AuthProvider>();
+                          await auth.signOut();
+                          if (ctx.mounted) {
+                            Navigator.of(ctx, rootNavigator: true).pop();
+                          }
+                          if (context.mounted) {
+                            Navigator.pushAndRemoveUntil(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) => const LoginScreen(),
+                              ),
+                              (route) => false,
+                            );
+                          }
+                        } catch (e) {
+                          if (ctx.mounted) {
+                            setDialogState(() => isSigningOut = false);
+                          }
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text("Failed to sign out: $e"),
+                                backgroundColor: const Color(0xFFEF4444),
+                              ),
+                            );
+                          }
+                        }
+                      },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFEF4444),
+                  disabledBackgroundColor: const Color(0xFFEF4444).withValues(alpha: 0.7),
+                  foregroundColor: Colors.white,
+                  disabledForegroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                ),
+                child: isSigningOut
+                    ? const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                            ),
+                          ),
+                          SizedBox(width: 8),
+                          Text(
+                            "Signing out...",
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      )
+                    : const Text(
+                        "Sign Out",
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 
   void _handleDeleteAccount(BuildContext context) {
     HapticFeedback.mediumImpact();
+    bool isDeleting = false;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: AppColors.glassBorder),
-        ),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: const Color(0xFFEF4444).withValues(alpha: 0.2),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.warning_amber_rounded,
-                  color: Color(0xFFEF4444), size: 22),
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => PopScope(
+          canPop: !isDeleting,
+          child: AlertDialog(
+            backgroundColor: AppColors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: BorderSide(color: AppColors.glassBorder),
             ),
-            const SizedBox(width: 12),
-            Text(
-              "Delete Account?",
-              style: TextStyle(
-                  color: AppColors.textPrimary,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 17),
+            title: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEF4444).withValues(alpha: 0.2),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.warning_amber_rounded,
+                      color: Color(0xFFEF4444), size: 22),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  "Delete Account?",
+                  style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 17),
+                ),
+              ],
             ),
-          ],
-        ),
-        content: Text(
-          "Are you sure you want to permanently delete your account? All your chats, connections, and personal data will be erased. Only your account will be removed.",
-          style: TextStyle(color: AppColors.textSecondary, fontSize: 13.5),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text("Cancel",
-                style: TextStyle(color: AppColors.textMuted)),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              Navigator.pop(ctx);
-              final auth = context.read<AuthProvider>();
-              final success = await auth.deleteAccount();
-              if (context.mounted) {
-                if (success) {
-                  Navigator.pushAndRemoveUntil(
-                    context,
-                    MaterialPageRoute(
-                        builder: (context) => const LoginScreen()),
-                    (route) => false,
-                  );
-                } else {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                          auth.errorMessage ?? "Failed to delete account"),
-                      backgroundColor: const Color(0xFFEF4444),
+            content: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 200),
+              child: isDeleting
+                  ? Container(
+                      key: const ValueKey('deleting_loading'),
+                      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                      child: Row(
+                        children: [
+                          const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.2,
+                              valueColor: AlwaysStoppedAnimation<Color>(Color(0xFFEF4444)),
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Text(
+                              "Deleting account & data, please wait...",
+                              style: TextStyle(
+                                color: AppColors.textSecondary,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : Text(
+                      key: const ValueKey('delete_confirm'),
+                      "Are you sure you want to permanently delete your account? All your chats, connections, and personal data will be erased. Only your account will be removed.",
+                      style: TextStyle(color: AppColors.textSecondary, fontSize: 13.5),
                     ),
-                  );
-                }
-              }
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFEF4444),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
             ),
-            child: const Text("Yes, Delete Account",
-                style: TextStyle(fontWeight: FontWeight.bold)),
+            actions: [
+              TextButton(
+                onPressed: isDeleting ? null : () => Navigator.pop(ctx),
+                child: Text("Cancel",
+                    style: TextStyle(
+                      color: isDeleting
+                          ? AppColors.textMuted.withValues(alpha: 0.4)
+                          : AppColors.textMuted,
+                    )),
+              ),
+              ElevatedButton(
+                onPressed: isDeleting
+                    ? null
+                    : () async {
+                        setDialogState(() => isDeleting = true);
+                        try {
+                          final auth = context.read<AuthProvider>();
+                          final success = await auth.deleteAccount();
+                          if (ctx.mounted) {
+                            Navigator.of(ctx, rootNavigator: true).pop();
+                          }
+                          if (context.mounted) {
+                            if (success) {
+                              Navigator.pushAndRemoveUntil(
+                                context,
+                                MaterialPageRoute(
+                                    builder: (context) => const LoginScreen()),
+                                (route) => false,
+                              );
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                      auth.errorMessage ?? "Failed to delete account"),
+                                  backgroundColor: const Color(0xFFEF4444),
+                                ),
+                              );
+                            }
+                          }
+                        } catch (e) {
+                          if (ctx.mounted) {
+                            setDialogState(() => isDeleting = false);
+                          }
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text("Failed to delete account: $e"),
+                                backgroundColor: const Color(0xFFEF4444),
+                              ),
+                            );
+                          }
+                        }
+                      },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFEF4444),
+                  disabledBackgroundColor: const Color(0xFFEF4444).withValues(alpha: 0.7),
+                  foregroundColor: Colors.white,
+                  disabledForegroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                ),
+                child: isDeleting
+                    ? const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                            ),
+                          ),
+                          SizedBox(width: 8),
+                          Text(
+                            "Deleting...",
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      )
+                    : const Text(
+                        "Yes, Delete Account",
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -667,9 +888,16 @@ class _ProfileScreenState extends State<ProfileScreen>
                       _TelegramTile(
                         iconWidget: _buildTgIcon(Icons.info_outline_rounded, const Color(0xFF10B981)),
                         title: "About ${AppConstants.appName}",
-                        subtitle: "App v${AppConstants.appVersion}, Cloudflare R2 & terms",
-                        isLast: true,
+                        subtitle: "v${AppConstants.appVersion} • Features, architecture & specs",
+                        isLast: false,
                         onTap: () => _navigateTo(context, const AboutAppScreen()),
+                      ),
+                      _TelegramTile(
+                        iconWidget: _buildTgIcon(Icons.gavel_rounded, const Color(0xFF2AABEE)),
+                        title: "Terms & Privacy Policy",
+                        subtitle: "Terms of service, privacy rights & DMCA",
+                        isLast: true,
+                        onTap: () => _navigateTo(context, const LegalDocumentScreen()),
                       ),
                     ],
                   ),

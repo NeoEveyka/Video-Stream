@@ -766,13 +766,13 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                                   : RTCVideoViewObjectFit
                                         .RTCVideoViewObjectFitContain,
                               fallback: _buildVideoAvatarFallback(
-                                "You",
-                                callProvider.currentUser?.photoUrl ?? '',
+                                otherUserName,
+                                otherUserPhoto,
                               ),
                             )
                           : _buildVideoAvatarFallback(
-                              "You",
-                              callProvider.currentUser?.photoUrl ?? '',
+                              otherUserName,
+                              otherUserPhoto,
                             ))
                     : (!_isSwapped
                           ? (hasRemoteVideo
@@ -839,6 +839,15 @@ class _DirectCallScreenState extends State<DirectCallScreen>
             ),
           ),
         ),
+
+        // ── Connecting Video State Overlay (Smooth Animated Halo & HD Progress Indicator) ──
+        if (!isConnected)
+          _buildConnectingVideoOverlay(
+            name: otherUserName,
+            photo: otherUserPhoto,
+            isRinging: isRinging,
+            hasLocalVideo: hasLocalVideo,
+          ),
 
         // ── 2. Systematic Frosted Glass Header Pod (Back | Name + Status | Home Screen Logo | Options)
         AnimatedPositioned(
@@ -1941,47 +1950,263 @@ class _DirectCallScreenState extends State<DirectCallScreen>
     );
   }
 
-  /// Video Fallback Avatar when Camera is off or connecting
-  Widget _buildVideoAvatarFallback(String name, String photo) {
-    return Container(
-      color: const Color(0xFF141318),
+  /// Smooth, high-fidelity connecting / receiving overlay for video calls
+  Widget _buildConnectingVideoOverlay({
+    required String name,
+    required String photo,
+    required bool isRinging,
+    required bool hasLocalVideo,
+  }) {
+    return Positioned.fill(
       child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 100,
-              height: 100,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: const Color(0xFFD4A574).withValues(alpha: 0.6),
-                  width: 2.0,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28.0),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 26),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: hasLocalVideo ? 0.70 : 0.45),
+              borderRadius: BorderRadius.circular(30),
+              border: Border.all(
+                color: const Color(0xFFD4A574).withValues(alpha: 0.35),
+                width: 1.2,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.55),
+                  blurRadius: 30,
+                  offset: const Offset(0, 10),
                 ),
-              ),
-              child: ClipOval(
-                child: photo.isNotEmpty
-                    ? CachedNetworkImage(
-                        imageUrl: photo,
-                        fit: BoxFit.cover,
-                        placeholder: (_, _) => _buildInitials(name),
-                        errorWidget: (_, _, _) => _buildInitials(name),
-                      )
-                    : _buildInitials(name),
-              ),
+              ],
             ),
-            const SizedBox(height: 14),
-            Text(
-              name,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Animated Glowing Avatar with Ripple Halo
+                AnimatedBuilder(
+                  animation: _pulseController,
+                  builder: (context, child) {
+                    final scale = 1.0 + (_pulseController.value * 0.08);
+                    final ringOpacity = (1.0 - _pulseController.value) * 0.5;
+                    return Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        // Ripple Ring
+                        Container(
+                          width: 124 * scale,
+                          height: 124 * scale,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: const Color(0xFFD4A574).withValues(alpha: ringOpacity),
+                              width: 1.5,
+                            ),
+                          ),
+                        ),
+                        // Main Avatar Pod
+                        Container(
+                          width: 100,
+                          height: 100,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: const Color(0xFFD4A574),
+                              width: 2.2,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFFD4A574).withValues(alpha: 0.30),
+                                blurRadius: 20,
+                                spreadRadius: 1,
+                              ),
+                            ],
+                          ),
+                          child: ClipOval(
+                            child: photo.isNotEmpty
+                                ? CachedNetworkImage(
+                                    imageUrl: photo,
+                                    fit: BoxFit.cover,
+                                    placeholder: (_, _) => _buildInitials(name, fontSize: 32),
+                                    errorWidget: (_, _, _) => _buildInitials(name, fontSize: 32),
+                                  )
+                                : _buildInitials(name, fontSize: 32),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 16),
+
+                // Contact Name
+                Text(
+                  name,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 21,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 0.3,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 12),
+
+                // Dynamic Smooth Status Pill with Animated Spinner
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6.5),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.15),
+                      width: 0.8,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.0,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            isRinging ? const Color(0xFF38BDF8) : const Color(0xFFD4A574),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        isRinging ? "Ringing..." : "Connecting HD Video Call...",
+                        style: TextStyle(
+                          color: isRinging ? const Color(0xFF38BDF8) : const Color(0xFFE2E8F0),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.2,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+
+                // Encryption & Quality Badge
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.lock_outline_rounded,
+                      size: 11,
+                      color: Colors.white.withValues(alpha: 0.50),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      "Ultra HD 1080p • 48kHz Studio Audio • E2EE",
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.50),
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
+    );
+  }
+
+  /// Video Fallback Avatar when Camera is off or connecting
+  Widget _buildVideoAvatarFallback(String name, String photo) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (photo.isNotEmpty)
+          Positioned.fill(
+            child: Opacity(
+              opacity: 0.20,
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(sigmaX: 25, sigmaY: 25),
+                child: CachedNetworkImage(
+                  imageUrl: photo,
+                  fit: BoxFit.cover,
+                  errorWidget: (_, _, _) => const SizedBox.shrink(),
+                ),
+              ),
+            ),
+          ),
+        Container(
+          color: photo.isNotEmpty ? Colors.black.withValues(alpha: 0.65) : const Color(0xFF141318),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 104,
+                  height: 104,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: const Color(0xFFD4A574).withValues(alpha: 0.85),
+                      width: 2.2,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFFD4A574).withValues(alpha: 0.25),
+                        blurRadius: 22,
+                        spreadRadius: 1,
+                      ),
+                    ],
+                  ),
+                  child: ClipOval(
+                    child: photo.isNotEmpty
+                        ? CachedNetworkImage(
+                            imageUrl: photo,
+                            fit: BoxFit.cover,
+                            placeholder: (_, _) => _buildInitials(name),
+                            errorWidget: (_, _, _) => _buildInitials(name),
+                          )
+                        : _buildInitials(name),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  name,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3.5),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.videocam_off_rounded, size: 12, color: Colors.white.withValues(alpha: 0.6)),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Camera muted',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.6),
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 

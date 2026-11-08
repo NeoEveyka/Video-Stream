@@ -60,8 +60,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   @override
   void initState() {
     super.initState();
-    // Proactively check update cache on opening notification screen
+    // Automatically mark all notifications as read when opening notification screen
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        context.read<InAppNotificationStore>().markAllAsRead();
+      }
       final updateProv = context.read<UpdateProvider>();
       if (updateProv.latestUpdate == null && !updateProv.isChecking) {
         updateProv.checkForUpdates(force: false);
@@ -183,27 +186,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       );
                     }
                   },
-          ),
-          // Mark all as read
-          IconButton(
-            tooltip: "Mark all as read",
-            icon: Icon(
-              Icons.done_all_rounded,
-              color: theme.textSecondaryColor,
-              size: 21,
-            ),
-            onPressed: () {
-              HapticFeedback.lightImpact();
-              notifStore.markAllAsRead();
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: const Text("All notifications marked as read"),
-                  behavior: SnackBarBehavior.floating,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  duration: const Duration(seconds: 2),
-                ),
-              );
-            },
           ),
           // Clear All Options
           PopupMenuButton<String>(
@@ -463,7 +445,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 isDark: isDark,
                 cardBg: cardBg,
                 borderColor: borderColor,
-                notifStore: notifStore,
               )),
           const SizedBox(height: 14),
         ],
@@ -481,7 +462,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 isDark: isDark,
                 cardBg: cardBg,
                 borderColor: borderColor,
-                notifStore: notifStore,
               )),
         ],
       ],
@@ -1176,7 +1156,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     required bool isDark,
     required Color cardBg,
     required Color borderColor,
-    required InAppNotificationStore notifStore,
   }) {
     final type = item.metadata['type']?.toString() ?? 'security';
     final isPasswordChange = type == 'password_change';
@@ -1352,21 +1331,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                const Spacer(),
-                GestureDetector(
-                  onTap: () {
-                    HapticFeedback.lightImpact();
-                    notifStore.markAsRead(item.id);
-                  },
-                  child: Text(
-                    item.isRead ? "Read" : "Mark Read",
-                    style: TextStyle(
-                      color: item.isRead ? const Color(0xFF9CA3AF) : const Color(0xFF0070F3),
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
               ],
             ),
           ),
@@ -1382,7 +1346,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     required bool isDark,
     required Color cardBg,
     required Color borderColor,
-    required InAppNotificationStore notifStore,
   }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),

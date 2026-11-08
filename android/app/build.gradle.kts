@@ -87,6 +87,10 @@ android {
             )
         }
     }
+
+    androidResources {
+        noCompress += listOf("mp3", "ogg", "wav")
+    }
 }
 
 flutter {

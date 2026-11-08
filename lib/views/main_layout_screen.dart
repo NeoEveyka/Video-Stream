@@ -1,11 +1,10 @@
 import 'dart:async';
 import 'dart:ui';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:receive_sharing_intent/receive_sharing_intent.dart';
+import '../services/incoming_share_service.dart';
 import 'home/home_feed_screen.dart';
 import 'library/library_screen.dart';
 import 'add_link/add_link_screen.dart';
@@ -31,13 +30,10 @@ import '../providers/in_app_mini_player_provider.dart';
 import '../providers/direct_call_provider.dart';
 import '../providers/direct_chat_provider.dart';
 import '../providers/plugin_provider.dart';
-import '../models/link_model.dart';
-import '../services/url_extractor_service.dart';
 import '../services/app_notification_service.dart';
 import '../services/app_update_service.dart';
 import '../widgets/app_update_dialog.dart';
 import '../widgets/glass_widgets.dart';
-import 'player/video_player_screen.dart';
 import 'player/play_by_url_screen.dart';
 
 class MainLayoutScreen extends StatefulWidget {
@@ -51,7 +47,6 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
   int _currentIndex = 0;
   final List<int> _tabHistory = [];
   DateTime? _lastBackPressTime;
-  StreamSubscription? _intentTextStreamSubscription;
   bool _isSidebarCollapsed = false;
   final TextEditingController _desktopSearchController = TextEditingController();
 
@@ -113,10 +108,16 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
         context.read<DirectCallProvider>().init(user);
         context.read<DirectChatProvider>().init(user);
       }
-      await AppNotificationService.requestPermission();
-      await AppNotificationService.syncFCMToken(user.uid);
-      _initSharingListener();
-      _checkAppUpdates();
+      if (mounted) {
+        IncomingShareService.instance.setMainLayoutReady(context, true);
+        _checkAppUpdates();
+      }
+      // Defer background push sync tasks by 1200ms to guarantee 120Hz silky-smooth first frame
+      Future.delayed(const Duration(milliseconds: 1200), () async {
+        if (!mounted) return;
+        await AppNotificationService.requestPermission();
+        await AppNotificationService.syncFCMToken(user.uid);
+      });
     });
   }
 
@@ -140,148 +141,9 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
   @override
   void dispose() {
     setMainLayoutMounted(false);
+    IncomingShareService.instance.setMainLayoutReady(context, false);
     _desktopSearchController.dispose();
-    _intentTextStreamSubscription?.cancel();
     super.dispose();
-  }
-
-  void _initSharingListener() {
-    if (kIsWeb || (defaultTargetPlatform != TargetPlatform.android && defaultTargetPlatform != TargetPlatform.iOS)) {
-      return;
-    }
-
-    final user = context.read<AuthProvider>().userModel;
-    if (user.uid.isEmpty) return;
-
-    // 1. Listen for incoming shares while app is open in background/memory
-    _intentTextStreamSubscription =
-        ReceiveSharingIntent.instance.getMediaStream().listen((value) {
-      if (value.isNotEmpty) {
-        _handleSharedText(value.first.path, user.uid);
-      }
-    }, onError: (err) {
-      debugPrint("getMediaStream error: $err");
-    });
-
-    // 2. Handle sharing intent when app is opened from closed state (cold start)
-    ReceiveSharingIntent.instance.getInitialMedia().then((value) {
-      if (value.isNotEmpty) {
-        _handleSharedText(value.first.path, user.uid);
-      }
-      ReceiveSharingIntent.instance.reset();
-    }).catchError((err) {
-      debugPrint("getInitialMedia error: $err");
-    });
-  }
-
-  String? _extractUrl(String text) {
-    final regExp = RegExp(r'(https?://[^\s]+)');
-    final match = regExp.firstMatch(text);
-    return match?.group(0);
-  }
-
-  void _handleSharedText(String text, String userId) {
-    final cleanUrl = _extractUrl(text);
-    if (cleanUrl == null) return;
-
-    // 1. Play instantly
-    final tempLink = LinkModel(
-      id: 'temp_${DateTime.now().millisecondsSinceEpoch}',
-      userId: userId,
-      title: "Shared Playback",
-      originalUrl: cleanUrl,
-      isPublic: false,
-      createdAt: DateTime.now(),
-    );
-
-    Navigator.push(
-      context,
-      VideoPlayerScreen.route(link: tempLink, isTempPlayback: true),
-    );
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text("Playing shared video stream."),
-        backgroundColor: AppColors.primary,
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 4),
-        action: SnackBarAction(
-          label: "Save",
-          textColor: Colors.amberAccent,
-          onPressed: () => _saveSharedLinkPrivately(cleanUrl, userId),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _saveSharedLinkPrivately(String url, String userId) async {
-    final authProvider = context.read<AuthProvider>();
-    final linkProvider = context.read<LinkProvider>();
-
-    if (linkProvider.isUrlAlreadySaved(url)) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("Already saved in your library!"),
-            backgroundColor: AppColors.warningYellow,
-            behavior: SnackBarBehavior.floating,
-            duration: Duration(seconds: 3),
-          ),
-        );
-      }
-      return;
-    }
-
-    final userName = authProvider.userModel.displayName;
-    final userAvatar = authProvider.userModel.photoUrl;
-
-    try {
-      final result = await UrlExtractorService.extractMediaUrl(url);
-
-      final title = (result.title != null && result.title!.isNotEmpty)
-          ? result.title!
-          : "Shared Video Link";
-
-      final thumbnailUrl =
-          (result.thumbnailUrl != null && result.thumbnailUrl!.isNotEmpty)
-              ? result.thumbnailUrl!
-              : "";
-
-      final extractedUrl = (result.extractedMp4Url != null &&
-              UrlExtractorService.shouldSaveExtractedUrl(result.extractedMp4Url!))
-          ? result.extractedMp4Url
-          : null;
-
-      final finalLink = LinkModel(
-        id: 'share_${DateTime.now().millisecondsSinceEpoch}',
-        userId: userId,
-        userName: userName,
-        userAvatar: userAvatar,
-        title: title,
-        description: "Shared via CNEVOZ share sheet.",
-        originalUrl: url,
-        extractedMp4Url: extractedUrl,
-        thumbnailUrl: thumbnailUrl,
-        category: "Other",
-        isPublic: false, // Force Private
-        createdAt: DateTime.now(),
-      );
-
-      final success = await linkProvider.addLink(finalLink);
-
-      if (success && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text("Saved privately to library: $title"),
-            backgroundColor: AppColors.success,
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
-    } catch (e) {
-      debugPrint("Error saving shared link: $e");
-    }
   }
 
   bool _handleScrollToTopOnBack() {

@@ -30,20 +30,34 @@ class SafeRTCVideoView extends StatelessWidget {
               renderer.srcObject!.getVideoTracks().any((t) => t.enabled);
         } catch (_) {}
 
-        final hasDimensions = value.width > 0 && value.height > 0;
-        final canRender = hasValidTexture && renderer.renderVideo && hasVideoTrack && hasDimensions;
-
-        if (!canRender) {
+        if (!hasValidTexture || !hasVideoTrack) {
           return fallback ?? const SizedBox.shrink();
         }
 
+        final hasDimensions = value.width > 0 && value.height > 0;
+
         try {
-          return RTCVideoView(
+          final videoView = RTCVideoView(
             renderer,
             key: ValueKey('safe_rtc_view_${renderer.textureId}'),
             mirror: mirror,
             objectFit: objectFit,
           );
+
+          // If frame dimensions are not yet reported by the platform channel,
+          // keep the RTCVideoView mounted so the underlying native texture starts
+          // receiving frames, while overlaying fallback until the first frame renders.
+          if (!hasDimensions && fallback != null) {
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                videoView,
+                fallback!,
+              ],
+            );
+          }
+
+          return videoView;
         } catch (e) {
           debugPrint("SafeRTCVideoView render caught: $e");
           return fallback ?? const SizedBox.shrink();

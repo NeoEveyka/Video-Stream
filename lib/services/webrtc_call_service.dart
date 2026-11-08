@@ -84,7 +84,7 @@ class WebRTCCallService {
         (match) {
           final line = match.group(0)!;
           if (!line.contains('maxaveragebitrate')) {
-            return '$line;minptime=10;useinbandfec=1;maxaveragebitrate=64000;stereo=1;sprop-stereo=1;cbr=1;maxplaybackrate=48000';
+            return '$line;minptime=10;useinbandfec=1;maxaveragebitrate=128000;stereo=1;sprop-stereo=1;cbr=1;maxplaybackrate=48000';
           }
           return line;
         },
@@ -98,29 +98,46 @@ class WebRTCCallService {
           modifiedSdp = modifiedSdp.replaceAllMapped(fmtpPattern, (m) {
             final existing = m.group(1) ?? '';
             if (!existing.contains('maxaveragebitrate')) {
-              return 'a=fmtp:$pt $existing;minptime=10;useinbandfec=1;maxaveragebitrate=64000;stereo=1;sprop-stereo=1;cbr=1;maxplaybackrate=48000';
+              return 'a=fmtp:$pt $existing;minptime=10;useinbandfec=1;maxaveragebitrate=128000;stereo=1;sprop-stereo=1;cbr=1;maxplaybackrate=48000';
             }
             return m.group(0)!;
           });
         } else {
           modifiedSdp = modifiedSdp.replaceFirst(
             opusMatch.group(0)!,
-            '${opusMatch.group(0)!}${lineBreak}a=fmtp:$pt minptime=10;useinbandfec=1;maxaveragebitrate=64000;stereo=1;sprop-stereo=1;cbr=1;maxplaybackrate=48000',
+            '${opusMatch.group(0)!}${lineBreak}a=fmtp:$pt minptime=10;useinbandfec=1;maxaveragebitrate=128000;stereo=1;sprop-stereo=1;cbr=1;maxplaybackrate=48000',
           );
         }
       }
 
-      // 2. Optimize Video Bandwidth for 720p HD (2.5 Mbps)
-      if (isVideo && modifiedSdp.contains('m=video')) {
-        if (!modifiedSdp.contains('b=AS:')) {
-          modifiedSdp = modifiedSdp.replaceFirstMapped(
-            RegExp(r'(m=video[^\r\n]*\r?\n)'),
-            (match) {
-              final mLine = match.group(0)!;
-              final ending = mLine.endsWith('\r\n') ? '\r\n' : '\n';
-              return '$mLine' 'b=AS:2500${ending}b=TIAS:2500000$ending';
-            },
-          );
+      // 2. Optimize Video Bandwidth for 720p/1080p HD (3.5 Mbps) compliant with RFC 4566
+      if (isVideo && modifiedSdp.contains('m=video') && !modifiedSdp.contains('b=AS:')) {
+        final videoSectionMatch = RegExp(r'(m=video[\s\S]*?)(?=m=|\z)').firstMatch(modifiedSdp);
+        if (videoSectionMatch != null) {
+          final originalSection = videoSectionMatch.group(0)!;
+          String updatedSection;
+          final cLineMatch = RegExp(r'(c=IN[^\r\n]*\r?\n)').firstMatch(originalSection);
+          if (cLineMatch != null) {
+            final cLine = cLineMatch.group(0)!;
+            final ending = cLine.contains('\r\n') ? '\r\n' : '\n';
+            updatedSection = originalSection.replaceFirst(
+              cLine,
+              '$cLine' 'b=AS:3500${ending}b=TIAS:3500000$ending',
+            );
+          } else {
+            final mLineMatch = RegExp(r'(m=video[^\r\n]*\r?\n)').firstMatch(originalSection);
+            if (mLineMatch != null) {
+              final mLine = mLineMatch.group(0)!;
+              final ending = mLine.contains('\r\n') ? '\r\n' : '\n';
+              updatedSection = originalSection.replaceFirst(
+                mLine,
+                '$mLine' 'b=AS:3500${ending}b=TIAS:3500000$ending',
+              );
+            } else {
+              updatedSection = originalSection;
+            }
+          }
+          modifiedSdp = modifiedSdp.replaceFirst(originalSection, updatedSection);
         }
       }
 
@@ -169,18 +186,20 @@ class WebRTCCallService {
           final answer = await pc.createAnswer(answerOptions);
           final optSdp = _optimizeSdp(answer.sdp ?? '', isVideo: !isVideoOff);
           final optAnswer = RTCSessionDescription(optSdp, answer.type);
+          RTCSessionDescription localAnswerToTransmit = optAnswer;
           try {
             await pc.setLocalDescription(optAnswer);
           } catch (e) {
             await pc.setLocalDescription(answer);
+            localAnswerToTransmit = answer;
           }
 
           _relay.sendPartyEvent('party_mesh_signal', roomId, {
             'type': 'answer',
             'from': _selfUid,
             'to': from,
-            'sdp': optAnswer.sdp,
-            'sdpType': optAnswer.type,
+            'sdp': localAnswerToTransmit.sdp,
+            'sdpType': localAnswerToTransmit.type,
           }, targetId: from);
         } else if (type == 'answer') {
           final pc = _peerConnections[from];
@@ -284,15 +303,9 @@ class WebRTCCallService {
             ? (isMobile
                 ? {
                     'facingMode': _isFrontCamera ? 'user' : 'environment',
-                    'mandatory': {
-                      'minWidth': '640',
-                      'minHeight': '480',
-                      'minFrameRate': '30',
-                      'maxFrameRate': '30',
-                    },
-                    'optional': [
-                      {'minAspectRatio': '1.7777777778'},
-                    ],
+                    'width': {'ideal': 1280},
+                    'height': {'ideal': 720},
+                    'frameRate': {'ideal': 30},
                   }
                 : isWindows
                     ? {
@@ -811,15 +824,9 @@ class WebRTCCallService {
           'video': isMobile
               ? {
                   'facingMode': _isFrontCamera ? 'user' : 'environment',
-                  'mandatory': {
-                    'minWidth': '640',
-                    'minHeight': '480',
-                    'minFrameRate': '30',
-                    'maxFrameRate': '30',
-                  },
-                  'optional': [
-                    {'minAspectRatio': '1.7777777778'},
-                  ],
+                  'width': {'ideal': 1280},
+                  'height': {'ideal': 720},
+                  'frameRate': {'ideal': 30},
                 }
               : isWindows
                   ? {
@@ -885,18 +892,20 @@ class WebRTCCallService {
       final offer = await pc.createOffer(offerOptions);
       final optSdp = _optimizeSdp(offer.sdp ?? '', isVideo: !isVideoOff);
       final optOffer = RTCSessionDescription(optSdp, offer.type);
+      RTCSessionDescription localOfferToTransmit = optOffer;
       try {
         await pc.setLocalDescription(optOffer);
       } catch (e) {
         await pc.setLocalDescription(offer);
+        localOfferToTransmit = offer;
       }
 
       _relay.sendPartyEvent('party_mesh_signal', _currentRoomId!, {
         'type': 'offer',
         'from': _selfUid!,
         'to': remoteUid,
-        'sdp': optOffer.sdp,
-        'sdpType': optOffer.type,
+        'sdp': localOfferToTransmit.sdp,
+        'sdpType': localOfferToTransmit.type,
       }, targetId: remoteUid);
     } catch (e) {
       debugPrint("Renegotiate peer $remoteUid error: $e");

@@ -131,6 +131,17 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
   final bool _feedShuffled = false;
   final int _shuffleSeed = 0;
 
+  // ── Lazy Loading & Infinite Pagination ──────────────────────────────
+  static const int _initialBatchSize = 14;
+  static const int _batchIncrement = 12;
+  int _displayedCount = _initialBatchSize;
+  bool _isLoadingMore = false;
+  int _totalFeedItemsAvailable = 0;
+
+  String? _lastTrackedCategory;
+  String? _lastTrackedFilter;
+  String? _lastTrackedSearch;
+
   // ── Feed memoization cache ─────────────────────────────────────────────
   // Avoids recomputing expensive feedEntries (filtering, sorting, plugin
   // interleaving) on every rebuild when inputs haven't changed.
@@ -332,6 +343,31 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
       if (mounted && !_headerVisibleNotifier.value) {
         _headerVisibleNotifier.value = true;
         scrollBarVisible.value = true;
+      }
+    });
+
+    // ⚡ Automatic Lazy Loading: loads more items when approaching bottom of feed
+    if (_scrollController.hasClients) {
+      final maxScroll = _scrollController.position.maxScrollExtent;
+      final currentScroll = _scrollController.position.pixels;
+      if (maxScroll - currentScroll <= 500) {
+        _loadMoreItems();
+      }
+    }
+  }
+
+  void _loadMoreItems() {
+    if (_isLoadingMore || _displayedCount >= _totalFeedItemsAvailable) return;
+    setState(() {
+      _isLoadingMore = true;
+    });
+
+    Future.delayed(const Duration(milliseconds: 140), () {
+      if (mounted) {
+        setState(() {
+          _displayedCount = (_displayedCount + _batchIncrement).clamp(0, _totalFeedItemsAvailable);
+          _isLoadingMore = false;
+        });
       }
     });
   }
@@ -977,6 +1013,22 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
       linkProvider: linkProvider,
     );
 
+    _totalFeedItemsAvailable = feedEntries.length;
+
+    // Reset pagination when category, filter or search changes
+    if (_lastTrackedCategory != linkProvider.selectedCategory ||
+        _lastTrackedFilter != _selectedFeedFilter ||
+        _lastTrackedSearch != linkProvider.searchQuery) {
+      _lastTrackedCategory = linkProvider.selectedCategory;
+      _lastTrackedFilter = _selectedFeedFilter;
+      _lastTrackedSearch = linkProvider.searchQuery;
+      _displayedCount = _initialBatchSize;
+    }
+
+    final visibleEntries = isSearchActive
+        ? feedEntries
+        : feedEntries.take(_displayedCount).toList();
+
     final int columns = ResponsiveUtil.getFeedGridColumns(context);
     final double hPad = ResponsiveUtil.horizontalPadding(context);
 
@@ -1014,6 +1066,11 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
               displacement: isDesktop ? 30.0 : (70.0 + MediaQuery.of(context).padding.top),
               onRefresh: () async {
                 HapticFeedback.mediumImpact();
+                if (mounted) {
+                  setState(() {
+                    _displayedCount = _initialBatchSize;
+                  });
+                }
                 await Future.wait([
                   _loadEnabledPluginsFeed(),
                   _loadLocalHistory(),
@@ -1632,10 +1689,10 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                         ),
                       ),
                     ),
-                  ] else
+                  ] else ...[
                     ..._buildSectionSlivers(
                       context: context,
-                      feedEntries: feedEntries,
+                      feedEntries: visibleEntries,
                       columns: columns,
                       isDesktop: isDesktop,
                       isTablet: isTablet,
@@ -1644,7 +1701,70 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                       isAdmin: isAdmin,
                     ),
 
+                    // ── Infinite Scroll Loading Spinner ──
+                    if (!isSearchActive && _displayedCount < feedEntries.length)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 22),
+                          child: Center(
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: theme.primaryColor,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Text(
+                                  "Loading more videos...",
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.textSecondary,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      )
+                    else if (!isSearchActive && feedEntries.isNotEmpty)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                          child: Center(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: theme.cardBgColor,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: theme.glassBorderColor, width: 0.8),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.check_circle_outline_rounded, size: 14, color: theme.primaryColor),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    "You're all caught up • ${feedEntries.length} items",
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: AppColors.textSecondary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                   ],
+                ],
 
                   const SliverToBoxAdapter(child: SizedBox(height: 80)),
                 ],
@@ -1901,6 +2021,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                                                   "Notifications & Requests",
                                               badgeCount: totalBadge,
                                               onTap: () {
+                                                notifStore.markAllAsRead();
                                                 AppRouter.push(
                                                   context,
                                                   const NotificationsScreen(),

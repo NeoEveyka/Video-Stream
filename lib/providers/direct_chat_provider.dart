@@ -11,6 +11,8 @@ import '../models/user_model.dart';
 import '../models/direct_chat_message_model.dart';
 import '../models/direct_connection_model.dart';
 import '../models/blocked_user_model.dart';
+import '../models/sticker_pack_model.dart';
+import '../services/sticker_service.dart';
 import '../services/direct_chat_service.dart';
 import '../services/chat_local_storage_service.dart';
 import '../services/chat_r2_storage_service.dart';
@@ -22,6 +24,7 @@ import '../services/chat_privacy_service.dart';
 import '../services/chat_theme_service.dart';
 import '../services/media_deduplication_service.dart';
 import '../services/chat_encryption_service.dart';
+import '../services/app_sound_service.dart';
 
 class DirectChatProvider extends ChangeNotifier {
   DirectChatProvider() {
@@ -91,6 +94,40 @@ class DirectChatProvider extends ChangeNotifier {
 
   bool _isLoading = false;
   bool get isLoading => _isLoading;
+
+  /// Monotonic timestamp counter to guarantee rapid back-to-back sends always have strictly increasing timestamps
+  static int _lastMsgTimestampMs = 0;
+  static DateTime _getMonotonicTimestamp() {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (nowMs <= _lastMsgTimestampMs) {
+      _lastMsgTimestampMs++;
+    } else {
+      _lastMsgTimestampMs = nowMs;
+    }
+    return DateTime.fromMillisecondsSinceEpoch(_lastMsgTimestampMs);
+  }
+
+  /// Sequential queue to guarantee rapid fast sends are processed in strict order without dropping or skipping messages
+  Future<void> _sendLock = Future.value();
+  Future<T> _runSequentialSend<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _sendLock = _sendLock.then((_) async {
+      try {
+        final res = await action();
+        completer.complete(res);
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    }, onError: (_) async {
+      try {
+        final res = await action();
+        completer.complete(res);
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
 
   bool _isUploadingMedia = false;
   bool get isUploadingMedia => _isUploadingMedia;
@@ -532,7 +569,12 @@ class DirectChatProvider extends ChangeNotifier {
               : m;
         }
       }
-      final merged = msgMap.values.toList()..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      final merged = msgMap.values.toList()
+        ..sort((a, b) {
+          final cmp = a.timestamp.compareTo(b.timestamp);
+          if (cmp != 0) return cmp;
+          return a.id.compareTo(b.id);
+        });
       _activeMessages = merged;
       notifyListeners();
 
@@ -582,7 +624,12 @@ class DirectChatProvider extends ChangeNotifier {
           msgMap[m.id] = m;
         }
       }
-      final merged = msgMap.values.toList()..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      final merged = msgMap.values.toList()
+        ..sort((a, b) {
+          final cmp = a.timestamp.compareTo(b.timestamp);
+          if (cmp != 0) return cmp;
+          return a.id.compareTo(b.id);
+        });
       _activeMessages = merged;
       notifyListeners();
     }
@@ -776,21 +823,33 @@ class DirectChatProvider extends ChangeNotifier {
     required String receiverId,
     required String text,
   }) async {
-    if (_currentUser == null || isGuestUser || text.trim().isEmpty) return;
+    final trimmedText = text.trim();
+    if (_currentUser == null || isGuestUser || trimmedText.isEmpty) return;
 
     // Instantly reset typing state when message is sent
     setTyping(connectionId, false);
 
     final reply = _replyingToMessage;
     _replyingToMessage = null;
-    notifyListeners();
 
-    final msg = await _chatService.sendMessage(
-      connectionId: connectionId,
-      sender: _currentUser!,
+    final effectiveChatId = (_currentUser!.uid.isNotEmpty && receiverId.isNotEmpty && _currentUser!.uid != receiverId)
+        ? DirectConnectionModel.getCanonicalId(_currentUser!.uid, receiverId)
+        : DirectConnectionModel.canonicalize(connectionId);
+
+    final msgId = DirectChatService.generateMessageId(_currentUser!.uid);
+
+    // ⚡ 1. 0ms INSTANT SYNCHRONOUS OPTIMISTIC MESSAGE CREATION
+    final localDisplayMsg = DirectChatMessageModel(
+      id: msgId,
+      chatId: effectiveChatId,
+      senderId: _currentUser!.uid,
+      senderName: _currentUser!.displayName,
+      senderPhoto: _currentUser!.photoUrl,
       receiverId: receiverId,
-      text: text.trim(),
+      text: trimmedText,
       type: DirectMessageType.text,
+      status: MessageDeliveryStatus.sending,
+      timestamp: _getMonotonicTimestamp(),
       replyToMessageId: reply?.id,
       replyToText: reply != null
           ? (reply.type == DirectMessageType.text
@@ -804,13 +863,34 @@ class DirectChatProvider extends ChangeNotifier {
                           : "🎙️ Voice Message")
           : null,
       replyToSenderName: reply?.senderName,
+      reactions: const {},
+      isDeleted: false,
     );
 
-    // 0ms instant display check: Ensure local message appears in activeMessages immediately
-    if (!_activeMessages.any((m) => m.id == msg.id)) {
-      _activeMessages = [..._activeMessages, msg];
+    // ⚡ 0ms INSTANT VISUAL INJECTION ON SCREEN
+    if (!_activeMessages.any((m) => m.id == localDisplayMsg.id)) {
+      _activeMessages = [..._activeMessages, localDisplayMsg];
       notifyListeners();
     }
+
+    _chatService.injectOptimisticMessageSync(effectiveChatId, localDisplayMsg);
+
+    unawaited(AppSoundService.playMessageSentSound());
+
+    // 🚀 2. Enqueue in strict sequential background queue to prevent dropping or skipping
+    return _runSequentialSend(() async {
+      await _chatService.sendPrecreatedMessage(
+        message: localDisplayMsg,
+        connectionId: connectionId,
+      );
+
+      final idx = _activeMessages.indexWhere((m) => m.id == msgId);
+      if (idx >= 0 && _activeMessages[idx].status == MessageDeliveryStatus.sending) {
+        _activeMessages = List.of(_activeMessages);
+        _activeMessages[idx] = _activeMessages[idx].copyWith(status: MessageDeliveryStatus.sent);
+        notifyListeners();
+      }
+    });
   }
 
   /// 📍 Send Location Message (0ms Instant Optimistic UI + Background E2EE)
@@ -1511,68 +1591,100 @@ class DirectChatProvider extends ChangeNotifier {
   }) async {
     if (_currentUser == null || isGuestUser || stickerUrl.isEmpty) return false;
 
-    try {
-      final reply = _replyingToMessage;
-      _replyingToMessage = null;
+    final reply = _replyingToMessage;
+    _replyingToMessage = null;
+
+    final isGif = stickerUrl.toLowerCase().contains('.gif');
+    final isWebp = stickerUrl.toLowerCase().contains('.webp');
+    final format = isGif ? 'gif' : 'sticker';
+
+    final canonicalId = (receiverId.isNotEmpty && _currentUser?.uid.isNotEmpty == true && _currentUser!.uid != receiverId)
+        ? DirectConnectionModel.getCanonicalId(_currentUser!.uid, receiverId)
+        : DirectConnectionModel.canonicalize(connectionId);
+
+    // Systematically record into Recent Stickers history
+    unawaited(StickerService.instance.addRecentSticker(
+      StickerMediaModel(
+        id: stickerUrl.hashCode.toString(),
+        url: stickerUrl,
+        name: stickerName ?? 'Sticker',
+        isAnimated: isAnimated,
+      ),
+    ));
+
+    final msgId = DirectChatService.generateMessageId(_currentUser!.uid);
+
+    // ⚡ 1. 0ms INSTANT SYNCHRONOUS OPTIMISTIC STICKER CREATION
+    final optimisticMsg = DirectChatMessageModel(
+      id: msgId,
+      chatId: canonicalId,
+      senderId: _currentUser!.uid,
+      senderName: _currentUser!.displayName,
+      senderPhoto: _currentUser!.photoUrl,
+      receiverId: receiverId,
+      type: DirectMessageType.image,
+      localFilePath: (stickerUrl.startsWith('assets/') || stickerUrl.startsWith('http')) ? '' : stickerUrl,
+      mediaUrl: stickerUrl,
+      text: isGif ? 'GIF' : (stickerName?.isNotEmpty == true ? stickerName! : 'Sticker'),
+      status: MessageDeliveryStatus.sending,
+      timestamp: _getMonotonicTimestamp(),
+      replyToMessageId: reply?.id,
+      replyToText: reply?.text,
+      replyToSenderName: reply?.senderName,
+      reactions: const {},
+      isDeleted: false,
+      extraData: {
+        'isSticker': true,
+        'format': format,
+        'isAnimated': isAnimated || isGif || isWebp,
+        'width': 512,
+        'height': 512,
+      },
+    );
+
+    // ⚡ 0ms INSTANT VISUAL INJECTION ON SCREEN
+    if (!_activeMessages.any((m) => m.id == optimisticMsg.id)) {
+      _activeMessages = [..._activeMessages, optimisticMsg];
       notifyListeners();
-
-      final isGif = stickerUrl.toLowerCase().contains('.gif');
-      final isWebp = stickerUrl.toLowerCase().contains('.webp');
-      final format = isGif ? 'gif' : 'sticker';
-
-      final canonicalId = (receiverId.isNotEmpty && _currentUser?.uid.isNotEmpty == true && _currentUser!.uid != receiverId)
-          ? DirectConnectionModel.getCanonicalId(_currentUser!.uid, receiverId)
-          : DirectConnectionModel.canonicalize(connectionId);
-
-      // ⚡ 1. 0ms INSTANT OPTIMISTIC RENDERING ON CHAT SCREEN
-      final optimisticMsg = await _chatService.addOptimisticMediaMessage(
-        connectionId: canonicalId,
-        sender: _currentUser!,
-        receiverId: receiverId,
-        type: DirectMessageType.image,
-        localFilePath: '',
-        mediaUrl: stickerUrl,
-        text: isGif ? 'GIF' : (stickerName?.isNotEmpty == true ? stickerName! : 'Sticker'),
-        replyToMessageId: reply?.id,
-        replyToText: reply?.text,
-        replyToSenderName: reply?.senderName,
-        extraData: {
-          'isSticker': true,
-          'format': format,
-          'isAnimated': isAnimated || isGif || isWebp,
-          'width': 512,
-          'height': 512,
-        },
-      );
-
-      // ⚡ 0ms INSTANT OPTIMISTIC DISPLAY IN ACTIVE MESSAGES
-      if (!_activeMessages.any((m) => m.id == optimisticMsg.id)) {
-        _activeMessages = [..._activeMessages, optimisticMsg];
-        notifyListeners();
-      }
-
-      // Finalize immediately since mediaUrl is already hosted on Cloudflare R2
-      await _chatService.finalizeMediaMessage(
-        connectionId: canonicalId,
-        messageId: optimisticMsg.id,
-        mediaUrl: stickerUrl,
-        localFilePath: '',
-        fileSizeBytes: 0,
-        expiresAt: null,
-        extraData: {
-          'isSticker': true,
-          'format': format,
-          'isAnimated': isAnimated || isGif || isWebp,
-          'width': 512,
-          'height': 512,
-        },
-      );
-
-      return true;
-    } catch (e) {
-      debugPrint("Send sticker media error: $e");
-      return false;
     }
+
+    _chatService.injectOptimisticMessageSync(canonicalId, optimisticMsg);
+
+    unawaited(AppSoundService.playMessageSentSound());
+
+    // 🚀 2. Enqueue in strict sequential background queue
+    return _runSequentialSend(() async {
+      try {
+        // Finalize immediately since mediaUrl is already hosted or local asset
+        await _chatService.finalizeMediaMessage(
+          connectionId: canonicalId,
+          messageId: optimisticMsg.id,
+          mediaUrl: stickerUrl,
+          localFilePath: (stickerUrl.startsWith('assets/') || stickerUrl.startsWith('http')) ? '' : stickerUrl,
+          fileSizeBytes: 0,
+          expiresAt: null,
+          extraData: {
+            'isSticker': true,
+            'format': format,
+            'isAnimated': isAnimated || isGif || isWebp,
+            'width': 512,
+            'height': 512,
+          },
+        );
+
+        final idx = _activeMessages.indexWhere((m) => m.id == msgId);
+        if (idx >= 0 && _activeMessages[idx].status == MessageDeliveryStatus.sending) {
+          _activeMessages = List.of(_activeMessages);
+          _activeMessages[idx] = _activeMessages[idx].copyWith(status: MessageDeliveryStatus.sent);
+          notifyListeners();
+        }
+
+        return true;
+      } catch (e) {
+        debugPrint("Send sticker media error: $e");
+        return false;
+      }
+    });
   }
 
   /// 🎬 Send GIF from Admin Catalog

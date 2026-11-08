@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
-import '../services/domain_resolver_service.dart';
 import '../services/video_thumbnail_service.dart';
 import '../utils/constants.dart';
 
@@ -82,44 +81,10 @@ class _VideoThumbnailWidgetState extends State<VideoThumbnailWidget> {
       }
     } catch (_) {}
 
-    // Fallback: If FFmpegKit did not output file, decode first frame via VideoPlayer
-    if (mounted && widget.videoUrl.isNotEmpty) {
-      _initPlayerFallback();
-    }
-  }
-
-  Future<void> _initPlayerFallback() async {
-    try {
-      final headers = (DomainResolverService.isHotPicUrl(widget.videoUrl) ||
-              widget.videoUrl.contains('kiwi'))
-          ? const {
-              'User-Agent':
-                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-              'Referer': 'https://hotpic2.cc/',
-            }
-          : const <String, String>{};
-
-      final controller = VideoPlayerController.networkUrl(
-        Uri.parse(widget.videoUrl),
-        httpHeaders: headers,
-        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
-      );
-
-      _playerController = controller;
-      await controller.initialize();
-      await controller.setVolume(0);
-      await controller.pause();
-
-      if (mounted) {
-        setState(() {
-          _playerInitialized = true;
-          _isExtracting = false;
-        });
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() => _isExtracting = false);
-      }
+    // No video player fallback on feed items to guarantee zero audio interruptions
+    // and butter-smooth 120fps startup
+    if (mounted) {
+      setState(() => _isExtracting = false);
     }
   }
 

@@ -994,6 +994,18 @@ class UrlExtractorService {
       if (dmMeta != null) return dmMeta;
     }
 
+    // 2e-2. Instagram Fast-Path (Reel/Post Shortcode + Cloudflare Proxy + Direct Stream)
+    if (clean.contains('instagram.com') || clean.contains('instagr.am')) {
+      try {
+        final igResult = await _extractInstagram(clean, forceRefresh: forceRefresh);
+        if (igResult != null && igResult.success) {
+          return igResult;
+        }
+      } catch (e) {
+        debugPrint("Instagram fast-path error: $e");
+      }
+    }
+
     // 2b. PWThor Fast-Path (Instant 0ms stream + live token headers + deep proxy resolution)
     if (clean.contains('pwthor.live') || clean.contains('penpencil.co') || clean.contains('pw.live')) {
       try {
@@ -2930,6 +2942,124 @@ class UrlExtractorService {
       title: title,
       category: "Telegram",
       message: "Extracted via Telegram High-Speed Engine 🚀",
+    );
+  }
+
+  /// High-speed client-side Instagram extractor:
+  /// 1. Extracts shortcode and determines if it's a Reel, Post, or TV video.
+  /// 2. Bypasses Render 429 block by querying Cloudflare Worker proxy and direct embed.
+  /// 3. Extracts clean video stream or canonical embed stream with thumbnail and title.
+  static Future<ExtractionResult?> _extractInstagram(String cleanUrl, {bool forceRefresh = false}) async {
+    final clean = cleanUrl.trim();
+    final lower = clean.toLowerCase();
+    if (!lower.contains('instagram.com') && !lower.contains('instagr.am')) return null;
+
+    final regExp = RegExp(
+      r'instagram\.com/(?:[^/]+/)?(?:p|reels?|tv|share/(?:reel|p))/([a-zA-Z0-9_-]+)',
+      caseSensitive: false,
+    );
+    final match = regExp.firstMatch(clean);
+    final shortcode = match?.group(1);
+    if (shortcode == null || shortcode.isEmpty) return null;
+
+    final isReel = lower.contains('reel');
+    final embedUrl = isReel
+        ? "https://www.instagram.com/reel/$shortcode/embed/"
+        : "https://www.instagram.com/p/$shortcode/embed/";
+
+    String title = isReel ? "Instagram Reel" : "Instagram Video";
+    String thumbnailUrl = "";
+    String? directMp4Url;
+
+    // Try fetching embed page via Cloudflare Worker proxy (bypasses ISP/Render 429 rate limit)
+    try {
+      final proxyTarget = "${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(embedUrl)}";
+      final res = await http.get(
+        Uri.parse(proxyTarget),
+        headers: {
+          'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          'Referer': 'https://www.instagram.com/',
+        },
+      ).timeout(const Duration(milliseconds: 3500));
+
+      if (res.statusCode == 200 && res.body.isNotEmpty) {
+        final body = res.body;
+
+        // 1. Direct .mp4 video stream in embed payload (e.g. video_url or escaped URL)
+        final videoUrlMatch = RegExp(
+          r'video_url["\x27]?\s*:\s*["\x27](https?:\\?\\?\/\\?\\?\/[^"\x27]+\.mp4[^"\x27]*)["\x27]',
+          caseSensitive: false,
+        ).firstMatch(body);
+
+        final srcVideoMatch = RegExp(
+          r'<video[^>]+src=["\x27](https?:\\?\\?\/\\?\\?\/[^"\x27]+\.mp4[^"\x27]*)["\x27]',
+          caseSensitive: false,
+        ).firstMatch(body);
+
+        final rawVid = videoUrlMatch?.group(1) ?? srcVideoMatch?.group(1);
+        if (rawVid != null && rawVid.isNotEmpty) {
+          directMp4Url = rawVid
+              .replaceAll(r'\/', '/')
+              .replaceAll(r'\u0026', '&')
+              .replaceAll(r'\u0025', '%')
+              .trim();
+        }
+
+        // 2. Poster thumbnail
+        final ogImgMatch = RegExp(
+          r'<meta\s+property=["\x27]og:image["\x27]\s+content=["\x27](https://[^"\x27]+)["\x27]',
+          caseSensitive: false,
+        ).firstMatch(body);
+
+        final displayUrlMatch = RegExp(
+          r'display_url["\x27]?\s*:\s*["\x27](https?:\\?\\?\/\\?\\?\/[^"\x27]+)["\x27]',
+          caseSensitive: false,
+        ).firstMatch(body);
+
+        final rawThumb = ogImgMatch?.group(1) ?? displayUrlMatch?.group(1);
+        if (rawThumb != null && rawThumb.isNotEmpty) {
+          thumbnailUrl = rawThumb
+              .replaceAll(r'\/', '/')
+              .replaceAll(r'\u0026', '&')
+              .trim();
+        }
+
+        // 3. Title / Caption
+        final ogTitleMatch = RegExp(
+          r'<meta\s+property=["\x27]og:title["\x27]\s+content=["\x27]([^"\x27]+)["\x27]',
+          caseSensitive: false,
+        ).firstMatch(body);
+        if (ogTitleMatch != null && ogTitleMatch.group(1) != null) {
+          final t = ogTitleMatch.group(1)!.trim();
+          if (t.isNotEmpty && !t.toLowerCase().contains("login")) {
+            title = t;
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint("Instagram embed metadata scraping note: $e");
+    }
+
+    final effectivePlayUrl = (directMp4Url != null && directMp4Url.isNotEmpty)
+        ? directMp4Url
+        : embedUrl;
+
+    return ExtractionResult(
+      success: true,
+      extractedMp4Url: effectivePlayUrl,
+      title: title,
+      thumbnailUrl: thumbnailUrl,
+      category: isReel ? "Shorts" : "Instagram",
+      headers: const {
+        'Referer': 'https://www.instagram.com/',
+        'Origin': 'https://www.instagram.com',
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      },
+      message: directMp4Url != null
+          ? "Instagram HD video stream ready ⚡"
+          : "Instagram reel ready to play ⚡",
     );
   }
 }

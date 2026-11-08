@@ -2243,20 +2243,23 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       return;
     }
 
-    // Instagram: convert to embed URL
+    // Instagram: convert to clean responsive embed URL
     if (lower.contains('instagram.com') || lower.contains('instagr.am')) {
       final RegExp regExp = RegExp(
-        r'instagram\.com/(?:p|reel|tv)/([^/?#&]+)',
+        r'instagram\.com/(?:[^/]+/)?(?:p|reels?|tv|share/(?:reel|p))/([a-zA-Z0-9_-]+)',
         caseSensitive: false,
       );
       final match = regExp.firstMatch(url);
       if (match != null) {
         final shortcode = match.group(1)!;
-        targetUrl = "https://www.instagram.com/p/$shortcode/embed/captioned/";
+        final isReel = lower.contains('reel');
+        targetUrl = isReel
+            ? "https://www.instagram.com/reel/$shortcode/embed/"
+            : "https://www.instagram.com/p/$shortcode/embed/";
       } else if (!targetUrl.contains('/embed')) {
         targetUrl = targetUrl.endsWith('/')
-            ? '${targetUrl}embed/captioned/'
-            : '$targetUrl/embed/captioned/';
+            ? '${targetUrl}embed/'
+            : '$targetUrl/embed/';
       }
     }
 
@@ -2332,6 +2335,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     final controller = WebViewController();
+    if (!kIsWeb && Platform.isAndroid) {
+      try {
+        (controller.platform as dynamic).setMediaPlaybackRequiresUserGesture(false);
+      } catch (_) {}
+    }
     controller
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(Colors.black)
@@ -10808,7 +10816,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       final isInstagram =
           _currentLink.originalUrl.contains('instagram.com') ||
           _currentLink.originalUrl.contains('instagr.am');
-      final double playerHeight = isInstagram ? 380 : 250;
+      final double playerHeight = isInstagram ? 540 : 250;
 
       return Container(
         color: Colors.black,

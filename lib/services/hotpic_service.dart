@@ -235,34 +235,73 @@ class HotPicService {
 
   // ── 2. ALBUM DETAIL & MEDIA EXTRACTION ─────────────────────────────────────
 
-  /// Deeply extracts album detail including all direct image and video URLs
+  /// Deeply extracts album detail including all direct image and video URLs with multi-domain resiliency
   Future<HotPicAlbumDetail?> fetchAlbumDetail(String albumUrlOrId) async {
     String cleanUrl = albumUrlOrId.trim();
-    if (!cleanUrl.startsWith('http')) {
-      final cleanId = cleanUrl.replaceAll('/album/', '').replaceAll('/video/', '').replaceAll('/', '');
-      if (cleanUrl.contains('video/')) {
-        cleanUrl = '$activeBaseUrl/video/$cleanId';
+    if (cleanUrl.isEmpty) return null;
+
+    // 1. Normalize path
+    String path = cleanUrl;
+    if (path.startsWith('http://') || path.startsWith('https://')) {
+      final uri = Uri.tryParse(path);
+      if (uri != null) {
+        path = uri.hasQuery ? '${uri.path}?${uri.query}' : uri.path;
+      }
+    }
+
+    if (!path.startsWith('/')) {
+      if (path.contains('video/')) {
+        final id = path.replaceAll('/video/', '').replaceAll('video/', '').replaceAll('/', '');
+        path = '/video/$id';
       } else {
-        cleanUrl = '$activeBaseUrl/album/$cleanId';
+        final id = path.replaceAll('/album/', '').replaceAll('album/', '').replaceAll('/', '');
+        path = '/album/$id';
+      }
+    } else if (!path.startsWith('/album/') && !path.startsWith('/video/') && !path.startsWith('/i/')) {
+      final id = path.replaceAll('/', '');
+      path = '/album/$id';
+    }
+
+    // 2. Build candidate URLs to try: active domain first, then working fallback web domains
+    final Set<String> candidates = {};
+    candidates.add('$activeBaseUrl$path');
+
+    for (final host in DomainResolverService.knownHotPicWebHosts) {
+      if (host.toLowerCase() == 'hotpic.cc') continue; // Skip blocked ISP sinkhole domain
+      if (!activeBaseUrl.contains(host)) {
+        candidates.add('https://$host$path');
       }
     }
 
-    try {
-      final response = await http
-          .get(Uri.parse(cleanUrl), headers: requestHeaders)
-          .timeout(const Duration(seconds: 14));
+    // 3. Resilient fetching across candidates with 25s timeout
+    for (final candidateUrl in candidates) {
+      try {
+        final response = await http
+            .get(Uri.parse(candidateUrl), headers: requestHeaders)
+            .timeout(const Duration(seconds: 25));
 
-      if (response.statusCode != 200) {
-        debugPrint("HotPic fetchAlbumDetail status: ${response.statusCode} for $cleanUrl");
-        return null;
+        if (response.statusCode == 200 && response.body.isNotEmpty) {
+          final detail = _parseAlbumDetailHtml(candidateUrl, response.body);
+          if (detail != null) {
+            // If another candidate succeeded, update the active web domain
+            final candUri = Uri.tryParse(candidateUrl);
+            if (candUri != null && !activeBaseUrl.contains(candUri.host)) {
+              DomainResolverService.saveDiscoveredDomain(
+                DomainResolverService.activeCdnDomain,
+                webDomain: 'https://${candUri.host}',
+              );
+            }
+            return detail;
+          }
+        } else {
+          debugPrint("HotPic candidate returned code ${response.statusCode}: $candidateUrl");
+        }
+      } catch (e) {
+        debugPrint("HotPic fetchAlbumDetail candidate attempt failed: $candidateUrl ($e)");
       }
-
-      final html = response.body;
-      return _parseAlbumDetailHtml(cleanUrl, html);
-    } catch (e) {
-      debugPrint("HotPic fetchAlbumDetail error: $e");
-      return null;
     }
+
+    return null;
   }
 
   // ── 3. HTML PARSING HELPERS ───────────────────────────────────────────────
@@ -403,7 +442,11 @@ class HotPicService {
           innerHtml.contains('LOG IN TO UNLOCK') ||
           innerHtml.contains('UNLOCKS IN') ||
           innerHtml.contains('&#128274;') ||
-          innerHtml.contains('EXCLUSIVE DROP')) {
+          innerHtml.contains('EXCLUSIVE DROP') ||
+          innerHtml.contains('exCount') ||
+          innerHtml.contains('data-release') ||
+          innerHtml.contains('Log in to view') ||
+          innerHtml.toLowerCase().contains('unlocks in')) {
         continue;
       }
 
@@ -658,7 +701,25 @@ class HotPicService {
     final List<HotPicMediaItem> items = [];
     final Set<String> seenMediaUrls = {};
 
-    // ── Primary Check: Video Feed / post_wrapper on /video/ pages ───────────
+    // Extract Title from h1 or title tag early
+    final h1Match = RegExp(r"""<h1[^>]*>([\s\S]*?)<\/h1>""", caseSensitive: false).firstMatch(html);
+    if (h1Match != null) {
+      albumTitle = _sanitizeHtml(h1Match.group(1) ?? '');
+    }
+    if (albumTitle.isEmpty) {
+      final titleTag = RegExp(r"""<title>([^<]+)<\/title>""", caseSensitive: false).firstMatch(html);
+      if (titleTag != null) {
+        albumTitle = _sanitizeHtml(titleTag.group(1)!.replaceAll(RegExp(r'\s*-\s*HotPic.*', caseSensitive: false), ''));
+      }
+    }
+
+    // Extract Uploader early
+    final uploaderMatch = RegExp(r"""href=["']\/(?:u|user)\/([^"'\s]+)["']""", caseSensitive: false).firstMatch(html);
+    if (uploaderMatch != null) {
+      uploader = uploaderMatch.group(1)?.trim() ?? '';
+    }
+
+    // ── Primary Source A: Video Feed / post_wrapper on /video/ pages ───────────
     if (html.contains('post_wrapper')) {
       final postWrapperRegex = RegExp(
         r"""<div[^>]*class=["'][^"']*post_wrapper[^"']*["'][^>]*>([\s\S]*?)(?=<div[^>]*class=["'][^"']*post_wrapper|<footer|$)""",
@@ -745,55 +806,194 @@ class HotPicService {
       }
     }
 
-    // ── Secondary Source: Live DOM Media Grid Extraction ──────────────────────
-    final gridStartIndex = html.indexOf('class="hotgrid');
-    final gridEndIndex = html.indexOf('commentsSection', gridStartIndex != -1 ? gridStartIndex : 0);
-    final gridHtml = (gridStartIndex != -1 && gridEndIndex != -1)
-        ? html.substring(gridStartIndex, gridEndIndex)
-        : (gridStartIndex != -1 ? html.substring(gridStartIndex) : html);
-
-    // 1. Video Elements in Grid
-    final videoRegex = RegExp(
-      r"""<video\b[^>]*>[\s\S]*?<\/video>|<video\b[^>]*\/>|<video\b[^>]*>""",
+    // ── Primary Source B: HotPic hotplay / media tile containers ─────────────
+    final tileRegex = RegExp(
+      r"""<div[^>]*class=["'][^"']*hotplay[^"']*["'][^>]*>([\s\S]*?)<\/div>\s*(?=(?:<div[^>]*class=["'][^"']*hotplay|<div[^>]*class=["'][^"']*row\s+comments|<div[^>]*id=["']commentsSection|<footer|$))""",
       caseSensitive: false,
     );
-    for (final vm in videoRegex.allMatches(gridHtml)) {
-      final vTag = vm.group(0) ?? '';
-      final srcM = RegExp(r"""src=["']([^"'\s]+)["']""", caseSensitive: false).firstMatch(vTag);
-      final posterM = RegExp(r"""poster=["']([^"'\s]+)["']""", caseSensitive: false).firstMatch(vTag);
-      final vtM = RegExp(r"""data-vt=["']([^"']+)["']""", caseSensitive: false).firstMatch(vTag);
-      final altM = RegExp(r"""alt=["']([^"']+)["']""", caseSensitive: false).firstMatch(vTag);
+    final tileMatches = tileRegex.allMatches(html);
 
-      final rawSrc = srcM?.group(1) ?? '';
-      final rawPoster = posterM?.group(1) ?? '';
+    if (tileMatches.isNotEmpty) {
+      for (final match in tileMatches) {
+        final chunk = match.group(0) ?? '';
+        final modImgM = RegExp(r"""data-mod-img=["']([^"'\s]+)["']""", caseSensitive: false).firstMatch(chunk);
+        final modImg = modImgM?.group(1)?.trim() ?? '';
 
-      if (rawSrc.isNotEmpty && !rawSrc.contains('default.svg')) {
-        final streamUrl = _normalizeUrl(rawSrc);
-        String posterUrl = _normalizeUrl(rawPoster);
+        // Check if tile has video
+        final vMatch = RegExp(r"""<video\b[^>]*>([\s\S]*?<\/video>)?|<video\b[^>]*\/>""", caseSensitive: false).firstMatch(chunk);
+        if (vMatch != null) {
+          final vChunk = vMatch.group(0) ?? '';
+          final srcM = RegExp(r"""src=["']([^"'\s]+)["']""", caseSensitive: false).firstMatch(vChunk);
+          final posterM = RegExp(r"""poster=["']([^"'\s]+)["']""", caseSensitive: false).firstMatch(vChunk);
+          final vtM = RegExp(r"""data-vt=["']([^"']+)["']""", caseSensitive: false).firstMatch(vChunk);
+          final altM = RegExp(r"""alt=["']([^"']+)["']""", caseSensitive: false).firstMatch(vChunk);
 
-        if (posterUrl.isEmpty || posterUrl.contains('default.svg')) {
-          if (streamUrl.contains('/uploads/')) {
-            final lastSlash = streamUrl.lastIndexOf('/');
-            posterUrl =
-                '${streamUrl.substring(0, lastSlash)}/thumb/${streamUrl.substring(lastSlash + 1).replaceAll('.mp4', '.webp')}';
-          } else {
-            posterUrl = streamUrl;
+          var streamSrc = _normalizeUrl(srcM?.group(1) ?? '');
+          if (streamSrc.isEmpty) {
+            final sourceM = RegExp(r"""<source\b[^>]*src=["']([^"'\s]+)["']""", caseSensitive: false).firstMatch(vChunk);
+            streamSrc = _normalizeUrl(sourceM?.group(1) ?? '');
+          }
+
+          if (streamSrc.isNotEmpty && !streamSrc.contains('default.svg')) {
+            String posterUrl = _normalizeUrl(posterM?.group(1) ?? '');
+            if (posterUrl.isEmpty || posterUrl.contains('default.svg')) {
+              posterUrl = DomainResolverService.buildHotPicThumbnailUrl(streamSrc);
+            }
+
+            String title = vtM?.group(1) ?? altM?.group(1) ?? '';
+            if (title.isEmpty) {
+              final aTitleM = RegExp(r"""title=["']([^"'\n]+)["']""").firstMatch(chunk);
+              title = aTitleM?.group(1) ?? '';
+            }
+            if (title.isEmpty) {
+              title = 'Video ${items.where((i) => i.isVideo).length + 1}';
+            }
+
+            if (!seenMediaUrls.contains(streamSrc)) {
+              seenMediaUrls.add(streamSrc);
+              items.add(HotPicMediaItem(
+                id: 'vid_${albumId}_${items.length}',
+                title: _sanitizeHtml(title),
+                isVideo: true,
+                contentUrl: streamSrc,
+                thumbnailUrl: posterUrl,
+                albumId: albumId,
+                pageUrl: albumUrl,
+              ));
+            }
+            continue; // Proceed to next tile
           }
         }
 
-        String itemTitle = vtM?.group(1) ?? altM?.group(1) ?? '';
-        if (itemTitle.isEmpty) {
-          itemTitle = 'Video ${items.where((it) => it.isVideo).length + 1}';
+        // Check if tile has photo
+        final imgM = RegExp(r"""<img\b[^>]*>""", caseSensitive: false).firstMatch(chunk);
+        if (imgM != null) {
+          final imgTag = imgM.group(0) ?? '';
+          final dataSrcM = RegExp(r"""(?:data-src|data-original|data-lazy)=["']([^"'\s]+)["']""", caseSensitive: false).firstMatch(imgTag);
+          final srcM = RegExp(r"""\bsrc=["']([^"'\s]+)["']""", caseSensitive: false).firstMatch(imgTag);
+
+          var thumbUrl = _normalizeUrl(dataSrcM?.group(1) ?? '');
+          if (thumbUrl.isEmpty || thumbUrl.contains('default.svg') || thumbUrl.contains('.svg')) {
+            final raw = srcM?.group(1) ?? '';
+            if (!raw.contains('.svg') && !raw.contains('/assets/img/icons/')) {
+              thumbUrl = _normalizeUrl(raw);
+            }
+          }
+
+          if (thumbUrl.isNotEmpty &&
+              !thumbUrl.contains('default.svg') &&
+              !thumbUrl.contains('share.svg') &&
+              !thumbUrl.contains('/assets/img/icons/')) {
+
+            // Reconstruct full image URL without breaking extensions!
+            String fullImgUrl;
+            if (modImg.isNotEmpty && RegExp(r'\.(?:jpe?g|webp|png|gif)$', caseSensitive: false).hasMatch(modImg)) {
+              final lastSlash = thumbUrl.lastIndexOf('/');
+              final baseDir = lastSlash != -1 ? thumbUrl.substring(0, lastSlash).replaceAll('/thumb', '') : thumbUrl;
+              fullImgUrl = '$baseDir/$modImg';
+            } else {
+              fullImgUrl = thumbUrl.replaceAll('/thumb/', '/');
+            }
+
+            String title = '';
+            final aTitleM = RegExp(r"""title=["']([^"'\n]+)["']""").firstMatch(chunk);
+            title = aTitleM?.group(1) ?? '';
+            if (title.isEmpty) {
+              final altM = RegExp(r"""alt=["']([^"'\n]+)["']""").firstMatch(imgTag);
+              title = altM?.group(1) ?? '';
+            }
+            if (title.isEmpty) {
+              title = 'Photo ${items.where((i) => !i.isVideo).length + 1}';
+            }
+
+            if (!seenMediaUrls.contains(fullImgUrl) && !seenMediaUrls.contains(thumbUrl)) {
+              seenMediaUrls.add(fullImgUrl);
+              seenMediaUrls.add(thumbUrl);
+              items.add(HotPicMediaItem(
+                id: 'img_${albumId}_${items.length}',
+                title: _sanitizeHtml(title),
+                isVideo: false,
+                contentUrl: fullImgUrl,
+                thumbnailUrl: thumbUrl,
+                albumId: albumId,
+                pageUrl: albumUrl,
+              ));
+            }
+          }
+        }
+      }
+    }
+
+    // ── Secondary Source C: Fallback to all video and img tags if items is still empty ───
+    if (items.isEmpty) {
+      // 1. All Video Elements
+      final videoRegex = RegExp(
+        r"""<video\b[^>]*>[\s\S]*?<\/video>|<video\b[^>]*\/>|<video\b[^>]*>""",
+        caseSensitive: false,
+      );
+      for (final vm in videoRegex.allMatches(html)) {
+        final vTag = vm.group(0) ?? '';
+        final srcM = RegExp(r"""src=["']([^"'\s]+)["']""", caseSensitive: false).firstMatch(vTag);
+        final posterM = RegExp(r"""poster=["']([^"'\s]+)["']""", caseSensitive: false).firstMatch(vTag);
+        final vtM = RegExp(r"""data-vt=["']([^"']+)["']""", caseSensitive: false).firstMatch(vTag);
+        final altM = RegExp(r"""alt=["']([^"']+)["']""", caseSensitive: false).firstMatch(vTag);
+
+        var streamUrl = _normalizeUrl(srcM?.group(1) ?? '');
+        if (streamUrl.isEmpty) {
+          final sM = RegExp(r"""<source\b[^>]*src=["']([^"'\s]+)["']""", caseSensitive: false).firstMatch(vTag);
+          streamUrl = _normalizeUrl(sM?.group(1) ?? '');
         }
 
-        if (!seenMediaUrls.contains(streamUrl)) {
-          seenMediaUrls.add(streamUrl);
+        if (streamUrl.isNotEmpty && !streamUrl.contains('default.svg')) {
+          var posterUrl = _normalizeUrl(posterM?.group(1) ?? '');
+          if (posterUrl.isEmpty || posterUrl.contains('default.svg')) {
+            posterUrl = DomainResolverService.buildHotPicThumbnailUrl(streamUrl);
+          }
+
+          String itemTitle = vtM?.group(1) ?? altM?.group(1) ?? '';
+          if (itemTitle.isEmpty) {
+            itemTitle = 'Video ${items.where((it) => it.isVideo).length + 1}';
+          }
+
+          if (!seenMediaUrls.contains(streamUrl)) {
+            seenMediaUrls.add(streamUrl);
+            items.add(HotPicMediaItem(
+              id: 'vid_${albumId}_${items.length}',
+              title: _sanitizeHtml(itemTitle),
+              isVideo: true,
+              contentUrl: streamUrl,
+              thumbnailUrl: posterUrl,
+              albumId: albumId,
+              pageUrl: albumUrl,
+            ));
+          }
+        }
+      }
+
+      // 2. All Photo Elements (data-src, data-original, or direct uploads src)
+      final imgRegex = RegExp(
+        r"""(?:data-src|data-original|data-lazy|src)=["'](https?:\/\/[^"'\s]+\/uploads\/[^"'\s]+\.(?:jpe?g|webp|png))["']""",
+        caseSensitive: false,
+      );
+      for (final im in imgRegex.allMatches(html)) {
+        final thumbUrl = _normalizeUrl(im.group(1) ?? '');
+        if (thumbUrl.isEmpty ||
+            thumbUrl.contains('default.svg') ||
+            thumbUrl.contains('share.svg') ||
+            thumbUrl.contains('/assets/img/icons/')) {
+          continue;
+        }
+
+        final fullImgUrl = thumbUrl.replaceAll('/thumb/', '/');
+        if (!seenMediaUrls.contains(fullImgUrl) && !seenMediaUrls.contains(thumbUrl)) {
+          seenMediaUrls.add(fullImgUrl);
+          seenMediaUrls.add(thumbUrl);
           items.add(HotPicMediaItem(
-            id: 'vid_${albumId}_${items.length}',
-            title: _sanitizeHtml(itemTitle),
-            isVideo: true,
-            contentUrl: streamUrl,
-            thumbnailUrl: posterUrl,
+            id: 'img_${albumId}_${items.length}',
+            title: 'Photo ${items.where((it) => !it.isVideo).length + 1}',
+            isVideo: false,
+            contentUrl: fullImgUrl,
+            thumbnailUrl: thumbUrl,
             albumId: albumId,
             pageUrl: albumUrl,
           ));
@@ -801,49 +1001,10 @@ class HotPicService {
       }
     }
 
-    // 2. Photo Elements in Grid (data-src contains the real CDN thumbnail)
-    final imgRegex = RegExp(
-      r"""data-src=["'](https?:\/\/[^"'\s]+\.(?:jpe?g|webp|png))["']""",
-      caseSensitive: false,
-    );
-    for (final im in imgRegex.allMatches(gridHtml)) {
-      final thumbUrl = _normalizeUrl(im.group(1) ?? '');
-      if (thumbUrl.isEmpty ||
-          thumbUrl.contains('default.svg') ||
-          thumbUrl.contains('share.svg') ||
-          thumbUrl.contains('/assets/img/icons/')) {
-        continue;
-      }
-
-      // Full resolution image on HotPic CDN (original is .jpg)
-      final fullImgUrl = thumbUrl.replaceAll('/thumb/', '/').replaceAll('.webp', '.jpg');
-      if (!seenMediaUrls.contains(fullImgUrl) && !seenMediaUrls.contains(thumbUrl)) {
-        seenMediaUrls.add(fullImgUrl);
-        seenMediaUrls.add(thumbUrl);
-        items.add(HotPicMediaItem(
-          id: 'img_${albumId}_${items.length}',
-          title: 'Photo ${items.where((it) => !it.isVideo).length + 1}',
-          isVideo: false,
-          contentUrl: fullImgUrl,
-          thumbnailUrl: thumbUrl,
-          albumId: albumId,
-          pageUrl: albumUrl,
-        ));
-      }
-    }
-
-    // ── Exclusive Drops Check: Do not extract exclusive / locked albums ───────
-    if (html.contains('exCount') ||
-        html.contains('EXCLUSIVE DROP') ||
-        html.contains('hp-exc-count')) {
-      debugPrint("HotPic album is a locked exclusive drop - skipping extraction");
-      return null;
-    }
-
-    // ── Schema.org Collection JSON-LD Fallback ──────────────────────────────
+    // ── Secondary Source D: Schema.org Collection JSON-LD Fallback ───────────
     if (items.isEmpty) {
       final ldJsonRegex = RegExp(
-        r"""<script type=["']application\/ld\+json["']>\s*(\{[\s\S]*?\})\s*<\/script>""",
+        r"""<script[^>]*type=["']application\/ld\+json["'][^>]*>\s*([\[\{][\s\S]*?[\]\}])\s*<\/script>""",
         caseSensitive: false,
       );
       final ldMatch = ldJsonRegex.firstMatch(html);
@@ -851,85 +1012,138 @@ class HotPicService {
       if (ldMatch != null) {
         try {
           final rawJson = ldMatch.group(1) ?? '{}';
-          final Map<String, dynamic> data = jsonDecode(rawJson);
+          final dynamic parsed = jsonDecode(rawJson);
+          final List dataList = parsed is List ? parsed : [parsed];
 
-          albumTitle = _sanitizeHtml(
-            data['name']?.toString() ?? data['headline']?.toString() ?? '',
-          );
-          description = data['description']?.toString() ?? '';
-          datePublished = data['datePublished']?.toString() ?? '';
+          for (final data in dataList) {
+            if (data is! Map) continue;
 
-          final authorObj = data['author'];
-          if (authorObj is Map) {
-            uploader = authorObj['name']?.toString() ?? '';
-          } else if (authorObj is String) {
-            uploader = authorObj;
-          }
+            if (albumTitle.isEmpty) {
+              albumTitle = _sanitizeHtml(
+                data['name']?.toString() ?? data['headline']?.toString() ?? '',
+              );
+            }
+            if (description.isEmpty) description = data['description']?.toString() ?? '';
+            if (datePublished.isEmpty) datePublished = data['datePublished']?.toString() ?? '';
 
-          // Video Objects
-          final rawVideo = data['video'];
-          final List videoList = rawVideo is List
-              ? rawVideo
-              : (rawVideo is Map ? [rawVideo] : []);
-
-          for (int i = 0; i < videoList.length; i++) {
-            final v = videoList[i];
-            if (v is Map) {
-              final contentUrl = _normalizeUrl(v['contentUrl']?.toString() ?? v['embedUrl']?.toString() ?? '');
-              var thumbUrl = _normalizeUrl(v['thumbnailUrl']?.toString() ?? '');
-              final name = v['name']?.toString() ?? 'Video ${i + 1}';
-
-              if (contentUrl.isNotEmpty && !seenMediaUrls.contains(contentUrl)) {
-                seenMediaUrls.add(contentUrl);
-                if (thumbUrl.isEmpty || thumbUrl.contains('hotpic2.cc')) {
-                  thumbUrl = contentUrl.replaceAll('/uploads/', '/uploads/thumb/').replaceAll('.mp4', '.webp');
-                }
-                items.add(HotPicMediaItem(
-                  id: 'vid_${albumId}_$i',
-                  title: name,
-                  isVideo: true,
-                  contentUrl: contentUrl,
-                  thumbnailUrl: thumbUrl.isNotEmpty ? thumbUrl : contentUrl,
-                  albumId: albumId,
-                  pageUrl: albumUrl,
-                ));
+            final authorObj = data['author'];
+            if (uploader.isEmpty) {
+              if (authorObj is Map) {
+                uploader = authorObj['name']?.toString() ?? '';
+              } else if (authorObj is String) {
+                uploader = authorObj;
               }
             }
-          }
 
-          // Image Objects
-          final rawImage = data['image'];
-          final List imageList = rawImage is List
-              ? rawImage
-              : (rawImage is Map ? [rawImage] : []);
+            // Video Objects
+            final rawVideo = data['video'];
+            final List videoList = rawVideo is List
+                ? rawVideo
+                : (rawVideo is Map ? [rawVideo] : []);
 
-          for (int i = 0; i < imageList.length; i++) {
-            final img = imageList[i];
-            if (img is Map) {
-              final contentUrl = _normalizeUrl(img['contentUrl']?.toString() ?? img['url']?.toString() ?? '');
-              var thumbUrl = _normalizeUrl(img['thumbnailUrl']?.toString() ?? '');
-              final name = img['name']?.toString() ?? 'Photo ${i + 1}';
+            for (int i = 0; i < videoList.length; i++) {
+              final v = videoList[i];
+              if (v is Map) {
+                final contentUrl = _normalizeUrl(v['contentUrl']?.toString() ?? v['embedUrl']?.toString() ?? '');
+                var thumbUrl = _normalizeUrl(v['thumbnailUrl']?.toString() ?? '');
+                final name = v['name']?.toString() ?? 'Video ${i + 1}';
 
-              if (contentUrl.isNotEmpty && !seenMediaUrls.contains(contentUrl)) {
-                seenMediaUrls.add(contentUrl);
-                if (thumbUrl.isEmpty || thumbUrl.contains('hotpic2.cc')) {
-                  thumbUrl = contentUrl.replaceAll('/uploads/', '/uploads/thumb/').replaceAll('.jpg', '.webp');
+                if (contentUrl.isNotEmpty && !seenMediaUrls.contains(contentUrl)) {
+                  seenMediaUrls.add(contentUrl);
+                  if (thumbUrl.isEmpty || thumbUrl.contains('hotpic2.cc')) {
+                    thumbUrl = contentUrl.replaceAll('/uploads/', '/uploads/thumb/').replaceAll('.mp4', '.webp');
+                  }
+                  items.add(HotPicMediaItem(
+                    id: 'vid_${albumId}_${items.length}',
+                    title: name,
+                    isVideo: true,
+                    contentUrl: contentUrl,
+                    thumbnailUrl: thumbUrl.isNotEmpty ? thumbUrl : contentUrl,
+                    albumId: albumId,
+                    pageUrl: albumUrl,
+                  ));
                 }
-                items.add(HotPicMediaItem(
-                  id: 'img_${albumId}_$i',
-                  title: name,
-                  isVideo: false,
-                  contentUrl: contentUrl,
-                  thumbnailUrl: thumbUrl.isNotEmpty ? thumbUrl : contentUrl,
-                  albumId: albumId,
-                  pageUrl: albumUrl,
-                ));
+              }
+            }
+
+            // Image Objects
+            final rawImage = data['image'];
+            final List imageList = rawImage is List
+                ? rawImage
+                : (rawImage is Map ? [rawImage] : []);
+
+            for (int i = 0; i < imageList.length; i++) {
+              final img = imageList[i];
+              if (img is Map) {
+                final contentUrl = _normalizeUrl(img['contentUrl']?.toString() ?? img['url']?.toString() ?? '');
+                var thumbUrl = _normalizeUrl(img['thumbnailUrl']?.toString() ?? '');
+                final name = img['name']?.toString() ?? 'Photo ${i + 1}';
+
+                if (contentUrl.isNotEmpty && !seenMediaUrls.contains(contentUrl)) {
+                  seenMediaUrls.add(contentUrl);
+                  if (thumbUrl.isEmpty || thumbUrl.contains('hotpic2.cc')) {
+                    thumbUrl = contentUrl.replaceAll('/uploads/', '/uploads/thumb/').replaceAll('.jpg', '.webp');
+                  }
+                  items.add(HotPicMediaItem(
+                    id: 'img_${albumId}_${items.length}',
+                    title: name,
+                    isVideo: false,
+                    contentUrl: contentUrl,
+                    thumbnailUrl: thumbUrl.isNotEmpty ? thumbUrl : contentUrl,
+                    albumId: albumId,
+                    pageUrl: albumUrl,
+                  ));
+                }
               }
             }
           }
         } catch (e) {
           debugPrint("Error parsing JSON-LD in album detail: $e");
         }
+      }
+    }
+
+    // ── Exclusive Drops Check: ONLY if zero items were extracted from the album ──
+    if (items.isEmpty) {
+      final bool isLocked = html.contains('id="exCount"') ||
+          html.contains('data-release=') ||
+          html.contains('Log in to view') ||
+          (html.contains('EXCLUSIVE DROP') && html.contains('&#128274;'));
+
+      if (isLocked) {
+        debugPrint("HotPic album $albumId is a locked exclusive drop");
+
+        String coverUrl = '';
+        final bgMatch = RegExp(r"""background:\s*url\(['"]([^'"]+)['"]\)""").firstMatch(html);
+        if (bgMatch != null) {
+          coverUrl = _normalizeUrl(bgMatch.group(1)!);
+        }
+        if (coverUrl.isEmpty) {
+          final imgM = RegExp(r"""<img[^>]*src=["']([^"'\s]+)["']""").firstMatch(html);
+          if (imgM != null && !imgM.group(1)!.contains('.svg')) {
+            coverUrl = _normalizeUrl(imgM.group(1)!);
+          }
+        }
+
+        final releaseM = RegExp(r"""data-release=["'](\d+)["']""").firstMatch(html);
+        final int? releaseTimestamp = releaseM != null ? int.tryParse(releaseM.group(1)!) : null;
+
+        final albumItem = HotPicAlbumItem(
+          id: albumId,
+          title: albumTitle.isNotEmpty ? albumTitle : 'Exclusive Drop',
+          url: albumUrl,
+          coverUrl: coverUrl,
+          uploader: uploader.isNotEmpty ? uploader : 'HotPic Exclusive',
+          isLocked: true,
+          lockReason: 'Exclusive Drop (Requires HotPic Membership or Unlocks via Countdown)',
+          releaseTimestamp: releaseTimestamp,
+        );
+
+        return HotPicAlbumDetail(
+          album: albumItem,
+          items: const [],
+          description: description,
+        );
       }
     }
 

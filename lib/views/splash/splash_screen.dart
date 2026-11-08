@@ -13,8 +13,6 @@ import '../../providers/direct_chat_provider.dart';
 import '../../providers/direct_call_provider.dart';
 import '../../services/app_update_service.dart';
 import '../../services/watch_history_service.dart';
-import '../../services/framextv_service.dart';
-import '../../services/chat_theme_service.dart';
 import '../../widgets/app_update_dialog.dart';
 import '../auth/login_screen.dart';
 import '../main_layout_screen.dart';
@@ -42,13 +40,13 @@ class _SplashScreenState extends State<SplashScreen>
 
     _progressController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1800),
+      duration: const Duration(milliseconds: 400),
     );
 
     _entranceFade = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
         parent: _progressController,
-        curve: const Interval(0.0, 0.20, curve: Curves.easeOut),
+        curve: const Interval(0.0, 0.40, curve: Curves.easeOut),
       ),
     );
 
@@ -61,42 +59,43 @@ class _SplashScreenState extends State<SplashScreen>
     super.dispose();
   }
 
-  /// Coordinates smooth visual progress with actual app initialization
-  /// Preloads all Home Screen data in the background so the home feed opens
-  /// instantly with zero lag, zero skeleton flicker, and zero stutter.
+  /// Coordinates ultra-fast visual progress with non-blocking app initialization.
+  /// Launches home screen in ~300ms while running heavy network tasks in the background.
   Future<void> _runStartupSequence() async {
-    // 1. Begin smooth visual progression towards 85% while loading
+    // 1. Snappy visual progression towards 90%
     _progressController.animateTo(
-      0.85,
-      duration: const Duration(milliseconds: 1400),
+      0.90,
+      duration: const Duration(milliseconds: 240),
       curve: Curves.easeOutCubic,
     );
 
-    // 2. Await Firebase / AuthProvider initialization
+    // 2. Await local AuthProvider state resolution (cached in SharedPreferences)
     final auth = context.read<AuthProvider>();
     int waitCount = 0;
-    while (!auth.isAuthInitialized && waitCount < 50) {
-      await Future.delayed(const Duration(milliseconds: 30));
+    while (!auth.isAuthInitialized && waitCount < 15) {
+      await Future.delayed(const Duration(milliseconds: 20));
       waitCount++;
       if (!mounted) return;
     }
 
-    // 3. Mandatory App Version Requirement Check
+    if (!mounted || _hasNavigated) return;
+
+    // 3. Fast non-blocking App Version Requirement Check (max 250ms)
     try {
-      final update = await AppUpdateService.instance.checkForUpdate();
+      final update = await AppUpdateService.instance
+          .checkForUpdate()
+          .timeout(const Duration(milliseconds: 250));
       if (update != null && update.isMandatory) {
         if (mounted) {
           showAppUpdateDialog(context, update: update, isMandatory: true);
         }
         return; // Halt if mandatory update is required
       }
-    } catch (e) {
-      debugPrint("Startup version check error: $e");
-    }
+    } catch (_) {}
 
     if (!mounted || _hasNavigated) return;
 
-    // 4. Preload all Home Screen & App data in the background if authenticated
+    // 4. Background Data Streams (Non-blocking: Home screen opens immediately)
     if (auth.isAuthenticated) {
       final uid = auth.userModel.uid;
       final user = auth.userModel;
@@ -109,111 +108,50 @@ class _SplashScreenState extends State<SplashScreen>
       final directChatProv = context.read<DirectChatProvider>();
       final directCallProv = context.read<DirectCallProvider>();
 
-      final preloadTasks = <Future<void>>[
-        // A. Preload favourite channels
-        favProv.load(uid).catchError((e) {
-          debugPrint("Preload favourite channels note: $e");
-        }),
-
-        // B. Preload watch history into memory
-        WatchHistoryService.loadDeduped(includeTemp: true).catchError((e) {
-          debugPrint("Preload watch history note: $e");
-          return <WatchEntry>[];
-        }),
-
-        // C. Preload HDHub4u movies catalog for Trending Now
-        (() async {
-          try {
-            if (hdMoviesProv.catalog.isEmpty) {
-              await hdMoviesProv.loadCatalog();
-            }
-          } catch (e) {
-            debugPrint("Preload HD movies note: $e");
+      // ⚡ Asynchronous background preloading — never blocks the splash screen
+      unawaited(() async {
+        try {
+          linkProv.listenToStreams(uid);
+          albumProv.listenToAlbumStreams(uid);
+          favProv.load(uid).catchError((_) {});
+          WatchHistoryService.loadDeduped(includeTemp: true).catchError((_) => <WatchEntry>[]);
+          directChatProv.init(user).catchError((_) {});
+          directCallProv.init(user).catchError((_) {});
+          pluginProv.init().catchError((_) {});
+          if (hdMoviesProv.catalog.isEmpty) {
+            hdMoviesProv.loadCatalog().catchError((_) {});
           }
-        })(),
-
-        // D. Preload FrameXTV trending items into TMDB in-memory cache
-        (() async {
-          try {
-            await FrameXTVService.instance.fetchTrending(page: 1);
-          } catch (e) {
-            debugPrint("Preload FrameXTV trending note: $e");
-          }
-        })(),
-
-        // E. Preload plugins registry
-        pluginProv.init().catchError((e) {
-          debugPrint("Preload plugins note: $e");
-        }),
-
-        // F. Preload Direct Chat & Calling presence and Wallpaper Cache
-        directChatProv.init(user).catchError((e) {
-          debugPrint("Preload direct chat note: $e");
-        }),
-        directCallProv.init(user).catchError((e) {
-          debugPrint("Preload direct call note: $e");
-        }),
-        ChatThemeService.instance.prewarmWallpapers(context: context).catchError((e) {
-          debugPrint("Preload chat wallpapers note: $e");
-        }),
-
-        // G. Initialize real-time streams and wait for public & user links
-        (() async {
-          try {
-            linkProv.listenToStreams(uid);
-            albumProv.listenToAlbumStreams(uid);
-
-            // Wait until initial links are in memory (either from local cache or remote)
-            int waitIterations = 0;
-            while (linkProv.publicLinks.isEmpty && waitIterations < 30) {
-              await Future.delayed(const Duration(milliseconds: 40));
-              waitIterations++;
-              if (!mounted) return;
-            }
-          } catch (e) {
-            debugPrint("Preload link/album streams note: $e");
-          }
-        })(),
-      ];
-
-      // Await all background home screen loading with a safety timeout so app never hangs
-      try {
-        await Future.wait(preloadTasks)
-            .timeout(const Duration(milliseconds: 2800));
-      } catch (e) {
-        debugPrint("Background preload completed or reached timeout: $e");
-      }
+        } catch (e) {
+          debugPrint("Background preload note: $e");
+        }
+      }());
     }
-
-    if (!mounted || _hasNavigated) return;
-
-    // 5. Home screen data is completely loaded! Smoothly glide progress to 100% (1.0)
-    await _progressController.animateTo(
-      1.0,
-      duration: const Duration(milliseconds: 380),
-      curve: Curves.easeInOutCubic,
-    );
 
     if (!mounted || _hasNavigated) return;
     _hasNavigated = true;
 
-    // 6. Micro-delay for a visually satisfying completed state
-    await Future.delayed(const Duration(milliseconds: 140));
+    // 5. Complete visual progress
+    await _progressController.animateTo(
+      1.0,
+      duration: const Duration(milliseconds: 80),
+      curve: Curves.easeOut,
+    );
+
     if (!mounted) return;
 
-    // 7. Route to target screen (Home if authenticated, Login otherwise)
+    // 6. Route instantly to target screen (Home if authenticated, Login otherwise)
     final Widget targetScreen = auth.isAuthenticated
         ? const MainLayoutScreen()
         : const LoginScreen();
 
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 380),
+        transitionDuration: const Duration(milliseconds: 240),
         pageBuilder: (context, animation, secondaryAnimation) => targetScreen,
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           final fadeAnimation = CurvedAnimation(
             parent: animation,
-            curve: Curves.easeInOutCubic,
+            curve: Curves.easeOutCubic,
           );
           return FadeTransition(
             opacity: fadeAnimation,

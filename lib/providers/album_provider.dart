@@ -195,7 +195,7 @@ class AlbumProvider extends ChangeNotifier {
 
   // Listen to Firestore streams for User, Public, and Purchased Albums
   void listenToAlbumStreams(String currentUserId) {
-    if (_currentUserId == currentUserId && _publicAlbumsSub != null && _publicAlbums.isNotEmpty) {
+    if (_currentUserId == currentUserId && _publicAlbumsSub != null) {
       return;
     }
     _currentUserId = currentUserId;

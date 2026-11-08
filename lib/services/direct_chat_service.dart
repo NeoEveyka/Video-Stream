@@ -2342,6 +2342,88 @@ class DirectChatService {
     }
   }
 
+  /// Synchronously inject optimistic message into in-memory cache to guarantee 0ms instant display
+  void injectOptimisticMessageSync(String chatId, DirectChatMessageModel msg) {
+    final canon = DirectConnectionModel.canonicalize(chatId);
+    final list = _chatMemoryCache[canon] ?? <DirectChatMessageModel>[];
+    if (!list.any((m) => m.id == msg.id)) {
+      list.add(msg);
+      _chatMemoryCache[canon] = list;
+    }
+    _getChatController(canon).add(List.of(list));
+    _updateConnectionWithLastMessage(canon, msg);
+  }
+
+  /// Transmit a pre-created optimistic message via E2EE WebSocket and persist to storage
+  Future<void> sendPrecreatedMessage({
+    required DirectChatMessageModel message,
+    required String connectionId,
+  }) async {
+    final effectiveChatId = message.chatId.isNotEmpty
+        ? message.chatId
+        : DirectConnectionModel.canonicalize(connectionId);
+    try {
+      final encryptedText = ChatEncryptionService.encryptText(message.text, effectiveChatId);
+      final outgoingWireMsg = message.copyWith(
+        chatId: effectiveChatId,
+        text: encryptedText,
+        status: MessageDeliveryStatus.sent,
+      );
+
+      _relay.sendChatMessage(outgoingWireMsg);
+
+      final curMemoryList = _chatMemoryCache[effectiveChatId];
+      if (curMemoryList != null) {
+        final idx = curMemoryList.indexWhere((m) => m.id == message.id);
+        if (idx >= 0 && curMemoryList[idx].status == MessageDeliveryStatus.sending) {
+          curMemoryList[idx] = curMemoryList[idx].copyWith(status: MessageDeliveryStatus.sent);
+          _getChatController(effectiveChatId).add(List.of(curMemoryList));
+          if (connectionId.isNotEmpty && connectionId != effectiveChatId) {
+            _getChatController(connectionId).add(List.of(curMemoryList));
+          }
+        }
+      }
+
+      final cloudMsgPayload = {
+        'id': outgoingWireMsg.id,
+        'chatId': outgoingWireMsg.chatId,
+        'senderId': outgoingWireMsg.senderId,
+        'senderName': outgoingWireMsg.senderName,
+        'senderPhoto': outgoingWireMsg.senderPhoto,
+        'recipientId': message.receiverId,
+        'text': outgoingWireMsg.text,
+        'previewText': message.text,
+        'type': outgoingWireMsg.type.name,
+        'mediaUrl': outgoingWireMsg.mediaUrl,
+        'expiresAt': outgoingWireMsg.expiresAt?.millisecondsSinceEpoch,
+        'mediaDurationSeconds': outgoingWireMsg.mediaDurationSeconds ?? 0,
+        'fileSizeBytes': outgoingWireMsg.fileSizeBytes ?? 0,
+        'fileHash': outgoingWireMsg.fileHash,
+        'replyToMessageId': outgoingWireMsg.replyToMessageId,
+        'replyToText': outgoingWireMsg.replyToText,
+        'replyToSenderName': outgoingWireMsg.replyToSenderName,
+        'extraData': outgoingWireMsg.extraData,
+        'status': 'sent',
+        'timestamp': outgoingWireMsg.createdAt.millisecondsSinceEpoch,
+      };
+      unawaited(CloudflareDbService.instance.sendDirectMessageCloud(cloudMsgPayload));
+
+      final curList = _chatMemoryCache[effectiveChatId] ?? [];
+      await ChatLocalStorageService.cacheMessagesLocally(
+        chatId: effectiveChatId,
+        messages: curList,
+      );
+      if (connectionId.isNotEmpty && connectionId != effectiveChatId) {
+        await ChatLocalStorageService.cacheMessagesLocally(
+          chatId: connectionId,
+          messages: curList,
+        );
+      }
+    } catch (e) {
+      debugPrint("sendPrecreatedMessage error: $e");
+    }
+  }
+
   /// Send an End-to-End Encrypted Message
   /// 0ms Optimistic Local Delivery + Background E2EE WebSocket Transmission
   Future<DirectChatMessageModel> sendMessage({

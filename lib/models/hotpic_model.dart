@@ -13,6 +13,9 @@ class HotPicAlbumItem {
   final String date;
   final List<String> tags;
   final String videoUrl;
+  final bool isLocked;
+  final String? lockReason;
+  final int? releaseTimestamp;
 
   const HotPicAlbumItem({
     required this.id,
@@ -28,6 +31,9 @@ class HotPicAlbumItem {
     this.date = '',
     this.tags = const [],
     this.videoUrl = '',
+    this.isLocked = false,
+    this.lockReason,
+    this.releaseTimestamp,
   });
 
   HotPicAlbumItem copyWith({
@@ -44,6 +50,9 @@ class HotPicAlbumItem {
     String? date,
     List<String>? tags,
     String? videoUrl,
+    bool? isLocked,
+    String? lockReason,
+    int? releaseTimestamp,
   }) {
     return HotPicAlbumItem(
       id: id ?? this.id,
@@ -59,6 +68,9 @@ class HotPicAlbumItem {
       date: date ?? this.date,
       tags: tags ?? this.tags,
       videoUrl: videoUrl ?? this.videoUrl,
+      isLocked: isLocked ?? this.isLocked,
+      lockReason: lockReason ?? this.lockReason,
+      releaseTimestamp: releaseTimestamp ?? this.releaseTimestamp,
     );
   }
 
@@ -77,6 +89,9 @@ class HotPicAlbumItem {
       date: json['date']?.toString() ?? '',
       tags: (json['tags'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       videoUrl: json['videoUrl']?.toString() ?? '',
+      isLocked: json['isLocked'] == true,
+      lockReason: json['lockReason']?.toString(),
+      releaseTimestamp: (json['releaseTimestamp'] as num?)?.toInt(),
     );
   }
 
@@ -94,6 +109,9 @@ class HotPicAlbumItem {
     'date': date,
     'tags': tags,
     'videoUrl': videoUrl,
+    'isLocked': isLocked,
+    'lockReason': lockReason,
+    'releaseTimestamp': releaseTimestamp,
   };
 }
 
@@ -157,6 +175,9 @@ class HotPicAlbumDetail {
   int get videoCount => videos.length;
   int get imageCount => images.length;
   int get totalCount => items.length;
+  bool get isLocked => album.isLocked;
+  String? get lockReason => album.lockReason;
+  int? get releaseTimestamp => album.releaseTimestamp;
 }
 
 class HotPicUserFolder {

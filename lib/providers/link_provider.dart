@@ -86,7 +86,7 @@ class LinkProvider extends ChangeNotifier {
   void listenToStreams(String currentUserId) => listenToFirestoreStreams(currentUserId);
 
   void listenToFirestoreStreams(String currentUserId) {
-    if (_currentUserId == currentUserId && _publicLinksSub != null && _publicLinks.isNotEmpty) {
+    if (_currentUserId == currentUserId && _publicLinksSub != null) {
       return;
     }
     _currentUserId = currentUserId;

@@ -41,6 +41,8 @@ import 'services/in_app_notification_store.dart';
 import 'services/app_media_kit_video_player.dart';
 import 'services/global_playback_manager.dart';
 import 'services/deep_link_service.dart';
+import 'services/incoming_share_service.dart';
+import 'services/app_sound_service.dart';
 import 'views/auth/login_screen.dart';
 import 'views/main_layout_screen.dart';
 import 'views/splash/splash_screen.dart';
@@ -217,39 +219,35 @@ void _handleNotificationPayload(String payload) async {
       if (navContext != null && navContext.mounted) {
         final callProvider = navContext.read<DirectCallProvider>();
         final incoming = callProvider.incomingCall;
-        if (incoming != null) {
-          await callProvider.answerCall(incoming);
+        final callId = data['callId']?.toString() ?? '';
+        final callerId = data['callerId']?.toString() ?? '';
+        final callerName = data['callerName']?.toString() ?? 'Friend';
+        final callerPhoto = data['callerPhoto']?.toString() ?? '';
+        final isVideo = data['isVideo']?.toString().toLowerCase() == 'true';
+
+        final targetCall = incoming ?? (callId.isNotEmpty
+            ? CallSessionModel(
+                callId: callId,
+                callerId: callerId,
+                callerName: callerName,
+                callerPhoto: callerPhoto,
+                receiverId: callProvider.currentUser?.uid ?? '',
+                receiverName: callProvider.currentUser?.displayName ?? 'Me',
+                callType: isVideo ? DirectCallType.video : DirectCallType.audio,
+                status: DirectCallStatus.calling,
+                createdAt: DateTime.now(),
+              )
+            : null);
+
+        if (targetCall != null) {
+          // Immediately push DirectCallScreen so the user gets instant visual feedback with smooth loading
           appNavigatorKey.currentState?.push(
             MaterialPageRoute(
-              builder: (_) => DirectCallScreen(call: incoming),
+              builder: (_) => DirectCallScreen(call: targetCall),
             ),
           );
-        } else {
-          final callId = data['callId']?.toString() ?? '';
-          final callerId = data['callerId']?.toString() ?? '';
-          final callerName = data['callerName']?.toString() ?? 'Friend';
-          final callerPhoto = data['callerPhoto']?.toString() ?? '';
-          final isVideo = data['isVideo']?.toString().toLowerCase() == 'true';
-
-          if (callId.isNotEmpty) {
-            final reconstructed = CallSessionModel(
-              callId: callId,
-              callerId: callerId,
-              callerName: callerName,
-              callerPhoto: callerPhoto,
-              receiverId: callProvider.currentUser?.uid ?? '',
-              receiverName: callProvider.currentUser?.displayName ?? 'Me',
-              callType: isVideo ? DirectCallType.video : DirectCallType.audio,
-              status: DirectCallStatus.calling,
-              createdAt: DateTime.now(),
-            );
-            await callProvider.answerCall(reconstructed);
-            appNavigatorKey.currentState?.push(
-              MaterialPageRoute(
-                builder: (_) => DirectCallScreen(call: reconstructed),
-              ),
-            );
-          }
+          // Answer call and negotiate WebRTC asynchronously in the background
+          unawaited(callProvider.answerCall(targetCall));
         }
       }
     } else if (type == 'missed_call') {
@@ -297,6 +295,9 @@ void main() {
 
     // Enable touch event resampling to match 90Hz/120Hz display refresh rates, eliminating micro-stutters
     GestureBinding.instance.resamplingEnabled = true;
+
+  // Initialize audio context to ambient / no-exclusive-focus so background music never pauses
+  AppSoundService.init();
 
   // Boost image cache capacity for butter-smooth scrolling & instant rendering
   try {
@@ -429,6 +430,9 @@ void main() {
 
   // Initialize App Links & Deep Linking
   DeepLinkService.init();
+
+  // Initialize Incoming Share Intent Listener
+  IncomingShareService.instance.init();
 
   runApp(const LinkSaverApp());
   }, (error, stack) {

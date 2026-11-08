@@ -235,7 +235,13 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         (message.type == DirectMessageType.text && !message.isViewOnce)
         ? AnimatedEmojiRegistry.getAnimatedAsset(message.text)
         : null;
-    final isStickerOrAnimated = isSticker || (animatedEmojiAsset != null);
+    final int staticEmojiCount = (message.type == DirectMessageType.text &&
+            !message.isViewOnce &&
+            animatedEmojiAsset == null)
+        ? AnimatedEmojiRegistry.getOnlyEmojiCount(message.text)
+        : 0;
+    final bool isStaticJumboEmoji = staticEmojiCount > 0;
+    final isStickerOrAnimated = isSticker || (animatedEmojiAsset != null) || isStaticJumboEmoji;
     final isMediaMessage =
         (message.type == DirectMessageType.image && !isSticker) ||
         message.type == DirectMessageType.video ||
@@ -381,6 +387,8 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                     isMediaMessage,
                     currentTheme,
                     animatedEmojiAsset: animatedEmojiAsset,
+                    isStaticJumboEmoji: isStaticJumboEmoji,
+                    staticEmojiCount: staticEmojiCount,
                   ),
                 )
               : Container(
@@ -442,6 +450,8 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
                     isMediaMessage,
                     currentTheme,
                     animatedEmojiAsset: animatedEmojiAsset,
+                    isStaticJumboEmoji: isStaticJumboEmoji,
+                    staticEmojiCount: staticEmojiCount,
                   ),
                 ),
 
@@ -575,10 +585,12 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     bool isMediaMessage,
     ChatThemeModel currentTheme, {
     String? animatedEmojiAsset,
+    bool isStaticJumboEmoji = false,
+    int staticEmojiCount = 0,
   }) {
     final message = widget.message;
     return Column(
-      crossAxisAlignment: (isSticker || animatedEmojiAsset != null)
+      crossAxisAlignment: (isSticker || animatedEmojiAsset != null || isStaticJumboEmoji)
           ? (isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start)
           : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -601,6 +613,9 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
         // 🌟 Telegram/WhatsApp Style Animated Single Emoji
         else if (animatedEmojiAsset != null)
           _buildAnimatedEmojiContent(context, animatedEmojiAsset)
+        // 🌟 WhatsApp Style Static Jumbo Emoji (1 to 3 Emojis with Structured Transparent Layout)
+        else if (isStaticJumboEmoji)
+          _buildStaticJumboEmojiContent(context, message.text, staticEmojiCount)
         // 🎨 WhatsApp Style GBoard Sticker & Animated WebP/GIF Content
         else if (isSticker)
           _buildStickerContent(context)
@@ -1008,6 +1023,58 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
   }
 
   // ==========================================
+  // 🌟 WHATSAPP STYLE STATIC JUMBO EMOJI (1 to 3 Emojis with Structured Transparent Layout)
+  // ==========================================
+  Widget _buildStaticJumboEmojiContent(
+      BuildContext context, String emojiText, int emojiCount) {
+    final message = widget.message;
+    final isMe = widget.isMe;
+    final timeStr = formatTime(message.timestamp);
+
+    // Dynamic scale matching authentic WhatsApp sizing:
+    // 1 emoji -> 52px (Jumbo single emoji)
+    // 2 emojis -> 38px
+    // 3 emojis -> 30px
+    final double fontSize = emojiCount == 1 ? 52.0 : (emojiCount == 2 ? 38.0 : 30.0);
+
+    return Align(
+      alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: emojiCount == 1 ? 8 : 4,
+              vertical: 2,
+            ),
+            child: Text(
+              emojiText.trim(),
+              style: TextStyle(
+                fontSize: fontSize,
+                height: 1.15,
+              ),
+            ),
+          ),
+          const SizedBox(height: 2),
+          // WhatsApp/Telegram style floating dark pill badge placed cleanly beneath emoji (no overlap!)
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 6.5,
+              vertical: 2.0,
+            ),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.52),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: _buildTimestampAndStatus(isMe, timeStr, forceWhite: true),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ==========================================
   // 🌟 TELEGRAM STYLE ANIMATED SINGLE EMOJI
   // ==========================================
   Widget _buildAnimatedEmojiContent(BuildContext context, String assetPath) {
@@ -1017,15 +1084,16 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
 
     return Align(
       alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-      child: Stack(
-        clipBehavior: Clip.none,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         children: [
           Container(
             constraints: const BoxConstraints(
-              maxWidth: 140,
-              maxHeight: 140,
-              minWidth: 90,
-              minHeight: 90,
+              maxWidth: 130,
+              maxHeight: 130,
+              minWidth: 80,
+              minHeight: 80,
             ),
             alignment: Alignment.center,
             child: _InteractiveAnimatedEmoji(
@@ -1033,21 +1101,18 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
               fallbackText: message.text,
             ),
           ),
-          // WhatsApp/Telegram style floating dark pill badge for transparent animated emoji
-          Positioned(
-            bottom: 4,
-            right: 4,
-            child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 6.5,
-                vertical: 2.5,
-              ),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.52),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: _buildTimestampAndStatus(isMe, timeStr, forceWhite: true),
+          const SizedBox(height: 2),
+          // WhatsApp/Telegram style floating dark pill badge placed cleanly beneath emoji (no overlap!)
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 6.5,
+              vertical: 2.0,
             ),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.52),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: _buildTimestampAndStatus(isMe, timeStr, forceWhite: true),
           ),
         ],
       ),

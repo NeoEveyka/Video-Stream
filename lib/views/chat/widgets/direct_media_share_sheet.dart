@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -335,25 +336,45 @@ class _DirectMediaShareSheetState extends State<DirectMediaShareSheet> {
           targetReceiverId: otherUserId,
         );
       } else {
-        await chatProvider.sendRichMediaShare(
-          connectionId: conn.connectionId,
-          receiverId: otherUserId,
-          shareType: widget.shareType,
-          title: widget.title,
-          url: widget.url,
-          thumbnailUrl: widget.thumbnailUrl,
-          caption: _captionController.text.trim(),
-          duration: widget.duration,
-          quality: widget.quality,
-          albumId: widget.albumId,
-          channelName: widget.channelName,
-          channelLogo: widget.channelLogo,
-          streamUrl: widget.streamUrl,
-          category: widget.category,
-          price: widget.price,
-          itemCount: widget.itemCount,
-          extra: widget.extraMeta,
-        );
+        final isLocalFile = !widget.url.startsWith('http://') &&
+            !widget.url.startsWith('https://') &&
+            File(widget.url).existsSync();
+
+        if (isLocalFile && widget.shareType == 'video') {
+          await chatProvider.sendVideo(
+            connectionId: conn.connectionId,
+            receiverId: otherUserId,
+            customFilePath: widget.url,
+            caption: _captionController.text.trim(),
+          );
+        } else if (isLocalFile && widget.shareType == 'image') {
+          await chatProvider.sendImage(
+            connectionId: conn.connectionId,
+            receiverId: otherUserId,
+            customFilePath: widget.url,
+            caption: _captionController.text.trim(),
+          );
+        } else {
+          await chatProvider.sendRichMediaShare(
+            connectionId: conn.connectionId,
+            receiverId: otherUserId,
+            shareType: widget.shareType,
+            title: widget.title,
+            url: widget.url,
+            thumbnailUrl: widget.thumbnailUrl,
+            caption: _captionController.text.trim(),
+            duration: widget.duration,
+            quality: widget.quality,
+            albumId: widget.albumId,
+            channelName: widget.channelName,
+            channelLogo: widget.channelLogo,
+            streamUrl: widget.streamUrl,
+            category: widget.category,
+            price: widget.price,
+            itemCount: widget.itemCount,
+            extra: widget.extraMeta,
+          );
+        }
       }
 
       if (mounted) {

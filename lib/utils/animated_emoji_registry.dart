@@ -1,3 +1,5 @@
+import 'package:flutter/widgets.dart';
+
 /// 🌟 Comprehensive Animated Emoji Registry for WhatsApp / Telegram Style Animations
 /// High-priority essentials load locally (0ms offline), while extended emojis stream from Cloudflare R2 CDN.
 class AnimatedEmojiRegistry {
@@ -305,5 +307,29 @@ class AnimatedEmojiRegistry {
   /// Returns true if the message is eligible to be rendered as an animated emoji
   static bool isAnimatedEmoji(String? text) {
     return getAnimatedAsset(text) != null;
+  }
+
+  static final RegExp _emojiPattern = RegExp(
+    r'(\u00a9|\u00ae|[\u2000-\u3300]|[\u{1F000}-\u{1FAFF}])',
+    unicode: true,
+  );
+
+  /// Returns the number of emojis if the message consists ONLY of 1, 2, or 3 emojis (no words/letters/digits).
+  /// Returns 0 otherwise.
+  static int getOnlyEmojiCount(String? text) {
+    if (text == null) return 0;
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return 0;
+
+    final chars = trimmed.characters;
+    if (chars.isEmpty || chars.length > 3) return 0;
+
+    for (final char in chars) {
+      if (!_emojiPattern.hasMatch(char)) {
+        return 0;
+      }
+    }
+
+    return chars.length;
   }
 }

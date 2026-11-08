@@ -224,10 +224,11 @@ class ChatLocalStorageService {
       await previousWrite;
     } catch (_) {}
 
+    File? tmpFile;
     try {
       final cacheDir = await _messagesCacheDir;
       final file = File(p.join(cacheDir.path, 'chat_$canon.json'));
-      final tmpFile = File(p.join(cacheDir.path, 'chat_${canon}_${DateTime.now().microsecondsSinceEpoch}.tmp'));
+      tmpFile = File(p.join(cacheDir.path, 'chat_${canon}_${DateTime.now().microsecondsSinceEpoch}.tmp'));
 
       // Deduplicate messages by id preserving the most updated instance
       final Map<String, DirectChatMessageModel> uniqueMap = {};
@@ -294,17 +295,19 @@ class ChatLocalStorageService {
       final jsonList = sorted.map((m) => m.toMap()).toList();
       final jsonString = jsonEncode(jsonList);
 
-      // Safe atomic write: write to unique temp file first then rename
+      // Safe atomic write: write to unique temp file first then rename or directly overwrite
       await tmpFile.writeAsString(jsonString, flush: true);
       if (await tmpFile.exists()) {
         try {
-          if (await file.exists()) {
-            await file.delete();
-          }
-        } catch (_) {}
-        await tmpFile.rename(file.path);
+          await tmpFile.rename(file.path);
+        } catch (_) {
+          // Fallback if atomic rename is locked: overwrite directly
+          await file.writeAsString(jsonString, flush: true);
+          try { await tmpFile.delete(); } catch (_) {}
+        }
       }
     } catch (e) {
+      debugPrint("Cache messages locally error: $e");
       // Direct write fallback
       try {
         final cacheDir = await _messagesCacheDir;
@@ -315,6 +318,11 @@ class ChatLocalStorageService {
         debugPrint("Cache messages locally fallback error: $innerErr");
       }
     } finally {
+      try {
+        if (tmpFile != null && await tmpFile.exists()) {
+          await tmpFile.delete();
+        }
+      } catch (_) {}
       if (!completer.isCompleted) {
         completer.complete();
       }
@@ -325,6 +333,12 @@ class ChatLocalStorageService {
   static Future<List<DirectChatMessageModel>> loadLocalCachedMessages(String chatId) async {
     try {
       final canon = DirectConnectionModel.canonicalize(chatId);
+      final pendingWrite = _writeQueues[canon];
+      if (pendingWrite != null) {
+        try {
+          await pendingWrite;
+        } catch (_) {}
+      }
       final cacheDir = await _messagesCacheDir;
       final file = File(p.join(cacheDir.path, 'chat_$canon.json'));
       final altFile = (chatId != canon && chatId.isNotEmpty)

@@ -113,21 +113,21 @@ class DirectCallService {
   };
 
   /// Optimizes WebRTC Session Description Protocol (SDP) for:
-  /// 1. Crystal-clear 48kHz HD Studio Opus Audio (64kbps CBR, Stereo, Forward Error Correction)
-  /// 2. Razor-sharp 720p/1080p HD Video Bitrate (2.5 - 3.5 Mbps bandwidth)
+  /// 1. Crystal-clear 48kHz HD Studio Opus Audio (128kbps CBR, Stereo, Forward Error Correction)
+  /// 2. Razor-sharp 720p/1080p HD Video Bitrate (3.5 Mbps bandwidth) compliant with RFC 4566
   String _optimizeSdp(String sdp, {bool isVideo = false}) {
     if (sdp.isEmpty) return sdp;
     try {
       var modifiedSdp = sdp;
       final lineBreak = modifiedSdp.contains('\r\n') ? '\r\n' : '\n';
 
-      // 1. Optimize Opus Audio for HD Studio Quality
+      // 1. Optimize Opus Audio for HD Studio Quality (128kbps CBR, Stereo, 48kHz, In-Band FEC)
       modifiedSdp = modifiedSdp.replaceAllMapped(
         RegExp(r'(a=fmtp:(\d+)\s+.*opus.*)', caseSensitive: false),
         (match) {
           final line = match.group(0)!;
           if (!line.contains('maxaveragebitrate')) {
-            return '$line;minptime=10;useinbandfec=1;maxaveragebitrate=64000;stereo=1;sprop-stereo=1;cbr=1;maxplaybackrate=48000';
+            return '$line;minptime=10;useinbandfec=1;maxaveragebitrate=128000;stereo=1;sprop-stereo=1;cbr=1;maxplaybackrate=48000';
           }
           return line;
         },
@@ -142,29 +142,48 @@ class DirectCallService {
           modifiedSdp = modifiedSdp.replaceAllMapped(fmtpPattern, (m) {
             final existing = m.group(1) ?? '';
             if (!existing.contains('maxaveragebitrate')) {
-              return 'a=fmtp:$pt $existing;minptime=10;useinbandfec=1;maxaveragebitrate=64000;stereo=1;sprop-stereo=1;cbr=1;maxplaybackrate=48000';
+              return 'a=fmtp:$pt $existing;minptime=10;useinbandfec=1;maxaveragebitrate=128000;stereo=1;sprop-stereo=1;cbr=1;maxplaybackrate=48000';
             }
             return m.group(0)!;
           });
         } else {
           modifiedSdp = modifiedSdp.replaceFirst(
             opusMatch.group(0)!,
-            '${opusMatch.group(0)!}${lineBreak}a=fmtp:$pt minptime=10;useinbandfec=1;maxaveragebitrate=64000;stereo=1;sprop-stereo=1;cbr=1;maxplaybackrate=48000',
+            '${opusMatch.group(0)!}${lineBreak}a=fmtp:$pt minptime=10;useinbandfec=1;maxaveragebitrate=128000;stereo=1;sprop-stereo=1;cbr=1;maxplaybackrate=48000',
           );
         }
       }
 
-      // 2. Optimize Video Bandwidth for 720p/1080p HD (2.5 Mbps to 3.5 Mbps)
-      if (isVideo && modifiedSdp.contains('m=video')) {
-        if (!modifiedSdp.contains('b=AS:')) {
-          modifiedSdp = modifiedSdp.replaceFirstMapped(
-            RegExp(r'(m=video[^\r\n]*\r?\n)'),
-            (match) {
-              final mLine = match.group(0)!;
-              final ending = mLine.endsWith('\r\n') ? '\r\n' : '\n';
-              return '$mLine' 'b=AS:2500${ending}b=TIAS:2500000$ending';
-            },
-          );
+      // 2. Optimize Video Bandwidth for 720p/1080p HD (3.5 Mbps)
+      // RFC 4566: within a media section, lines must be ordered: m=, i=, c=, b=, k=, a=.
+      // b= MUST follow c= line if c= is present in the media section.
+      if (isVideo && modifiedSdp.contains('m=video') && !modifiedSdp.contains('b=AS:')) {
+        final videoSectionMatch = RegExp(r'(m=video[\s\S]*?)(?=m=|\z)').firstMatch(modifiedSdp);
+        if (videoSectionMatch != null) {
+          final originalSection = videoSectionMatch.group(0)!;
+          String updatedSection;
+          final cLineMatch = RegExp(r'(c=IN[^\r\n]*\r?\n)').firstMatch(originalSection);
+          if (cLineMatch != null) {
+            final cLine = cLineMatch.group(0)!;
+            final ending = cLine.contains('\r\n') ? '\r\n' : '\n';
+            updatedSection = originalSection.replaceFirst(
+              cLine,
+              '$cLine' 'b=AS:3500${ending}b=TIAS:3500000$ending',
+            );
+          } else {
+            final mLineMatch = RegExp(r'(m=video[^\r\n]*\r?\n)').firstMatch(originalSection);
+            if (mLineMatch != null) {
+              final mLine = mLineMatch.group(0)!;
+              final ending = mLine.contains('\r\n') ? '\r\n' : '\n';
+              updatedSection = originalSection.replaceFirst(
+                mLine,
+                '$mLine' 'b=AS:3500${ending}b=TIAS:3500000$ending',
+              );
+            } else {
+              updatedSection = originalSection;
+            }
+          }
+          modifiedSdp = modifiedSdp.replaceFirst(originalSection, updatedSection);
         }
       }
 
@@ -172,6 +191,29 @@ class DirectCallService {
     } catch (e) {
       debugPrint("⚠️ _optimizeSdp error, using original SDP: $e");
       return sdp;
+    }
+  }
+
+  /// Direct hardware encoder bitrate tuning for crystal-clear HD video quality
+  Future<void> _applySenderBitrate(RTCPeerConnection? pc) async {
+    if (pc == null) return;
+    try {
+      final senders = await pc.getSenders();
+      for (final sender in senders) {
+        if (sender.track?.kind == 'video') {
+          final params = sender.parameters;
+          if (params.encodings != null && params.encodings!.isNotEmpty) {
+            for (final encoding in params.encodings!) {
+              encoding.maxBitrate = 3500000; // 3.5 Mbps HD bitrate
+              encoding.minBitrate = 500000;  // 500 kbps floor
+              encoding.maxFramerate = 30;
+            }
+            await sender.setParameters(params);
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint("DirectCallService _applySenderBitrate note: $e");
     }
   }
 
@@ -209,13 +251,22 @@ class DirectCallService {
                 await _flushQueuedCandidates();
 
                 final answer = await _peerConnection!.createAnswer({});
-                await _peerConnection!.setLocalDescription(answer);
+                final optSdp = _optimizeSdp(answer.sdp ?? '', isVideo: _activeCall!.callType == DirectCallType.video || !_isVideoOff);
+                final optAnswer = RTCSessionDescription(optSdp, answer.type);
+                RTCSessionDescription localAnswer = optAnswer;
+                try {
+                  await _peerConnection!.setLocalDescription(optAnswer);
+                } catch (e) {
+                  await _peerConnection!.setLocalDescription(answer);
+                  localAnswer = answer;
+                }
 
+                final targetUser = senderId.isNotEmpty ? senderId : callerId;
                 _relay.sendCallSignal('call_answer', {
                   'callId': _activeCall!.callId,
-                  'sdp': answer.sdp,
-                  'sdpType': answer.type,
-                }, targetId: callerId);
+                  'sdp': localAnswer.sdp,
+                  'sdpType': localAnswer.type,
+                }, targetId: targetUser);
               } catch (renegErr) {
                 debugPrint("Error handling renegotiation offer: $renegErr");
               }
@@ -253,11 +304,34 @@ class DirectCallService {
             }
             break;
 
+          case 'call_request_offer':
           case 'call_ringing':
-            debugPrint("📞 DirectCallService: caller received call_ringing for callId: ${payload['callId']}");
+            debugPrint("📞 DirectCallService: caller received $event for callId: ${payload['callId']}");
             if (_activeCall != null && _activeCall!.status != DirectCallStatus.connected) {
               _activeCall = _activeCall!.copyWith(status: DirectCallStatus.ringing);
               _callSessionController.add(_activeCall);
+
+              // Re-transmit offer immediately if callee just connected/woke up from background
+              if (_peerConnection != null) {
+                try {
+                  final localDesc = await _peerConnection!.getLocalDescription();
+                  final target = senderId.isNotEmpty ? senderId : _currentRemoteUserId;
+                  if (localDesc != null && target != null) {
+                    _relay.sendCallSignal('call_offer', {
+                      'callId': _activeCall!.callId,
+                      'callType': _activeCall!.callType.name,
+                      'callerId': _activeCall!.callerId,
+                      'callerName': _activeCall!.callerName,
+                      'callerPhoto': _activeCall!.callerPhoto,
+                      'calleeId': target,
+                      'sdp': localDesc.sdp,
+                      'sdpType': localDesc.type,
+                    }, targetId: target);
+                  }
+                } catch (reErr) {
+                  debugPrint("Auto re-offer error: $reErr");
+                }
+              }
             }
             break;
 
@@ -280,12 +354,22 @@ class DirectCallService {
           case 'call_candidate':
             final candRaw = payload['candidate'];
             final candMap = candRaw is Map ? Map<String, dynamic>.from(candRaw) : null;
-            if (candMap != null) {
-              final mLineIndex = candMap['sdpMLineIndex'];
+            final candidateStr = candMap != null
+                ? candMap['candidate']?.toString()
+                : (candRaw is String ? candRaw : payload['sdp']?.toString());
+            final sdpMid = candMap != null
+                ? candMap['sdpMid']?.toString()
+                : payload['sdpMid']?.toString();
+            final mLineRaw = candMap != null
+                ? candMap['sdpMLineIndex']
+                : payload['sdpMLineIndex'];
+            final sdpMLineIndex = mLineRaw is num ? mLineRaw.toInt() : int.tryParse(mLineRaw?.toString() ?? '');
+
+            if (candidateStr != null && candidateStr.isNotEmpty) {
               final candidate = RTCIceCandidate(
-                candMap['candidate']?.toString(),
-                candMap['sdpMid']?.toString(),
-                mLineIndex is num ? mLineIndex.toInt() : null,
+                candidateStr,
+                sdpMid,
+                sdpMLineIndex,
               );
               _addOrQueueCandidate(candidate);
             }
@@ -506,12 +590,9 @@ class DirectCallService {
             ? (isMobile
                 ? {
                     'facingMode': _isFrontCamera ? 'user' : 'environment',
-                    'width': {'ideal': 1280, 'min': 640},
-                    'height': {'ideal': 720, 'min': 480},
-                    'frameRate': {'ideal': 30, 'min': 15},
-                    'optional': [
-                      {'minAspectRatio': '1.7777777778'},
-                    ],
+                    'width': {'ideal': 1280},
+                    'height': {'ideal': 720},
+                    'frameRate': {'ideal': 30},
                   }
                 : isWindows
                     ? {
@@ -526,9 +607,9 @@ class DirectCallService {
                         'optional': [],
                       }
                     : {
-                        'width': {'ideal': 1280, 'min': 640},
-                        'height': {'ideal': 720, 'min': 480},
-                        'frameRate': {'ideal': 30, 'min': 15},
+                        'width': {'ideal': 1280},
+                        'height': {'ideal': 720},
+                        'frameRate': {'ideal': 30},
                       })
             : false,
       };
@@ -541,9 +622,12 @@ class DirectCallService {
         final hasWorkingVideo = _localStream != null && _localStream!.getVideoTracks().isNotEmpty;
         _isAudioMuted = !wantAudio;
         _isVideoOff = wantVideo ? !hasWorkingVideo : true;
+        if (!_isVideoOff && _localStream != null) {
+          _localRenderer.srcObject = _localStream;
+        }
         return;
       } catch (primaryErr) {
-        debugPrint("DirectCallService primary HD getUserMedia failed: $primaryErr, attempting 540p/480p fallback...");
+        debugPrint("DirectCallService primary HD getUserMedia failed: $primaryErr, attempting 480p fallback...");
 
         // 3. Fallback 1: Standard definition fallback with full audio processing
         if (wantVideo) {
@@ -559,12 +643,10 @@ class DirectCallService {
                   : false,
               'video': isMobile
                   ? {
-                      'mandatory': {
-                        'minWidth': '640',
-                        'minHeight': '480',
-                        'minFrameRate': '15',
-                      },
                       'facingMode': _isFrontCamera ? 'user' : 'environment',
+                      'width': {'ideal': 640},
+                      'height': {'ideal': 480},
+                      'frameRate': {'ideal': 30},
                     }
                   : true,
             });
@@ -575,10 +657,33 @@ class DirectCallService {
               final hasWorkingVideo = _localStream!.getVideoTracks().isNotEmpty;
               _isAudioMuted = !wantAudio;
               _isVideoOff = !hasWorkingVideo;
+              if (!_isVideoOff) {
+                _localRenderer.srcObject = _localStream;
+              }
               return;
             }
           } catch (fbErr1) {
-            debugPrint("Fallback video failed: $fbErr1. Falling back to audio-only...");
+            debugPrint("Fallback 1 video failed: $fbErr1. Attempting unconstrained video grab...");
+            try {
+              _localStream = await navigator.mediaDevices.getUserMedia({
+                'audio': wantAudio ? {'echoCancellation': true, 'noiseSuppression': true} : false,
+                'video': isMobile ? {'facingMode': _isFrontCamera ? 'user' : 'environment'} : true,
+              });
+              if (_localStream != null) {
+                if (_localStream!.getAudioTracks().isNotEmpty) {
+                  _localStream!.getAudioTracks()[0].enabled = !_isAudioMuted;
+                }
+                final hasWorkingVideo = _localStream!.getVideoTracks().isNotEmpty;
+                _isAudioMuted = !wantAudio;
+                _isVideoOff = !hasWorkingVideo;
+                if (!_isVideoOff) {
+                  _localRenderer.srcObject = _localStream;
+                }
+                return;
+              }
+            } catch (fbErrSimple) {
+              debugPrint("Unconstrained video fallback failed: $fbErrSimple. Falling back to audio-only...");
+            }
           }
         }
 
@@ -686,8 +791,9 @@ class DirectCallService {
       if (event.track.kind == 'video') {
         _isRemoteVideoOff = false;
       }
-      remoteRenderer.srcObject = null;
-      remoteRenderer.srcObject = _remoteStream;
+      if (remoteRenderer.srcObject != _remoteStream) {
+        remoteRenderer.srcObject = _remoteStream;
+      }
       _isConnected = true;
       _startStatsMonitoring();
       _ringingTimeoutTimer?.cancel();
@@ -703,8 +809,9 @@ class DirectCallService {
       if (stream.getVideoTracks().isNotEmpty) {
         _isRemoteVideoOff = false;
       }
-      remoteRenderer.srcObject = null;
-      remoteRenderer.srcObject = stream;
+      if (remoteRenderer.srcObject != stream) {
+        remoteRenderer.srcObject = stream;
+      }
       _isConnected = true;
       _startStatsMonitoring();
       _ringingTimeoutTimer?.cancel();
@@ -784,16 +891,18 @@ class DirectCallService {
     }
 
     // createOffer() derives m-lines from transceivers (addTransceiver) or added tracks.
-    // No pre-offer delay needed — addTransceiver(track:) does not create duplicate sinks.
     final offer = await _peerConnection!.createOffer({});
     final optimizedSdp = _optimizeSdp(offer.sdp ?? '', isVideo: callType == DirectCallType.video);
     final optimizedOffer = RTCSessionDescription(optimizedSdp, offer.type);
+    RTCSessionDescription localOfferToTransmit = optimizedOffer;
     try {
       await _peerConnection!.setLocalDescription(optimizedOffer);
     } catch (sdpErr) {
       debugPrint("DirectCallService setLocalDescription with optimized SDP failed: $sdpErr. Retrying with original offer...");
       await _peerConnection!.setLocalDescription(offer);
+      localOfferToTransmit = offer;
     }
+    await _applySenderBitrate(_peerConnection);
 
     // Auto-enable speakerphone on mobile for video calls (loud & crisp)
     final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
@@ -841,8 +950,8 @@ class DirectCallService {
       'callerName': caller.displayName,
       'callerPhoto': caller.photoUrl,
       'calleeId': targetUserId,
-      'sdp': optimizedOffer.sdp,
-      'sdpType': optimizedOffer.type,
+      'sdp': localOfferToTransmit.sdp,
+      'sdpType': localOfferToTransmit.type,
     }, targetId: targetUserId);
 
     // Auto-timeout after 45s if no answer
@@ -913,8 +1022,9 @@ class DirectCallService {
       if (event.track.kind == 'video') {
         _isRemoteVideoOff = false;
       }
-      remoteRenderer.srcObject = null;
-      remoteRenderer.srcObject = _remoteStream;
+      if (remoteRenderer.srcObject != _remoteStream) {
+        remoteRenderer.srcObject = _remoteStream;
+      }
       _isConnected = true;
       _startStatsMonitoring();
       _activeCall = _activeCall?.copyWith(status: DirectCallStatus.connected);
@@ -929,8 +1039,9 @@ class DirectCallService {
       if (stream.getVideoTracks().isNotEmpty) {
         _isRemoteVideoOff = false;
       }
-      remoteRenderer.srcObject = null;
-      remoteRenderer.srcObject = stream;
+      if (remoteRenderer.srcObject != stream) {
+        remoteRenderer.srcObject = stream;
+      }
       _isConnected = true;
       _startStatsMonitoring();
       _activeCall = _activeCall?.copyWith(status: DirectCallStatus.connected);
@@ -961,7 +1072,33 @@ class DirectCallService {
       }
     };
 
-    // 1. Mandatory WebRTC Step: Set remote description with the offer SDP FIRST
+    // 1. Attach local tracks to peer connection FIRST so WebRTC can pair them with incoming m-lines
+    if (_localStream != null) {
+      for (final track in _localStream!.getTracks()) {
+        try {
+          await _peerConnection!.addTrack(track, _localStream!);
+        } catch (trackErr) {
+          debugPrint("DirectCallService answerCall addTrack note: $trackErr");
+        }
+      }
+    }
+
+    // If offer SDP has not yet arrived over WebSocket (e.g. app launched from killed state via notification),
+    // request the offer immediately from the caller and wait smoothly for up to 4 seconds.
+    if (_pendingOfferSDP == null || _pendingOfferSDP!.isEmpty) {
+      debugPrint("⏳ answerCall: waiting for offer SDP from caller ($callerId)...");
+      final target = _currentRemoteUserId ?? callerId;
+      if (target != null && target.isNotEmpty) {
+        _relay.sendCallSignal('call_request_offer', {'callId': callId}, targetId: target);
+        _relay.sendCallSignal('call_ringing', {'callId': callId}, targetId: target);
+      }
+      for (int i = 0; i < 40; i++) {
+        if (_pendingOfferSDP != null && _pendingOfferSDP!.isNotEmpty) break;
+        await Future.delayed(const Duration(milliseconds: 100));
+      }
+    }
+
+    // 2. Set remote description with the offer SDP
     if (_pendingOfferSDP != null && _pendingOfferSDP!.isNotEmpty) {
       try {
         final offerDesc = RTCSessionDescription(_pendingOfferSDP!, 'offer');
@@ -975,51 +1112,46 @@ class DirectCallService {
       debugPrint("⚠️ WARNING: answerCall has no pending offer SDP!");
     }
 
-    // 2. Attach local tracks to established peer connection / transceivers
-    if (_localStream != null) {
-      if (!kIsWeb && Platform.isWindows) {
-        // Windows FIX: use addTransceiver(track:) — same reason as makeCall.
-        for (final track in _localStream!.getTracks()) {
-          try {
-            await _peerConnection!.addTransceiver(
-              track: track,
-              kind: track.kind == 'video'
-                  ? RTCRtpMediaType.RTCRtpMediaTypeVideo
-                  : RTCRtpMediaType.RTCRtpMediaTypeAudio,
-              init: RTCRtpTransceiverInit(
-                direction: TransceiverDirection.SendRecv,
-                streams: [_localStream!],
-              ),
-            );
-          } catch (transErr) {
+    // 3. Ensure all transceivers with local tracks are aligned to SendRecv
+    try {
+      final transceivers = await _peerConnection!.getTransceivers();
+      for (final transceiver in transceivers) {
+        final kind = transceiver.receiver.track?.kind ?? transceiver.sender.track?.kind;
+        if (kind == 'video') {
+          final localVideo = _localStream?.getVideoTracks().firstOrNull;
+          if (localVideo != null) {
+            await transceiver.setDirection(TransceiverDirection.SendRecv);
             try {
-              await _peerConnection!.addTrack(track, _localStream!);
-            } catch (trackErr) {
-              debugPrint('DirectCallService answerCall addTrack fallback note: $trackErr');
-            }
+              await transceiver.sender.replaceTrack(localVideo);
+            } catch (_) {}
           }
-        }
-      } else {
-        for (var track in _localStream!.getTracks()) {
-          try {
-            await _peerConnection!.addTrack(track, _localStream!);
-          } catch (trackErr) {
-            debugPrint("DirectCallService answerCall addTrack note: $trackErr");
+        } else if (kind == 'audio') {
+          final localAudio = _localStream?.getAudioTracks().firstOrNull;
+          if (localAudio != null) {
+            await transceiver.setDirection(TransceiverDirection.SendRecv);
+            try {
+              await transceiver.sender.replaceTrack(localAudio);
+            } catch (_) {}
           }
         }
       }
+    } catch (tErr) {
+      debugPrint("DirectCallService transceiver sync note: $tErr");
     }
 
-    // 2. Create answer — transceivers already set up, optimize for HD
+    // 4. Create answer and optimize for HD video & studio Opus audio
     final answer = await _peerConnection!.createAnswer({});
     final optimizedSdp = _optimizeSdp(answer.sdp ?? '', isVideo: callType == DirectCallType.video);
     final optimizedAnswer = RTCSessionDescription(optimizedSdp, answer.type);
+    RTCSessionDescription localAnswerToTransmit = optimizedAnswer;
     try {
       await _peerConnection!.setLocalDescription(optimizedAnswer);
     } catch (sdpErr) {
       debugPrint("DirectCallService answerCall setLocalDescription with optimized SDP failed: $sdpErr. Retrying with original answer...");
       await _peerConnection!.setLocalDescription(answer);
+      localAnswerToTransmit = answer;
     }
+    await _applySenderBitrate(_peerConnection);
 
     // Auto-enable speakerphone on mobile for video calls (loud & crisp)
     final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
@@ -1035,17 +1167,17 @@ class DirectCallService {
       } catch (_) {}
     }
 
-    // ✅ Safe to attach renderer NOW — source refcount is 1 (RtpSender) + 1 (renderer) = 2
+    // ✅ Attach renderer immediately for instant local video feed
     if (!_isVideoOff && _localStream != null) {
       _localRenderer.srcObject = _localStream;
     }
 
-    // 3. Transmit answer to caller over Go WebSocket
+    // 5. Transmit answer to caller over Go WebSocket
     if (_currentRemoteUserId != null) {
       _relay.sendCallSignal('call_answer', {
         'callId': callId,
-        'sdp': optimizedAnswer.sdp,
-        'sdpType': optimizedAnswer.type,
+        'sdp': localAnswerToTransmit.sdp,
+        'sdpType': localAnswerToTransmit.type,
       }, targetId: _currentRemoteUserId!);
     }
 
@@ -1268,12 +1400,9 @@ class DirectCallService {
           'video': isMobile
               ? {
                   'facingMode': _isFrontCamera ? 'user' : 'environment',
-                  'width': {'ideal': 1280, 'min': 640},
-                  'height': {'ideal': 720, 'min': 480},
-                  'frameRate': {'ideal': 30, 'min': 24},
-                  'optional': [
-                    {'minAspectRatio': '1.7777777778'},
-                  ],
+                  'width': {'ideal': 1280},
+                  'height': {'ideal': 720},
+                  'frameRate': {'ideal': 30},
                 }
               : isWindows
                   ? {
@@ -1331,12 +1460,15 @@ class DirectCallService {
       final offer = await _peerConnection!.createOffer({});
       final optimizedSdp = _optimizeSdp(offer.sdp ?? '', isVideo: true);
       final optimizedOffer = RTCSessionDescription(optimizedSdp, offer.type);
+      RTCSessionDescription localOfferToTransmit = optimizedOffer;
       try {
         await _peerConnection!.setLocalDescription(optimizedOffer);
       } catch (sdpErr) {
         debugPrint("DirectCallService renegotiate setLocalDescription fallback to raw offer: $sdpErr");
         await _peerConnection!.setLocalDescription(offer);
+        localOfferToTransmit = offer;
       }
+      await _applySenderBitrate(_peerConnection);
 
       _relay.sendCallSignal('call_offer', {
         'callId': _activeCall!.callId,
@@ -1345,8 +1477,8 @@ class DirectCallService {
         'callerName': _activeCall!.callerName,
         'callerPhoto': _activeCall!.callerPhoto,
         'calleeId': _activeCall!.receiverId,
-        'sdp': optimizedOffer.sdp,
-        'sdpType': optimizedOffer.type,
+        'sdp': localOfferToTransmit.sdp,
+        'sdpType': localOfferToTransmit.type,
       }, targetId: _currentRemoteUserId!);
     } catch (e) {
       debugPrint("Direct call renegotiation error: $e");

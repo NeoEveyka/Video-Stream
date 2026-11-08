@@ -111,6 +111,8 @@ class _DirectChatScreenState extends State<DirectChatScreen>
           (m.status.index << 2) +
           m.reactions.length +
           m.text.hashCode +
+          (m.mediaUrl?.hashCode ?? 0) +
+          (m.localFilePath?.hashCode ?? 0) +
           (m.isDeleted ? 1 : 0);
     }
     final currentHash = Object.hash(messages.length, contentHash);
@@ -193,6 +195,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScroll);
+    _inputFocusNode.addListener(_onInputFocusChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final auth = context.read<AuthProvider>();
@@ -363,6 +366,15 @@ class _DirectChatScreenState extends State<DirectChatScreen>
 
   bool _wasKeyboardOpen = false;
 
+  void _onInputFocusChanged() {
+    // Only close emoji picker when user specifically taps the message input field to type
+    if (_inputFocusNode.hasFocus && _showEmojiPicker) {
+      setState(() {
+        _showEmojiPicker = false;
+      });
+    }
+  }
+
   @override
   void didChangeMetrics() {
     super.didChangeMetrics();
@@ -372,9 +384,6 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     if (isKeyboardOpen != _wasKeyboardOpen) {
       _wasKeyboardOpen = isKeyboardOpen;
       if (isKeyboardOpen) {
-        if (_showEmojiPicker) {
-          _showEmojiPicker = false;
-        }
         if (_scrollController.hasClients && _scrollController.offset <= 40.0) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted && _scrollController.hasClients) {
@@ -394,6 +403,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.removeListener(_onScroll);
+    _inputFocusNode.removeListener(_onInputFocusChanged);
     _showScrollToBottomBtn.dispose();
     _highlightTimer?.cancel();
     _presenceProbeTimer?.cancel();
@@ -1752,8 +1762,7 @@ class _DirectChatScreenState extends State<DirectChatScreen>
     final chatProvider = context.watch<DirectChatProvider>();
     var messages = chatProvider.activeMessages;
 
-    final bool isKeyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 50;
-    final bool shouldShowEmoji = _showEmojiPicker && !isKeyboardVisible;
+    final bool shouldShowEmoji = _showEmojiPicker;
 
 
     final initialOtherUid = widget.connection.getOtherUserId(myUid);
