@@ -336,6 +336,8 @@ void main() {
     HttpOverrides.global = _MyHttpOverrides();
   }
 
+  final globalThemeProvider = ThemeProvider();
+
   // Safe fast parallel local startup initializations with error handling
   try {
     await Future.wait([
@@ -345,6 +347,7 @@ void main() {
       ChatThemeService.instance.init(),
       ChatPrivacyService.instance.init(),
       StudyKeyService.instance.initialize(),
+      globalThemeProvider.loadPrefs(),
     ]);
 
     // Hook real-time live profile updates across all views & feeds
@@ -434,7 +437,7 @@ void main() {
   // Initialize Incoming Share Intent Listener
   IncomingShareService.instance.init();
 
-  runApp(const LinkSaverApp());
+  runApp(LinkSaverApp(themeProvider: globalThemeProvider));
   }, (error, stack) {
     final str = error.toString();
     if (str.contains('[Player] has been disposed') ||
@@ -508,13 +511,14 @@ final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 final RouteObserver<ModalRoute<void>> appRouteObserver = RouteObserver<ModalRoute<void>>();
 
 class LinkSaverApp extends StatelessWidget {
-  const LinkSaverApp({super.key});
+  final ThemeProvider themeProvider;
+  const LinkSaverApp({super.key, required this.themeProvider});
 
   @override
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => ThemeProvider()),
+        ChangeNotifierProvider.value(value: themeProvider),
         ChangeNotifierProvider(create: (_) => AuthProvider()),
         ChangeNotifierProvider(create: (_) => LinkProvider()),
         ChangeNotifierProvider(create: (_) => AlbumProvider()),

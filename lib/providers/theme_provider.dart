@@ -261,6 +261,11 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
     _loadFromPrefs();
   }
 
+  /// Explicitly pre-load theme preferences from storage before runApp
+  Future<void> loadPrefs() async {
+    await _loadFromPrefs();
+  }
+
   @override
   void didChangePlatformBrightness() {
     if (_themeMode == ThemeMode.system) {

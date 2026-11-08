@@ -169,11 +169,11 @@ class _SplashScreenState extends State<SplashScreen>
     final screenWidth = MediaQuery.sizeOf(context).width;
     final barWidth = (screenWidth * 0.52).clamp(180.0, 240.0);
 
-    final backgroundColor = theme.scaffoldBackgroundColor;
-    final iconColor = theme.colorScheme.onSurface;
-    final primaryColor = theme.colorScheme.primary;
-    final trackColor = theme.progressIndicatorTheme.linearTrackColor ??
-        (isDark ? const Color(0xFF34414D) : const Color(0xFFE2E8F0));
+    // Exact theme adaptation: Crisp light off-white & brand blue in light mode, deep navy & cyan in dark mode
+    final backgroundColor = isDark ? const Color(0xFF101820) : const Color(0xFFF8FAFC);
+    final iconColor = isDark ? Colors.white : const Color(0xFF1689D5);
+    final primaryColor = isDark ? const Color(0xFF93D5FF) : const Color(0xFF1689D5);
+    final trackColor = isDark ? const Color(0xFF34414D) : const Color(0xFFE2E8F0);
 
     final overlayStyle = SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,

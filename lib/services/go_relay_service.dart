@@ -18,6 +18,9 @@ class GoRelayService {
   static final GoRelayService instance = GoRelayService._internal();
   GoRelayService._internal();
 
+  /// Callback dispatched when an offline outbox message is successfully transmitted
+  static void Function(String chatId, String messageId)? onOutboxMessageFlushed;
+
   WebSocket? _socket;
   UserModel? _currentUser;
   bool _isConnecting = false;
@@ -323,19 +326,22 @@ class GoRelayService {
   final List<DirectChatMessageModel> _outboxQueue = [];
 
   void _flushOutbox() {
-    if (_socket == null || _outboxQueue.isEmpty) return;
+    if (_socket == null || !isConnected || _outboxQueue.isEmpty) return;
     debugPrint("🚀 Flushing ${_outboxQueue.length} pending messages from outbox over WebSocket...");
     final pending = List<DirectChatMessageModel>.from(_outboxQueue);
     _outboxQueue.clear();
     for (final msg in pending) {
-      sendChatMessage(msg);
+      final sent = sendChatMessage(msg);
+      if (sent) {
+        onOutboxMessageFlushed?.call(msg.chatId, msg.id);
+      }
     }
   }
 
   // ── Send Operations ─────────────────────────────────────────────────────────
 
   /// Send an encrypted chat message over Go WebSocket at lightning speed
-  void sendChatMessage(DirectChatMessageModel msg) {
+  bool sendChatMessage(DirectChatMessageModel msg) {
     if (_socket == null || !isConnected) {
       debugPrint("Go WebSocket offline, buffering message in outbox: ${msg.id}");
       if (!_outboxQueue.any((m) => m.id == msg.id)) {
@@ -344,7 +350,7 @@ class GoRelayService {
       if (!_isConnecting && !_isDisposed && _currentUser != null) {
         _establishSocketConnection();
       }
-      return;
+      return false;
     }
     final envelope = {
       'event': 'chat_message',
@@ -353,7 +359,7 @@ class GoRelayService {
       'timestamp': msg.createdAt.millisecondsSinceEpoch,
       'payload': msg.toMap(),
     };
-    _sendEnvelope(envelope);
+    return _sendEnvelope(envelope);
   }
 
   /// Send message status update (delivered, read, user_typing) over Go WebSocket
@@ -486,14 +492,16 @@ class GoRelayService {
     _sendEnvelope(envelope);
   }
 
-  void _sendEnvelope(Map<String, dynamic> envelope) {
+  bool _sendEnvelope(Map<String, dynamic> envelope) {
     try {
       if (_socket != null) {
         _socket!.add(jsonEncode(envelope));
+        return true;
       }
     } catch (e) {
       debugPrint("Send Go envelope error: $e");
     }
+    return false;
   }
 
   // ── REST Discovery APIs for 6-Digit Connect Codes ───────────────────────────

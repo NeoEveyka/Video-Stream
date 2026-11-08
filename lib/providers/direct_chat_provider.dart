@@ -24,7 +24,6 @@ import '../services/chat_privacy_service.dart';
 import '../services/chat_theme_service.dart';
 import '../services/media_deduplication_service.dart';
 import '../services/chat_encryption_service.dart';
-import '../services/app_sound_service.dart';
 
 class DirectChatProvider extends ChangeNotifier {
   DirectChatProvider() {
@@ -875,20 +874,20 @@ class DirectChatProvider extends ChangeNotifier {
 
     _chatService.injectOptimisticMessageSync(effectiveChatId, localDisplayMsg);
 
-    unawaited(AppSoundService.playMessageSentSound());
-
     // 🚀 2. Enqueue in strict sequential background queue to prevent dropping or skipping
     return _runSequentialSend(() async {
-      await _chatService.sendPrecreatedMessage(
+      final sent = await _chatService.sendPrecreatedMessage(
         message: localDisplayMsg,
         connectionId: connectionId,
       );
 
-      final idx = _activeMessages.indexWhere((m) => m.id == msgId);
-      if (idx >= 0 && _activeMessages[idx].status == MessageDeliveryStatus.sending) {
-        _activeMessages = List.of(_activeMessages);
-        _activeMessages[idx] = _activeMessages[idx].copyWith(status: MessageDeliveryStatus.sent);
-        notifyListeners();
+      if (sent) {
+        final idx = _activeMessages.indexWhere((m) => m.id == msgId);
+        if (idx >= 0 && _activeMessages[idx].status == MessageDeliveryStatus.sending) {
+          _activeMessages = List.of(_activeMessages);
+          _activeMessages[idx] = _activeMessages[idx].copyWith(status: MessageDeliveryStatus.sent);
+          notifyListeners();
+        }
       }
     });
   }
@@ -1650,13 +1649,11 @@ class DirectChatProvider extends ChangeNotifier {
 
     _chatService.injectOptimisticMessageSync(canonicalId, optimisticMsg);
 
-    unawaited(AppSoundService.playMessageSentSound());
-
     // 🚀 2. Enqueue in strict sequential background queue
     return _runSequentialSend(() async {
       try {
         // Finalize immediately since mediaUrl is already hosted or local asset
-        await _chatService.finalizeMediaMessage(
+        final sent = await _chatService.finalizeMediaMessage(
           connectionId: canonicalId,
           messageId: optimisticMsg.id,
           mediaUrl: stickerUrl,
@@ -1672,11 +1669,13 @@ class DirectChatProvider extends ChangeNotifier {
           },
         );
 
-        final idx = _activeMessages.indexWhere((m) => m.id == msgId);
-        if (idx >= 0 && _activeMessages[idx].status == MessageDeliveryStatus.sending) {
-          _activeMessages = List.of(_activeMessages);
-          _activeMessages[idx] = _activeMessages[idx].copyWith(status: MessageDeliveryStatus.sent);
-          notifyListeners();
+        if (sent) {
+          final idx = _activeMessages.indexWhere((m) => m.id == msgId);
+          if (idx >= 0 && _activeMessages[idx].status == MessageDeliveryStatus.sending) {
+            _activeMessages = List.of(_activeMessages);
+            _activeMessages[idx] = _activeMessages[idx].copyWith(status: MessageDeliveryStatus.sent);
+            notifyListeners();
+          }
         }
 
         return true;

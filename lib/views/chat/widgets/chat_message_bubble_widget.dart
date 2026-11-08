@@ -777,13 +777,18 @@ class _ChatMessageBubbleWidgetState extends State<ChatMessageBubbleWidget>
     Widget icon;
     switch (status) {
       case MessageDeliveryStatus.sending:
-        icon = Icon(
-          Icons.access_time_rounded,
+        icon = SizedBox(
           key: const ValueKey('tick_sending'),
-          color: forceWhite
-              ? Colors.white.withValues(alpha: 0.70)
-              : currentTheme.bubbleTextMe.withValues(alpha: 0.60),
-          size: 11.0,
+          width: 11.0,
+          height: 11.0,
+          child: CircularProgressIndicator(
+            strokeWidth: 1.4,
+            valueColor: AlwaysStoppedAnimation<Color>(
+              forceWhite
+                  ? Colors.white.withValues(alpha: 0.85)
+                  : currentTheme.bubbleTextMe.withValues(alpha: 0.65),
+            ),
+          ),
         );
         break;
       case MessageDeliveryStatus.sent:

@@ -267,6 +267,12 @@ class DirectChatService {
     _relay.isConnectedNotifier.addListener(_onRelayConnectionChange);
     _startOutboxWorker();
     _startDisappearingMessagePurgeWorker();
+
+    // Hook outbox flushed callback: transition messages from sending (loading) to sent (tick)
+    GoRelayService.onOutboxMessageFlushed = (chatId, messageId) {
+      markMessageAsSentLocally(chatId, messageId);
+      unawaited(AppSoundService.playMessageSentSound());
+    };
     ChatPrivacyService.instance.init();
     ChatPrivacyService.instance.onPrivacyChanged = () {
       final myUid = _relay.currentUser?.uid ?? '';
@@ -2354,8 +2360,37 @@ class DirectChatService {
     _updateConnectionWithLastMessage(canon, msg);
   }
 
-  /// Transmit a pre-created optimistic message via E2EE WebSocket and persist to storage
-  Future<void> sendPrecreatedMessage({
+  /// Mark message as sent locally when transmitted over network
+  void markMessageAsSentLocally(String chatId, String messageId) {
+    if (chatId.isEmpty || messageId.isEmpty) return;
+    final canon = DirectConnectionModel.canonicalize(chatId);
+    final messages = _chatMemoryCache[canon] ?? _chatMemoryCache[chatId];
+    if (messages != null) {
+      final idx = messages.indexWhere((m) => m.id == messageId);
+      if (idx >= 0 && messages[idx].status == MessageDeliveryStatus.sending) {
+        messages[idx] = messages[idx].copyWith(status: MessageDeliveryStatus.sent);
+        _getChatController(canon).add(List.of(messages));
+        if (chatId != canon) {
+          _getChatController(chatId).add(List.of(messages));
+        }
+        unawaited(ChatLocalStorageService.cacheMessagesLocally(
+          chatId: canon,
+          messages: messages,
+        ));
+        if (chatId != canon) {
+          unawaited(ChatLocalStorageService.cacheMessagesLocally(
+            chatId: chatId,
+            messages: messages,
+          ));
+        }
+      }
+    }
+  }
+
+  /// Transmit a pre-created optimistic message via E2EE WebSocket and persist to storage.
+  /// Returns true only if transmitted over network (WebSocket or Cloudflare HTTP).
+  /// If offline / data off, returns false and keeps status as sending (loading icon).
+  Future<bool> sendPrecreatedMessage({
     required DirectChatMessageModel message,
     required String connectionId,
   }) async {
@@ -2370,19 +2405,7 @@ class DirectChatService {
         status: MessageDeliveryStatus.sent,
       );
 
-      _relay.sendChatMessage(outgoingWireMsg);
-
-      final curMemoryList = _chatMemoryCache[effectiveChatId];
-      if (curMemoryList != null) {
-        final idx = curMemoryList.indexWhere((m) => m.id == message.id);
-        if (idx >= 0 && curMemoryList[idx].status == MessageDeliveryStatus.sending) {
-          curMemoryList[idx] = curMemoryList[idx].copyWith(status: MessageDeliveryStatus.sent);
-          _getChatController(effectiveChatId).add(List.of(curMemoryList));
-          if (connectionId.isNotEmpty && connectionId != effectiveChatId) {
-            _getChatController(connectionId).add(List.of(curMemoryList));
-          }
-        }
-      }
+      final wsSent = _relay.sendChatMessage(outgoingWireMsg);
 
       final cloudMsgPayload = {
         'id': outgoingWireMsg.id,
@@ -2406,7 +2429,25 @@ class DirectChatService {
         'status': 'sent',
         'timestamp': outgoingWireMsg.createdAt.millisecondsSinceEpoch,
       };
-      unawaited(CloudflareDbService.instance.sendDirectMessageCloud(cloudMsgPayload));
+
+      bool httpSent = false;
+      if (wsSent) {
+        unawaited(CloudflareDbService.instance.sendDirectMessageCloud(cloudMsgPayload));
+      } else {
+        httpSent = await CloudflareDbService.instance.sendDirectMessageCloud(cloudMsgPayload);
+      }
+
+      final isActuallySent = wsSent || httpSent;
+
+      if (isActuallySent) {
+        markMessageAsSentLocally(effectiveChatId, message.id);
+        if (connectionId.isNotEmpty && connectionId != effectiveChatId) {
+          markMessageAsSentLocally(connectionId, message.id);
+        }
+        unawaited(AppSoundService.playMessageSentSound());
+      } else {
+        debugPrint("⏳ Message ${message.id} buffered locally in outbox — data off / offline.");
+      }
 
       final curList = _chatMemoryCache[effectiveChatId] ?? [];
       await ChatLocalStorageService.cacheMessagesLocally(
@@ -2419,8 +2460,10 @@ class DirectChatService {
           messages: curList,
         );
       }
+      return isActuallySent;
     } catch (e) {
       debugPrint("sendPrecreatedMessage error: $e");
+      return false;
     }
   }
 
@@ -2514,9 +2557,6 @@ class DirectChatService {
     // Update connection preview in conversation list immediately
     _updateConnectionWithLastMessage(effectiveChatId, localDisplayMsg);
 
-    // 🔊 Audio feedback: Message Sent Sound
-    unawaited(AppSoundService.playMessageSentSound());
-
     // 🚀 3. Background Async Worker: E2EE Encryption + Go WebSocket Relay + Disk Cache
     unawaited(() async {
       try {
@@ -2530,20 +2570,7 @@ class DirectChatService {
         );
 
         // Transmit via Go Server WebSocket Relay
-        _relay.sendChatMessage(outgoingWireMsg);
-
-        // Instantly transition local memory message from sending (clock) to sent (check)
-        final curMemoryList = _chatMemoryCache[effectiveChatId];
-        if (curMemoryList != null) {
-          final idx = curMemoryList.indexWhere((m) => m.id == msgId);
-          if (idx >= 0 && curMemoryList[idx].status == MessageDeliveryStatus.sending) {
-            curMemoryList[idx] = curMemoryList[idx].copyWith(status: MessageDeliveryStatus.sent);
-            _getChatController(effectiveChatId).add(List.of(curMemoryList));
-            if (connectionId.isNotEmpty && connectionId != effectiveChatId) {
-              _getChatController(connectionId).add(List.of(curMemoryList));
-            }
-          }
-        }
+        final wsSent = _relay.sendChatMessage(outgoingWireMsg);
 
         // ☁️ Persist to Cloudflare D1 Database & Trigger FCM Push Notification
         final cloudMsgPayload = {
@@ -2568,7 +2595,24 @@ class DirectChatService {
           'status': 'sent',
           'timestamp': outgoingWireMsg.createdAt.millisecondsSinceEpoch,
         };
-        unawaited(CloudflareDbService.instance.sendDirectMessageCloud(cloudMsgPayload));
+
+        bool httpSent = false;
+        if (wsSent) {
+          unawaited(CloudflareDbService.instance.sendDirectMessageCloud(cloudMsgPayload));
+        } else {
+          httpSent = await CloudflareDbService.instance.sendDirectMessageCloud(cloudMsgPayload);
+        }
+
+        final isActuallySent = wsSent || httpSent;
+        if (isActuallySent) {
+          markMessageAsSentLocally(effectiveChatId, msgId);
+          if (connectionId.isNotEmpty && connectionId != effectiveChatId) {
+            markMessageAsSentLocally(connectionId, msgId);
+          }
+          unawaited(AppSoundService.playMessageSentSound());
+        } else {
+          debugPrint("⏳ Message $msgId buffered locally in outbox — offline/data off.");
+        }
 
         // Save initial sending state to local phone storage
         final curList = _chatMemoryCache[effectiveChatId] ?? [];
@@ -2792,7 +2836,7 @@ class DirectChatService {
   }
 
   /// 🚀 Finalize media message after background compression & R2 upload
-  Future<void> finalizeMediaMessage({
+  Future<bool> finalizeMediaMessage({
     required String connectionId,
     required String messageId,
     String? mediaUrl,
@@ -2806,7 +2850,7 @@ class DirectChatService {
     if (mediaUrl == null || mediaUrl.trim().isEmpty) {
       debugPrint("❌ finalizeMediaMessage: mediaUrl is null or empty. Upload not complete! Marking message failed.");
       await markMessageFailed(connectionId, messageId);
-      return;
+      return false;
     }
 
     final canon = DirectConnectionModel.canonicalize(connectionId);
@@ -2826,7 +2870,7 @@ class DirectChatService {
     }
     if (idx < 0) {
       debugPrint("⚠️ finalizeMediaMessage: Message $messageId not found in memory!");
-      return;
+      return false;
     }
 
     final existing = messages[idx];
@@ -2848,7 +2892,6 @@ class DirectChatService {
       fileSizeBytes: fileSizeBytes,
       fileHash: fileHash ?? existing.fileHash,
       expiresAt: expiresAt ?? existing.expiresAt,
-      status: MessageDeliveryStatus.sent,
       extraData: updatedExtra,
     );
 
@@ -2875,6 +2918,7 @@ class DirectChatService {
       ));
     }
 
+    bool isActuallySent = false;
     // Transmit via Go WebSocket Relay with E2EE immediately
     try {
       final encryptedText =
@@ -2885,7 +2929,7 @@ class DirectChatService {
         text: encryptedText,
         status: MessageDeliveryStatus.sent,
       );
-      _relay.sendChatMessage(outgoingWireMsg);
+      final wsSent = _relay.sendChatMessage(outgoingWireMsg);
 
       // Persist to Cloudflare D1 Database & Trigger FCM Push Notification
       final cloudMsgPayload = {
@@ -2918,7 +2962,25 @@ class DirectChatService {
         'status': 'sent',
         'timestamp': outgoingWireMsg.createdAt.millisecondsSinceEpoch,
       };
-      unawaited(CloudflareDbService.instance.sendDirectMessageCloud(cloudMsgPayload));
+
+      bool httpSent = false;
+      if (wsSent) {
+        unawaited(CloudflareDbService.instance.sendDirectMessageCloud(cloudMsgPayload));
+      } else {
+        httpSent = await CloudflareDbService.instance.sendDirectMessageCloud(cloudMsgPayload);
+      }
+
+      isActuallySent = wsSent || httpSent;
+
+      if (isActuallySent) {
+        markMessageAsSentLocally(effectiveChatId, messageId);
+        if (connectionId.isNotEmpty && connectionId != effectiveChatId) {
+          markMessageAsSentLocally(connectionId, messageId);
+        }
+        unawaited(AppSoundService.playMessageSentSound());
+      } else {
+        debugPrint("⏳ Media message $messageId buffered locally in outbox — offline/data off.");
+      }
 
       // Save to local cache
       await ChatLocalStorageService.cacheMessagesLocally(
@@ -2928,6 +2990,7 @@ class DirectChatService {
     } catch (e) {
       debugPrint("Finalize media message transmission error: $e");
     }
+    return isActuallySent;
   }
 
   /// Update message localFilePath after background re-download
