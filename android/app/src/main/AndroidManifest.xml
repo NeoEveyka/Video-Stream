@@ -223,6 +223,67 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
+            <!-- Supabase OAuth Deep Link -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="io.supabase.flutter" android:host="login-callback" />
+            </intent-filter>
+            <!-- HeyEV Custom Scheme Deep Links -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="heyev" />
+            </intent-filter>
+            <!-- CNEVOZ Custom Scheme Deep Links -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="cnevoz" />
+            </intent-filter>
+            <!-- LinkStream Custom Scheme Deep Links -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="linkstream" />
+            </intent-filter>
+            <!-- CNEVOZ Universal Web App Links (Cloudflare Edge & Direct Share) -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/connect" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/c" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/s" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/v" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/w" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/r" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/watch" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/play" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/share" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/room" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/album" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/a" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/connect" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/c" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/s" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/v" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/w" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/r" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/watch" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/play" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/share" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/room" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/album" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/a" />
+                <data android:scheme="https" android:host="go-video-stream-server.onrender.com" android:pathPrefix="/watch" />
+                <data android:scheme="https" android:host="go-video-stream-server.onrender.com" android:pathPrefix="/play" />
+                <data android:scheme="https" android:host="iptv-verifier-server.vercel.app" android:pathPrefix="/watch" />
+            </intent-filter>
         </activity-alias>
 
         <activity-alias
@@ -280,6 +341,67 @@
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
+            </intent-filter>
+            <!-- Supabase OAuth Deep Link -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="io.supabase.flutter" android:host="login-callback" />
+            </intent-filter>
+            <!-- HeyEV Custom Scheme Deep Links -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="heyev" />
+            </intent-filter>
+            <!-- CNEVOZ Custom Scheme Deep Links -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="cnevoz" />
+            </intent-filter>
+            <!-- LinkStream Custom Scheme Deep Links -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="linkstream" />
+            </intent-filter>
+            <!-- CNEVOZ Universal Web App Links (Cloudflare Edge & Direct Share) -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/connect" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/c" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/s" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/v" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/w" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/r" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/watch" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/play" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/share" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/room" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/album" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/a" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/connect" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/c" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/s" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/v" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/w" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/r" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/watch" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/play" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/share" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/room" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/album" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/a" />
+                <data android:scheme="https" android:host="go-video-stream-server.onrender.com" android:pathPrefix="/watch" />
+                <data android:scheme="https" android:host="go-video-stream-server.onrender.com" android:pathPrefix="/play" />
+                <data android:scheme="https" android:host="iptv-verifier-server.vercel.app" android:pathPrefix="/watch" />
             </intent-filter>
         </activity-alias>
 
@@ -339,6 +461,67 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
+            <!-- Supabase OAuth Deep Link -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="io.supabase.flutter" android:host="login-callback" />
+            </intent-filter>
+            <!-- HeyEV Custom Scheme Deep Links -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="heyev" />
+            </intent-filter>
+            <!-- CNEVOZ Custom Scheme Deep Links -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="cnevoz" />
+            </intent-filter>
+            <!-- LinkStream Custom Scheme Deep Links -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="linkstream" />
+            </intent-filter>
+            <!-- CNEVOZ Universal Web App Links (Cloudflare Edge & Direct Share) -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/connect" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/c" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/s" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/v" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/w" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/r" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/watch" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/play" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/share" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/room" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/album" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/a" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/connect" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/c" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/s" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/v" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/w" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/r" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/watch" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/play" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/share" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/room" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/album" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/a" />
+                <data android:scheme="https" android:host="go-video-stream-server.onrender.com" android:pathPrefix="/watch" />
+                <data android:scheme="https" android:host="go-video-stream-server.onrender.com" android:pathPrefix="/play" />
+                <data android:scheme="https" android:host="iptv-verifier-server.vercel.app" android:pathPrefix="/watch" />
+            </intent-filter>
         </activity-alias>
 
         <activity-alias
@@ -397,6 +580,67 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
+            <!-- Supabase OAuth Deep Link -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="io.supabase.flutter" android:host="login-callback" />
+            </intent-filter>
+            <!-- HeyEV Custom Scheme Deep Links -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="heyev" />
+            </intent-filter>
+            <!-- CNEVOZ Custom Scheme Deep Links -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="cnevoz" />
+            </intent-filter>
+            <!-- LinkStream Custom Scheme Deep Links -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="linkstream" />
+            </intent-filter>
+            <!-- CNEVOZ Universal Web App Links (Cloudflare Edge & Direct Share) -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/connect" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/c" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/s" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/v" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/w" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/r" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/watch" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/play" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/share" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/room" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/album" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/a" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/connect" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/c" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/s" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/v" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/w" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/r" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/watch" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/play" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/share" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/room" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/album" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/a" />
+                <data android:scheme="https" android:host="go-video-stream-server.onrender.com" android:pathPrefix="/watch" />
+                <data android:scheme="https" android:host="go-video-stream-server.onrender.com" android:pathPrefix="/play" />
+                <data android:scheme="https" android:host="iptv-verifier-server.vercel.app" android:pathPrefix="/watch" />
+            </intent-filter>
         </activity-alias>
 
         <activity-alias
@@ -454,6 +698,67 @@
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
+            </intent-filter>
+            <!-- Supabase OAuth Deep Link -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="io.supabase.flutter" android:host="login-callback" />
+            </intent-filter>
+            <!-- HeyEV Custom Scheme Deep Links -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="heyev" />
+            </intent-filter>
+            <!-- CNEVOZ Custom Scheme Deep Links -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="cnevoz" />
+            </intent-filter>
+            <!-- LinkStream Custom Scheme Deep Links -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="linkstream" />
+            </intent-filter>
+            <!-- CNEVOZ Universal Web App Links (Cloudflare Edge & Direct Share) -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/connect" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/c" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/s" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/v" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/w" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/r" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/watch" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/play" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/share" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/room" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/album" />
+                <data android:scheme="https" android:host="cnevoz.surify.online" android:pathPrefix="/a" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/connect" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/c" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/s" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/v" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/w" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/r" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/watch" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/play" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/share" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/room" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/album" />
+                <data android:scheme="https" android:host="2ndbackendterastrem.baniarohan009.workers.dev" android:pathPrefix="/a" />
+                <data android:scheme="https" android:host="go-video-stream-server.onrender.com" android:pathPrefix="/watch" />
+                <data android:scheme="https" android:host="go-video-stream-server.onrender.com" android:pathPrefix="/play" />
+                <data android:scheme="https" android:host="iptv-verifier-server.vercel.app" android:pathPrefix="/watch" />
             </intent-filter>
         </activity-alias>
 

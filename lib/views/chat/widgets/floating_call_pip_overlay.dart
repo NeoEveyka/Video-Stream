@@ -36,6 +36,13 @@ class _FloatingCallPipOverlayState extends State<FloatingCallPipOverlay>
   bool _isInSystemPip = false;
   void Function()? _pipModeUnsubscribe;
 
+  bool _isValidImageUrl(String? url) {
+    if (url == null) return false;
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return false;
+    return trimmed.startsWith('http://') || trimmed.startsWith('https://');
+  }
+
   @override
   void initState() {
     super.initState();
@@ -377,12 +384,12 @@ class _FloatingCallPipOverlayState extends State<FloatingCallPipOverlay>
         ),
 
         // 1b. Subtle Ambient Backdrop of Avatar Photo (if available)
-        if (otherPhoto.isNotEmpty)
+        if (_isValidImageUrl(otherPhoto))
           Positioned.fill(
             child: Opacity(
               opacity: 0.18,
               child: CachedNetworkImage(
-                imageUrl: otherPhoto,
+                imageUrl: otherPhoto.trim(),
                 fit: BoxFit.cover,
                 errorWidget: (_, _, _) => const SizedBox.shrink(),
               ),
@@ -611,9 +618,9 @@ class _FloatingCallPipOverlayState extends State<FloatingCallPipOverlay>
                             ],
                           ),
                           clipBehavior: Clip.antiAlias,
-                          child: otherPhoto.isNotEmpty
+                          child: _isValidImageUrl(otherPhoto)
                               ? CachedNetworkImage(
-                                  imageUrl: otherPhoto,
+                                  imageUrl: otherPhoto.trim(),
                                   fit: BoxFit.cover,
                                   placeholder: (_, _) => Center(
                                     child: Text(
@@ -1197,9 +1204,9 @@ class _FloatingCallPipOverlayState extends State<FloatingCallPipOverlay>
             width: 26,
             height: 26,
             color: AppColors.primary,
-            child: photo.isNotEmpty
+            child: _isValidImageUrl(photo)
                 ? CachedNetworkImage(
-                    imageUrl: photo,
+                    imageUrl: photo.trim(),
                     fit: BoxFit.cover,
                     errorWidget: (context, url, error) => Center(
                       child: Text(
@@ -1265,9 +1272,9 @@ class _FloatingCallPipOverlayState extends State<FloatingCallPipOverlay>
                       ),
                     ),
                     clipBehavior: Clip.antiAlias,
-                    child: otherPhoto.isNotEmpty
+                    child: _isValidImageUrl(otherPhoto)
                         ? CachedNetworkImage(
-                            imageUrl: otherPhoto,
+                            imageUrl: otherPhoto.trim(),
                             fit: BoxFit.cover,
                             placeholder: (context, url) => Center(
                               child: Text(
@@ -1490,9 +1497,9 @@ class _FloatingCallPipOverlayState extends State<FloatingCallPipOverlay>
             ],
           ),
           clipBehavior: Clip.antiAlias,
-          child: photo.isNotEmpty
+          child: _isValidImageUrl(photo)
               ? CachedNetworkImage(
-                  imageUrl: photo,
+                  imageUrl: photo.trim(),
                   fit: BoxFit.cover,
                   placeholder: (context, url) => Center(
                     child: Text(

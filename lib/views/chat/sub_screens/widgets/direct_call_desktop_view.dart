@@ -78,6 +78,13 @@ class _DirectCallDesktopViewState extends State<DirectCallDesktopView> {
   final ScrollController _chatScrollController = ScrollController();
   final List<Map<String, String>> _messages = [];
 
+  bool _isValidImageUrl(String? url) {
+    if (url == null) return false;
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return false;
+    return trimmed.startsWith('http://') || trimmed.startsWith('https://');
+  }
+
   @override
   void initState() {
     super.initState();
@@ -130,11 +137,11 @@ class _DirectCallDesktopViewState extends State<DirectCallDesktopView> {
         // ── 1. Ambient Background (Soft Blurred Glow) ───────────────────────
         Positioned.fill(
           child: RepaintBoundary(
-            child: widget.otherUserPhoto.isNotEmpty
+            child: _isValidImageUrl(widget.otherUserPhoto)
                 ? ImageFiltered(
                     imageFilter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
                     child: CachedNetworkImage(
-                      imageUrl: widget.otherUserPhoto,
+                      imageUrl: widget.otherUserPhoto.trim(),
                       fit: BoxFit.cover,
                       memCacheWidth: 200,
                       errorWidget: (_, _, _) => _buildAmbientDarkCanvas(),
@@ -265,9 +272,9 @@ class _DirectCallDesktopViewState extends State<DirectCallDesktopView> {
                     width: 34,
                     height: 34,
                     color: const Color(0xFF2A2A38),
-                    child: widget.otherUserPhoto.isNotEmpty
+                    child: _isValidImageUrl(widget.otherUserPhoto)
                         ? CachedNetworkImage(
-                            imageUrl: widget.otherUserPhoto,
+                            imageUrl: widget.otherUserPhoto.trim(),
                             fit: BoxFit.cover,
                             errorWidget: (_, _, _) => _buildMiniInitials(widget.otherUserName),
                           )
@@ -928,9 +935,9 @@ class _DirectCallDesktopViewState extends State<DirectCallDesktopView> {
                 ],
               ),
               child: ClipOval(
-                child: photo.isNotEmpty
+                child: _isValidImageUrl(photo)
                     ? CachedNetworkImage(
-                        imageUrl: photo,
+                        imageUrl: photo.trim(),
                         fit: BoxFit.cover,
                         errorWidget: (_, _, _) => _buildInitials(name),
                       )
@@ -1023,9 +1030,9 @@ class _DirectCallDesktopViewState extends State<DirectCallDesktopView> {
                       ],
                     ),
                     child: ClipOval(
-                      child: widget.otherUserPhoto.isNotEmpty
+                      child: _isValidImageUrl(widget.otherUserPhoto)
                           ? CachedNetworkImage(
-                              imageUrl: widget.otherUserPhoto,
+                              imageUrl: widget.otherUserPhoto.trim(),
                               fit: BoxFit.cover,
                               errorWidget: (_, _, _) => _buildInitials(widget.otherUserName),
                             )

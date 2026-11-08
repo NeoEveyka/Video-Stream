@@ -21,6 +21,9 @@ class IncomingCallOverlayWidget extends StatelessWidget {
 
     final isVideo = incomingCall.callType == DirectCallType.video;
     final callerName = incomingCall.callerName.isNotEmpty ? incomingCall.callerName : 'Friend';
+    final hasValidPhoto = incomingCall.callerPhoto.trim().isNotEmpty &&
+        (incomingCall.callerPhoto.trim().startsWith('http://') ||
+            incomingCall.callerPhoto.trim().startsWith('https://'));
 
     return Positioned(
       top: 40,
@@ -54,11 +57,11 @@ class IncomingCallOverlayWidget extends StatelessWidget {
               CircleAvatar(
                 radius: 22,
                 backgroundColor: AppColors.primary,
-                backgroundImage: incomingCall.callerPhoto.isNotEmpty
-                    ? CachedNetworkImageProvider(incomingCall.callerPhoto)
+                backgroundImage: hasValidPhoto
+                    ? CachedNetworkImageProvider(incomingCall.callerPhoto.trim())
                     : null,
-                onBackgroundImageError: incomingCall.callerPhoto.isNotEmpty ? (_, _) {} : null,
-                child: incomingCall.callerPhoto.isEmpty
+                onBackgroundImageError: hasValidPhoto ? (_, _) {} : null,
+                child: !hasValidPhoto
                     ? Text(
                         callerName.isNotEmpty ? callerName[0].toUpperCase() : 'U',
                         style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),

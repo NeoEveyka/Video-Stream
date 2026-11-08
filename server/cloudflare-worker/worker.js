@@ -770,11 +770,11 @@ function renderConnectLandingHTML({ origin, code, userId, userName, userPhoto })
   const safeCode = escapeHtml(code || "");
   const safePhoto = escapeHtml(userPhoto || "");
   const canonicalUrl = `${origin}/connect?code=${encodeURIComponent(code || "")}&uid=${encodeURIComponent(userId || "")}&name=${encodeURIComponent(userName || "")}`;
-  const currentAppVersion = "1.5.0";
+  const currentAppVersion = "1.5.3";
   const apkDownloadUrl = `https://github.com/NeoEveyka/EV-Public/releases/download/v${currentAppVersion}/CNEVOZ-v${currentAppVersion}.apk`;
 
   const appScheme = `cnevoz://connect?code=${encodeURIComponent(code || "")}&uid=${encodeURIComponent(userId || "")}&name=${encodeURIComponent(userName || "")}&photo=${encodeURIComponent(userPhoto || "")}`;
-  const androidIntent = `intent://connect?code=${encodeURIComponent(code || "")}&uid=${encodeURIComponent(userId || "")}&name=${encodeURIComponent(userName || "")}&photo=${encodeURIComponent(userPhoto || "")}#Intent;scheme=cnevoz;package=video.play.in;end;`;
+  const androidIntent = `intent://connect?code=${encodeURIComponent(code || "")}&uid=${encodeURIComponent(userId || "")}&name=${encodeURIComponent(userName || "")}&photo=${encodeURIComponent(userPhoto || "")}#Intent;scheme=cnevoz;package=video.play.in;S.browser_fallback_url=${encodeURIComponent(canonicalUrl)};end;`;
 
   return `<!DOCTYPE html>
 <html lang="en" class="dark">
@@ -913,7 +913,7 @@ function renderShareLandingHTML({ origin, shortId, title, url, thumb, category, 
   const isRoom = !!roomCode;
   const isAlbum = shareType === 'hotpic_album' || shareType === 'album' || (category || '').toLowerCase().includes('album') || (url || '').includes('/album/');
   const canonicalUrl = `${origin}/s/${encodeURIComponent(shortId || "stream")}`;
-  const currentAppVersion = "1.5.0";
+  const currentAppVersion = "1.5.3";
   const directApkUrl = `https://github.com/NeoEveyka/EV-Public/releases/download/v${currentAppVersion}/CNEVOZ-v${currentAppVersion}.apk`;
   const apkDownloadUrl = directApkUrl;
   const appScheme = isRoom 
@@ -922,10 +922,10 @@ function renderShareLandingHTML({ origin, shortId, title, url, thumb, category, 
       ? `cnevoz://album?id=${encodeURIComponent(shortId || "")}&url=${encodeURIComponent(url || "")}&t=${encodeURIComponent(title || "")}&th=${encodeURIComponent(thumb || "")}&type=hotpic_album`
       : `cnevoz://watch?id=${encodeURIComponent(shortId || "")}&v=${encodeURIComponent(url || "")}&t=${encodeURIComponent(title || "")}`;
   const androidIntent = isRoom
-    ? `intent://room?code=${encodeURIComponent(roomCode)}#Intent;scheme=cnevoz;package=video.play.in;end;`
+    ? `intent://room?code=${encodeURIComponent(roomCode)}#Intent;scheme=cnevoz;package=video.play.in;S.browser_fallback_url=${encodeURIComponent(canonicalUrl)};end;`
     : isAlbum
-      ? `intent://album?id=${encodeURIComponent(shortId || "")}&url=${encodeURIComponent(url || "")}&th=${encodeURIComponent(thumb || "")}&type=hotpic_album#Intent;scheme=cnevoz;package=video.play.in;S.title=${encodeURIComponent(title || "")};end;`
-      : `intent://watch?id=${encodeURIComponent(shortId || "")}&v=${encodeURIComponent(url || "")}#Intent;scheme=cnevoz;package=video.play.in;S.title=${encodeURIComponent(title || "")};end;`;
+      ? `intent://album?id=${encodeURIComponent(shortId || "")}&url=${encodeURIComponent(url || "")}&th=${encodeURIComponent(thumb || "")}&type=hotpic_album#Intent;scheme=cnevoz;package=video.play.in;S.title=${encodeURIComponent(title || "")};S.browser_fallback_url=${encodeURIComponent(canonicalUrl)};end;`
+      : `intent://watch?id=${encodeURIComponent(shortId || "")}&v=${encodeURIComponent(url || "")}#Intent;scheme=cnevoz;package=video.play.in;S.title=${encodeURIComponent(title || "")};S.browser_fallback_url=${encodeURIComponent(canonicalUrl)};end;`;
 
   return `<!DOCTYPE html>
 <html lang="en" class="dark">
@@ -998,15 +998,10 @@ function renderShareLandingHTML({ origin, shortId, title, url, thumb, category, 
     const isAndroid = /Android/i.test(navigator.userAgent);
 
     function launchApp() {
+      // 1. In Android Chrome/browsers, use androidIntent with S.browser_fallback_url
+      // to launch CNEVOZ directly if installed, and prevent Chrome from redirecting to Play Store if not.
       if (isAndroid) {
         window.location.href = androidIntent;
-        setTimeout(() => {
-          const installBox = document.getElementById("install-section");
-          if (installBox) {
-            installBox.scrollIntoView({ behavior: "smooth" });
-            installBox.classList.add("ring-2", "ring-violet-500");
-          }
-        }, 1800);
       } else {
         window.location.href = appScheme;
       }
@@ -2821,6 +2816,7 @@ export default {
               namespace: "android_app",
               package_name: "video.play.in",
               sha256_cert_fingerprints: [
+                "B6:09:71:1B:B0:FE:D6:B5:44:C4:D9:2B:B5:BD:5C:B4:1D:A3:E7:4B:9B:A6:4C:DB:B8:6D:49:29:7E:55:FB:81",
                 "2B:12:08:92:44:8A:2F:32:AE:39:19:D9:D6:75:A0:67:E0:41:8B:13:9E:C0:B2:D6:8D:BC:23:4C:E6:DE:28:C2"
               ]
             }

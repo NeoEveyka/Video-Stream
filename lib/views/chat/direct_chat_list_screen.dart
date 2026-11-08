@@ -1691,10 +1691,14 @@ class _DirectChatListScreenState extends State<DirectChatListScreen>
                       CircleAvatar(
                         radius: 18,
                         backgroundColor: AppColors.primary,
-                        backgroundImage: otherPhoto.isNotEmpty
-                            ? CachedNetworkImageProvider(otherPhoto)
+                        backgroundImage: (otherPhoto.trim().isNotEmpty &&
+                                (otherPhoto.trim().startsWith('http://') ||
+                                    otherPhoto.trim().startsWith('https://')))
+                            ? CachedNetworkImageProvider(otherPhoto.trim())
                             : null,
-                        child: otherPhoto.isEmpty
+                        child: (!otherPhoto.trim().isNotEmpty ||
+                                (!otherPhoto.trim().startsWith('http://') &&
+                                    !otherPhoto.trim().startsWith('https://')))
                             ? Text(
                                 otherName.isNotEmpty
                                     ? otherName[0].toUpperCase()

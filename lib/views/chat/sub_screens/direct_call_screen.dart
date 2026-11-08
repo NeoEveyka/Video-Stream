@@ -48,6 +48,13 @@ class _DirectCallScreenState extends State<DirectCallScreen>
   late final AnimationController _pulseController;
   late final AnimationController _waveController;
 
+  bool _isValidImageUrl(String? url) {
+    if (url == null) return false;
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return false;
+    return trimmed.startsWith('http://') || trimmed.startsWith('https://');
+  }
+
   // Manual video mode override (e.g. upgraded from voice call)
   bool? _isManualVideoMode;
 
@@ -389,13 +396,13 @@ class _DirectCallScreenState extends State<DirectCallScreen>
         // ── 1. Blurred Background Portrait (Pre-filtered with ImageFiltered in RepaintBoundary for 60/120fps smooth call) ──
         Positioned.fill(
           child: RepaintBoundary(
-            child: otherUserPhoto.isNotEmpty
+            child: _isValidImageUrl(otherUserPhoto)
                 ? ImageFiltered(
                     imageFilter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
                     child: Transform.scale(
                       scale: 1.15,
                       child: CachedNetworkImage(
-                        imageUrl: otherUserPhoto,
+                        imageUrl: otherUserPhoto.trim(),
                         fit: BoxFit.cover,
                         memCacheWidth: 200,
                         errorWidget: (_, _, _) => _buildSolidDarkBackground(),
@@ -552,9 +559,9 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                       ],
                     ),
                     child: ClipOval(
-                      child: otherUserPhoto.isNotEmpty
+                      child: _isValidImageUrl(otherUserPhoto)
                           ? CachedNetworkImage(
-                              imageUrl: otherUserPhoto,
+                              imageUrl: otherUserPhoto.trim(),
                               fit: BoxFit.cover,
                               placeholder: (_, _) =>
                                   _buildInitials(otherUserName),
@@ -839,15 +846,6 @@ class _DirectCallScreenState extends State<DirectCallScreen>
             ),
           ),
         ),
-
-        // ── Connecting Video State Overlay (Smooth Animated Halo & HD Progress Indicator) ──
-        if (!isConnected)
-          _buildConnectingVideoOverlay(
-            name: otherUserName,
-            photo: otherUserPhoto,
-            isRinging: isRinging,
-            hasLocalVideo: hasLocalVideo,
-          ),
 
         // ── 2. Systematic Frosted Glass Header Pod (Back | Name + Status | Home Screen Logo | Options)
         AnimatedPositioned(
@@ -2021,9 +2019,9 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                             ],
                           ),
                           child: ClipOval(
-                            child: photo.isNotEmpty
+                            child: _isValidImageUrl(photo)
                                 ? CachedNetworkImage(
-                                    imageUrl: photo,
+                                    imageUrl: photo.trim(),
                                     fit: BoxFit.cover,
                                     placeholder: (_, _) => _buildInitials(name, fontSize: 32),
                                     errorWidget: (_, _, _) => _buildInitials(name, fontSize: 32),
@@ -2120,17 +2118,18 @@ class _DirectCallScreenState extends State<DirectCallScreen>
 
   /// Video Fallback Avatar when Camera is off or connecting
   Widget _buildVideoAvatarFallback(String name, String photo) {
+    final bool hasValidPhoto = _isValidImageUrl(photo);
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (photo.isNotEmpty)
+        if (hasValidPhoto)
           Positioned.fill(
             child: Opacity(
               opacity: 0.20,
               child: ImageFiltered(
                 imageFilter: ImageFilter.blur(sigmaX: 25, sigmaY: 25),
                 child: CachedNetworkImage(
-                  imageUrl: photo,
+                  imageUrl: photo.trim(),
                   fit: BoxFit.cover,
                   errorWidget: (_, _, _) => const SizedBox.shrink(),
                 ),
@@ -2138,7 +2137,7 @@ class _DirectCallScreenState extends State<DirectCallScreen>
             ),
           ),
         Container(
-          color: photo.isNotEmpty ? Colors.black.withValues(alpha: 0.65) : const Color(0xFF141318),
+          color: hasValidPhoto ? Colors.black.withValues(alpha: 0.65) : const Color(0xFF141318),
           child: Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -2161,9 +2160,9 @@ class _DirectCallScreenState extends State<DirectCallScreen>
                     ],
                   ),
                   child: ClipOval(
-                    child: photo.isNotEmpty
+                    child: hasValidPhoto
                         ? CachedNetworkImage(
-                            imageUrl: photo,
+                            imageUrl: photo.trim(),
                             fit: BoxFit.cover,
                             placeholder: (_, _) => _buildInitials(name),
                             errorWidget: (_, _, _) => _buildInitials(name),

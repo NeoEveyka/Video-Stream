@@ -270,8 +270,9 @@ void main() {
       if (str.contains('[Player] has been disposed') ||
           str.contains('Check if its disposed') ||
           str.contains('MEDIA_KIT_ERROR') ||
-          str.contains('VideoPlayer for textureId')) {
-        debugPrint("🛡️ Handled benign MediaKit teardown error: ${details.exception}");
+          str.contains('VideoPlayer for textureId') ||
+          str.contains('No host specified in URI')) {
+        debugPrint("🛡️ Handled benign MediaKit/Image URI error: ${details.exception}");
         return;
       }
       if (originalFlutterOnError != null) {
@@ -286,8 +287,9 @@ void main() {
       if (str.contains('[Player] has been disposed') ||
           str.contains('Check if its disposed') ||
           str.contains('MEDIA_KIT_ERROR') ||
-          str.contains('VideoPlayer for textureId')) {
-        debugPrint("🛡️ Handled benign MediaKit teardown assertion in dispatcher: $error");
+          str.contains('VideoPlayer for textureId') ||
+          str.contains('No host specified in URI')) {
+        debugPrint("🛡️ Handled benign MediaKit/Image URI assertion in dispatcher: $error");
         return true; // Mark as handled to prevent crashing Flutter runner
       }
       return false;
