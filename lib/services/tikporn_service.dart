@@ -9,24 +9,22 @@ import 'backend_extractor_service.dart';
 
 /// Ultra-Fast, Direct Next.js Stream Extraction & Catalog Service for TikPorn (https://tik.porn/)
 /// Features:
-/// - Go Extraction Server + Cloudflare Edge Proxy Dual-Engine Architecture
-/// - Bypasses Indian ISP blocks (Jio 5G / Airtel) with zero-lag CDN proxying
-/// - Real-time extraction of direct MP4 and master.m3u8 CDN streams (<100ms)
-/// - Next.js __NEXT_DATA__ SSR hydration & dynamic buildId resolver
-/// - Zero-lag pre-extracted playback directly in VideoPlayerScreen & Reels
+/// - Dual-Engine Architecture: Go Extraction Server + Direct Next.js SSR Fallback
+/// - High-Speed Video Streaming with zero-lag pre-buffering
+/// - Full creator profile support (extracts all 40-60+ videos from splitData)
+/// - Robust search & trending feed with multi-layer fallback
 class TikPornService {
   static final TikPornService instance = TikPornService._internal();
   TikPornService._internal();
 
   static final http.Client _client = http.Client();
   static final Map<String, List<TikPornVideoItem>> _catalogCache = {};
-  static final Map<String, TikPornVideoDetail> _detailCache = {};
   static List<TikPornModelItem> _cachedModels = [];
 
   static const String pluginId = 'com.community.tikporn';
   static const String baseUrl = 'https://tik.porn';
 
-  // Dynamic Next.js buildId (refreshed automatically from SSR HTML)
+  // Dynamic Next.js buildId (refreshed automatically)
   static String _buildId = 'VT4CjFkjZLssEqZERq6H8';
 
   static const Map<String, String> requestHeaders = {
@@ -46,18 +44,15 @@ class TikPornService {
     'Referer': 'https://tik.porn/',
   };
 
-  // ── MEDIA PROXY BUILDER (BYPASSES INDIAN ISP BLOCKS) ────────────────────────
+  // ── CLEAN MEDIA URL ────────────────────────────────────────────────────────
 
   static String proxyMediaUrl(String rawUrl) {
     final clean = rawUrl.trim();
     if (clean.isEmpty) return '';
-    if (clean.contains('/proxy?url=')) return clean;
-    if (!clean.contains('tik.porn')) return clean;
-
-    return '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(clean)}&referer=${Uri.encodeComponent('https://tik.porn/')}';
+    return clean;
   }
 
-  // ── HTTP FETCHING WITH CLOUDFLARE PROXY FAILOVER ───────────────────────────
+  // ── HTTP FETCHING (DIRECT FIRST, GO BACKEND PROXY FALLBACK) ────────────────
 
   Future<String> _fetch(String pathOrUrl, {bool isJson = false}) async {
     String cleanUrl = pathOrUrl.trim();
@@ -68,7 +63,7 @@ class TikPornService {
 
     final headers = isJson ? jsonHeaders : requestHeaders;
 
-    // 1. Direct fetch
+    // 1. Direct fetch with browser headers
     try {
       final res = await _client
           .get(Uri.parse(cleanUrl), headers: headers)
@@ -78,10 +73,10 @@ class TikPornService {
       }
     } catch (_) {}
 
-    // 2. Fallback: Edge Worker Proxy (bypasses ISP blocks & WAF)
+    // 2. Go Backend proxy fallback
     try {
       final proxyUrl =
-          '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(cleanUrl)}&referer=${Uri.encodeComponent('https://tik.porn/')}';
+          '${AppConstants.goBackendUrl}/api/proxy?url=${Uri.encodeComponent(cleanUrl)}&referer=${Uri.encodeComponent('https://tik.porn/')}';
       final res = await _client
           .get(Uri.parse(proxyUrl), headers: headers)
           .timeout(const Duration(seconds: 12));
@@ -93,14 +88,13 @@ class TikPornService {
     return '';
   }
 
-  // ── EXTRACT NEXT_DATA JSON OBJECT ──────────────────────────────────────────
+  // ── EXTRACT NEXT_DATA JSON OBJECT ─────────────────────────────────────────
 
-  // ignore: unused_element
   Map<String, dynamic>? _extractNextData(String html) {
     if (html.isEmpty) return null;
     try {
       final match = RegExp(
-        r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>',
+        r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>',
         dotAll: true,
       ).firstMatch(html);
       if (match != null) {
@@ -118,6 +112,96 @@ class TikPornService {
       debugPrint("TikPorn _extractNextData error: $e");
     }
     return null;
+  }
+
+  // ── PARSE ALL VIDEOS FROM PAGEPROPS ────────────────────────────────────────
+
+  List<TikPornVideoItem> _extractVideosFromProps(Map<String, dynamic> pageProps) {
+    final List<TikPornVideoItem> items = [];
+    final Set<String> seenIDs = {};
+
+    void addRawList(dynamic list) {
+      if (list is! List) return;
+      for (final raw in list) {
+        if (raw is Map<String, dynamic>) {
+          // Direct item
+          final item = _parseVideoFromJson(raw);
+          if (item != null && item.id.isNotEmpty && !seenIDs.contains(item.id)) {
+            seenIDs.add(item.id);
+            items.add(item);
+          }
+          // Sub-videos in search / category results
+          if (raw['videos'] is List) {
+            for (final sub in raw['videos']) {
+              final sItem = _parseVideoFromJson(sub);
+              if (sItem != null && sItem.id.isNotEmpty && !seenIDs.contains(sItem.id)) {
+                seenIDs.add(sItem.id);
+                items.add(sItem);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 1. splitData.left.data & splitData.right.data (Primary creator & feed source)
+    final splitData = pageProps['splitData'];
+    if (splitData is Map<String, dynamic>) {
+      if (splitData['left'] is Map) {
+        addRawList(splitData['left']['data']);
+      }
+      if (splitData['right'] is Map) {
+        addRawList(splitData['right']['data']);
+      }
+    }
+
+    // 2. initialResults.data (Search results)
+    final initResults = pageProps['initialResults'];
+    if (initResults is Map<String, dynamic>) {
+      addRawList(initResults['data']);
+    }
+
+    // 3. initialVideoResults.data
+    final initVidResults = pageProps['initialVideoResults'];
+    if (initVidResults is Map<String, dynamic>) {
+      addRawList(initVidResults['data']);
+    }
+
+    // 4. initialRelatedVideos.data (Home page & Video pages)
+    final initRelated = pageProps['initialRelatedVideos'];
+    if (initRelated is Map<String, dynamic>) {
+      addRawList(initRelated['data']);
+    }
+
+    // 5. firstVideo
+    final firstVideo = pageProps['firstVideo'];
+    if (firstVideo is Map<String, dynamic>) {
+      final item = _parseVideoFromJson(firstVideo);
+      if (item != null && item.id.isNotEmpty && !seenIDs.contains(item.id)) {
+        seenIDs.add(item.id);
+        items.add(item);
+      }
+    }
+
+    // 6. videos.data
+    final videosObj = pageProps['videos'];
+    if (videosObj is Map<String, dynamic>) {
+      addRawList(videosObj['data']);
+    }
+
+    // 7. initialProfileVideos.data
+    final initProfileVideos = pageProps['initialProfileVideos'];
+    if (initProfileVideos is Map<String, dynamic>) {
+      addRawList(initProfileVideos['data']);
+    }
+
+    // 8. initialListItems.data
+    final initList = pageProps['initialListItems'];
+    if (initList is Map<String, dynamic>) {
+      addRawList(initList['data']);
+    }
+
+    return items;
   }
 
   // ── PARSE SINGLE VIDEO JSON OBJECT ─────────────────────────────────────────
@@ -148,10 +232,20 @@ class TikPornService {
 
     String rawPoster = (raw['poster'] ??
             raw['poster_url'] ??
+            raw['thumbnail_url'] ??
+            raw['medium_thumb'] ??
+            raw['small_thumb'] ??
             meta['thumbnail'] ??
-            (raw['thumbnails'] is Map ? raw['thumbnails']['md'] ?? raw['thumbnails']['sm'] : null) ??
+            (raw['thumbnails'] is Map
+                ? raw['thumbnails']['md'] ?? raw['thumbnails']['sm']
+                : null) ??
             '')
         .toString();
+
+    if (rawPoster.isEmpty && id.length >= 4) {
+      final prefix = id.substring(0, 4);
+      rawPoster = 'https://image-cdn.tik.porn/video/$prefix/$id/poster.jpg?ver=2';
+    }
     if (rawPoster.startsWith('//')) rawPoster = 'https:$rawPoster';
     final poster = proxyMediaUrl(rawPoster);
 
@@ -177,7 +271,7 @@ class TikPornService {
       creatorSlug = raw['creator_slug'].toString();
     }
     if (raw['creator_avatar'] != null && raw['creator_avatar'].toString().isNotEmpty) {
-      creatorAvatarRaw = raw['creator_avatar'].toString(); // Already proxied by Go server
+      creatorAvatarRaw = raw['creator_avatar'].toString();
     }
 
     if (username == 'TikPorn Creator' && raw['pornstars'] is List && (raw['pornstars'] as List).isNotEmpty) {
@@ -186,7 +280,7 @@ class TikPornService {
         username = p['name'].toString();
         creatorSlug = (p['slug'] ?? '').toString().replaceAll('/', '');
         if (creatorAvatarRaw.isEmpty && p['image'] != null) {
-          creatorAvatarRaw = proxyMediaUrl(p['image'].toString());
+          creatorAvatarRaw = p['image'].toString();
         }
       }
     } else if (username == 'TikPorn Creator' && raw['creator'] is List && (raw['creator'] as List).isNotEmpty) {
@@ -196,24 +290,27 @@ class TikPornService {
       }
     }
 
+    if (creatorAvatarRaw.isEmpty && creatorSlug.isNotEmpty) {
+      creatorAvatarRaw = 'https://image-cdn.tik.porn/model/$creatorSlug/avatar.jpg';
+    }
+
     String? directMp4;
-    // Check pre-parsed URLs from Go backend (already proxied — don't double-proxy)
     if (raw['video_url'] != null && raw['video_url'].toString().isNotEmpty) {
-      directMp4 = raw['video_url'].toString(); // Already proxied by Go server
-    } else if (raw['hls_url'] != null && raw['hls_url'].toString().isNotEmpty) {
-      directMp4 = raw['hls_url'].toString(); // Already proxied HLS by Go server
+      directMp4 = raw['video_url'].toString();
     } else if (raw['direct_video_url'] != null && raw['direct_video_url'].toString().isNotEmpty) {
-      directMp4 = proxyMediaUrl(raw['direct_video_url'].toString());
+      directMp4 = raw['direct_video_url'].toString();
+    } else if (raw['hls_url'] != null && raw['hls_url'].toString().isNotEmpty) {
+      directMp4 = raw['hls_url'].toString();
     } else if (raw['direct_hls_url'] != null && raw['direct_hls_url'].toString().isNotEmpty) {
-      directMp4 = proxyMediaUrl(raw['direct_hls_url'].toString());
+      directMp4 = raw['direct_hls_url'].toString();
     } else if (raw['source'] is Map && raw['source']['src'] != null) {
-      directMp4 = proxyMediaUrl(raw['source']['src'].toString());
+      directMp4 = raw['source']['src'].toString();
     } else if (raw['sources'] is List) {
       for (final s in raw['sources']) {
         if (s is Map && s['src'] != null) {
           final sUrl = s['src'].toString();
           if (sUrl.contains('.mp4') || sUrl.contains('.m3u8')) {
-            directMp4 = proxyMediaUrl(sUrl);
+            directMp4 = sUrl;
             break;
           }
         }
@@ -223,7 +320,7 @@ class TikPornService {
     final likes = (raw['likes'] as num?)?.toInt() ?? 0;
     final views = (raw['views'] as num?)?.toInt() ?? 0;
 
-    String videoPageUrl = (raw['basePath'] ?? '/video/$id').toString();
+    String videoPageUrl = (raw['page_url'] ?? raw['basePath'] ?? '/video/$id').toString();
     if (!videoPageUrl.startsWith('http')) {
       videoPageUrl = '$baseUrl$videoPageUrl';
     }
@@ -277,8 +374,15 @@ class TikPornService {
       }
     } catch (_) {}
 
-    // 2. Fallback: Edge Worker fetch of Next.js models.json
+    // 2. Direct models fallback with verified avatars from image-cdn.tik.porn
     final defaultModels = [
+      TikPornModelItem(
+        id: 'reiraqx',
+        name: 'Reiraqx',
+        avatarUrl: proxyMediaUrl('https://image-cdn.tik.porn/model/reiraqx/avatar.jpg'),
+        basePath: '/reiraqx',
+        videoCount: 40,
+      ),
       TikPornModelItem(
         id: '6108',
         name: 'Lana Rhoades',
@@ -357,20 +461,6 @@ class TikPornService {
         videoCount: 60,
       ),
       TikPornModelItem(
-        id: '4205',
-        name: 'Gina Gerson',
-        avatarUrl: proxyMediaUrl('https://image-cdn.tik.porn/model/4/4205/avatar.jpg'),
-        basePath: '/gina-gerson',
-        videoCount: 116,
-      ),
-      TikPornModelItem(
-        id: '4705',
-        name: 'Johnny Sins',
-        avatarUrl: proxyMediaUrl('https://image-cdn.tik.porn/model/4/4705/avatar.jpg'),
-        basePath: '/johnny-sins',
-        videoCount: 47,
-      ),
-      TikPornModelItem(
         id: '1205',
         name: 'Anissa Kate',
         avatarUrl: proxyMediaUrl('https://image-cdn.tik.porn/model/1/1205/avatar.jpg'),
@@ -437,7 +527,7 @@ class TikPornService {
     try {
       final catParam = cleanCat != null && cleanCat.isNotEmpty ? Uri.encodeComponent(cleanCat) : 'trending';
       final goUrl = '${AppConstants.goBackendUrl}/api/tikporn/feed?category=$catParam&page=$page';
-      final res = await _client.get(Uri.parse(goUrl)).timeout(const Duration(seconds: 10));
+      final res = await _client.get(Uri.parse(goUrl)).timeout(const Duration(seconds: 12));
       if (res.statusCode == 200 && res.body.isNotEmpty) {
         final decoded = json.decode(res.body) as Map<String, dynamic>;
         if (decoded['success'] == true && decoded['videos'] is List) {
@@ -455,12 +545,12 @@ class TikPornService {
       }
     } catch (_) {}
 
-    // 2. If Category selected or customUrl, fallback to searchVideos
+    // 2. Direct Search / Category fallback
     if (cleanCat != null && cleanCat.isNotEmpty) {
       return await searchVideos(cleanCat, page: page);
     }
 
-    // 3. Fallback: Edge Worker fetch of search.json?s=trending
+    // 3. Fallback: Direct Next.js search.json?s=trending
     try {
       final jsonUrl = '/_next/data/$_buildId/search.json?s=trending&page=$page';
       final jsonStr = await _fetch(jsonUrl, isJson: true);
@@ -468,26 +558,47 @@ class TikPornService {
         final decoded = json.decode(jsonStr) as Map<String, dynamic>;
         final pageProps = decoded['pageProps'];
         if (pageProps is Map<String, dynamic>) {
-          final vList = pageProps['initialVideoResults']?['data'] ??
-              pageProps['initialListItems']?['data'] ??
-              pageProps['videos']?['data'];
-          if (vList is List) {
-            for (final v in vList) {
-              final item = _parseVideoFromJson(v);
-              if (item != null && !result.any((e) => e.id == item.id)) {
-                result.add(item);
-              }
+          final extracted = _extractVideosFromProps(pageProps);
+          for (final item in extracted) {
+            if (!result.any((e) => e.id == item.id)) {
+              result.add(item);
             }
           }
         }
       }
     } catch (_) {}
 
-    // 4. Final Fallback: Search "viral"
+    // 4. Fallback: Direct Homepage HTML SSR
     if (result.isEmpty && page == 1) {
-      final fallbackReels = await searchVideos('viral', page: 1);
-      if (fallbackReels.isNotEmpty) {
-        result.addAll(fallbackReels);
+      try {
+        final homeHtml = await _fetch('/');
+        if (homeHtml.isNotEmpty) {
+          final nextData = _extractNextData(homeHtml);
+          final pageProps = nextData?['props']?['pageProps'];
+          if (pageProps is Map<String, dynamic>) {
+            final homeVideos = _extractVideosFromProps(pageProps);
+            for (final item in homeVideos) {
+              if (!result.any((e) => e.id == item.id)) {
+                result.add(item);
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    // 5. Fallback: Top Creator profile videos (Reiraqx, Lana Rhoades)
+    if (result.isEmpty && page == 1) {
+      for (final creatorSlug in ['reiraqx', 'lana-rhoades']) {
+        final profData = await fetchModelProfile(creatorSlug, page: 1);
+        if (profData != null && profData['videos'] is List) {
+          for (final v in profData['videos']) {
+            if (v is TikPornVideoItem && !result.any((e) => e.id == v.id)) {
+              result.add(v);
+            }
+          }
+        }
+        if (result.length >= 20) break;
       }
     }
 
@@ -513,7 +624,7 @@ class TikPornService {
     // 1. FAST PATH: Go Server Dedicated Search Endpoint (/api/tikporn/search)
     try {
       final goUrl = '${AppConstants.goBackendUrl}/api/tikporn/search?q=${Uri.encodeComponent(cleanQuery)}&page=$page';
-      final res = await _client.get(Uri.parse(goUrl)).timeout(const Duration(seconds: 10));
+      final res = await _client.get(Uri.parse(goUrl)).timeout(const Duration(seconds: 12));
       if (res.statusCode == 200 && res.body.isNotEmpty) {
         final decoded = json.decode(res.body) as Map<String, dynamic>;
         if (decoded['success'] == true && decoded['videos'] is List) {
@@ -531,7 +642,7 @@ class TikPornService {
       }
     } catch (_) {}
 
-    // 2. Fallback: Edge Worker fetch of search.json
+    // 2. Fallback: Direct Next.js search.json
     try {
       final jsonUrl =
           '/_next/data/$_buildId/search.json?s=${Uri.encodeComponent(cleanQuery)}&page=$page';
@@ -540,15 +651,10 @@ class TikPornService {
         final decoded = json.decode(jsonStr) as Map<String, dynamic>;
         final pageProps = decoded['pageProps'];
         if (pageProps is Map<String, dynamic>) {
-          final vList = pageProps['initialVideoResults']?['data'] ??
-              pageProps['initialListItems']?['data'] ??
-              pageProps['videos']?['data'];
-          if (vList is List) {
-            for (final v in vList) {
-              final item = _parseVideoFromJson(v);
-              if (item != null && !result.any((e) => e.id == item.id)) {
-                result.add(item);
-              }
+          final extracted = _extractVideosFromProps(pageProps);
+          for (final item in extracted) {
+            if (!result.any((e) => e.id == item.id)) {
+              result.add(item);
             }
           }
         }
@@ -561,7 +667,7 @@ class TikPornService {
     return result;
   }
 
-  // ── MODEL PROFILE & REELS ──────────────────────────────────────────────────
+  // ── MODEL PROFILE & ALL VIDEOS ─────────────────────────────────────────────
 
   Future<Map<String, dynamic>?> fetchModelProfile(String slug, {int page = 1}) async {
     final cleanSlug = slug.replaceAll('/', '').trim();
@@ -570,7 +676,7 @@ class TikPornService {
     // 1. Try Go Server Profile Endpoint (/api/tikporn/profile)
     try {
       final goUrl = '${AppConstants.goBackendUrl}/api/tikporn/profile?slug=$cleanSlug&page=$page';
-      final res = await _client.get(Uri.parse(goUrl)).timeout(const Duration(seconds: 10));
+      final res = await _client.get(Uri.parse(goUrl)).timeout(const Duration(seconds: 12));
       if (res.statusCode == 200 && res.body.isNotEmpty) {
         final decoded = json.decode(res.body) as Map<String, dynamic>;
         if (decoded['success'] == true) {
@@ -584,15 +690,17 @@ class TikPornService {
             }
           }
           final profile = decoded['profile'] as Map<String, dynamic>? ?? {};
-          return {
-            'profile': profile,
-            'videos': videos,
-          };
+          if (videos.isNotEmpty) {
+            return {
+              'profile': profile,
+              'videos': videos,
+            };
+          }
         }
       }
     } catch (_) {}
 
-    // 2. Fallback: Edge Worker fetch of /{slug}.json
+    // 2. Fallback: Direct Next.js JSON (/_next/data/buildId/{slug}.json)
     try {
       final jsonUrl = '/_next/data/$_buildId/$cleanSlug.json';
       final jsonStr = await _fetch(jsonUrl, isJson: true);
@@ -601,16 +709,26 @@ class TikPornService {
         final pageProps = decoded['pageProps'];
         if (pageProps is Map<String, dynamic>) {
           final profile = pageProps['profile'] as Map<String, dynamic>? ?? {};
-          final List<TikPornVideoItem> videos = [];
-          final vList = pageProps['videos']?['data'];
-          if (vList is List) {
-            for (final v in vList) {
-              final item = _parseVideoFromJson(v);
-              if (item != null && !videos.any((e) => e.id == item.id)) {
-                videos.add(item);
-              }
-            }
+          final videos = _extractVideosFromProps(pageProps);
+          if (videos.isNotEmpty) {
+            return {
+              'profile': profile,
+              'videos': videos,
+            };
           }
+        }
+      }
+    } catch (_) {}
+
+    // 3. Fallback: Direct profile HTML (https://tik.porn/{slug})
+    try {
+      final html = await _fetch('/$cleanSlug');
+      if (html.isNotEmpty) {
+        final nextData = _extractNextData(html);
+        final pageProps = nextData?['props']?['pageProps'];
+        if (pageProps is Map<String, dynamic>) {
+          final profile = pageProps['profile'] as Map<String, dynamic>? ?? {};
+          final videos = _extractVideosFromProps(pageProps);
           return {
             'profile': profile,
             'videos': videos,
@@ -622,110 +740,43 @@ class TikPornService {
     return null;
   }
 
-  // ── DYNAMIC SEARCH TRENDS (FETCHED FROM TIK.PORN) ───────────────────────────
+  // ── SEARCH TRENDS ──────────────────────────────────────────────────────────
 
   Future<List<String>> fetchSearchTrends() async {
-    // 1. Try Go Server Trends Endpoint (/api/tikporn/trends)
     try {
       final goUrl = '${AppConstants.goBackendUrl}/api/tikporn/trends';
-      final res = await _client.get(Uri.parse(goUrl)).timeout(const Duration(seconds: 6));
+      final res = await _client.get(Uri.parse(goUrl)).timeout(const Duration(seconds: 8));
       if (res.statusCode == 200 && res.body.isNotEmpty) {
         final decoded = json.decode(res.body) as Map<String, dynamic>;
         if (decoded['success'] == true && decoded['trends'] is List) {
-          final List<String> trends = [];
-          for (final t in decoded['trends']) {
-            if (t != null && t.toString().isNotEmpty) {
-              trends.add(t.toString());
-            }
-          }
-          if (trends.isNotEmpty) return trends;
+          return (decoded['trends'] as List).map((e) => e.toString()).toList();
         }
       }
     } catch (_) {}
 
-    // Default trends from tik.porn
-    return const [
-      'Indian', 'Desi', 'Trending', 'Viral', 'Teen', 'POV', 'Amateur',
-      'Bikini', 'Blowjob', 'Cowgirl', 'Interracial', 'Solo', 'Threesome',
-      'Latina', 'Russian', 'Anal', 'Cosplay', 'Hardcore', 'Milf', 'Petite',
+    return [
+      'Indian',
+      'Desi',
+      'Trending',
+      'Viral',
+      'Teen',
+      'POV',
+      'Amateur',
+      'Bikini',
+      'Blowjob',
+      'Cowgirl',
+      'Interracial',
+      'Solo',
+      'Threesome',
+      'Latina',
+      'Russian',
+      'Anal',
+      'Cosplay',
+      'Hardcore',
+      'Milf',
+      'Big Dick',
+      'Petite',
     ];
-  }
-
-  // ── VIDEO DETAIL & STREAM EXTRACTION ───────────────────────────────────────
-
-  Future<TikPornVideoDetail?> fetchVideoDetail(TikPornVideoItem video) async {
-    final cacheKey = video.url;
-    if (_detailCache.containsKey(cacheKey)) {
-      return _detailCache[cacheKey];
-    }
-
-    // 1. FAST PATH: Stream already extracted in catalog
-    if (video.extractedMp4Url != null && video.extractedMp4Url!.isNotEmpty) {
-      final detail = TikPornVideoDetail(
-        video: video,
-        streamUrl: video.extractedMp4Url!,
-        caption: video.caption,
-        username: video.username,
-        likes: video.likes,
-        views: video.views,
-        duration: video.duration,
-      );
-      _detailCache[cacheKey] = detail;
-      return detail;
-    }
-
-    // 2. Fetch Next.js Data JSON for specific video (/video/{id}.json)
-    try {
-      final jsonUrl = '/_next/data/$_buildId/video/${video.id}.json';
-      final jsonStr = await _fetch(jsonUrl, isJson: true);
-      if (jsonStr.isNotEmpty) {
-        final decoded = json.decode(jsonStr) as Map<String, dynamic>;
-        final pageProps = decoded['pageProps'];
-        if (pageProps is Map<String, dynamic>) {
-          final vObj = pageProps['videos']?['data']?[0] ?? pageProps['firstVideo'];
-          if (vObj is Map<String, dynamic>) {
-            final parsed = _parseVideoFromJson(vObj);
-            if (parsed != null && parsed.extractedMp4Url != null && parsed.extractedMp4Url!.isNotEmpty) {
-              final detail = TikPornVideoDetail(
-                video: parsed,
-                streamUrl: parsed.extractedMp4Url!,
-                caption: parsed.caption,
-                username: parsed.username,
-                likes: parsed.likes,
-                views: parsed.views,
-                duration: parsed.duration,
-              );
-              _detailCache[cacheKey] = detail;
-              return detail;
-            }
-          }
-        }
-      }
-    } catch (_) {}
-
-    // 3. Fallback: Backend Extractor Service
-    try {
-      final backendRes = await BackendExtractorService.extract(video.url);
-      if (backendRes.success && backendRes.extractedMp4Url != null) {
-        final streamUrl = proxyMediaUrl(backendRes.extractedMp4Url!);
-        final detail = TikPornVideoDetail(
-          video: video.copyWith(
-            extractedMp4Url: streamUrl,
-            posterUrl: proxyMediaUrl(backendRes.thumbnailUrl ?? video.posterUrl),
-            title: backendRes.title ?? video.title,
-            duration: backendRes.duration ?? video.duration,
-          ),
-          streamUrl: streamUrl,
-          caption: video.caption,
-          username: video.username,
-          duration: backendRes.duration ?? video.duration,
-        );
-        _detailCache[cacheKey] = detail;
-        return detail;
-      }
-    } catch (_) {}
-
-    return null;
   }
 
   // ── FAST STREAM RESOLVER ───────────────────────────────────────────────────
@@ -737,10 +788,50 @@ class TikPornService {
       return video.extractedMp4Url;
     }
 
-    final detail = await fetchVideoDetail(video);
-    if (detail != null && detail.streamUrl.isNotEmpty) {
-      return detail.streamUrl;
-    }
+    // 1. Try Go backend universal extraction (/api/extract?url=...)
+    try {
+      final ext = await BackendExtractorService.extract(video.url);
+      if (ext.success && ext.extractedMp4Url != null && ext.extractedMp4Url!.isNotEmpty) {
+        return ext.extractedMp4Url;
+      }
+    } catch (_) {}
+
+    // 2. Fetch video page JSON (/_next/data/buildId/video/{id}.json)
+    try {
+      final jsonUrl = '/_next/data/$_buildId/video/${video.id}.json';
+      final jsonStr = await _fetch(jsonUrl, isJson: true);
+      if (jsonStr.isNotEmpty) {
+        final decoded = json.decode(jsonStr) as Map<String, dynamic>;
+        final pageProps = decoded['pageProps'];
+        if (pageProps is Map<String, dynamic>) {
+          final firstVideo = pageProps['firstVideo'] ?? pageProps['video'];
+          if (firstVideo is Map<String, dynamic>) {
+            final parsed = _parseVideoFromJson(firstVideo);
+            if (parsed != null && parsed.extractedMp4Url != null && parsed.extractedMp4Url!.isNotEmpty) {
+              return parsed.extractedMp4Url;
+            }
+          }
+        }
+      }
+    } catch (_) {}
+
+    // 3. Fetch video page HTML (https://tik.porn/video/{id})
+    try {
+      final html = await _fetch('/video/${video.id}');
+      if (html.isNotEmpty) {
+        final nextData = _extractNextData(html);
+        final pageProps = nextData?['props']?['pageProps'];
+        if (pageProps is Map<String, dynamic>) {
+          final firstVideo = pageProps['firstVideo'] ?? pageProps['video'];
+          if (firstVideo is Map<String, dynamic>) {
+            final parsed = _parseVideoFromJson(firstVideo);
+            if (parsed != null && parsed.extractedMp4Url != null && parsed.extractedMp4Url!.isNotEmpty) {
+              return parsed.extractedMp4Url;
+            }
+          }
+        }
+      }
+    } catch (_) {}
 
     return null;
   }
@@ -754,7 +845,7 @@ class TikPornService {
     List<TikPornVideoItem>? playlist,
     int playlistIndex = 0,
   }) async {
-    final candidatePlaylist = playlist ?? (detail != null ? [video, ...detail.relatedVideos] : [video]);
+    final candidatePlaylist = playlist ?? [video];
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => TikPornReelsPlayerScreen(

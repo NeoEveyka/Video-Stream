@@ -201,14 +201,17 @@ class _TikPornReelsPlayerScreenState extends State<TikPornReelsPlayerScreen> {
     HapticFeedback.selectionClick();
     // Pause video when leaving to profile
     _controllers[_currentIndex]?.pause();
+    final slug = video.creatorSlug.isNotEmpty
+        ? video.creatorSlug
+        : video.username.toLowerCase().replaceAll(' ', '-').replaceAll('@', '');
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => TikPornProfileScreen(
           username: video.username,
-          avatarUrl: video.posterUrl,
+          avatarUrl: video.creatorAvatarUrl.isNotEmpty ? video.creatorAvatarUrl : video.posterUrl,
           modelName: video.username,
-          modelSlug: video.username.toLowerCase().replaceAll(' ', '-'),
+          modelSlug: slug,
         ),
       ),
     ).then((_) {
@@ -471,13 +474,13 @@ class _TikPornReelsPlayerScreenState extends State<TikPornReelsPlayerScreen> {
                         child: CircleAvatar(
                           radius: 22,
                           backgroundColor: Colors.black,
-                          backgroundImage: video.posterUrl.isNotEmpty
+                          backgroundImage: (video.creatorAvatarUrl.isNotEmpty ? video.creatorAvatarUrl : video.posterUrl).isNotEmpty
                               ? CachedNetworkImageProvider(
-                                  video.posterUrl,
+                                  video.creatorAvatarUrl.isNotEmpty ? video.creatorAvatarUrl : video.posterUrl,
                                   headers: _cdnHeaders,
                                 )
                               : null,
-                          child: video.posterUrl.isEmpty
+                          child: (video.creatorAvatarUrl.isEmpty && video.posterUrl.isEmpty)
                               ? const Icon(Icons.person, color: Colors.white70)
                               : null,
                         ),
@@ -586,13 +589,13 @@ class _TikPornReelsPlayerScreenState extends State<TikPornReelsPlayerScreen> {
                         CircleAvatar(
                           radius: 13,
                           backgroundColor: Colors.white12,
-                          backgroundImage: video.posterUrl.isNotEmpty
+                          backgroundImage: (video.creatorAvatarUrl.isNotEmpty ? video.creatorAvatarUrl : video.posterUrl).isNotEmpty
                               ? CachedNetworkImageProvider(
-                                  video.posterUrl,
+                                  video.creatorAvatarUrl.isNotEmpty ? video.creatorAvatarUrl : video.posterUrl,
                                   headers: _cdnHeaders,
                                 )
                               : null,
-                          child: video.posterUrl.isEmpty
+                          child: (video.creatorAvatarUrl.isEmpty && video.posterUrl.isEmpty)
                               ? const Icon(Icons.person, color: Colors.white, size: 14)
                               : null,
                         ),

@@ -303,15 +303,29 @@ class _TikPornProfileScreenState extends State<TikPornProfileScreen> {
                       ),
                     ],
                   ),
-                  child: CircleAvatar(
-                    radius: 46,
-                    backgroundColor: Colors.black,
-                    backgroundImage: avatar.isNotEmpty
-                        ? CachedNetworkImageProvider(avatar, headers: _cdnHeaders)
-                        : null,
-                    child: avatar.isEmpty
-                        ? const Icon(Icons.person, size: 48, color: Colors.white70)
-                        : null,
+                  child: ClipOval(
+                    child: SizedBox(
+                      width: 92,
+                      height: 92,
+                      child: avatar.isNotEmpty
+                          ? CachedNetworkImage(
+                              imageUrl: avatar,
+                              httpHeaders: _cdnHeaders,
+                              fit: BoxFit.cover,
+                              placeholder: (ctx, url) => Container(
+                                color: Colors.white12,
+                                child: const Icon(Icons.person, size: 48, color: Colors.white38),
+                              ),
+                              errorWidget: (ctx, url, err) => Container(
+                                color: Colors.white12,
+                                child: const Icon(Icons.person, size: 48, color: Colors.white70),
+                              ),
+                            )
+                          : Container(
+                              color: Colors.white12,
+                              child: const Icon(Icons.person, size: 48, color: Colors.white70),
+                            ),
+                    ),
                   ),
                 ),
                 Positioned(

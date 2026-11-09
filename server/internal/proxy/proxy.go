@@ -159,13 +159,12 @@ func (p *StreamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// phncdn / pornhub / pvtcdn / tnmr / tik.porn streams block datacenter IPs. Route them directly through Cloudflare Edge Worker
-	if strings.Contains(lowerTarget, "phncdn") || strings.Contains(lowerTarget, "pornhub") || strings.Contains(lowerTarget, "pvtcdn") || strings.Contains(lowerTarget, "desi49") || strings.Contains(lowerTarget, "tnmr.org") || strings.Contains(lowerTarget, "luluvido") || strings.Contains(lowerTarget, "luluvdo") || strings.Contains(lowerTarget, "lulustream") || strings.Contains(lowerTarget, "tik.porn") || strings.Contains(lowerTarget, "image-cdn.tik.porn") || strings.Contains(lowerTarget, "video-cdn.tik.porn") {
+	// phncdn / pornhub / pvtcdn / tnmr streams block datacenter IPs. Route them directly through Cloudflare Edge Worker
+	// Note: tik.porn, image-cdn, video-cdn are NOT routed through CF Worker because tik.porn Cloudflare blocks CF Worker IPs with 403
+	if strings.Contains(lowerTarget, "phncdn") || strings.Contains(lowerTarget, "pornhub") || strings.Contains(lowerTarget, "pvtcdn") || strings.Contains(lowerTarget, "desi49") || strings.Contains(lowerTarget, "tnmr.org") || strings.Contains(lowerTarget, "luluvido") || strings.Contains(lowerTarget, "luluvdo") || strings.Contains(lowerTarget, "lulustream") {
 		workerURL := fmt.Sprintf("%s%s", config.CFWorkerProxyBase, url.QueryEscape(targetURL))
 		if ref := upstreamReq.Header.Get("Referer"); ref != "" {
 			workerURL += "&referer=" + url.QueryEscape(ref)
-		} else if strings.Contains(lowerTarget, "tik.porn") || strings.Contains(lowerTarget, "image-cdn") || strings.Contains(lowerTarget, "video-cdn") {
-			workerURL += "&referer=" + url.QueryEscape("https://tik.porn/")
 		}
 		if cfReq, cfErr := http.NewRequestWithContext(r.Context(), method, workerURL, r.Body); cfErr == nil {
 			cfReq.Header = upstreamReq.Header.Clone()

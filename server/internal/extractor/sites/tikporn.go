@@ -53,11 +53,12 @@ func (e *TikPornExtractor) Extract(ctx context.Context, rawURL string) (*models.
 	}
 
 	pageURL := fmt.Sprintf("https://tik.porn/video/%s", videoID)
-	workerURL := fmt.Sprintf("%s%s&referer=%s", config.CFWorkerProxyBase, url.QueryEscape(pageURL), url.QueryEscape("https://tik.porn/"))
 
-	bodyBytes, code, err := e.client.FastGet(ctx, workerURL, headers, 4*1024*1024)
+	// Direct fetch first with Referer
+	bodyBytes, code, err := e.client.FastGet(ctx, pageURL, headers, 4*1024*1024)
 	if err != nil || code >= 400 || len(bodyBytes) == 0 {
-		bodyBytes, code, err = e.client.FastGet(ctx, pageURL, headers, 4*1024*1024)
+		workerURL := fmt.Sprintf("%s%s&referer=%s", config.CFWorkerProxyBase, url.QueryEscape(pageURL), url.QueryEscape("https://tik.porn/"))
+		bodyBytes, code, err = e.client.FastGet(ctx, workerURL, headers, 4*1024*1024)
 	}
 
 	if err != nil || code >= 400 || len(bodyBytes) == 0 {
@@ -81,7 +82,10 @@ func (e *TikPornExtractor) Extract(ctx context.Context, rawURL string) (*models.
 		return nil, fmt.Errorf("missing pageProps in tikporn payload")
 	}
 
-	videoObj, _ := pageProps["video"].(map[string]interface{})
+	videoObj, _ := pageProps["firstVideo"].(map[string]interface{})
+	if videoObj == nil {
+		videoObj, _ = pageProps["video"].(map[string]interface{})
+	}
 	if videoObj == nil {
 		if listItems, ok := pageProps["initialListItems"].(map[string]interface{}); ok {
 			if data, ok := listItems["data"].([]interface{}); ok && len(data) > 0 {

@@ -544,15 +544,29 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
                       shape: BoxShape.circle,
                       color: isDark ? const Color(0xFF0D0D0D) : Colors.white,
                     ),
-                    child: CircleAvatar(
-                      radius: 27,
-                      backgroundColor: isDark ? Colors.white12 : Colors.grey[200],
-                      backgroundImage: model.avatarUrl.isNotEmpty
-                          ? CachedNetworkImageProvider(model.avatarUrl, headers: _cdnHeaders)
-                          : null,
-                      child: model.avatarUrl.isEmpty
-                          ? const Icon(Icons.person, color: Colors.white70, size: 24)
-                          : null,
+                    child: ClipOval(
+                      child: SizedBox(
+                        width: 54,
+                        height: 54,
+                        child: model.avatarUrl.isNotEmpty
+                            ? CachedNetworkImage(
+                                imageUrl: model.avatarUrl,
+                                httpHeaders: _cdnHeaders,
+                                fit: BoxFit.cover,
+                                placeholder: (ctx, url) => Container(
+                                  color: isDark ? Colors.white12 : Colors.grey[200],
+                                  child: const Icon(Icons.person, color: Colors.white38, size: 26),
+                                ),
+                                errorWidget: (ctx, url, err) => Container(
+                                  color: isDark ? Colors.white12 : Colors.grey[200],
+                                  child: const Icon(Icons.person, color: Colors.white70, size: 26),
+                                ),
+                              )
+                            : Container(
+                                color: isDark ? Colors.white12 : Colors.grey[200],
+                                child: const Icon(Icons.person, color: Colors.white70, size: 26),
+                              ),
+                      ),
                     ),
                   ),
                 ),
