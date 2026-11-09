@@ -51,6 +51,7 @@ func NewRouter(cfg *config.Config) *Router {
 		sites.NewGaiaFlixExtractor(),
 		sites.NewFrameXTVExtractor(),
 		sites.NewWowMovieExtractor(),
+		sites.NewTikPornExtractor(),
 	}
 
 	dMap := make(map[string]SiteExtractor)

@@ -20,6 +20,7 @@ import 'desi49/desi49_explorer_screen.dart';
 import 'pornhub/pornhub_explorer_screen.dart';
 import 'xhamster/xhamster_explorer_screen.dart';
 import 'pimpbunny/pimpbunny_explorer_screen.dart';
+import 'tikporn/tikporn_explorer_screen.dart';
 import '../study/study_home_screen.dart';
 import '../profile/sub_screens/adult_content_settings_screen.dart';
 import '../hd_movies/hd_movies_screen.dart';
@@ -2069,6 +2070,14 @@ class _PluginsScreenState extends State<PluginsScreen>
       onTap = () {
         if (!isEnabled) prov.togglePlugin(plugin.id, true);
         Navigator.push(context, MaterialPageRoute(builder: (_) => const PimpbunnyExplorerScreen()));
+      };
+    } else if (plugin.isTikPorn) {
+      label = isEnabled ? "Explore TikPorn Reels" : "Turn ON & Explore";
+      icon = Icons.play_circle_fill_rounded;
+      color = const Color(0xFFFF1744);
+      onTap = () {
+        if (!isEnabled) prov.togglePlugin(plugin.id, true);
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const TikPornExplorerScreen()));
       };
     } else if (plugin.isPWStudy) {
       label = isEnabled ? "Open Study" : "Turn ON & Open";

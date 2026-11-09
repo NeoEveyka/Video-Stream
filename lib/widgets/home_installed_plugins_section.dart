@@ -20,6 +20,7 @@ import '../views/plugins/desi49/desi49_explorer_screen.dart';
 import '../views/plugins/pornhub/pornhub_explorer_screen.dart';
 import '../views/plugins/xhamster/xhamster_explorer_screen.dart';
 import '../views/plugins/pimpbunny/pimpbunny_explorer_screen.dart';
+import '../views/plugins/tikporn/tikporn_explorer_screen.dart';
 import '../views/plugins/plugin_catalog_screen.dart';
 import '../views/plugins/plugins_screen.dart';
 import '../views/plugins/vegamovies/vegamovies_explorer_screen.dart';
@@ -379,6 +380,8 @@ class HomeInstalledPluginsSection extends StatelessWidget {
       destination = const XHamsterExplorerScreen();
     } else if (plugin.isPimpbunny) {
       destination = const PimpbunnyExplorerScreen();
+    } else if (plugin.isTikPorn) {
+      destination = const TikPornExplorerScreen();
     } else if (plugin.isPWStudy) {
       destination = const StudyHomeScreen();
     } else if (plugin.isIptv) {

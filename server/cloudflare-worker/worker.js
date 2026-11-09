@@ -5034,11 +5034,20 @@ export default {
         if (!reqHeaders.has(key)) reqHeaders.set(key, val);
       }
 
+      // Enforce modern Chrome User-Agent for datacenter, Go, Dart or curl callers
+      const incomingUA = request.headers.get("user-agent") || "";
+      if (!incomingUA || incomingUA.includes("Go-http-client") || incomingUA.includes("Dart") || incomingUA.includes("curl")) {
+        reqHeaders.set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36");
+      }
+
       if (referer) {
         reqHeaders.set("Referer", referer);
         try {
           reqHeaders.set("Origin", new URL(referer).origin);
         } catch (_) {}
+      } else if (parsedTarget.hostname.includes("tik.porn")) {
+        reqHeaders.set("Referer", "https://tik.porn/");
+        reqHeaders.set("Origin", "https://tik.porn");
       } else {
         reqHeaders.set("Referer", parsedTarget.origin + "/");
         reqHeaders.set("Origin", parsedTarget.origin);

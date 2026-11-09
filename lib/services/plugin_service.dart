@@ -28,6 +28,7 @@ import 'desi49_service.dart';
 import '../models/framextv_model.dart';
 import 'wowmovie_service.dart';
 import '../models/wowmovie_model.dart';
+import 'tikporn_service.dart';
 
 /// Central Core Service for Dynamic Community Plugins & Extensible Git Repositories
 class PluginService {
@@ -738,6 +739,44 @@ class PluginService {
     },
   );
 
+  static const PluginModel tikpornOfficialPlugin = PluginModel(
+    id: 'com.community.tikporn',
+    name: 'TikPorn 18+ Reels',
+    version: '1.0.0',
+    description: 'TikTok-style short vertical adult reels from TikPorn. Vertical scroll feed, extracted video URLs, profile grid, and smooth playback.',
+    author: 'TikPorn Community',
+    type: PluginType.websiteScraper,
+    iconUrl: 'https://tik.porn/favicon.ico',
+    downloadUrl: '',
+    sourceUrl: 'https://tik.porn',
+    supportedDomains: [
+      'tik.porn',
+      'www.tik.porn',
+    ],
+    isEnabled: true,
+    isInstalled: false,
+    config: {
+      'baseUrl': 'https://tik.porn',
+      'category': '18+ Adult',
+      'is18Plus': true,
+      'isAdult': true,
+      'catalogEndpoint': 'https://tik.porn/{page}',
+      'searchEndpoint': 'https://tik.porn/search/{query}/{page}',
+      'categories': [
+        'All',
+        'Latest',
+        'Trending',
+        'Indian',
+        'Desi',
+        'Amateur',
+        'POV',
+        'MILF',
+        'Teen',
+        'Hardcore',
+      ],
+    },
+  );
+
   static const PluginModel pwStudyOfficialPlugin = PluginModel(
     id: 'in.stream.pwstudy',
     name: 'PW Study Courses & Batches',
@@ -960,6 +999,17 @@ class PluginService {
       final isInst = installedIndex != -1;
       final installed = isInst ? _installedPlugins[installedIndex] : null;
       map['com.community.pimpbunny'] = pimpbunnyOfficialPlugin.copyWith(
+        isInstalled: isInst,
+        isEnabled: installed?.isEnabled ?? true,
+      );
+    }
+
+    // Ensure official TikPorn plugin is always present in catalog/store
+    if (!map.containsKey('com.community.tikporn')) {
+      final installedIndex = _installedPlugins.indexWhere((ip) => ip.id == 'com.community.tikporn' || ip.id.contains('tikporn'));
+      final isInst = installedIndex != -1;
+      final installed = isInst ? _installedPlugins[installedIndex] : null;
+      map['com.community.tikporn'] = tikpornOfficialPlugin.copyWith(
         isInstalled: isInst,
         isEnabled: installed?.isEnabled ?? true,
       );
@@ -1871,6 +1921,32 @@ class PluginService {
       return items;
     }
 
+    // 2d-5. TikPorn 18+ Reels Scraper Engine
+    if (plugin.isTikPorn || plugin.id == 'com.community.tikporn') {
+      try {
+        final videos = await TikPornService.instance.fetchVideos(
+          page: page,
+          categorySlug: category.isNotEmpty && category.toLowerCase() != 'all' ? category.toLowerCase() : null,
+        );
+        for (final v in videos) {
+          items.add(PluginMediaItem(
+            id: 'tp_${v.id}',
+            pluginId: plugin.id,
+            title: v.title,
+            originalUrl: v.url,
+            streamUrl: v.extractedMp4Url ?? v.url,
+            thumbnailUrl: v.posterUrl,
+            description: "${v.caption} • ${v.duration} • @${v.username}",
+            category: 'TikPorn',
+            duration: v.duration,
+          ));
+        }
+      } catch (e) {
+        debugPrint("TikPorn plugin fetch error: $e");
+      }
+      return items;
+    }
+
     // 2e. PW Study Courses & Batches Scraper Engine
     if (plugin.isPWStudy || plugin.id == 'in.stream.pwstudy') {
       try {
@@ -2292,6 +2368,29 @@ class PluginService {
         }
       } catch (e) {
         debugPrint("PimpBunny plugin search error: $e");
+      }
+      return items;
+    }
+
+    // 2d-5. TikPorn Search Engine
+    if (plugin.isTikPorn || plugin.id == 'com.community.tikporn') {
+      try {
+        final videos = await TikPornService.instance.searchVideos(cleanQ, page: page);
+        for (final v in videos) {
+          items.add(PluginMediaItem(
+            id: 'tp_${v.id}',
+            pluginId: plugin.id,
+            title: v.title,
+            originalUrl: v.url,
+            streamUrl: v.extractedMp4Url ?? v.url,
+            thumbnailUrl: v.posterUrl,
+            description: "${v.caption} • ${v.duration} • @${v.username}",
+            category: 'TikPorn',
+            duration: v.duration,
+          ));
+        }
+      } catch (e) {
+        debugPrint("TikPorn plugin search error: $e");
       }
       return items;
     }

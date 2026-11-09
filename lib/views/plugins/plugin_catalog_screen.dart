@@ -26,6 +26,7 @@ import '../../models/xhamster_model.dart';
 import '../../services/xhamster_service.dart';
 import '../../models/pimpbunny_model.dart';
 import '../../services/pimpbunny_service.dart';
+import 'tikporn/tikporn_explorer_screen.dart';
 import '../study/study_home_screen.dart';
 import '../study/batch_detail_screen.dart';
 import '../../models/study_models.dart';
@@ -53,6 +54,17 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.plugin.isTikPorn) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => const TikPornExplorerScreen()),
+          );
+        }
+      });
+      return;
+    }
     _fetchCatalog();
     _scrollController.addListener(_onScroll);
   }

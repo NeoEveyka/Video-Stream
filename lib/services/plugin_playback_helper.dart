@@ -7,11 +7,14 @@ import '../models/plugin_model.dart';
 import '../models/hd_media_model.dart';
 import '../models/framextv_model.dart';
 import '../models/pimpbunny_model.dart';
+import '../models/tikporn_model.dart';
 import '../providers/hd_movies_provider.dart';
 import '../providers/plugin_provider.dart';
 import '../services/plugin_service.dart';
 import '../services/framextv_service.dart';
 import '../services/pimpbunny_service.dart';
+import '../services/tikporn_service.dart';
+import '../views/plugins/tikporn/widgets/tikporn_reels_player_screen.dart';
 import '../views/player/video_player_screen.dart';
 import '../views/plugins/hotpic/hotpic_album_detail_screen.dart';
 
@@ -68,6 +71,9 @@ class PluginPlaybackHelper {
     }
     if (cleanId.startsWith('pimpbunny_') || cleanId.contains('pimpbunny')) {
       return PluginService.pimpbunnyOfficialPlugin;
+    }
+    if (cleanId.startsWith('tikporn_') || cleanId.contains('tikporn')) {
+      return PluginService.tikpornOfficialPlugin;
     }
     if (cleanId.startsWith('pornhub_') || cleanId.contains('pornhub')) {
       return PluginService.pornhubOfficialPlugin;
@@ -134,6 +140,10 @@ class PluginPlaybackHelper {
 
     if (cleanUrl.contains('pimpbunny')) {
       return PluginService.pimpbunnyOfficialPlugin;
+    }
+
+    if (cleanUrl.contains('tik.porn') || cleanUrl.contains('tikporn')) {
+      return PluginService.tikpornOfficialPlugin;
     }
 
     if (cleanUrl.contains('pornhub')) {
@@ -398,12 +408,14 @@ class PluginPlaybackHelper {
     final effectiveLinkId = (extra?['linkId']?.toString() ?? link.id).trim();
 
     // ─── Playback Path 0: HotPic Album Detail Screen ───────────────────────
-    final isHotpicAlbum = (extra?['shareType']?.toString() == 'hotpic_album') ||
+    final isHotpicAlbum =
+        (extra?['shareType']?.toString() == 'hotpic_album') ||
         (extra?['shareType']?.toString() == 'album') ||
         link.category.toLowerCase() == 'hotpic album' ||
         link.category.toLowerCase() == 'album' ||
         cleanOriginalUrl.toLowerCase().contains('/album/') ||
-        (cleanOriginalUrl.toLowerCase().contains('hotpic') && cleanOriginalUrl.toLowerCase().contains('album')) ||
+        (cleanOriginalUrl.toLowerCase().contains('hotpic') &&
+            cleanOriginalUrl.toLowerCase().contains('album')) ||
         effectiveLinkId.startsWith('hotpic_album_');
 
     if (isHotpicAlbum &&
@@ -418,8 +430,9 @@ class PluginPlaybackHelper {
           builder: (_) => HotPicAlbumDetailScreen(
             albumUrlOrId: cleanOriginalUrl,
             initialTitle: link.title,
-            initialCoverUrl:
-                link.thumbnailUrl.isNotEmpty ? link.thumbnailUrl : null,
+            initialCoverUrl: link.thumbnailUrl.isNotEmpty
+                ? link.thumbnailUrl
+                : null,
           ),
         ),
       );
@@ -656,7 +669,8 @@ class PluginPlaybackHelper {
     }
 
     // Dedicated PimpBunny Pre-Resolution Handler:
-    final isPimpbunny = (det?.isPimpbunny ?? false) ||
+    final isPimpbunny =
+        (det?.isPimpbunny ?? false) ||
         finalId.startsWith('pimpbunny_') ||
         cleanOriginalUrl.contains('pimpbunny');
 
@@ -669,8 +683,9 @@ class PluginPlaybackHelper {
         originalUrl: cleanOriginalUrl,
       );
 
-      final cached =
-          PimpbunnyService.instance.getCachedDetail(cleanOriginalUrl);
+      final cached = PimpbunnyService.instance.getCachedDetail(
+        cleanOriginalUrl,
+      );
       if (cached != null && cached.streamUrl.isNotEmpty) {
         pbCleanLink = pbCleanLink.copyWith(extractedMp4Url: cached.streamUrl);
       } else if (pbCleanLink.extractedMp4Url == null ||
@@ -686,8 +701,9 @@ class PluginPlaybackHelper {
               .fetchVideoDetail(pbVideo)
               .timeout(const Duration(milliseconds: 3500));
           if (detail != null && detail.streamUrl.isNotEmpty) {
-            pbCleanLink =
-                pbCleanLink.copyWith(extractedMp4Url: detail.streamUrl);
+            pbCleanLink = pbCleanLink.copyWith(
+              extractedMp4Url: detail.streamUrl,
+            );
           }
         } catch (_) {}
       }
@@ -696,6 +712,55 @@ class PluginPlaybackHelper {
       Navigator.push(
         context,
         VideoPlayerScreen.route(link: pbCleanLink, isTempPlayback: true),
+      );
+      return;
+    }
+
+    // Dedicated TikPorn Pre-Resolution Handler:
+    final isTikPorn = (det?.isTikPorn ?? false) ||
+        finalId.startsWith('tikporn_') ||
+        cleanOriginalUrl.contains('tik.porn');
+
+    if (isTikPorn) {
+      var tpCleanLink = link.copyWith(
+        id: finalId,
+        originalUrl: cleanOriginalUrl,
+        isPortrait: true,
+      );
+
+      if (tpCleanLink.extractedMp4Url == null ||
+          tpCleanLink.extractedMp4Url!.isEmpty) {
+        try {
+          final cleanVidId = finalId.replaceFirst('tikporn_', '');
+          final tpVideo = TikPornVideoItem(
+            id: cleanVidId,
+            title: tpCleanLink.title,
+            url: cleanOriginalUrl,
+            posterUrl: tpCleanLink.thumbnailUrl,
+          );
+          final stream = await TikPornService.instance
+              .resolveStreamFast(tpVideo)
+              .timeout(const Duration(milliseconds: 3500));
+          if (stream != null && stream.isNotEmpty) {
+            tpCleanLink = tpCleanLink.copyWith(extractedMp4Url: stream);
+          }
+        } catch (_) {}
+      }
+
+      if (!context.mounted) return;
+      final cleanVidId = finalId.replaceFirst('tikporn_', '');
+      final tpVideo = TikPornVideoItem(
+        id: cleanVidId,
+        title: tpCleanLink.title,
+        url: cleanOriginalUrl,
+        posterUrl: tpCleanLink.thumbnailUrl,
+        extractedMp4Url: tpCleanLink.extractedMp4Url,
+      );
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => TikPornReelsPlayerScreen(playlist: [tpVideo]),
+        ),
       );
       return;
     }

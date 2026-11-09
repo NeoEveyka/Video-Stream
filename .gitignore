@@ -64,3 +64,5 @@ fetch_*.py
 
 *service-account*.json
 
+# Widget Preview related
+.widget_preview/

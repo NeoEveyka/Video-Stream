@@ -153,17 +153,23 @@ func (p *StreamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else if strings.Contains(lowerTarget, "luluvido") || strings.Contains(lowerTarget, "luluvdo") || strings.Contains(lowerTarget, "lulustream") || strings.Contains(lowerTarget, "tnmr.org") {
 			upstreamReq.Header.Set("Referer", "https://luluvido.com/")
 			upstreamReq.Header.Set("Origin", "https://luluvido.com")
+		} else if strings.Contains(lowerTarget, "tik.porn") || strings.Contains(lowerTarget, "image-cdn") || strings.Contains(lowerTarget, "video-cdn") {
+			upstreamReq.Header.Set("Referer", "https://tik.porn/")
+			upstreamReq.Header.Set("Origin", "https://tik.porn")
 		}
 	}
 
-	// phncdn / pornhub / pvtcdn / tnmr streams block datacenter IPs. Route them directly through Cloudflare Edge Worker
-	if strings.Contains(lowerTarget, "phncdn") || strings.Contains(lowerTarget, "pornhub") || strings.Contains(lowerTarget, "pvtcdn") || strings.Contains(lowerTarget, "desi49") || strings.Contains(lowerTarget, "tnmr.org") || strings.Contains(lowerTarget, "luluvido") || strings.Contains(lowerTarget, "luluvdo") || strings.Contains(lowerTarget, "lulustream") {
+	// phncdn / pornhub / pvtcdn / tnmr / tik.porn streams block datacenter IPs. Route them directly through Cloudflare Edge Worker
+	if strings.Contains(lowerTarget, "phncdn") || strings.Contains(lowerTarget, "pornhub") || strings.Contains(lowerTarget, "pvtcdn") || strings.Contains(lowerTarget, "desi49") || strings.Contains(lowerTarget, "tnmr.org") || strings.Contains(lowerTarget, "luluvido") || strings.Contains(lowerTarget, "luluvdo") || strings.Contains(lowerTarget, "lulustream") || strings.Contains(lowerTarget, "tik.porn") || strings.Contains(lowerTarget, "image-cdn.tik.porn") || strings.Contains(lowerTarget, "video-cdn.tik.porn") {
 		workerURL := fmt.Sprintf("%s%s", config.CFWorkerProxyBase, url.QueryEscape(targetURL))
 		if ref := upstreamReq.Header.Get("Referer"); ref != "" {
 			workerURL += "&referer=" + url.QueryEscape(ref)
+		} else if strings.Contains(lowerTarget, "tik.porn") || strings.Contains(lowerTarget, "image-cdn") || strings.Contains(lowerTarget, "video-cdn") {
+			workerURL += "&referer=" + url.QueryEscape("https://tik.porn/")
 		}
 		if cfReq, cfErr := http.NewRequestWithContext(r.Context(), method, workerURL, r.Body); cfErr == nil {
 			cfReq.Header = upstreamReq.Header.Clone()
+			cfReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36")
 			upstreamReq = cfReq
 		}
 	}
