@@ -127,8 +127,13 @@ class _TikPornProfileScreenState extends State<TikPornProfileScreen> {
           final vList = profileData['videos'] as List<TikPornVideoItem>? ?? [];
 
           setState(() {
+            // avatar_url from Go server is already proxied — use directly
             if (pMap['avatar_url'] != null && pMap['avatar_url'].toString().isNotEmpty) {
-              _loadedAvatar = TikPornService.proxyMediaUrl(pMap['avatar_url'].toString());
+              final avatarRaw = pMap['avatar_url'].toString();
+              // Don't double-proxy; Go server already routes through CF worker
+              _loadedAvatar = avatarRaw;
+            } else if (widget.avatarUrl != null && widget.avatarUrl!.isNotEmpty) {
+              _loadedAvatar = widget.avatarUrl;
             }
             if (pMap['likes'] is num) _likesCount = (pMap['likes'] as num).toInt();
             if (pMap['num_videos'] is num) _videosCount = (pMap['num_videos'] as num).toInt();

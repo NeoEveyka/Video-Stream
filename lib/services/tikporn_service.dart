@@ -167,14 +167,29 @@ class TikPornService {
     }
 
     String username = 'TikPorn Creator';
+    String creatorSlug = '';
+    String creatorAvatarRaw = '';
+
     if (raw['creator_name'] != null && raw['creator_name'].toString().isNotEmpty) {
       username = raw['creator_name'].toString();
-    } else if (raw['pornstars'] is List && (raw['pornstars'] as List).isNotEmpty) {
+    }
+    if (raw['creator_slug'] != null && raw['creator_slug'].toString().isNotEmpty) {
+      creatorSlug = raw['creator_slug'].toString();
+    }
+    if (raw['creator_avatar'] != null && raw['creator_avatar'].toString().isNotEmpty) {
+      creatorAvatarRaw = raw['creator_avatar'].toString(); // Already proxied by Go server
+    }
+
+    if (username == 'TikPorn Creator' && raw['pornstars'] is List && (raw['pornstars'] as List).isNotEmpty) {
       final p = (raw['pornstars'] as List)[0];
       if (p is Map<String, dynamic> && p['name'] != null) {
         username = p['name'].toString();
+        creatorSlug = (p['slug'] ?? '').toString().replaceAll('/', '');
+        if (creatorAvatarRaw.isEmpty && p['image'] != null) {
+          creatorAvatarRaw = proxyMediaUrl(p['image'].toString());
+        }
       }
-    } else if (raw['creator'] is List && (raw['creator'] as List).isNotEmpty) {
+    } else if (username == 'TikPorn Creator' && raw['creator'] is List && (raw['creator'] as List).isNotEmpty) {
       final c = (raw['creator'] as List)[0];
       if (c is Map<String, dynamic> && c['name'] != null) {
         username = c['name'].toString();
@@ -182,11 +197,15 @@ class TikPornService {
     }
 
     String? directMp4;
-    // Check pre-parsed video_url from Go backend
+    // Check pre-parsed URLs from Go backend (already proxied — don't double-proxy)
     if (raw['video_url'] != null && raw['video_url'].toString().isNotEmpty) {
-      directMp4 = raw['video_url'].toString();
+      directMp4 = raw['video_url'].toString(); // Already proxied by Go server
+    } else if (raw['hls_url'] != null && raw['hls_url'].toString().isNotEmpty) {
+      directMp4 = raw['hls_url'].toString(); // Already proxied HLS by Go server
     } else if (raw['direct_video_url'] != null && raw['direct_video_url'].toString().isNotEmpty) {
       directMp4 = proxyMediaUrl(raw['direct_video_url'].toString());
+    } else if (raw['direct_hls_url'] != null && raw['direct_hls_url'].toString().isNotEmpty) {
+      directMp4 = proxyMediaUrl(raw['direct_hls_url'].toString());
     } else if (raw['source'] is Map && raw['source']['src'] != null) {
       directMp4 = proxyMediaUrl(raw['source']['src'].toString());
     } else if (raw['sources'] is List) {
@@ -220,6 +239,8 @@ class TikPornService {
       caption: title,
       likes: likes,
       views: views,
+      creatorSlug: creatorSlug,
+      creatorAvatarUrl: creatorAvatarRaw,
     );
   }
 

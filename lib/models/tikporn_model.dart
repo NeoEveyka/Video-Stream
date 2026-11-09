@@ -14,6 +14,8 @@ class TikPornVideoItem {
   final int views;
   final List<String> categories;
   final List<String> tags;
+  final String creatorSlug;
+  final String creatorAvatarUrl;
 
   const TikPornVideoItem({
     required this.id,
@@ -28,6 +30,8 @@ class TikPornVideoItem {
     this.views = 0,
     this.categories = const [],
     this.tags = const [],
+    this.creatorSlug = '',
+    this.creatorAvatarUrl = '',
   });
 
   TikPornVideoItem copyWith({
@@ -43,6 +47,8 @@ class TikPornVideoItem {
     int? views,
     List<String>? categories,
     List<String>? tags,
+    String? creatorSlug,
+    String? creatorAvatarUrl,
   }) {
     return TikPornVideoItem(
       id: id ?? this.id,
@@ -57,6 +63,8 @@ class TikPornVideoItem {
       views: views ?? this.views,
       categories: categories ?? this.categories,
       tags: tags ?? this.tags,
+      creatorSlug: creatorSlug ?? this.creatorSlug,
+      creatorAvatarUrl: creatorAvatarUrl ?? this.creatorAvatarUrl,
     );
   }
 
@@ -73,6 +81,8 @@ class TikPornVideoItem {
     'views': views,
     'categories': categories,
     'tags': tags,
+    'creatorSlug': creatorSlug,
+    'creatorAvatarUrl': creatorAvatarUrl,
   };
 
   factory TikPornVideoItem.fromJson(Map<String, dynamic> json) =>
@@ -93,6 +103,8 @@ class TikPornVideoItem {
             const [],
         tags: (json['tags'] as List?)?.map((e) => e.toString()).toList() ??
             const [],
+        creatorSlug: json['creatorSlug']?.toString() ?? '',
+        creatorAvatarUrl: json['creatorAvatarUrl']?.toString() ?? '',
       );
 
   /// Convert to LinkModel for playback in VideoPlayerScreen

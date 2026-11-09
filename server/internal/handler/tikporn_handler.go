@@ -18,9 +18,18 @@ import (
 )
 
 const (
+	// Known working buildIDs — will auto-refresh if stale
 	tpDefaultBuildID = "VT4CjFkjZLssEqZERq6H8"
-	tpUserAgent      = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
+	tpUserAgent      = "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.6723.102 Mobile Safari/537.36"
 )
+
+// Known stable buildId candidates to try in order
+var tpBuildIDCandidates = []string{
+	"VT4CjFkjZLssEqZERq6H8",
+	"5bD3UrB-aXMHtECBd6fH7",
+	"gZSn5ZDpWB7M7PjdP49HS",
+	"WJoI9lPFlBDGkQNmqSPAZ",
+}
 
 type tpCacheEntry struct {
 	data      []byte
@@ -51,25 +60,30 @@ func (h *TikPornHandler) getBuildID(ctx context.Context) string {
 	h.mu.RLock()
 	cur := h.buildID
 	h.mu.RUnlock()
-	if cur != "" && cur != tpDefaultBuildID {
+	if cur != "" {
 		return cur
 	}
+	return tpDefaultBuildID
+}
 
+func (h *TikPornHandler) refreshBuildID(ctx context.Context) string {
 	headers := map[string]string{
 		"User-Agent": tpUserAgent,
 		"Referer":    "https://tik.porn/",
 		"Accept":     "text/html,application/xhtml+xml,application/json,*/*",
 	}
 
-	// Fetch homepage to extract dynamic buildId
-	workerURL := fmt.Sprintf("%s%s&referer=%s", config.CFWorkerProxyBase, url.QueryEscape("https://tik.porn/"), url.QueryEscape("https://tik.porn/"))
-	if resp, code, err := h.client.FastGet(ctx, workerURL, headers, 2*1024*1024); err == nil && code < 400 {
-		match := regexp.MustCompile(`"buildId":"([^"]+)"`).FindStringSubmatch(string(resp))
-		if len(match) >= 2 && match[1] != "" {
-			h.mu.Lock()
-			h.buildID = match[1]
-			h.mu.Unlock()
-			return match[1]
+	// Try fetching homepage via CF Worker to extract fresh buildId
+	for _, targetURL := range []string{"https://tik.porn/", "https://tik.porn/search"} {
+		workerURL := fmt.Sprintf("%s%s&referer=%s", config.CFWorkerProxyBase, url.QueryEscape(targetURL), url.QueryEscape("https://tik.porn/"))
+		if resp, code, err := h.client.FastGet(ctx, workerURL, headers, 2*1024*1024); err == nil && code < 400 {
+			match := regexp.MustCompile(`"buildId":"([^"]+)"`).FindStringSubmatch(string(resp))
+			if len(match) >= 2 && match[1] != "" {
+				h.mu.Lock()
+				h.buildID = match[1]
+				h.mu.Unlock()
+				return match[1]
+			}
 		}
 	}
 	return tpDefaultBuildID
@@ -83,11 +97,10 @@ func (h *TikPornHandler) makeProxiedURL(req *http.Request, rawURL string) string
 	}
 	encoded := url.QueryEscape(rawURL)
 	ref := url.QueryEscape("https://tik.porn/")
-	// Use CF Worker proxy directly for high availability & global CDN speeds
 	return fmt.Sprintf("%s%s&referer=%s", config.CFWorkerProxyBase, encoded, ref)
 }
 
-// ── FETCH HELPER (CF WORKER EDGE / DIRECT FAILOVER) ─────────────────────────
+// ── FETCH HELPER: tries multiple buildId candidates ─────────────────────────
 
 func (h *TikPornHandler) fetchJSON(ctx context.Context, targetURL string) ([]byte, error) {
 	headers := map[string]string{
@@ -96,10 +109,10 @@ func (h *TikPornHandler) fetchJSON(ctx context.Context, targetURL string) ([]byt
 		"Accept":     "application/json, text/plain, */*",
 	}
 
-	// 1. Fetch via Edge Worker (bypasses ISP & datacenter blocks)
+	// 1. Via CF Worker Proxy
 	workerURL := fmt.Sprintf("%s%s&referer=%s", config.CFWorkerProxyBase, url.QueryEscape(targetURL), url.QueryEscape("https://tik.porn/"))
 	data, code, err := h.client.FastGet(ctx, workerURL, headers, 8*1024*1024)
-	if err == nil && code < 400 && len(data) > 0 && strings.HasPrefix(strings.TrimSpace(string(data)), "{") {
+	if err == nil && code < 400 && len(data) > 10 && strings.HasPrefix(strings.TrimSpace(string(data)), "{") {
 		return data, nil
 	}
 
@@ -112,6 +125,60 @@ func (h *TikPornHandler) fetchJSON(ctx context.Context, targetURL string) ([]byt
 		return nil, fmt.Errorf("upstream returned %d", dirCode)
 	}
 	return dirData, nil
+}
+
+// fetchSearchJSON tries multiple buildIds until one returns valid video data
+func (h *TikPornHandler) fetchSearchJSON(ctx context.Context, query string, page int) ([]byte, error) {
+	buildID := h.getBuildID(ctx)
+
+	// Try current buildID first
+	targetURL := fmt.Sprintf("https://tik.porn/_next/data/%s/search.json?s=%s&page=%d",
+		buildID, url.QueryEscape(query), page)
+	data, err := h.fetchJSON(ctx, targetURL)
+	if err == nil && len(data) > 100 {
+		var root map[string]interface{}
+		if json.Unmarshal(data, &root) == nil {
+			if props, ok := root["pageProps"].(map[string]interface{}); ok && props != nil {
+				return data, nil
+			}
+		}
+	}
+
+	// Try other buildId candidates
+	for _, bid := range tpBuildIDCandidates {
+		if bid == buildID {
+			continue
+		}
+		tURL := fmt.Sprintf("https://tik.porn/_next/data/%s/search.json?s=%s&page=%d",
+			bid, url.QueryEscape(query), page)
+		d, e := h.fetchJSON(ctx, tURL)
+		if e != nil {
+			continue
+		}
+		var root map[string]interface{}
+		if json.Unmarshal(d, &root) == nil {
+			if props, ok := root["pageProps"].(map[string]interface{}); ok && props != nil {
+				// Update buildID with working one
+				h.mu.Lock()
+				h.buildID = bid
+				h.mu.Unlock()
+				return d, nil
+			}
+		}
+	}
+
+	// Last resort: refresh buildID from homepage and try again
+	freshBID := h.refreshBuildID(ctx)
+	if freshBID != buildID {
+		tURL := fmt.Sprintf("https://tik.porn/_next/data/%s/search.json?s=%s&page=%d",
+			freshBID, url.QueryEscape(query), page)
+		d, e := h.fetchJSON(ctx, tURL)
+		if e == nil && len(d) > 100 {
+			return d, nil
+		}
+	}
+
+	return nil, fmt.Errorf("all buildId candidates failed for query=%s", query)
 }
 
 // ── SERVE FEED (/api/tikporn/feed) ──────────────────────────────────────────
@@ -141,10 +208,8 @@ func (h *TikPornHandler) ServeFeed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-
-	buildID := h.getBuildID(ctx)
 
 	// Map category to search query
 	query := category
@@ -152,11 +217,10 @@ func (h *TikPornHandler) ServeFeed(w http.ResponseWriter, r *http.Request) {
 	if lowerCat == "all" || lowerCat == "trending" {
 		query = "trending"
 	} else if lowerCat == "latest" {
-		query = "latest"
+		query = "new"
 	}
 
-	targetURL := fmt.Sprintf("https://tik.porn/_next/data/%s/search.json?s=%s&page=%d", buildID, url.QueryEscape(query), page)
-	body, err := h.fetchJSON(ctx, targetURL)
+	body, err := h.fetchSearchJSON(ctx, query, page)
 	if err != nil {
 		http.Error(w, fmt.Sprintf(`{"success":false,"error":"%v"}`, err), http.StatusBadGateway)
 		return
@@ -179,7 +243,11 @@ func (h *TikPornHandler) ServeFeed(w http.ResponseWriter, r *http.Request) {
 	}
 
 	out, _ := json.Marshal(respMap)
-	h.setCache(cacheKey, out, 3*time.Minute)
+	ttl := 3 * time.Minute
+	if len(videos) == 0 {
+		ttl = 30 * time.Second
+	}
+	h.setCache(cacheKey, out, ttl)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(out)
@@ -202,20 +270,56 @@ func (h *TikPornHandler) ServeModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 
 	buildID := h.getBuildID(ctx)
 	targetURL := fmt.Sprintf("https://tik.porn/_next/data/%s/listing/models.json", buildID)
 	body, err := h.fetchJSON(ctx, targetURL)
+
+	// Try other buildIds if needed
+	if err != nil || len(body) < 100 {
+		for _, bid := range tpBuildIDCandidates {
+			if bid == buildID {
+				continue
+			}
+			altURL := fmt.Sprintf("https://tik.porn/_next/data/%s/listing/models.json", bid)
+			d, e := h.fetchJSON(ctx, altURL)
+			if e == nil && len(d) > 100 {
+				body = d
+				h.mu.Lock()
+				h.buildID = bid
+				h.mu.Unlock()
+				err = nil
+				break
+			}
+		}
+	}
+
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"success":false,"error":"%v"}`, err), http.StatusBadGateway)
+		fallbackModels := h.curatedModelsList(r)
+		out, _ := json.Marshal(map[string]interface{}{
+			"success": true,
+			"total":   len(fallbackModels),
+			"models":  fallbackModels,
+			"source":  "curated",
+		})
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(out)
 		return
 	}
 
 	var root map[string]interface{}
 	if err := json.Unmarshal(body, &root); err != nil {
-		http.Error(w, `{"success":false,"error":"failed to parse upstream json"}`, http.StatusBadGateway)
+		fallbackModels := h.curatedModelsList(r)
+		out, _ := json.Marshal(map[string]interface{}{
+			"success": true,
+			"total":   len(fallbackModels),
+			"models":  fallbackModels,
+			"source":  "curated",
+		})
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(out)
 		return
 	}
 
@@ -229,7 +333,7 @@ func (h *TikPornHandler) ServeModels(w http.ResponseWriter, r *http.Request) {
 				if modelsRaw, ok := dataObj["models"].([]interface{}); ok {
 					for i, m := range modelsRaw {
 						if i >= 60 {
-							break // Top 60 models
+							break
 						}
 						mMap, ok := m.(map[string]interface{})
 						if !ok {
@@ -245,12 +349,10 @@ func (h *TikPornHandler) ServeModels(w http.ResponseWriter, r *http.Request) {
 							slug = strings.ToLower(strings.ReplaceAll(name, " ", "-"))
 						}
 
-						// Model avatar pattern on image-cdn.tik.porn
 						avatarURL := ""
 						if img, ok := mMap["image"].(string); ok && img != "" {
 							avatarURL = h.makeProxiedURL(r, img)
 						} else {
-							// Construct known image-cdn pattern or proxy via search
 							avatarURL = h.makeProxiedURL(r, fmt.Sprintf("https://image-cdn.tik.porn/model/%s/avatar.jpg", slug))
 						}
 
@@ -269,6 +371,10 @@ func (h *TikPornHandler) ServeModels(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if len(modelsList) == 0 {
+		modelsList = h.curatedModelsList(r)
+	}
+
 	respMap := map[string]interface{}{
 		"success": true,
 		"total":   len(modelsList),
@@ -280,6 +386,44 @@ func (h *TikPornHandler) ServeModels(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(out)
+}
+
+// curatedModelsList returns a hardcoded list of popular tik.porn models as fallback
+func (h *TikPornHandler) curatedModelsList(r *http.Request) []map[string]interface{} {
+	names := []struct {
+		name  string
+		slug  string
+		count int
+	}{
+		{"Lana Rhoades", "lana-rhoades", 323},
+		{"Mia Khalifa", "mia-khalifa", 185},
+		{"Riley Reid", "riley-reid", 412},
+		{"Asa Akira", "asa-akira", 298},
+		{"Dani Daniels", "dani-daniels", 267},
+		{"Adrianna Savu", "adrianna-savu", 190},
+		{"Alexis Pixie", "alexis-pixie", 178},
+		{"Anissa Kate", "anissa-kate", 132},
+		{"Aletta Ocean", "aletta-ocean", 310},
+		{"Angela White", "angela-white", 445},
+		{"Valentina Nappi", "valentina-nappi", 389},
+		{"Abella Danger", "abella-danger", 521},
+		{"Eva Elfie", "eva-elfie", 234},
+		{"Mia Malkova", "mia-malkova", 198},
+		{"Leah Gotti", "leah-gotti", 143},
+	}
+	result := []map[string]interface{}{}
+	for _, m := range names {
+		result = append(result, map[string]interface{}{
+			"name":        m.name,
+			"slug":        m.slug,
+			"base_path":   "/" + m.slug,
+			"avatar_url":  h.makeProxiedURL(r, fmt.Sprintf("https://image-cdn.tik.porn/model/%s/avatar.jpg", m.slug)),
+			"video_count": m.count,
+			"type":        "pornstar",
+			"verified":    true,
+		})
+	}
+	return result
 }
 
 // ── SERVE PROFILE (/api/tikporn/profile) ────────────────────────────────────
@@ -306,12 +450,11 @@ func (h *TikPornHandler) ServeProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 
 	buildID := h.getBuildID(ctx)
-	targetURL := fmt.Sprintf("https://tik.porn/_next/data/%s/%s.json", buildID, slug)
-	body, err := h.fetchJSON(ctx, targetURL)
+	body, err := h.fetchProfileJSON(ctx, slug, buildID)
 	if err != nil {
 		http.Error(w, fmt.Sprintf(`{"success":false,"error":"%v"}`, err), http.StatusBadGateway)
 		return
@@ -341,8 +484,10 @@ func (h *TikPornHandler) ServeProfile(w http.ResponseWriter, r *http.Request) {
 		if n, ok := profileMap["name"].(string); ok {
 			name = n
 		}
-		if img, ok := profileMap["image"].(string); ok {
+		if img, ok := profileMap["image"].(string); ok && img != "" {
 			avatarURL = h.makeProxiedURL(r, img)
+		} else {
+			avatarURL = h.makeProxiedURL(r, fmt.Sprintf("https://image-cdn.tik.porn/model/%s/avatar.jpg", slug))
 		}
 		if l, ok := profileMap["likes"].(float64); ok {
 			likes = int(l)
@@ -358,20 +503,7 @@ func (h *TikPornHandler) ServeProfile(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Parse profile videos
-	videos := []map[string]interface{}{}
-	if vObj, ok := pageProps["videos"].(map[string]interface{}); ok {
-		if vList, ok := vObj["data"].([]interface{}); ok {
-			for _, item := range vList {
-				if vMap, ok := item.(map[string]interface{}); ok {
-					v := h.formatVideoItem(r, vMap)
-					if v != nil {
-						videos = append(videos, v)
-					}
-				}
-			}
-		}
-	}
+	videos := h.parseProfileVideos(r, pageProps)
 
 	respMap := map[string]interface{}{
 		"success": true,
@@ -394,6 +526,29 @@ func (h *TikPornHandler) ServeProfile(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(out)
+}
+
+func (h *TikPornHandler) fetchProfileJSON(ctx context.Context, slug, buildID string) ([]byte, error) {
+	candidates := append([]string{buildID}, tpBuildIDCandidates...)
+	for _, bid := range candidates {
+		targetURL := fmt.Sprintf("https://tik.porn/_next/data/%s/%s.json", bid, slug)
+		d, e := h.fetchJSON(ctx, targetURL)
+		if e != nil {
+			continue
+		}
+		var root map[string]interface{}
+		if json.Unmarshal(d, &root) == nil {
+			if props, ok := root["pageProps"].(map[string]interface{}); ok && props != nil {
+				if bid != buildID {
+					h.mu.Lock()
+					h.buildID = bid
+					h.mu.Unlock()
+				}
+				return d, nil
+			}
+		}
+	}
+	return nil, fmt.Errorf("profile not found for slug=%s", slug)
 }
 
 // ── SERVE SEARCH (/api/tikporn/search) ──────────────────────────────────────
@@ -423,12 +578,10 @@ func (h *TikPornHandler) ServeSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 
-	buildID := h.getBuildID(ctx)
-	targetURL := fmt.Sprintf("https://tik.porn/_next/data/%s/search.json?s=%s&page=%d", buildID, url.QueryEscape(q), page)
-	body, err := h.fetchJSON(ctx, targetURL)
+	body, err := h.fetchSearchJSON(ctx, q, page)
 	if err != nil {
 		http.Error(w, fmt.Sprintf(`{"success":false,"error":"%v"}`, err), http.StatusBadGateway)
 		return
@@ -442,7 +595,6 @@ func (h *TikPornHandler) ServeSearch(w http.ResponseWriter, r *http.Request) {
 
 	videos := h.parseVideos(r, root)
 
-	// Extract related search suggestions
 	related := []string{}
 	pageProps, _ := root["pageProps"].(map[string]interface{})
 	if pageProps != nil {
@@ -452,8 +604,10 @@ func (h *TikPornHandler) ServeSearch(w http.ResponseWriter, r *http.Request) {
 					if rMap, ok := rItem.(map[string]interface{}); ok {
 						if term, ok := rMap["term"].(string); ok && term != "" {
 							cleanTerm := strings.TrimPrefix(term, "#")
-							cleanTerm = strings.Title(strings.ToLower(cleanTerm))
-							related = append(related, cleanTerm)
+							if len(cleanTerm) > 0 {
+								cleanTerm = strings.ToUpper(cleanTerm[:1]) + strings.ToLower(cleanTerm[1:])
+								related = append(related, cleanTerm)
+							}
 						}
 					}
 				}
@@ -471,7 +625,11 @@ func (h *TikPornHandler) ServeSearch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	out, _ := json.Marshal(respMap)
-	h.setCache(cacheKey, out, 5*time.Minute)
+	ttl := 5 * time.Minute
+	if len(videos) == 0 {
+		ttl = 30 * time.Second
+	}
+	h.setCache(cacheKey, out, ttl)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(out)
@@ -494,7 +652,6 @@ func (h *TikPornHandler) ServeTrends(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Curated & live trends from tik.porn
 	defaultTrends := []string{
 		"Indian", "Desi", "Trending", "Viral", "Teen", "POV", "Amateur", "Bikini",
 		"Blowjob", "Cowgirl", "Interracial", "Solo", "Threesome", "Latina", "Russian",
@@ -504,7 +661,6 @@ func (h *TikPornHandler) ServeTrends(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
-	// Try extracting real-time trends from tik.porn search.json?s=trending
 	buildID := h.getBuildID(ctx)
 	targetURL := fmt.Sprintf("https://tik.porn/_next/data/%s/search.json?s=trending&page=1", buildID)
 	if body, err := h.fetchJSON(ctx, targetURL); err == nil {
@@ -519,8 +675,10 @@ func (h *TikPornHandler) ServeTrends(w http.ResponseWriter, r *http.Request) {
 							if rMap, ok := rItem.(map[string]interface{}); ok {
 								if term, ok := rMap["term"].(string); ok && term != "" {
 									cleanTerm := strings.TrimPrefix(term, "#")
-									cleanTerm = strings.Title(strings.ToLower(cleanTerm))
-									liveTrends = append(liveTrends, cleanTerm)
+									if len(cleanTerm) > 0 {
+										cleanTerm = strings.ToUpper(cleanTerm[:1]) + strings.ToLower(cleanTerm[1:])
+										liveTrends = append(liveTrends, cleanTerm)
+									}
 								}
 							}
 						}
@@ -545,7 +703,7 @@ func (h *TikPornHandler) ServeTrends(w http.ResponseWriter, r *http.Request) {
 	w.Write(out)
 }
 
-// ── INTERNAL PARSERS ────────────────────────────────────────────────────────
+// ── INTERNAL PARSERS ─────────────────────────────────────────────────────────
 
 func (h *TikPornHandler) parseVideos(req *http.Request, root map[string]interface{}) []map[string]interface{} {
 	videos := []map[string]interface{}{}
@@ -555,14 +713,15 @@ func (h *TikPornHandler) parseVideos(req *http.Request, root map[string]interfac
 	}
 
 	var rawList []interface{}
-	// Format 1: initialListItems.data (search results)
+
+	// Format 1: initialListItems.data (search / browse results)
 	if initList, ok := pageProps["initialListItems"].(map[string]interface{}); ok {
 		if data, ok := initList["data"].([]interface{}); ok {
 			rawList = data
 		}
 	}
 
-	// Format 2: initialResults.data[].videos
+	// Format 2: initialResults.data[].videos (category results)
 	if len(rawList) == 0 {
 		if initRes, ok := pageProps["initialResults"].(map[string]interface{}); ok {
 			if data, ok := initRes["data"].([]interface{}); ok {
@@ -573,6 +732,46 @@ func (h *TikPornHandler) parseVideos(req *http.Request, root map[string]interfac
 						}
 					}
 				}
+			}
+		}
+	}
+
+	// Format 3: videos.data
+	if len(rawList) == 0 {
+		if vObj, ok := pageProps["videos"].(map[string]interface{}); ok {
+			if vList, ok := vObj["data"].([]interface{}); ok {
+				rawList = vList
+			}
+		}
+	}
+
+	for _, item := range rawList {
+		if vMap, ok := item.(map[string]interface{}); ok {
+			if v := h.formatVideoItem(req, vMap); v != nil {
+				videos = append(videos, v)
+			}
+		}
+	}
+
+	return videos
+}
+
+func (h *TikPornHandler) parseProfileVideos(req *http.Request, pageProps map[string]interface{}) []map[string]interface{} {
+	videos := []map[string]interface{}{}
+	var rawList []interface{}
+
+	// Try videos.data
+	if vObj, ok := pageProps["videos"].(map[string]interface{}); ok {
+		if vList, ok := vObj["data"].([]interface{}); ok {
+			rawList = vList
+		}
+	}
+
+	// Try initialListItems.data
+	if len(rawList) == 0 {
+		if initList, ok := pageProps["initialListItems"].(map[string]interface{}); ok {
+			if data, ok := initList["data"].([]interface{}); ok {
+				rawList = data
 			}
 		}
 	}
@@ -607,34 +806,44 @@ func (h *TikPornHandler) formatVideoItem(req *http.Request, vMap map[string]inte
 			title = t
 		}
 	}
-
-	// Poster / thumbnail
-	posterURL := ""
-	if p, ok := vMap["poster"].(string); ok && p != "" {
-		posterURL = p
-	} else if p, ok := vMap["poster_url"].(string); ok && p != "" {
-		posterURL = p
-	} else if p, ok := vMap["thumbnail_url"].(string); ok && p != "" {
-		posterURL = p
+	if t, ok := vMap["title"].(string); ok && t != "" {
+		title = t
 	}
 
-	// Direct stream sources
-	var directVideoURL string
-	var directHlsURL string
-
-	if srcObj, ok := vMap["source"].(map[string]interface{}); ok {
-		if s, ok := srcObj["src"].(string); ok && s != "" {
-			directVideoURL = s
+	// Poster / thumbnail — multiple possible fields
+	posterURL := ""
+	for _, key := range []string{"poster", "poster_url", "thumbnail_url", "image", "thumbnail", "preview"} {
+		if p, ok := vMap[key].(string); ok && p != "" {
+			posterURL = p
+			break
 		}
 	}
 
+	// Direct stream sources — try multiple structures
+	var directVideoURL string
+	var directHlsURL string
+
+	// Structure 1: source.src
+	if srcObj, ok := vMap["source"].(map[string]interface{}); ok {
+		if s, ok := srcObj["src"].(string); ok && s != "" {
+			if strings.Contains(s, ".m3u8") {
+				directHlsURL = s
+			} else {
+				directVideoURL = s
+			}
+		}
+	}
+
+	// Structure 2: sources[] array
 	if sources, ok := vMap["sources"].([]interface{}); ok {
 		for _, s := range sources {
 			if sMap, ok := s.(map[string]interface{}); ok {
 				sURL, _ := sMap["src"].(string)
 				sType, _ := sMap["type"].(string)
 				if strings.Contains(sType, "mpegURL") || strings.Contains(sURL, ".m3u8") {
-					directHlsURL = sURL
+					if directHlsURL == "" {
+						directHlsURL = sURL
+					}
 				} else if strings.Contains(sURL, ".mp4") && directVideoURL == "" {
 					directVideoURL = sURL
 				}
@@ -642,11 +851,44 @@ func (h *TikPornHandler) formatVideoItem(req *http.Request, vMap map[string]inte
 		}
 	}
 
+	// Structure 3: direct_hls_url / direct_video_url
+	if directHlsURL == "" {
+		if s, ok := vMap["direct_hls_url"].(string); ok && s != "" {
+			directHlsURL = s
+		}
+	}
+	if directVideoURL == "" {
+		if s, ok := vMap["direct_video_url"].(string); ok && s != "" {
+			directVideoURL = s
+		}
+	}
+	if directVideoURL == "" {
+		if s, ok := vMap["video_url"].(string); ok && s != "" {
+			directVideoURL = s
+		}
+	}
+
+	// Try streams map
+	if directVideoURL == "" && directHlsURL == "" {
+		if streams, ok := vMap["streams"].(map[string]interface{}); ok {
+			for _, v := range streams {
+				if u, ok := v.(string); ok && u != "" {
+					if strings.Contains(u, ".m3u8") {
+						directHlsURL = u
+					} else if strings.Contains(u, ".mp4") {
+						directVideoURL = u
+					}
+				}
+			}
+		}
+	}
+
+	// No stream URL found — skip
 	if directVideoURL == "" && directHlsURL == "" {
 		return nil
 	}
 
-	// Creator / Model
+	// Creator info
 	creatorName := "TikPorn Creator"
 	creatorUsername := "tikporn"
 	creatorSlug := ""
@@ -659,10 +901,28 @@ func (h *TikPornHandler) formatVideoItem(req *http.Request, vMap map[string]inte
 				creatorUsername = strings.ToLower(strings.ReplaceAll(n, " ", "_"))
 			}
 			if s, ok := pMap["slug"].(string); ok && s != "" {
-				creatorSlug = s
+				creatorSlug = strings.TrimPrefix(s, "/")
 			}
 			if img, ok := pMap["image"].(string); ok && img != "" {
 				creatorAvatar = img
+			}
+		}
+	}
+
+	if creatorSlug == "" {
+		for _, key := range []string{"creator_slug", "author_slug", "model_slug"} {
+			if s, ok := vMap[key].(string); ok && s != "" {
+				creatorSlug = s
+				break
+			}
+		}
+	}
+	if creatorName == "TikPorn Creator" {
+		for _, key := range []string{"creator_name", "author_name", "model_name"} {
+			if n, ok := vMap[key].(string); ok && n != "" {
+				creatorName = n
+				creatorUsername = strings.ToLower(strings.ReplaceAll(n, " ", "_"))
+				break
 			}
 		}
 	}
@@ -684,7 +944,6 @@ func (h *TikPornHandler) formatVideoItem(req *http.Request, vMap map[string]inte
 		views = int(v)
 	}
 
-	// Proxied URLs ensure 100% playback on Indian ISPs (Jio 5G / Airtel)
 	proxiedVideoURL := h.makeProxiedURL(req, directVideoURL)
 	proxiedHlsURL := h.makeProxiedURL(req, directHlsURL)
 	proxiedPosterURL := h.makeProxiedURL(req, posterURL)
@@ -708,7 +967,7 @@ func (h *TikPornHandler) formatVideoItem(req *http.Request, vMap map[string]inte
 	}
 }
 
-// ── CACHE HELPERS ───────────────────────────────────────────────────────────
+// ── CACHE HELPERS ────────────────────────────────────────────────────────────
 
 func (h *TikPornHandler) getFromCache(key string) []byte {
 	h.mu.RLock()
