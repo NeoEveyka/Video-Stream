@@ -212,6 +212,21 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
     }
   }
 
+  // ── SCROLL HOME TO TOP HELPER ───────────────────────────────────────────────
+
+  void _scrollToHomeTop() {
+    if (_homeScrollController.hasClients) {
+      if (_homeScrollController.offset > 2000) {
+        _homeScrollController.jumpTo(600);
+      }
+      _homeScrollController.animateTo(
+        0.0,
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
   // ── OPEN VIDEO IN FULL REELS FORMAT PLAYER ───────────────────────────────────
 
   void _openReelsPlayer({
@@ -231,7 +246,10 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
           isStandalone: true,
         ),
       ),
-    );
+    ).then((_) {
+      // When standalone player is closed, scroll home screen to top
+      _scrollToHomeTop();
+    });
   }
 
   void _openModelProfile(TikPornModelItem model) {
@@ -255,22 +273,44 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Scaffold(
-      backgroundColor: isDark ? const Color(0xFF0D0D0D) : const Color(0xFFF9F9F9),
-      body: IndexedStack(
-        index: _selectedBottomIndex,
-        children: [
-          // Tab 0: Home (Models Header Stories + Category Chips + Reels Grid)
-          _buildHomeTab(isDark),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
 
-          // Tab 1: Fullscreen Reels Vertical Scroll Feed
-          _buildReelsFeedTab(),
+        // If on Reels (tab 1) or Search (tab 2), back switches to Home tab and scrolls to top
+        if (_selectedBottomIndex != 0) {
+          setState(() => _selectedBottomIndex = 0);
+          WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToHomeTop());
+          return;
+        }
 
-          // Tab 2: Search Tab
-          _buildSearchTab(isDark),
-        ],
+        // If on Home tab and scrolled down, first back press scrolls to top
+        if (_homeScrollController.hasClients && _homeScrollController.offset > 25.0) {
+          _scrollToHomeTop();
+          return;
+        }
+
+        // Already at top of Home tab -> exit / pop screen
+        Navigator.of(context).pop();
+      },
+      child: Scaffold(
+        backgroundColor: isDark ? const Color(0xFF0D0D0D) : const Color(0xFFF9F9F9),
+        body: IndexedStack(
+          index: _selectedBottomIndex,
+          children: [
+            // Tab 0: Home (Models Header Stories + Category Chips + Reels Grid)
+            _buildHomeTab(isDark),
+
+            // Tab 1: Fullscreen Reels Vertical Scroll Feed
+            _buildReelsFeedTab(),
+
+            // Tab 2: Search Tab
+            _buildSearchTab(isDark),
+          ],
+        ),
+        bottomNavigationBar: _buildBottomNavigation(isDark),
       ),
-      bottomNavigationBar: _buildBottomNavigation(isDark),
     );
   }
 
@@ -335,7 +375,18 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
                 color: isDark ? Colors.white : Colors.black87,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
-                onPressed: () => Navigator.of(context).maybePop(),
+                onPressed: () {
+                  if (_selectedBottomIndex != 0) {
+                    setState(() => _selectedBottomIndex = 0);
+                    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToHomeTop());
+                    return;
+                  }
+                  if (_homeScrollController.hasClients && _homeScrollController.offset > 25.0) {
+                    _scrollToHomeTop();
+                    return;
+                  }
+                  Navigator.of(context).maybePop();
+                },
               ),
               const SizedBox(width: 14),
               // Logo
@@ -1179,37 +1230,16 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
       );
     }
 
-    return GestureDetector(
-      onDoubleTap: () => _shuffleAndRefreshReels(),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          TikPornReelsPlayerScreen(
-            key: const ValueKey('reels_feed_player_screen'),
-            playlist: _reels,
-            initialIndex: 0,
-            isStandalone: false,
-            isActive: _selectedBottomIndex == 1,
-          ),
-          // Floating Shuffle / Randomizer button
-          Positioned(
-            top: MediaQuery.of(context).padding.top + 8,
-            right: 16,
-            child: Container(
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.55),
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white24, width: 0.8),
-              ),
-              child: IconButton(
-                icon: const Icon(Icons.shuffle_rounded, color: Colors.white, size: 20),
-                tooltip: 'Shuffle Random Reels',
-                onPressed: _shuffleAndRefreshReels,
-              ),
-            ),
-          ),
-        ],
-      ),
+    return TikPornReelsPlayerScreen(
+      key: const ValueKey('reels_feed_player_screen'),
+      playlist: _reels,
+      initialIndex: 0,
+      isStandalone: false,
+      isActive: _selectedBottomIndex == 1,
+      onBackToHome: () {
+        setState(() => _selectedBottomIndex = 0);
+        WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToHomeTop());
+      },
     );
   }
 
@@ -1348,6 +1378,16 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
         currentIndex: _selectedBottomIndex,
         onTap: (idx) {
           HapticFeedback.selectionClick();
+          if (idx == 0) {
+            if (_selectedBottomIndex == 0) {
+              // Already on Home -> smooth scroll to top
+              _scrollToHomeTop();
+            } else {
+              setState(() => _selectedBottomIndex = 0);
+              WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToHomeTop());
+            }
+            return;
+          }
           if (idx == 1) {
             if (_selectedBottomIndex == 1) {
               // Already on Reels tab -> shuffle to next random reel

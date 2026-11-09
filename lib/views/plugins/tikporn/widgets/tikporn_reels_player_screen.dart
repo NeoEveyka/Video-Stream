@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -15,6 +16,7 @@ class TikPornReelsPlayerScreen extends StatefulWidget {
   final int initialIndex;
   final bool isStandalone;
   final bool isActive;
+  final VoidCallback? onBackToHome;
 
   const TikPornReelsPlayerScreen({
     super.key,
@@ -22,6 +24,7 @@ class TikPornReelsPlayerScreen extends StatefulWidget {
     this.initialIndex = 0,
     this.isStandalone = true,
     this.isActive = true,
+    this.onBackToHome,
   });
 
   @override
@@ -35,8 +38,10 @@ class _TikPornReelsPlayerScreenState extends State<TikPornReelsPlayerScreen> {
   final Set<int> _likedIndices = {};
   final Map<int, int> _likeCounts = {};
   bool _isMuted = false;
-  bool _showHeartAnim = false;
-  Offset _heartAnimPos = Offset.zero;
+  bool _showDoubleTapLeft = false;
+  bool _showDoubleTapRight = false;
+  int _accumulatedSkipSeconds = 0;
+  Timer? _doubleTapSkipTimer;
 
   static const Map<String, String> _cdnHeaders = {
     'Referer': 'https://tik.porn/',
@@ -83,6 +88,7 @@ class _TikPornReelsPlayerScreenState extends State<TikPornReelsPlayerScreen> {
 
   @override
   void dispose() {
+    _doubleTapSkipTimer?.cancel();
     _pageController.dispose();
     for (final c in _controllers.values) {
       c.dispose();
@@ -216,6 +222,47 @@ class _TikPornReelsPlayerScreenState extends State<TikPornReelsPlayerScreen> {
     });
   }
 
+  void _shuffleAndPlay() {
+    if (widget.playlist.isEmpty) return;
+    HapticFeedback.mediumImpact();
+
+    int nextIndex = _currentIndex;
+    if (widget.playlist.length > 1) {
+      final random = math.Random();
+      do {
+        nextIndex = random.nextInt(widget.playlist.length);
+      } while (nextIndex == _currentIndex && widget.playlist.length > 1);
+    }
+
+    _pageController.animateToPage(
+      nextIndex,
+      duration: const Duration(milliseconds: 320),
+      curve: Curves.easeOutCubic,
+    );
+
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: const Color(0xFFFF1744),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(milliseconds: 1400),
+        margin: const EdgeInsets.only(bottom: 90, left: 36, right: 36),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        content: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.shuffle_rounded, color: Colors.white, size: 17),
+            const SizedBox(width: 8),
+            Text(
+              '🔀 Shuffled to Reel #${nextIndex + 1}',
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12.5),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _toggleLike(int index) {
     HapticFeedback.lightImpact();
     setState(() {
@@ -229,14 +276,51 @@ class _TikPornReelsPlayerScreenState extends State<TikPornReelsPlayerScreen> {
     });
   }
 
-  void _onDoubleTapLike(TapDownDetails details) {
-    _heartAnimPos = details.localPosition;
-    if (!_likedIndices.contains(_currentIndex)) {
-      _toggleLike(_currentIndex);
+  void _onDoubleTapSkip(TapDownDetails details) {
+    final controller = _controllers[_currentIndex];
+    if (controller == null || !controller.value.isInitialized) return;
+
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isForward = details.localPosition.dx >= (screenWidth / 2);
+    final deltaSeconds = isForward ? 10 : -10;
+
+    HapticFeedback.lightImpact();
+
+    final currentPos = controller.value.position;
+    final totalDuration = controller.value.duration;
+
+    if (_doubleTapSkipTimer?.isActive ?? false) {
+      if ((isForward && _accumulatedSkipSeconds > 0) || (!isForward && _accumulatedSkipSeconds < 0)) {
+        _accumulatedSkipSeconds += deltaSeconds;
+      } else {
+        _accumulatedSkipSeconds = deltaSeconds;
+      }
+    } else {
+      _accumulatedSkipSeconds = deltaSeconds;
     }
-    setState(() => _showHeartAnim = true);
-    Future.delayed(const Duration(milliseconds: 700), () {
-      if (mounted) setState(() => _showHeartAnim = false);
+
+    Duration targetPos = currentPos + Duration(seconds: deltaSeconds);
+    if (targetPos < Duration.zero) targetPos = Duration.zero;
+    if (totalDuration > Duration.zero && targetPos > totalDuration) {
+      targetPos = totalDuration;
+    }
+
+    controller.seekTo(targetPos);
+
+    _doubleTapSkipTimer?.cancel();
+    setState(() {
+      _showDoubleTapRight = isForward;
+      _showDoubleTapLeft = !isForward;
+    });
+
+    _doubleTapSkipTimer = Timer(const Duration(milliseconds: 700), () {
+      if (mounted) {
+        setState(() {
+          _showDoubleTapLeft = false;
+          _showDoubleTapRight = false;
+          _accumulatedSkipSeconds = 0;
+        });
+      }
     });
   }
 
@@ -306,7 +390,7 @@ class _TikPornReelsPlayerScreenState extends State<TikPornReelsPlayerScreen> {
             },
           ),
 
-          // 2. Top Bar (Back button, Title, Sound toggle)
+          // 2. Top Bar (Back button, Title, Shuffle & Sound toggle)
           Positioned(
             top: MediaQuery.of(context).padding.top + 8,
             left: 12,
@@ -314,23 +398,28 @@ class _TikPornReelsPlayerScreenState extends State<TikPornReelsPlayerScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                if (widget.isStandalone)
-                  Container(
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.45),
-                      shape: BoxShape.circle,
-                    ),
-                    child: IconButton(
-                      icon: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 22),
-                      onPressed: () => Navigator.of(context).maybePop(),
-                    ),
-                  )
-                else
-                  const SizedBox(width: 40),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                   decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.45),
+                    color: Colors.black.withValues(alpha: 0.5),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white24, width: 0.8),
+                  ),
+                  child: IconButton(
+                    icon: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 22),
+                    tooltip: 'Back to Home',
+                    onPressed: () {
+                      if (widget.onBackToHome != null) {
+                        widget.onBackToHome!();
+                      } else {
+                        Navigator.of(context).maybePop();
+                      }
+                    },
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.5),
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(color: Colors.white12),
                   ),
@@ -338,7 +427,7 @@ class _TikPornReelsPlayerScreenState extends State<TikPornReelsPlayerScreen> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(Icons.local_fire_department_rounded, color: Color(0xFFFF1744), size: 16),
-                      SizedBox(width: 4),
+                      SizedBox(width: 5),
                       Text(
                         'TikPorn Reels',
                         style: TextStyle(
@@ -350,19 +439,41 @@ class _TikPornReelsPlayerScreenState extends State<TikPornReelsPlayerScreen> {
                     ],
                   ),
                 ),
-                Container(
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.45),
-                    shape: BoxShape.circle,
-                  ),
-                  child: IconButton(
-                    icon: Icon(
-                      _isMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                      color: Colors.white,
-                      size: 20,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Shuffle / Randomizer Button
+                    Container(
+                      margin: const EdgeInsets.only(right: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.5),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white24, width: 0.8),
+                      ),
+                      child: IconButton(
+                        icon: const Icon(Icons.shuffle_rounded, color: Colors.white, size: 20),
+                        tooltip: 'Shuffle Random Reel',
+                        onPressed: _shuffleAndPlay,
+                      ),
                     ),
-                    onPressed: _toggleMute,
-                  ),
+                    // Mute / Unmute Button
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.5),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white24, width: 0.8),
+                      ),
+                      child: IconButton(
+                        icon: Icon(
+                          _isMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                        tooltip: _isMuted ? 'Unmute' : 'Mute',
+                        onPressed: _toggleMute,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -385,7 +496,7 @@ class _TikPornReelsPlayerScreenState extends State<TikPornReelsPlayerScreen> {
 
     return GestureDetector(
       onTap: _togglePlayPause,
-      onDoubleTapDown: _onDoubleTapLike,
+      onDoubleTapDown: _onDoubleTapSkip,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -463,22 +574,139 @@ class _TikPornReelsPlayerScreenState extends State<TikPornReelsPlayerScreen> {
               ),
             ),
 
-          // D. Double-tap Heart Animation
-          if (_showHeartAnim)
+          // D. Double-tap Skip Left Overlay (-10s / Rewind)
+          if (_showDoubleTapLeft)
             Positioned(
-              left: _heartAnimPos.dx - 45,
-              top: _heartAnimPos.dy - 45,
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: MediaQuery.of(context).size.width * 0.45,
               child: IgnorePointer(
                 child: TweenAnimationBuilder<double>(
-                  tween: Tween(begin: 0.6, end: 1.3),
-                  duration: const Duration(milliseconds: 400),
-                  builder: (context, scale, child) {
-                    return Transform.scale(
-                      scale: scale,
-                      child: const Icon(
-                        Icons.favorite_rounded,
-                        color: Color(0xFFFF1744),
-                        size: 90,
+                  tween: Tween(begin: 0.0, end: 1.0),
+                  duration: const Duration(milliseconds: 200),
+                  builder: (context, val, child) {
+                    return Opacity(
+                      opacity: val,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.centerLeft,
+                            end: Alignment.centerRight,
+                            colors: [
+                              Colors.black.withValues(alpha: 0.6),
+                              Colors.transparent,
+                            ],
+                          ),
+                          borderRadius: const BorderRadius.horizontal(
+                            right: Radius.circular(120),
+                          ),
+                        ),
+                        child: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.18),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.fast_rewind_rounded,
+                                  color: Colors.white,
+                                  size: 34,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                '-${_accumulatedSkipSeconds.abs()}s',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 0.5,
+                                  shadows: [
+                                    Shadow(
+                                      color: Colors.black87,
+                                      blurRadius: 8,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+
+          // D. Double-tap Skip Right Overlay (+10s / Fast-Forward)
+          if (_showDoubleTapRight)
+            Positioned(
+              right: 0,
+              top: 0,
+              bottom: 0,
+              width: MediaQuery.of(context).size.width * 0.45,
+              child: IgnorePointer(
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0.0, end: 1.0),
+                  duration: const Duration(milliseconds: 200),
+                  builder: (context, val, child) {
+                    return Opacity(
+                      opacity: val,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.centerRight,
+                            end: Alignment.centerLeft,
+                            colors: [
+                              Colors.black.withValues(alpha: 0.6),
+                              Colors.transparent,
+                            ],
+                          ),
+                          borderRadius: const BorderRadius.horizontal(
+                            left: Radius.circular(120),
+                          ),
+                        ),
+                        child: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.18),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.fast_forward_rounded,
+                                  color: Colors.white,
+                                  size: 34,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                '+${_accumulatedSkipSeconds.abs()}s',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 0.5,
+                                  shadows: [
+                                    Shadow(
+                                      color: Colors.black87,
+                                      blurRadius: 8,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     );
                   },

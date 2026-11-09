@@ -656,6 +656,43 @@ class TikPornService {
     return _cachedModels;
   }
 
+  // ── MIX / INTERLEAVE VIDEOS BY CREATOR (ROUND-ROBIN) ───────────────────────
+
+  List<TikPornVideoItem> mixVideosByCreator(List<TikPornVideoItem> list) {
+    if (list.length <= 1) return list;
+    final Map<String, List<TikPornVideoItem>> byCreator = {};
+    final List<String> creatorOrder = [];
+
+    for (final v in list) {
+      final key = v.creatorSlug.isNotEmpty
+          ? v.creatorSlug
+          : (v.username.isNotEmpty ? v.username : 'creator_${v.id}');
+      if (!byCreator.containsKey(key)) {
+        byCreator[key] = [];
+        creatorOrder.add(key);
+      }
+      byCreator[key]!.add(v);
+    }
+
+    final List<TikPornVideoItem> mixed = [];
+    int round = 0;
+    bool added = true;
+
+    while (added) {
+      added = false;
+      for (final key in creatorOrder) {
+        final creatorList = byCreator[key]!;
+        if (round < creatorList.length) {
+          mixed.add(creatorList[round]);
+          added = true;
+        }
+      }
+      round++;
+    }
+
+    return mixed;
+  }
+
   // ── FETCH VIDEO CATALOG (REELS FEED) ───────────────────────────────────────
 
   Future<List<TikPornVideoItem>> fetchVideos({
@@ -688,8 +725,9 @@ class TikPornService {
             }
           }
           if (result.isNotEmpty) {
-            _catalogCache[cacheKey] = result;
-            return result;
+            final mixed = mixVideosByCreator(result);
+            _catalogCache[cacheKey] = mixed;
+            return mixed;
           }
         }
       }
@@ -752,10 +790,11 @@ class TikPornService {
       }
     }
 
-    if (result.isNotEmpty) {
-      _catalogCache[cacheKey] = result;
+    final finalResult = mixVideosByCreator(result);
+    if (finalResult.isNotEmpty) {
+      _catalogCache[cacheKey] = finalResult;
     }
-    return result;
+    return finalResult;
   }
 
   // ── SEARCH VIDEOS ──────────────────────────────────────────────────────────
@@ -785,8 +824,9 @@ class TikPornService {
             }
           }
           if (result.isNotEmpty) {
-            _catalogCache[cacheKey] = result;
-            return result;
+            final mixed = mixVideosByCreator(result);
+            _catalogCache[cacheKey] = mixed;
+            return mixed;
           }
         }
       }
@@ -811,10 +851,11 @@ class TikPornService {
       }
     } catch (_) {}
 
-    if (result.isNotEmpty) {
-      _catalogCache[cacheKey] = result;
+    final finalResult = mixVideosByCreator(result);
+    if (finalResult.isNotEmpty) {
+      _catalogCache[cacheKey] = finalResult;
     }
-    return result;
+    return finalResult;
   }
 
   // ── MODEL PROFILE & ALL VIDEOS ─────────────────────────────────────────────

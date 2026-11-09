@@ -305,6 +305,9 @@ func (h *TikPornHandler) ServeFeed(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Interleave / mix videos by creator so no consecutive videos share the same creator
+	videos = mixVideosByCreator(videos)
+
 	respMap := map[string]interface{}{
 		"success":  true,
 		"category": category,
@@ -322,6 +325,45 @@ func (h *TikPornHandler) ServeFeed(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(out)
+}
+
+// ── MIX / INTERLEAVE VIDEOS BY CREATOR (ROUND-ROBIN) ───────────────────────
+
+func mixVideosByCreator(videos []map[string]interface{}) []map[string]interface{} {
+	if len(videos) <= 1 {
+		return videos
+	}
+	byCreator := make(map[string][]map[string]interface{})
+	var creatorOrder []string
+
+	for _, v := range videos {
+		creatorKey := "unknown"
+		if c, ok := v["creator_slug"].(string); ok && c != "" {
+			creatorKey = c
+		} else if c, ok := v["creator_name"].(string); ok && c != "" {
+			creatorKey = c
+		}
+		if _, exists := byCreator[creatorKey]; !exists {
+			creatorOrder = append(creatorOrder, creatorKey)
+		}
+		byCreator[creatorKey] = append(byCreator[creatorKey], v)
+	}
+
+	var mixed []map[string]interface{}
+	round := 0
+	added := true
+	for added {
+		added = false
+		for _, cKey := range creatorOrder {
+			list := byCreator[cKey]
+			if round < len(list) {
+				mixed = append(mixed, list[round])
+				added = true
+			}
+		}
+		round++
+	}
+	return mixed
 }
 
 // ── SERVE IMAGE PROXY (/api/tikporn/image-proxy) ────────────────────────────
