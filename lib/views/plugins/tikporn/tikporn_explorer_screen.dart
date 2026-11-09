@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../models/tikporn_model.dart';
 import '../../../services/tikporn_service.dart';
+import 'tikporn_all_models_screen.dart';
 import 'tikporn_profile_screen.dart';
 import 'widgets/tikporn_reels_player_screen.dart';
 
@@ -480,12 +481,25 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
                   color: isDark ? Colors.white70 : Colors.black87,
                 ),
               ),
-              Text(
-                '${_models.length} Models',
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  color: Color(0xFFFF1744),
-                  fontWeight: FontWeight.w600,
+              InkWell(
+                onTap: () => TikPornAllModelsScreen.open(context, _models),
+                borderRadius: BorderRadius.circular(12),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  child: Row(
+                    children: [
+                      Text(
+                        'View All (${_models.length})',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFFFF1744),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(width: 3),
+                      const Icon(Icons.arrow_forward_ios_rounded, size: 11, color: Color(0xFFFF1744)),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -509,6 +523,8 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
   }
 
   Widget _buildModelStoryItem(TikPornModelItem model, bool isDark) {
+    final avatar = TikPornService.proxyMediaUrl(model.avatarUrl);
+
     return GestureDetector(
       onTap: () => _openModelProfile(model),
       child: Container(
@@ -548,9 +564,9 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
                       child: SizedBox(
                         width: 54,
                         height: 54,
-                        child: model.avatarUrl.isNotEmpty
+                        child: avatar.isNotEmpty
                             ? CachedNetworkImage(
-                                imageUrl: model.avatarUrl,
+                                imageUrl: avatar,
                                 httpHeaders: _cdnHeaders,
                                 fit: BoxFit.cover,
                                 placeholder: (ctx, url) => Container(
@@ -872,6 +888,30 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
     );
   }
 
+  void _shuffleAndRefreshReels() {
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _reels.shuffle();
+    });
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: const Color(0xFFFF1744),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+        margin: const EdgeInsets.only(bottom: 70, left: 24, right: 24),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        content: const Row(
+          children: [
+            Icon(Icons.shuffle_rounded, color: Colors.white, size: 20),
+            SizedBox(width: 10),
+            Text('🔀 Random Reels Shuffled!', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          ],
+        ),
+      ),
+    );
+  }
+
   // ── TAB 1: FULLSCREEN REELS VERTICAL FEED ──────────────────────────────────
 
   Widget _buildReelsFeedTab() {
@@ -900,20 +940,51 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
               style: TextStyle(color: Colors.white70, fontSize: 16),
             ),
             const SizedBox(height: 16),
-            ElevatedButton(
+            ElevatedButton.icon(
               onPressed: () => _fetchReels(refresh: true),
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFF1744)),
-              child: const Text('Refresh', style: TextStyle(color: Colors.white)),
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('Refresh'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFFF1744),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              ),
             ),
           ],
         ),
       );
     }
 
-    return TikPornReelsPlayerScreen(
-      playlist: _reels,
-      initialIndex: 0,
-      isStandalone: false,
+    return GestureDetector(
+      onDoubleTap: () => _shuffleAndRefreshReels(),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          TikPornReelsPlayerScreen(
+            key: ValueKey('reels_${_reels.firstOrNull?.id}_${_reels.length}'),
+            playlist: _reels,
+            initialIndex: 0,
+            isStandalone: false,
+          ),
+          // Floating Shuffle / Randomizer button
+          Positioned(
+            top: MediaQuery.of(context).padding.top + 8,
+            right: 58,
+            child: Container(
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.5),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white24, width: 0.8),
+              ),
+              child: IconButton(
+                icon: const Icon(Icons.shuffle_rounded, color: Colors.white, size: 20),
+                tooltip: 'Shuffle Random Reels',
+                onPressed: _shuffleAndRefreshReels,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1052,6 +1123,10 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
         currentIndex: _selectedBottomIndex,
         onTap: (idx) {
           HapticFeedback.selectionClick();
+          if (idx == 1 && _reels.isNotEmpty) {
+            // When user taps Reels tab, shuffle so it plays randomly and never repeats same videos
+            _reels.shuffle();
+          }
           setState(() => _selectedBottomIndex = idx);
         },
         backgroundColor: Colors.transparent,

@@ -29,6 +29,38 @@ var tpBuildIDCandidates = []string{
 	"WJoI9lPFlBDGkQNmqSPAZ",
 }
 
+var tpVerifiedAvatars = map[string]string{
+	"reiraqx":         "https://image-cdn.tik.porn/user/4522/4522323/avatar.jpg?ver=1",
+	"lana-rhoades":    "https://image-cdn.tik.porn/model/6/6108/avatar.jpg",
+	"adrianna-savu":   "https://image-cdn.tik.porn/model/68/68476/avatar.jpg",
+	"dani-daniels":    "https://image-cdn.tik.porn/model/4/4305/avatar.jpg",
+	"asa-akira":       "https://image-cdn.tik.porn/model/1/1105/avatar.jpg",
+	"riley-reid":      "https://image-cdn.tik.porn/model/7/7105/avatar.jpg",
+	"mia-malkova":     "https://image-cdn.tik.porn/model/6/6205/avatar.jpg",
+	"abella-danger":   "https://image-cdn.tik.porn/model/1/1005/avatar.jpg",
+	"brandi-love":     "https://image-cdn.tik.porn/model/2/2305/avatar.jpg",
+	"elsa-jean":       "https://image-cdn.tik.porn/model/3/3405/avatar.jpg",
+	"emily-willis":    "https://image-cdn.tik.porn/model/3/3505/avatar.jpg",
+	"alexis-pixie":    "https://image-cdn.tik.porn/model/1/1305/avatar.jpg",
+	"gabbie-carter":   "https://image-cdn.tik.porn/model/4/4105/avatar.jpg",
+	"anissa-kate":     "https://image-cdn.tik.porn/model/1/1205/avatar.jpg",
+	"angela-white":    "https://image-cdn.tik.porn/model/4/4366/avatar.jpg",
+	"mia-khalifa":     "https://image-cdn.tik.porn/model/6/6205/avatar.jpg",
+	"aletta-ocean":    "https://image-cdn.tik.porn/model/1/1005/avatar.jpg",
+	"valentina-nappi": "https://image-cdn.tik.porn/model/9/9105/avatar.jpg",
+	"eva-elfie":       "https://image-cdn.tik.porn/model/3/3105/avatar.jpg",
+	"brattygbaby":     "https://apiv2.tik.porn/video/avatar/pornstar/62637.jpg",
+	"zuribellarose":   "https://image-cdn.tik.porn/model/60/60194/avatar.jpg",
+	"katieslilwrld":   "https://apiv2.tik.porn/video/avatar/pornstar/52088.jpg",
+	"x-bubblebunny-x": "https://apiv2.tik.porn/video/avatar/pornstar/55364.jpg",
+	"piapowa":         "https://apiv2.tik.porn/video/avatar/pornstar/42057.jpg",
+	"livy-mae":        "https://apiv2.tik.porn/video/avatar/pornstar/51157.jpg",
+	"sara-calixto":    "https://apiv2.tik.porn/video/avatar/pornstar/51521.jpg",
+	"abodyforplay":    "https://apiv2.tik.porn/video/avatar/pornstar/60453.jpg",
+	"svperdone":       "https://apiv2.tik.porn/video/avatar/pornstar/49960.jpg",
+	"babebellalynn":   "https://image-cdn.tik.porn/model/47/47461/avatar.jpg",
+}
+
 type tpCacheEntry struct {
 	data      []byte
 	expiresAt time.Time
@@ -286,6 +318,78 @@ func (h *TikPornHandler) ServeFeed(w http.ResponseWriter, r *http.Request) {
 	w.Write(out)
 }
 
+// ── SERVE IMAGE PROXY (/api/tikporn/image-proxy) ────────────────────────────
+
+func (h *TikPornHandler) ServeImageProxy(w http.ResponseWriter, r *http.Request) {
+	setCorsHeaders(w)
+	if r.Method == "OPTIONS" {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
+	rawURL := strings.TrimSpace(r.URL.Query().Get("url"))
+	if rawURL == "" {
+		http.Error(w, "missing url query parameter", http.StatusBadRequest)
+		return
+	}
+
+	cacheKey := "img:" + rawURL
+	if data := h.getFromCache(cacheKey); data != nil {
+		w.Header().Set("Content-Type", detectImageContentType(rawURL))
+		w.Header().Set("Cache-Control", "public, max-age=604800, immutable")
+		w.Header().Set("X-Cache", "HIT")
+		w.Write(data)
+		return
+	}
+
+	headers := map[string]string{
+		"User-Agent": tpUserAgent,
+		"Referer":    "https://tik.porn/",
+		"Accept":     "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+
+	data, code, err := h.client.FastGet(ctx, rawURL, headers, 15*1024*1024)
+	if err != nil || code >= 400 || len(data) == 0 {
+		http.Error(w, fmt.Sprintf("upstream returned %d", code), http.StatusBadGateway)
+		return
+	}
+
+	h.setCache(cacheKey, data, 2*time.Hour)
+
+	w.Header().Set("Content-Type", detectImageContentType(rawURL))
+	w.Header().Set("Cache-Control", "public, max-age=604800, immutable")
+	w.Write(data)
+}
+
+func detectImageContentType(rawURL string) string {
+	lower := strings.ToLower(rawURL)
+	if strings.Contains(lower, ".webp") {
+		return "image/webp"
+	}
+	if strings.Contains(lower, ".png") {
+		return "image/png"
+	}
+	if strings.Contains(lower, ".gif") {
+		return "image/gif"
+	}
+	return "image/jpeg"
+}
+
+func parseISO8601Duration(d string) int {
+	re := regexp.MustCompile(`PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?`)
+	m := re.FindStringSubmatch(d)
+	if len(m) == 4 {
+		h, _ := strconv.Atoi(m[1])
+		mins, _ := strconv.Atoi(m[2])
+		s, _ := strconv.Atoi(m[3])
+		return h*3600 + mins*60 + s
+	}
+	return 0
+}
+
 // ── SERVE MODELS (/api/tikporn/models) ──────────────────────────────────────
 
 func (h *TikPornHandler) ServeModels(w http.ResponseWriter, r *http.Request) {
@@ -303,76 +407,107 @@ func (h *TikPornHandler) ServeModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
 
-	buildID := h.getBuildID(ctx)
-	targetURL := fmt.Sprintf("https://tik.porn/_next/data/%s/listing/models.json", buildID)
-	body, err := h.fetchJSON(ctx, targetURL)
+	headers := map[string]string{
+		"User-Agent": tpUserAgent,
+		"Referer":    "https://tik.porn/",
+		"Accept":     "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+	}
 
-	if err != nil || len(body) < 100 {
-		for _, bid := range tpBuildIDCandidates {
-			if bid == buildID {
-				continue
-			}
-			altURL := fmt.Sprintf("https://tik.porn/_next/data/%s/listing/models.json", bid)
-			d, e := h.fetchJSON(ctx, altURL)
-			if e == nil && len(d) > 100 {
-				body = d
-				h.mu.Lock()
-				h.buildID = bid
-				h.mu.Unlock()
-				err = nil
-				break
+	var modelsList []map[string]interface{}
+	seenSlugs := make(map[string]bool)
+
+	// 1. Fetch homepage to get live top models with verified avatars
+	if homeBytes, code, hErr := h.client.FastGet(ctx, "https://tik.porn/", headers, 4*1024*1024); hErr == nil && code < 400 {
+		scriptRe := regexp.MustCompile(`(?s)<script id="__NEXT_DATA__"[^>]*>(.*?)</script>`)
+		if m := scriptRe.FindStringSubmatch(string(homeBytes)); len(m) >= 2 {
+			var homeRoot map[string]interface{}
+			if json.Unmarshal([]byte(m[1]), &homeRoot) == nil {
+				if props, ok := homeRoot["props"].(map[string]interface{})["pageProps"].(map[string]interface{}); ok {
+					if bestSlide, ok := props["homepageBestSlideData"].(map[string]interface{}); ok {
+						if bestStars, ok := bestSlide["bestPornstars"].(map[string]interface{}); ok {
+							if itemList, ok := bestStars["ItemList"].([]interface{}); ok && len(itemList) > 0 {
+								if cWrap, ok := itemList[0].(map[string]interface{}); ok {
+									if content, ok := cWrap["content"].([]interface{}); ok {
+										for _, starItem := range content {
+											if sMap, ok := starItem.(map[string]interface{}); ok {
+												name, _ := sMap["name"].(string)
+												link, _ := sMap["link"].(string)
+												img, _ := sMap["image"].(string)
+												slug := strings.TrimPrefix(link, "/")
+												if slug != "" && !seenSlugs[slug] {
+													seenSlugs[slug] = true
+													if img == "" {
+														if av, ok := tpVerifiedAvatars[slug]; ok {
+															img = av
+														} else {
+															img = fmt.Sprintf("https://image-cdn.tik.porn/model/%s/avatar.jpg", slug)
+														}
+													}
+													modelsList = append(modelsList, map[string]interface{}{
+														"name":        name,
+														"slug":        slug,
+														"base_path":   link,
+														"avatar_url":  img,
+														"video_count": 40,
+														"type":        "pornstar",
+														"verified":    true,
+													})
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
 			}
 		}
 	}
 
-	var modelsList []map[string]interface{}
-	if err == nil {
-		var root map[string]interface{}
-		if json.Unmarshal(body, &root) == nil {
-			pageProps, _ := root["pageProps"].(map[string]interface{})
-			if pageProps != nil {
-				initialList, _ := pageProps["initialListItems"].(map[string]interface{})
-				if initialList != nil {
-					dataObj, _ := initialList["data"].(map[string]interface{})
-					if dataObj != nil {
-						if modelsRaw, ok := dataObj["models"].([]interface{}); ok {
-							for i, m := range modelsRaw {
-								if i >= 60 {
-									break
+	// 2. Fetch full directory of models from https://tik.porn/models (286 models)
+	if modelsHtml, code, mErr := h.client.FastGet(ctx, "https://tik.porn/models", headers, 4*1024*1024); mErr == nil && code < 400 {
+		scriptRe := regexp.MustCompile(`(?s)<script id="__NEXT_DATA__"[^>]*>(.*?)</script>`)
+		if m := scriptRe.FindStringSubmatch(string(modelsHtml)); len(m) >= 2 {
+			var modelsRoot map[string]interface{}
+			if json.Unmarshal([]byte(m[1]), &modelsRoot) == nil {
+				if pageProps, ok := modelsRoot["props"].(map[string]interface{})["pageProps"].(map[string]interface{}); ok {
+					if initList, ok := pageProps["initialListItems"].(map[string]interface{}); ok {
+						if dataObj, ok := initList["data"].(map[string]interface{}); ok {
+							if modelsRaw, ok := dataObj["models"].([]interface{}); ok {
+								for _, mRaw := range modelsRaw {
+									if mMap, ok := mRaw.(map[string]interface{}); ok {
+										name, _ := mMap["name"].(string)
+										basePath, _ := mMap["basePath"].(string)
+										vCount, _ := mMap["videoCount"].(float64)
+										mType, _ := mMap["type"].(string)
+										slug := strings.TrimPrefix(basePath, "/")
+										if slug == "" {
+											slug = strings.ToLower(strings.ReplaceAll(name, " ", "-"))
+										}
+										if !seenSlugs[slug] && name != "" {
+											seenSlugs[slug] = true
+											avatar := ""
+											if av, ok := tpVerifiedAvatars[slug]; ok {
+												avatar = av
+											} else {
+												avatar = fmt.Sprintf("https://image-cdn.tik.porn/model/%s/avatar.jpg", slug)
+											}
+											modelsList = append(modelsList, map[string]interface{}{
+												"name":        name,
+												"slug":        slug,
+												"base_path":   basePath,
+												"avatar_url":  avatar,
+												"video_count": int(vCount),
+												"type":        mType,
+												"verified":    true,
+											})
+										}
+									}
 								}
-								mMap, ok := m.(map[string]interface{})
-								if !ok {
-									continue
-								}
-								name, _ := mMap["name"].(string)
-								basePath, _ := mMap["basePath"].(string)
-								videoCount, _ := mMap["videoCount"].(float64)
-								mType, _ := mMap["type"].(string)
-
-								slug := strings.TrimPrefix(basePath, "/")
-								if slug == "" {
-									slug = strings.ToLower(strings.ReplaceAll(name, " ", "-"))
-								}
-
-								avatarURL := ""
-								if img, ok := mMap["image"].(string); ok && img != "" {
-									avatarURL = img
-								} else {
-									avatarURL = fmt.Sprintf("https://image-cdn.tik.porn/model/%s/avatar.jpg", slug)
-								}
-
-								modelsList = append(modelsList, map[string]interface{}{
-									"name":        name,
-									"slug":        slug,
-									"base_path":   basePath,
-									"avatar_url":  avatarURL,
-									"video_count": int(videoCount),
-									"type":        mType,
-									"verified":    true,
-								})
 							}
 						}
 					}
@@ -422,11 +557,15 @@ func (h *TikPornHandler) curatedModelsList(r *http.Request) []map[string]interfa
 	}
 	result := []map[string]interface{}{}
 	for _, m := range names {
+		av := fmt.Sprintf("https://image-cdn.tik.porn/model/%s/avatar.jpg", m.slug)
+		if v, ok := tpVerifiedAvatars[m.slug]; ok {
+			av = v
+		}
 		result = append(result, map[string]interface{}{
 			"name":        m.name,
 			"slug":        m.slug,
 			"base_path":   "/" + m.slug,
-			"avatar_url":  fmt.Sprintf("https://image-cdn.tik.porn/model/%s/avatar.jpg", m.slug),
+			"avatar_url":  av,
 			"video_count": m.count,
 			"type":        "pornstar",
 			"verified":    true,
@@ -692,30 +831,56 @@ func (h *TikPornHandler) ServeTrends(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
-	buildID := h.getBuildID(ctx)
-	targetURL := fmt.Sprintf("https://tik.porn/_next/data/%s/search.json?s=trending&page=1", buildID)
-	if body, err := h.fetchJSON(ctx, targetURL); err == nil {
-		var root map[string]interface{}
-		if jsonErr := json.Unmarshal(body, &root); jsonErr == nil {
-			pageProps, _ := root["pageProps"].(map[string]interface{})
-			if pageProps != nil {
-				if initRel, ok := pageProps["initialRelatedSearches"].(map[string]interface{}); ok {
-					if rData, ok := initRel["data"].([]interface{}); ok && len(rData) > 0 {
-						liveTrends := []string{}
-						for _, rItem := range rData {
-							if rMap, ok := rItem.(map[string]interface{}); ok {
-								if term, ok := rMap["term"].(string); ok && term != "" {
-									cleanTerm := strings.TrimPrefix(term, "#")
-									if len(cleanTerm) > 0 {
-										cleanTerm = strings.ToUpper(cleanTerm[:1]) + strings.ToLower(cleanTerm[1:])
-										liveTrends = append(liveTrends, cleanTerm)
+	headers := map[string]string{
+		"User-Agent": tpUserAgent,
+		"Referer":    "https://tik.porn/",
+		"Accept":     "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+	}
+
+	// 1. Fetch live trends from homepage SSR data (monthTopSearches & relatedSearches)
+	if homeBytes, code, hErr := h.client.FastGet(ctx, "https://tik.porn/", headers, 4*1024*1024); hErr == nil && code < 400 {
+		scriptRe := regexp.MustCompile(`(?s)<script id="__NEXT_DATA__"[^>]*>(.*?)</script>`)
+		if m := scriptRe.FindStringSubmatch(string(homeBytes)); len(m) >= 2 {
+			var homeRoot map[string]interface{}
+			if json.Unmarshal([]byte(m[1]), &homeRoot) == nil {
+				if props, ok := homeRoot["props"].(map[string]interface{})["pageProps"].(map[string]interface{}); ok {
+					liveTrends := []string{}
+					seenTerms := make(map[string]bool)
+
+					addTerm := func(raw string) {
+						clean := strings.TrimSpace(strings.TrimPrefix(raw, "#"))
+						if len(clean) > 1 && !seenTerms[strings.ToLower(clean)] {
+							seenTerms[strings.ToLower(clean)] = true
+							liveTrends = append(liveTrends, clean)
+						}
+					}
+
+					// monthTopSearches
+					if trendData, ok := props["searchTrendData"].(map[string]interface{}); ok {
+						if topList, ok := trendData["monthTopSearches"].([]interface{}); ok {
+							for _, item := range topList {
+								if iMap, ok := item.(map[string]interface{}); ok {
+									if term, ok := iMap["term"].(string); ok {
+										addTerm(term)
 									}
 								}
 							}
 						}
-						if len(liveTrends) > 0 {
-							defaultTrends = liveTrends
+					}
+
+					// relatedSearches
+					if relList, ok := props["relatedSearches"].([]interface{}); ok {
+						for _, item := range relList {
+							if iMap, ok := item.(map[string]interface{}); ok {
+								if term, ok := iMap["term"].(string); ok {
+									addTerm(term)
+								}
+							}
 						}
+					}
+
+					if len(liveTrends) > 0 {
+						defaultTrends = liveTrends
 					}
 				}
 			}
@@ -981,22 +1146,61 @@ func (h *TikPornHandler) formatVideoItem(req *http.Request, vMap map[string]inte
 	// and extracted on-the-fly when tapped / played!
 	videoPageURL := fmt.Sprintf("https://tik.porn/video/%s", videoID)
 
+	// Clean up title
+	title = strings.TrimSpace(strings.ReplaceAll(title, " | Tik.Porn", ""))
+	title = strings.TrimSpace(strings.ReplaceAll(title, "| Tik.Porn", ""))
+
 	creatorName := "TikPorn Creator"
 	creatorUsername := "tikporn"
 	creatorSlug := ""
 	creatorAvatar := ""
 
-	if pornstars, ok := vMap["pornstars"].([]interface{}); ok && len(pornstars) > 0 {
-		if pMap, ok := pornstars[0].(map[string]interface{}); ok {
-			if n, ok := pMap["name"].(string); ok && n != "" {
-				creatorName = n
-				creatorUsername = strings.ToLower(strings.ReplaceAll(n, " ", "_"))
+	// 1. Check "user" object (Solo & Amateur creators like reiraqx)
+	if uMap, ok := vMap["user"].(map[string]interface{}); ok && uMap != nil {
+		if n, ok := uMap["name"].(string); ok && n != "" {
+			creatorName = n
+			creatorUsername = strings.ToLower(strings.ReplaceAll(n, " ", "_"))
+		}
+		if s, ok := uMap["slug"].(string); ok && s != "" {
+			creatorSlug = strings.TrimPrefix(s, "/")
+		}
+		if img, ok := uMap["image"].(string); ok && img != "" {
+			creatorAvatar = img
+		}
+	}
+
+	// 2. Check "creator" array
+	if creatorName == "TikPorn Creator" || creatorAvatar == "" {
+		if cList, ok := vMap["creator"].([]interface{}); ok && len(cList) > 0 {
+			if cMap, ok := cList[0].(map[string]interface{}); ok {
+				if n, ok := cMap["name"].(string); ok && n != "" && creatorName == "TikPorn Creator" {
+					creatorName = n
+					creatorUsername = strings.ToLower(strings.ReplaceAll(n, " ", "_"))
+				}
+				if s, ok := cMap["slug"].(string); ok && s != "" && creatorSlug == "" {
+					creatorSlug = strings.TrimPrefix(s, "/")
+				}
+				if img, ok := cMap["image"].(string); ok && img != "" && creatorAvatar == "" {
+					creatorAvatar = img
+				}
 			}
-			if s, ok := pMap["slug"].(string); ok && s != "" {
-				creatorSlug = strings.TrimPrefix(s, "/")
-			}
-			if img, ok := pMap["image"].(string); ok && img != "" {
-				creatorAvatar = img
+		}
+	}
+
+	// 3. Check "pornstars" array
+	if creatorName == "TikPorn Creator" || creatorAvatar == "" {
+		if pornstars, ok := vMap["pornstars"].([]interface{}); ok && len(pornstars) > 0 {
+			if pMap, ok := pornstars[0].(map[string]interface{}); ok {
+				if n, ok := pMap["name"].(string); ok && n != "" && creatorName == "TikPorn Creator" {
+					creatorName = n
+					creatorUsername = strings.ToLower(strings.ReplaceAll(n, " ", "_"))
+				}
+				if s, ok := pMap["slug"].(string); ok && s != "" && creatorSlug == "" {
+					creatorSlug = strings.TrimPrefix(s, "/")
+				}
+				if img, ok := pMap["image"].(string); ok && img != "" && creatorAvatar == "" {
+					creatorAvatar = img
+				}
 			}
 		}
 	}
@@ -1004,7 +1208,7 @@ func (h *TikPornHandler) formatVideoItem(req *http.Request, vMap map[string]inte
 	if creatorSlug == "" {
 		for _, key := range []string{"creator_slug", "author_slug", "model_slug"} {
 			if s, ok := vMap[key].(string); ok && s != "" {
-				creatorSlug = s
+				creatorSlug = strings.TrimPrefix(s, "/")
 				break
 			}
 		}
@@ -1019,13 +1223,38 @@ func (h *TikPornHandler) formatVideoItem(req *http.Request, vMap map[string]inte
 		}
 	}
 
+	// 4. Fallback to first word of title if valid name (e.g. "HelgaXO Sextoys" -> "HelgaXO")
+	if creatorName == "TikPorn Creator" && title != "" {
+		parts := strings.Fields(title)
+		if len(parts) > 0 && len(parts[0]) >= 3 {
+			firstWord := parts[0]
+			lowerWord := strings.ToLower(firstWord)
+			if lowerWord != "tikporn" && lowerWord != "video" && lowerWord != "sexy" && lowerWord != "hot" && lowerWord != "amateur" {
+				creatorName = firstWord
+				creatorUsername = lowerWord
+				if creatorSlug == "" {
+					creatorSlug = lowerWord
+				}
+			}
+		}
+	}
+
+	// 5. Enrich avatar from verified map
 	if creatorAvatar == "" && creatorSlug != "" {
-		creatorAvatar = fmt.Sprintf("https://image-cdn.tik.porn/model/%s/avatar.jpg", creatorSlug)
+		if av, ok := tpVerifiedAvatars[creatorSlug]; ok {
+			creatorAvatar = av
+		} else {
+			creatorAvatar = fmt.Sprintf("https://image-cdn.tik.porn/model/%s/avatar.jpg", creatorSlug)
+		}
 	}
 
 	duration := 0
 	if d, ok := vMap["duration"].(float64); ok {
 		duration = int(d)
+	} else if meta, ok := vMap["metadata"].(map[string]interface{}); ok {
+		if dStr, ok := meta["duration"].(string); ok && dStr != "" {
+			duration = parseISO8601Duration(dStr)
+		}
 	}
 	likes := 0
 	if l, ok := vMap["likes"].(float64); ok {

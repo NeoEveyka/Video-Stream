@@ -49,6 +49,11 @@ class TikPornService {
   static String proxyMediaUrl(String rawUrl) {
     final clean = rawUrl.trim();
     if (clean.isEmpty) return '';
+    if (clean.contains('/api/tikporn/image-proxy')) return clean;
+    // Route any image from tik.porn / image-cdn through Go backend image proxy so Indian ISPs (Jio 5G) don't block them
+    if (clean.contains('tik.porn') || clean.contains('image-cdn') || clean.contains('apiv2.tik.porn')) {
+      return '${AppConstants.goBackendUrl}/api/tikporn/image-proxy?url=${Uri.encodeComponent(clean)}';
+    }
     return clean;
   }
 
@@ -228,6 +233,8 @@ class TikPornService {
             'TikPorn Reel #$id')
         .toString()
         .replaceAll(RegExp(r'<[^>]*>'), '')
+        .replaceAll(' | Tik.Porn', '')
+        .replaceAll('| Tik.Porn', '')
         .trim();
 
     String rawPoster = (raw['poster'] ??
@@ -257,13 +264,21 @@ class TikPornService {
           .replaceAll('S', 's')
           .trim();
     } else if (raw['duration'] != null && raw['duration'] != 0) {
-      duration = '${raw['duration']}s';
+      final dNum = (raw['duration'] as num).toInt();
+      if (dNum >= 60) {
+        final m = dNum ~/ 60;
+        final s = dNum % 60;
+        duration = '${m}m ${s}s';
+      } else {
+        duration = '${dNum}s';
+      }
     }
 
     String username = 'TikPorn Creator';
     String creatorSlug = '';
     String creatorAvatarRaw = '';
 
+    // 1. Explicit properties from Go Server or JSON
     if (raw['creator_name'] != null && raw['creator_name'].toString().isNotEmpty) {
       username = raw['creator_name'].toString();
     }
@@ -274,25 +289,70 @@ class TikPornService {
       creatorAvatarRaw = raw['creator_avatar'].toString();
     }
 
+    // 2. Check "user" object (Solo/Amateur Creators like reiraqx)
+    if (username == 'TikPorn Creator' && raw['user'] is Map<String, dynamic>) {
+      final u = raw['user'] as Map<String, dynamic>;
+      if (u['name'] != null && u['name'].toString().isNotEmpty) {
+        username = u['name'].toString();
+      }
+      if (u['slug'] != null && u['slug'].toString().isNotEmpty) {
+        creatorSlug = u['slug'].toString().replaceAll('/', '');
+      }
+      if (creatorAvatarRaw.isEmpty && u['image'] != null) {
+        creatorAvatarRaw = u['image'].toString();
+      }
+    }
+
+    // 3. Check "creator" array
+    if (username == 'TikPorn Creator' && raw['creator'] is List && (raw['creator'] as List).isNotEmpty) {
+      final c = (raw['creator'] as List)[0];
+      if (c is Map<String, dynamic>) {
+        if (c['name'] != null && c['name'].toString().isNotEmpty) {
+          username = c['name'].toString();
+        }
+        if (creatorSlug.isEmpty && c['slug'] != null) {
+          creatorSlug = c['slug'].toString().replaceAll('/', '');
+        }
+        if (creatorAvatarRaw.isEmpty && c['image'] != null) {
+          creatorAvatarRaw = c['image'].toString();
+        }
+      }
+    }
+
+    // 4. Check "pornstars" array
     if (username == 'TikPorn Creator' && raw['pornstars'] is List && (raw['pornstars'] as List).isNotEmpty) {
       final p = (raw['pornstars'] as List)[0];
-      if (p is Map<String, dynamic> && p['name'] != null) {
-        username = p['name'].toString();
-        creatorSlug = (p['slug'] ?? '').toString().replaceAll('/', '');
+      if (p is Map<String, dynamic>) {
+        if (p['name'] != null && p['name'].toString().isNotEmpty) {
+          username = p['name'].toString();
+        }
+        if (creatorSlug.isEmpty && p['slug'] != null) {
+          creatorSlug = p['slug'].toString().replaceAll('/', '');
+        }
         if (creatorAvatarRaw.isEmpty && p['image'] != null) {
           creatorAvatarRaw = p['image'].toString();
         }
       }
-    } else if (username == 'TikPorn Creator' && raw['creator'] is List && (raw['creator'] as List).isNotEmpty) {
-      final c = (raw['creator'] as List)[0];
-      if (c is Map<String, dynamic> && c['name'] != null) {
-        username = c['name'].toString();
+    }
+
+    // 5. Deduce from first word of title if still default (e.g. "HelgaXO Sextoys...")
+    if (username == 'TikPorn Creator' && title.isNotEmpty) {
+      final parts = title.split(' ');
+      if (parts.isNotEmpty && parts[0].length >= 3) {
+        final f = parts[0];
+        final lf = f.toLowerCase();
+        if (lf != 'tikporn' && lf != 'video' && lf != 'sexy' && lf != 'hot' && lf != 'amateur') {
+          username = f;
+          if (creatorSlug.isEmpty) creatorSlug = lf;
+        }
       }
     }
 
     if (creatorAvatarRaw.isEmpty && creatorSlug.isNotEmpty) {
       creatorAvatarRaw = 'https://image-cdn.tik.porn/model/$creatorSlug/avatar.jpg';
     }
+
+    final creatorAvatar = proxyMediaUrl(creatorAvatarRaw);
 
     String? directMp4;
     if (raw['video_url'] != null && raw['video_url'].toString().isNotEmpty) {
@@ -337,7 +397,7 @@ class TikPornService {
       likes: likes,
       views: views,
       creatorSlug: creatorSlug,
-      creatorAvatarUrl: creatorAvatarRaw,
+      creatorAvatarUrl: creatorAvatar,
     );
   }
 

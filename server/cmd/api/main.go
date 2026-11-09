@@ -68,13 +68,14 @@ func main() {
 	mux.HandleFunc("/api/pimpbunny/extract", pbHandler.ServeExtract)
 	mux.HandleFunc("/api/pb-stream", pbHandler.ServeRelay)
 
-	// TikPorn Dedicated Feed, Models, Profile, Search & Trends Endpoints
+	// TikPorn Dedicated Feed, Models, Profile, Search, Trends & Image Proxy Endpoints
 	tpHandler := handler.NewTikPornHandler(streamProxy)
 	mux.HandleFunc("/api/tikporn/feed", tpHandler.ServeFeed)
 	mux.HandleFunc("/api/tikporn/models", tpHandler.ServeModels)
 	mux.HandleFunc("/api/tikporn/profile", tpHandler.ServeProfile)
 	mux.HandleFunc("/api/tikporn/search", tpHandler.ServeSearch)
 	mux.HandleFunc("/api/tikporn/trends", tpHandler.ServeTrends)
+	mux.HandleFunc("/api/tikporn/image-proxy", tpHandler.ServeImageProxy)
 
 	// Telegram Direct Streaming & Media Endpoints
 	mux.Handle("/stream/", tgProxy)

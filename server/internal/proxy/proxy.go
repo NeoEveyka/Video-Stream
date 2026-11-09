@@ -155,7 +155,7 @@ func (p *StreamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			upstreamReq.Header.Set("Origin", "https://luluvido.com")
 		} else if strings.Contains(lowerTarget, "tik.porn") || strings.Contains(lowerTarget, "image-cdn") || strings.Contains(lowerTarget, "video-cdn") {
 			upstreamReq.Header.Set("Referer", "https://tik.porn/")
-			upstreamReq.Header.Set("Origin", "https://tik.porn")
+			upstreamReq.Header.Del("Origin")
 		}
 	}
 
@@ -175,10 +175,10 @@ func (p *StreamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	upstreamResp, err := p.client.HTTPClient().Do(upstreamReq)
 	// Fallback: if direct connection failed or returned error status (e.g. 403, 404, 410, 5xx), try CF Worker.
-	// PimpBunny is excluded: its `v-acctoken` is only valid for the IP that fetched the
-	// page, so a Cloudflare-egress retry can never succeed (always 403) and only adds latency.
+	// PimpBunny and TikPorn are excluded: CF Worker egress is blocked with 403 by their WAFs.
 	isPimpBunnyTarget := strings.Contains(lowerTarget, "pimpbunny")
-	if (err != nil || (upstreamResp != nil && upstreamResp.StatusCode >= 400)) && !strings.Contains(targetURL, "workers.dev") && !isPimpBunnyTarget {
+	isTikPornTarget := strings.Contains(lowerTarget, "tik.porn") || strings.Contains(lowerTarget, "image-cdn") || strings.Contains(lowerTarget, "video-cdn")
+	if (err != nil || (upstreamResp != nil && upstreamResp.StatusCode >= 400)) && !strings.Contains(targetURL, "workers.dev") && !isPimpBunnyTarget && !isTikPornTarget {
 		if upstreamResp != nil {
 			upstreamResp.Body.Close()
 		}
