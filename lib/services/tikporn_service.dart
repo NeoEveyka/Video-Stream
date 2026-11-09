@@ -137,11 +137,40 @@ class TikPornService {
           }
           // Sub-videos in search / category results
           if (raw['videos'] is List) {
+            final groupName = (raw['name'] ?? raw['title'] ?? '').toString();
+            final groupType = (raw['type'] ?? '').toString();
+            final groupAvatar = (raw['image'] ?? raw['avatar'] ?? '').toString();
+            final groupSlug = (raw['slug'] ?? raw['basePath'] ?? '').toString();
+
             for (final sub in raw['videos']) {
-              final sItem = _parseVideoFromJson(sub);
-              if (sItem != null && sItem.id.isNotEmpty && !seenIDs.contains(sItem.id)) {
-                seenIDs.add(sItem.id);
-                items.add(sItem);
+              if (sub is Map<String, dynamic>) {
+                final enriched = Map<String, dynamic>.from(sub);
+                if (enriched['title'] == null || enriched['title'].toString().isEmpty) {
+                  if (groupName.isNotEmpty) {
+                    enriched['title'] = groupName;
+                  }
+                }
+                if (groupType == 'CREATOR' || groupType == 'PORNSTAR' || groupType == 'USER' || groupType == 'MODEL') {
+                  if (enriched['creator_name'] == null || enriched['creator_name'].toString().isEmpty) {
+                    enriched['creator_name'] = groupName;
+                    enriched['creator_slug'] = groupSlug.replaceAll('/', '');
+                    enriched['creator_avatar'] = groupAvatar;
+                  }
+                } else if (groupName.isNotEmpty) {
+                  if (enriched['group_name'] == null) {
+                    enriched['group_name'] = groupName;
+                  }
+                  if (enriched['creator_name'] == null || enriched['creator_name'].toString().isEmpty) {
+                    enriched['creator_name'] = groupName;
+                    enriched['creator_slug'] = groupSlug.replaceAll('/', '');
+                  }
+                }
+
+                final sItem = _parseVideoFromJson(enriched);
+                if (sItem != null && sItem.id.isNotEmpty && !seenIDs.contains(sItem.id)) {
+                  seenIDs.add(sItem.id);
+                  items.add(sItem);
+                }
               }
             }
           }
@@ -227,14 +256,42 @@ class TikPornService {
         ? texts['video'] as Map<String, dynamic>
         : const <String, dynamic>{};
 
-    String title = (meta['title'] ??
-            videoTexts['text'] ??
-            raw['title'] ??
-            'TikPorn Reel #$id')
-        .toString()
+    String title = '';
+    if (meta['title'] != null && meta['title'].toString().isNotEmpty) {
+      title = meta['title'].toString();
+    } else if (raw['title'] != null && raw['title'].toString().isNotEmpty) {
+      title = raw['title'].toString();
+    } else if (videoTexts['parsed_text'] != null && videoTexts['parsed_text'].toString().isNotEmpty) {
+      title = videoTexts['parsed_text'].toString();
+    } else if (videoTexts['text'] != null &&
+        videoTexts['text'].toString().isNotEmpty &&
+        !videoTexts['text'].toString().contains('@{{')) {
+      title = videoTexts['text'].toString();
+    } else if (texts['profile'] is Map) {
+      final prof = texts['profile'] as Map<String, dynamic>;
+      if (prof['user'] is Map && prof['user']['default'] is Map) {
+        title = (prof['user']['default']['text'] ?? '').toString();
+      }
+    }
+
+    if (title.isEmpty && raw['action'] is Map && raw['action']['name'] != null) {
+      title = raw['action']['name'].toString();
+    }
+    if (title.isEmpty && raw['producer'] is Map && raw['producer']['name'] != null) {
+      title = raw['producer']['name'].toString();
+    }
+    if (title.isEmpty && raw['group_name'] != null) {
+      title = raw['group_name'].toString();
+    }
+    if (title.isEmpty) {
+      title = 'Trending Reel #$id';
+    }
+
+    title = title
         .replaceAll(RegExp(r'<[^>]*>'), '')
         .replaceAll(' | Tik.Porn', '')
         .replaceAll('| Tik.Porn', '')
+        .replaceAll('Tik.Porn', '')
         .trim();
 
     String rawPoster = (raw['poster'] ??
@@ -335,17 +392,50 @@ class TikPornService {
       }
     }
 
+    // 4b. Check "producer" object (e.g. Evil Angel, Brazzers)
+    if ((username == 'TikPorn Creator' || creatorAvatarRaw.isEmpty) && raw['producer'] is Map<String, dynamic>) {
+      final prod = raw['producer'] as Map<String, dynamic>;
+      if (prod['name'] != null && prod['name'].toString().isNotEmpty) {
+        username = prod['name'].toString();
+      }
+      if (creatorSlug.isEmpty && prod['slug'] != null) {
+        creatorSlug = prod['slug'].toString().replaceAll('/', '');
+      }
+      if (creatorAvatarRaw.isEmpty && prod['image'] != null) {
+        creatorAvatarRaw = prod['image'].toString();
+      }
+    }
+
+    // 4c. Check if title has "Creator : Action" structure
+    if (username == 'TikPorn Creator' && title.contains(':')) {
+      final parts = title.split(':');
+      final cand = parts[0].trim();
+      if (cand.length >= 2 && cand.length <= 30 && !cand.toLowerCase().contains('reel')) {
+        username = cand;
+        if (creatorSlug.isEmpty) {
+          creatorSlug = cand.toLowerCase().replaceAll(' ', '_');
+        }
+      }
+    }
+
     // 5. Deduce from first word of title if still default (e.g. "HelgaXO Sextoys...")
     if (username == 'TikPorn Creator' && title.isNotEmpty) {
       final parts = title.split(' ');
       if (parts.isNotEmpty && parts[0].length >= 3) {
         final f = parts[0];
         final lf = f.toLowerCase();
-        if (lf != 'tikporn' && lf != 'video' && lf != 'sexy' && lf != 'hot' && lf != 'amateur') {
+        if (lf != 'tikporn' && lf != 'video' && lf != 'sexy' && lf != 'hot' && lf != 'amateur' && lf != 'trending') {
           username = f;
           if (creatorSlug.isEmpty) creatorSlug = lf;
         }
       }
+    }
+
+    if (username == 'TikPorn Creator' && raw['group_name'] != null && raw['group_name'].toString().isNotEmpty) {
+      username = raw['group_name'].toString();
+    }
+    if (username == 'TikPorn Creator') {
+      username = 'Trending Star';
     }
 
     if (creatorAvatarRaw.isEmpty && creatorSlug.isNotEmpty) {

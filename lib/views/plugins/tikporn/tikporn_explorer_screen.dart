@@ -46,18 +46,18 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
   };
 
-  static const List<String> _categories = [
-    'All',
-    'Trending',
-    'Latest',
-    'Indian',
-    'Desi',
-    'Amateur',
-    'POV',
-    'MILF',
-    'Teen',
-    'Solo',
-    'Hardcore',
+  static const List<Map<String, String>> _categories = [
+    {'name': 'All', 'icon': '💎'},
+    {'name': 'Trending', 'icon': '🔥'},
+    {'name': 'Latest', 'icon': '⚡'},
+    {'name': 'Indian', 'icon': '🇮🇳'},
+    {'name': 'Desi', 'icon': '💃'},
+    {'name': 'Amateur', 'icon': '🔞'},
+    {'name': 'POV', 'icon': '👁️'},
+    {'name': 'Solo', 'icon': '🍑'},
+    {'name': 'MILF', 'icon': '💋'},
+    {'name': 'Teen', 'icon': '🌸'},
+    {'name': 'Hardcore', 'icon': '💥'},
   ];
 
   List<String> _popularSearchTags = [
@@ -304,43 +304,9 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
               child: _buildCategoryChips(isDark),
             ),
 
-            // Section Title
+            // Structured Section Header with title & video count
             SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.local_fire_department_rounded,
-                          color: Color(0xFFFF1744),
-                          size: 20,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          _selectedCategory == 'All'
-                              ? 'Trending Reels'
-                              : '$_selectedCategory Reels',
-                          style: TextStyle(
-                            fontSize: 16.5,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.white : Colors.black87,
-                          ),
-                        ),
-                      ],
-                    ),
-                    Text(
-                      '${_reels.length} videos',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark ? Colors.white54 : Colors.black45,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              child: _buildSectionHeader(isDark),
             ),
 
             // Main Reels Portrait Grid
@@ -622,69 +588,201 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
   // ── CATEGORY CHIPS ─────────────────────────────────────────────────────────
 
   Widget _buildCategoryChips(bool isDark) {
-    return SizedBox(
-      height: 42,
-      child: ListView.builder(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        itemCount: _categories.length,
-        itemBuilder: (ctx, idx) {
-          final cat = _categories[idx];
-          final isSelected = _selectedCategory == cat;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 4),
+      child: SizedBox(
+        height: 42,
+        child: ListView.builder(
+          scrollDirection: Axis.horizontal,
+          physics: const BouncingScrollPhysics(),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          itemCount: _categories.length,
+          itemBuilder: (ctx, idx) {
+            final cat = _categories[idx];
+            final catName = cat['name']!;
+            final catIcon = cat['icon']!;
+            final isSelected = _selectedCategory == catName;
 
-          return Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: GestureDetector(
-              onTap: () {
-                HapticFeedback.selectionClick();
-                setState(() {
-                  _selectedCategory = cat;
-                });
-                _fetchReels(refresh: true);
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                decoration: BoxDecoration(
-                  gradient: isSelected
-                      ? const LinearGradient(
-                          colors: [Color(0xFFFF1744), Color(0xFFFF5252)],
-                        )
-                      : null,
-                  color: isSelected
-                      ? null
-                      : (isDark ? const Color(0xFF1E1E1E) : Colors.white),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
+            return Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: GestureDetector(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() {
+                    _selectedCategory = catName;
+                  });
+                  _fetchReels(refresh: true);
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                  decoration: BoxDecoration(
+                    gradient: isSelected
+                        ? const LinearGradient(
+                            colors: [Color(0xFFFF1744), Color(0xFFFF4081)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          )
+                        : null,
                     color: isSelected
-                        ? Colors.transparent
-                        : (isDark ? Colors.white12 : Colors.black12),
+                        ? null
+                        : (isDark ? const Color(0xFF191919) : Colors.white),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(
+                      color: isSelected
+                          ? Colors.transparent
+                          : (isDark ? Colors.white.withValues(alpha: 0.12) : Colors.black12),
+                      width: 1,
+                    ),
+                    boxShadow: isSelected
+                        ? [
+                            BoxShadow(
+                              color: const Color(0xFFFF1744).withValues(alpha: 0.4),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ]
+                        : null,
                   ),
-                  boxShadow: isSelected
-                      ? [
-                          BoxShadow(
-                            color: const Color(0xFFFF1744).withValues(alpha: 0.35),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
-                          ),
-                        ]
-                      : null,
-                ),
-                child: Text(
-                  cat,
-                  style: TextStyle(
-                    color: isSelected
-                        ? Colors.white
-                        : (isDark ? Colors.white70 : Colors.black87),
-                    fontSize: 12.5,
-                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        catIcon,
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        catName,
+                        style: TextStyle(
+                          color: isSelected
+                              ? Colors.white
+                              : (isDark ? Colors.white.withValues(alpha: 0.85) : Colors.black87),
+                          fontSize: 12.5,
+                          fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  // ── STRUCTURED SECTION HEADER ──────────────────────────────────────────────
+
+  Widget _buildSectionHeader(bool isDark) {
+    String headerTitle;
+    IconData headerIcon;
+    Color headerColor;
+
+    if (_selectedCategory == 'Trending') {
+      headerTitle = 'Trending Reels';
+      headerIcon = Icons.local_fire_department_rounded;
+      headerColor = const Color(0xFFFF1744);
+    } else if (_selectedCategory == 'Latest') {
+      headerTitle = 'Latest Releases';
+      headerIcon = Icons.bolt_rounded;
+      headerColor = const Color(0xFFFFB300);
+    } else if (_selectedCategory == 'Indian' || _selectedCategory == 'Desi') {
+      headerTitle = '$_selectedCategory Viral Reels';
+      headerIcon = Icons.auto_awesome_rounded;
+      headerColor = const Color(0xFFFF4081);
+    } else if (_selectedCategory == 'All') {
+      headerTitle = 'Featured Hot Reels';
+      headerIcon = Icons.whatshot_rounded;
+      headerColor = const Color(0xFFFF1744);
+    } else {
+      headerTitle = '$_selectedCategory Reels';
+      headerIcon = Icons.play_arrow_rounded;
+      headerColor = const Color(0xFFFF1744);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(
+                  color: headerColor.withValues(alpha: 0.15),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(headerIcon, color: headerColor, size: 17),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                headerTitle,
+                style: TextStyle(
+                  fontSize: 16.5,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.3,
+                  color: isDark ? Colors.white : Colors.black87,
+                ),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF202020) : Colors.grey[200],
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isDark ? Colors.white12 : Colors.black12,
+                    width: 0.8,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.play_circle_fill_rounded,
+                      size: 11,
+                      color: Color(0xFFFF1744),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      '${_reels.length} videos',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? Colors.white70 : Colors.black87,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              InkWell(
+                onTap: _shuffleAndRefreshReels,
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF202020) : Colors.grey[200],
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.shuffle_rounded,
+                    size: 15,
+                    color: isDark ? Colors.white70 : Colors.black87,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -743,7 +841,7 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
       sliver: SliverGrid(
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 2,
-          childAspectRatio: 0.65,
+          childAspectRatio: 0.64,
           crossAxisSpacing: 12,
           mainAxisSpacing: 12,
         ),
@@ -764,125 +862,241 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
     bool isDark,
     List<TikPornVideoItem> playlist,
   ) {
+    final avatar = reel.creatorAvatarUrl.isNotEmpty
+        ? reel.creatorAvatarUrl
+        : (reel.creatorSlug.isNotEmpty
+            ? TikPornService.proxyMediaUrl(
+                'https://image-cdn.tik.porn/model/${reel.creatorSlug}/avatar.jpg')
+            : '');
+
     return GestureDetector(
       onTap: () => _openReelsPlayer(playlist: playlist, initialIndex: index),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // Poster
-            CachedNetworkImage(
-              imageUrl: reel.posterUrl,
-              httpHeaders: _cdnHeaders,
-              fit: BoxFit.cover,
-              placeholder: (context, url) => Container(
-                color: isDark ? const Color(0xFF1A1A1A) : Colors.grey[200],
-              ),
-              errorWidget: (context, error, stackTrace) => Container(
-                color: isDark ? const Color(0xFF1A1A1A) : Colors.grey[200],
-                child: const Icon(Icons.movie_rounded, color: Colors.white24, size: 36),
-              ),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black12,
+            width: 1,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.08),
+              blurRadius: 8,
+              offset: const Offset(0, 3),
             ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Poster
+              CachedNetworkImage(
+                imageUrl: reel.posterUrl,
+                httpHeaders: _cdnHeaders,
+                fit: BoxFit.cover,
+                placeholder: (context, url) => Container(
+                  color: isDark ? const Color(0xFF1A1A1A) : Colors.grey[200],
+                  child: const Center(
+                    child: SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation<Color>(Color(0xFFFF1744)),
+                      ),
+                    ),
+                  ),
+                ),
+                errorWidget: (context, error, stackTrace) => Container(
+                  color: isDark ? const Color(0xFF1A1A1A) : Colors.grey[200],
+                  child: const Icon(Icons.movie_rounded, color: Colors.white24, size: 36),
+                ),
+              ),
 
-            // Gradient overlay
-            Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.transparent,
-                      Colors.black.withValues(alpha: 0.85),
-                    ],
-                    stops: const [0.45, 1.0],
+              // Multi-stop gradient overlay for crisp text readability
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.black.withValues(alpha: 0.35),
+                        Colors.transparent,
+                        Colors.black.withValues(alpha: 0.5),
+                        Colors.black.withValues(alpha: 0.92),
+                      ],
+                      stops: const [0.0, 0.35, 0.65, 1.0],
+                    ),
                   ),
                 ),
               ),
-            ),
 
-            // Duration chip (top left)
-            if (reel.duration.isNotEmpty)
+              // Top row: Duration (left) and HD / Viral badge (right)
               Positioned(
                 top: 8,
                 left: 8,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.75),
-                    borderRadius: BorderRadius.circular(5),
-                  ),
-                  child: Text(
-                    reel.duration,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
+                right: 8,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.7),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: Colors.white24, width: 0.5),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.access_time_rounded, size: 9.5, color: Colors.white70),
+                          const SizedBox(width: 3),
+                          Text(
+                            reel.duration.isNotEmpty ? reel.duration : '15s',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFFFF1744), Color(0xFFFF4081)],
+                        ),
+                        borderRadius: BorderRadius.circular(6),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFFFF1744).withValues(alpha: 0.4),
+                            blurRadius: 4,
+                          ),
+                        ],
+                      ),
+                      child: const Text(
+                        'HD',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // Center play circle
+              Center(
+                child: Container(
+                  padding: const EdgeInsets.all(9),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.45),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white24, width: 1),
+                  ),
+                  child: const Icon(
+                    Icons.play_arrow_rounded,
+                    color: Colors.white,
+                    size: 22,
                   ),
                 ),
               ),
 
-            // Center play circle
-            const Center(
-              child: CircleAvatar(
-                radius: 19,
-                backgroundColor: Colors.black45,
-                child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 24),
-              ),
-            ),
-
-            // Bottom info (Title, Creator, Likes)
-            Positioned(
-              left: 8,
-              right: 8,
-              bottom: 8,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    reel.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          '@${reel.username}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ),
-                      Row(
-                        children: [
-                          const Icon(Icons.favorite_rounded, color: Color(0xFFFF1744), size: 12),
-                          const SizedBox(width: 3),
-                          Text(
-                            reel.likes > 0 ? '${reel.likes}' : 'Viral',
-                            style: const TextStyle(color: Colors.white70, fontSize: 10.5),
+              // Bottom info (Real Title, Real Creator with Avatar, Likes)
+              Positioned(
+                left: 9,
+                right: 9,
+                bottom: 9,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      reel.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        height: 1.25,
+                        letterSpacing: -0.2,
+                        shadows: [
+                          Shadow(
+                            color: Colors.black,
+                            blurRadius: 4,
+                            offset: Offset(0, 1),
                           ),
                         ],
                       ),
-                    ],
-                  ),
-                ],
+                    ),
+                    const SizedBox(height: 5),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Flexible(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              CircleAvatar(
+                                radius: 9,
+                                backgroundColor: const Color(0xFFFF1744).withValues(alpha: 0.3),
+                                backgroundImage: avatar.isNotEmpty
+                                    ? CachedNetworkImageProvider(avatar, headers: _cdnHeaders)
+                                    : null,
+                                child: avatar.isEmpty
+                                    ? const Icon(Icons.person, size: 10, color: Colors.white70)
+                                    : null,
+                              ),
+                              const SizedBox(width: 4.5),
+                              Flexible(
+                                child: Text(
+                                  '@${reel.username}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.9),
+                                    fontSize: 10.8,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 3),
+                              const Icon(Icons.verified_rounded, size: 11, color: Color(0xFF00B0FF)),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.favorite_rounded, color: Color(0xFFFF1744), size: 12),
+                            const SizedBox(width: 2.5),
+                            Text(
+                              reel.likes > 0 ? '${reel.likes}' : 'Viral',
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.85),
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -919,8 +1133,18 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
       return Container(
         color: Colors.black,
         child: const Center(
-          child: CircularProgressIndicator(
-            valueColor: AlwaysStoppedAnimation<Color>(Color(0xFFFF1744)),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(
+                valueColor: AlwaysStoppedAnimation<Color>(Color(0xFFFF1744)),
+              ),
+              SizedBox(height: 14),
+              Text(
+                'Loading Reels...',
+                style: TextStyle(color: Colors.white70, fontSize: 14),
+              ),
+            ],
           ),
         ),
       );
@@ -961,18 +1185,19 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
         fit: StackFit.expand,
         children: [
           TikPornReelsPlayerScreen(
-            key: ValueKey('reels_${_reels.firstOrNull?.id}_${_reels.length}'),
+            key: const ValueKey('reels_feed_player_screen'),
             playlist: _reels,
             initialIndex: 0,
             isStandalone: false,
+            isActive: _selectedBottomIndex == 1,
           ),
           // Floating Shuffle / Randomizer button
           Positioned(
             top: MediaQuery.of(context).padding.top + 8,
-            right: 58,
+            right: 16,
             child: Container(
               decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.5),
+                color: Colors.black.withValues(alpha: 0.55),
                 shape: BoxShape.circle,
                 border: Border.all(color: Colors.white24, width: 0.8),
               ),
@@ -1087,7 +1312,7 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
                         padding: const EdgeInsets.all(14),
                         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: 2,
-                          childAspectRatio: 0.65,
+                          childAspectRatio: 0.64,
                           crossAxisSpacing: 12,
                           mainAxisSpacing: 12,
                         ),
@@ -1123,9 +1348,17 @@ class _TikPornExplorerScreenState extends State<TikPornExplorerScreen> {
         currentIndex: _selectedBottomIndex,
         onTap: (idx) {
           HapticFeedback.selectionClick();
-          if (idx == 1 && _reels.isNotEmpty) {
-            // When user taps Reels tab, shuffle so it plays randomly and never repeats same videos
-            _reels.shuffle();
+          if (idx == 1) {
+            if (_selectedBottomIndex == 1) {
+              // Already on Reels tab -> shuffle to next random reel
+              _shuffleAndRefreshReels();
+            } else {
+              if (_reels.isEmpty && !_isLoading) {
+                _fetchReels();
+              }
+              setState(() => _selectedBottomIndex = 1);
+            }
+            return;
           }
           setState(() => _selectedBottomIndex = idx);
         },

@@ -238,18 +238,11 @@ func (h *TikPornHandler) ServeFeed(w http.ResponseWriter, r *http.Request) {
 		query = "new"
 	}
 
-	body, err := h.fetchSearchJSON(ctx, query, page)
 	var videos []map[string]interface{}
+	seenIDs := make(map[string]bool)
 
-	if err == nil {
-		var root map[string]interface{}
-		if json.Unmarshal(body, &root) == nil {
-			videos = h.parseVideos(r, root)
-		}
-	}
-
-	// Complement from home page if fewer than 10 videos found
-	if len(videos) < 10 && page == 1 {
+	// 1. FOR FEED (ALL, TRENDING, LATEST): FIRST FETCH RICH HOMEPAGE VIDEOS WITH DIRECT STREAMS & REAL TITLES!
+	if lowerCat == "all" || lowerCat == "trending" || lowerCat == "latest" {
 		homeHeaders := map[string]string{
 			"User-Agent": tpUserAgent,
 			"Referer":    "https://tik.porn/",
@@ -262,12 +255,6 @@ func (h *TikPornHandler) ServeFeed(w http.ResponseWriter, r *http.Request) {
 				if json.Unmarshal([]byte(m[1]), &homeRoot) == nil {
 					if props, ok := homeRoot["props"].(map[string]interface{})["pageProps"].(map[string]interface{}); ok {
 						homeVideos := h.parseVideos(r, map[string]interface{}{"pageProps": props})
-						seenIDs := make(map[string]bool)
-						for _, v := range videos {
-							if id, ok := v["id"].(string); ok {
-								seenIDs[id] = true
-							}
-						}
 						for _, hv := range homeVideos {
 							if id, ok := hv["id"].(string); ok && !seenIDs[id] {
 								seenIDs[id] = true
@@ -278,23 +265,42 @@ func (h *TikPornHandler) ServeFeed(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-	}
 
-	// If still empty, complement with top creator profile videos (e.g. reiraqx, lana-rhoades)
-	if len(videos) == 0 {
+		// Also supplement with top featured models' videos (reiraqx, brattygbaby, lana-rhoades, zuribellarose)
 		buildID := h.getBuildID(ctx)
-		for _, creatorSlug := range []string{"reiraqx", "lana-rhoades"} {
+		featuredModels := []string{"reiraqx", "brattygbaby", "zuribellarose", "lana-rhoades", "katieslilwrld"}
+		for _, creatorSlug := range featuredModels {
 			if profData, pErr := h.fetchProfileJSON(ctx, creatorSlug, buildID); pErr == nil {
 				var profRoot map[string]interface{}
 				if json.Unmarshal(profData, &profRoot) == nil {
 					if pp, ok := profRoot["pageProps"].(map[string]interface{}); ok {
 						cVideos := h.parseProfileVideos(r, pp)
-						videos = append(videos, cVideos...)
+						for _, cv := range cVideos {
+							if id, ok := cv["id"].(string); ok && !seenIDs[id] {
+								seenIDs[id] = true
+								videos = append(videos, cv)
+							}
+						}
 					}
 				}
 			}
-			if len(videos) >= 20 {
+			if len(videos) >= 40 {
 				break
+			}
+		}
+	}
+
+	// 2. Fetch category / search JSON to enrich catalog with more videos
+	body, err := h.fetchSearchJSON(ctx, query, page)
+	if err == nil {
+		var root map[string]interface{}
+		if json.Unmarshal(body, &root) == nil {
+			searchVideos := h.parseVideos(r, root)
+			for _, sv := range searchVideos {
+				if id, ok := sv["id"].(string); ok && !seenIDs[id] {
+					seenIDs[id] = true
+					videos = append(videos, sv)
+				}
 			}
 		}
 	}
@@ -949,7 +955,43 @@ func (h *TikPornHandler) parseVideos(req *http.Request, root map[string]interfac
 						addItems([]interface{}{dMap})
 					}
 					if vList, ok := dMap["videos"].([]interface{}); ok {
-						addItems(vList)
+						gName, _ := dMap["name"].(string)
+						gType, _ := dMap["type"].(string)
+						gPath, _ := dMap["basePath"].(string)
+						gImg, _ := dMap["image"].(string)
+						var enriched []interface{}
+						for _, sub := range vList {
+							if sMap, ok := sub.(map[string]interface{}); ok {
+								cp := make(map[string]interface{})
+								for k, v := range sMap {
+									cp[k] = v
+								}
+								if cp["title"] == nil || cp["title"] == "" {
+									if gName != "" {
+										cp["title"] = gName
+									}
+								}
+								if gType == "CREATOR" || gType == "PORNSTAR" || gType == "USER" || gType == "MODEL" {
+									if cp["creator_name"] == nil || cp["creator_name"] == "" {
+										cp["creator_name"] = gName
+										cp["creator_slug"] = strings.TrimPrefix(gPath, "/")
+										cp["creator_avatar"] = gImg
+									}
+								} else if gName != "" {
+									if cp["group_name"] == nil {
+										cp["group_name"] = gName
+									}
+									if cp["creator_name"] == nil || cp["creator_name"] == "" {
+										cp["creator_name"] = gName
+										cp["creator_slug"] = strings.TrimPrefix(gPath, "/")
+									}
+								}
+								enriched = append(enriched, cp)
+							} else {
+								enriched = append(enriched, sub)
+							}
+						}
+						addItems(enriched)
 					}
 				}
 			}
@@ -1061,14 +1103,60 @@ func (h *TikPornHandler) formatVideoItem(req *http.Request, vMap map[string]inte
 		return nil
 	}
 
-	title := fmt.Sprintf("TikPorn Reel #%s", videoID)
+	title := ""
 	if meta, ok := vMap["metadata"].(map[string]interface{}); ok {
 		if t, ok := meta["title"].(string); ok && t != "" {
 			title = t
 		}
 	}
-	if t, ok := vMap["title"].(string); ok && t != "" {
-		title = t
+	if title == "" {
+		if t, ok := vMap["title"].(string); ok && t != "" {
+			title = t
+		}
+	}
+	if title == "" {
+		if texts, ok := vMap["texts"].(map[string]interface{}); ok {
+			if vTexts, ok := texts["video"].(map[string]interface{}); ok {
+				if pt, ok := vTexts["parsed_text"].(string); ok && pt != "" {
+					title = pt
+				} else if t, ok := vTexts["text"].(string); ok && t != "" && !strings.Contains(t, "@{{") {
+					title = t
+				}
+			}
+			if title == "" {
+				if prof, ok := texts["profile"].(map[string]interface{}); ok {
+					if u, ok := prof["user"].(map[string]interface{}); ok {
+						if d, ok := u["default"].(map[string]interface{}); ok {
+							if t, ok := d["text"].(string); ok && t != "" {
+								title = t
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	if title == "" {
+		if act, ok := vMap["action"].(map[string]interface{}); ok {
+			if n, ok := act["name"].(string); ok && n != "" {
+				title = n
+			}
+		}
+	}
+	if title == "" {
+		if prod, ok := vMap["producer"].(map[string]interface{}); ok {
+			if n, ok := prod["name"].(string); ok && n != "" {
+				title = n
+			}
+		}
+	}
+	if title == "" {
+		if gn, ok := vMap["group_name"].(string); ok && gn != "" {
+			title = gn
+		}
+	}
+	if title == "" {
+		title = fmt.Sprintf("Viral Reel #%s", videoID)
 	}
 
 	posterURL := ""
@@ -1201,6 +1289,35 @@ func (h *TikPornHandler) formatVideoItem(req *http.Request, vMap map[string]inte
 				if img, ok := pMap["image"].(string); ok && img != "" && creatorAvatar == "" {
 					creatorAvatar = img
 				}
+			}
+		}
+	}
+
+	// 3b. Check "producer" object
+	if creatorName == "TikPorn Creator" || creatorAvatar == "" {
+		if prod, ok := vMap["producer"].(map[string]interface{}); ok && prod != nil {
+			if n, ok := prod["name"].(string); ok && n != "" && creatorName == "TikPorn Creator" {
+				creatorName = n
+				creatorUsername = strings.ToLower(strings.ReplaceAll(n, " ", "_"))
+			}
+			if s, ok := prod["slug"].(string); ok && s != "" && creatorSlug == "" {
+				creatorSlug = strings.TrimPrefix(s, "/")
+			}
+			if img, ok := prod["image"].(string); ok && img != "" && creatorAvatar == "" {
+				creatorAvatar = img
+			}
+		}
+	}
+
+	// 3c. Check if title has "Creator : Action" structure
+	if creatorName == "TikPorn Creator" && strings.Contains(title, ":") {
+		parts := strings.Split(title, ":")
+		cand := strings.TrimSpace(parts[0])
+		if len(cand) >= 2 && len(cand) <= 30 {
+			creatorName = cand
+			creatorUsername = strings.ToLower(strings.ReplaceAll(cand, " ", "_"))
+			if creatorSlug == "" {
+				creatorSlug = creatorUsername
 			}
 		}
 	}

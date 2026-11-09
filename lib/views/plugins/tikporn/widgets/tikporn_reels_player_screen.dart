@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 import '../../../../models/tikporn_model.dart';
 import '../../../../services/tikporn_service.dart';
+import '../../../../utils/constants.dart';
 import '../tikporn_profile_screen.dart';
 
 /// Full-Screen TikTok / Instagram Reels Vertical Video Player with Preloading & Working Profile Navigation
@@ -13,12 +14,14 @@ class TikPornReelsPlayerScreen extends StatefulWidget {
   final List<TikPornVideoItem> playlist;
   final int initialIndex;
   final bool isStandalone;
+  final bool isActive;
 
   const TikPornReelsPlayerScreen({
     super.key,
     required this.playlist,
     this.initialIndex = 0,
     this.isStandalone = true,
+    this.isActive = true,
   });
 
   @override
@@ -53,6 +56,29 @@ class _TikPornReelsPlayerScreenState extends State<TikPornReelsPlayerScreen> {
     }
 
     _initControllersAround(_currentIndex);
+  }
+
+  @override
+  void didUpdateWidget(TikPornReelsPlayerScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isActive != widget.isActive) {
+      if (widget.isActive) {
+        final c = _controllers[_currentIndex];
+        if (c != null && c.value.isInitialized && !c.value.isPlaying) {
+          c.play();
+        } else if (c == null) {
+          _initControllersAround(_currentIndex);
+        }
+      } else {
+        _controllers[_currentIndex]?.pause();
+      }
+    }
+    if (oldWidget.playlist != widget.playlist) {
+      if (_currentIndex >= widget.playlist.length) {
+        _currentIndex = (widget.playlist.length - 1).clamp(0, widget.playlist.length);
+      }
+      _initControllersAround(_currentIndex);
+    }
   }
 
   @override
@@ -97,7 +123,7 @@ class _TikPornReelsPlayerScreenState extends State<TikPornReelsPlayerScreen> {
   Future<void> _initSingleController(int index, {required bool autoPlay}) async {
     if (index < 0 || index >= widget.playlist.length) return;
     if (_controllers.containsKey(index)) {
-      if (autoPlay && index == _currentIndex) {
+      if (autoPlay && index == _currentIndex && widget.isActive) {
         final c = _controllers[index]!;
         if (c.value.isInitialized && !c.value.isPlaying) {
           c.setVolume(_isMuted ? 0.0 : 1.0);
@@ -117,19 +143,36 @@ class _TikPornReelsPlayerScreenState extends State<TikPornReelsPlayerScreen> {
     if (streamUrl == null || streamUrl.isEmpty) return;
 
     try {
-      final controller = VideoPlayerController.networkUrl(
+      // 1. Direct attempt with Referer and UA CDN headers
+      VideoPlayerController controller = VideoPlayerController.networkUrl(
         Uri.parse(streamUrl),
+        httpHeaders: _cdnHeaders,
         videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
       );
 
       _controllers[index] = controller;
 
-      await controller.initialize();
+      try {
+        await controller.initialize().timeout(const Duration(seconds: 7));
+      } catch (directErr) {
+        // 2. Proxy fallback if Indian ISP or network blocks direct CDN
+        debugPrint("Direct reel stream failed ($directErr), switching to backend proxy...");
+        await controller.dispose();
+        final proxyUrl =
+            '${AppConstants.goBackendUrl}/api/proxy?url=${Uri.encodeComponent(streamUrl)}&referer=${Uri.encodeComponent('https://tik.porn/')}';
+        controller = VideoPlayerController.networkUrl(
+          Uri.parse(proxyUrl),
+          videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+        );
+        _controllers[index] = controller;
+        await controller.initialize().timeout(const Duration(seconds: 10));
+      }
+
       controller.setLooping(true);
       controller.setVolume(_isMuted ? 0.0 : 1.0);
 
       if (mounted) {
-        if (autoPlay && index == _currentIndex) {
+        if (autoPlay && index == _currentIndex && widget.isActive) {
           controller.play();
         }
         setState(() {});
