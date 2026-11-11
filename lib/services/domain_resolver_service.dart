@@ -331,12 +331,16 @@ class DomainResolverService {
   static Future<bool> isUrlReachable(String url, {Duration timeout = const Duration(seconds: 3)}) async {
     try {
       final uri = Uri.parse(url);
-      final headers = {
+      final Map<String, String> headers = {
         'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
         'Accept': '*/*',
         'Range': 'bytes=0-1024',
       };
+      if (isHotPicUrl(url) || url.contains('kiwi') || url.contains('hotpic')) {
+        headers['Referer'] = 'https://hotpic2.cc/';
+        headers['Origin'] = 'https://hotpic2.cc';
+      }
 
       final response = await http.get(uri, headers: headers).timeout(timeout);
 
@@ -459,7 +463,10 @@ class DomainResolverService {
         final uri = Uri.parse(targetUrl);
         final resp = await http.get(
           uri,
-          headers: {'User-Agent': 'Mozilla/5.0'},
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            'Referer': 'https://hotpic2.cc/',
+          },
         ).timeout(const Duration(seconds: 3));
 
         stopwatch.stop();

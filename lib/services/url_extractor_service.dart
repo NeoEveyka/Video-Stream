@@ -15,7 +15,9 @@ import 'domain_resolver_service.dart';
 import 'hotpic_service.dart';
 import 'kamababa_service.dart';
 import 'desi49_service.dart';
+import 'mydesi_service.dart';
 import '../models/desi49_model.dart';
+import '../models/mydesi_model.dart';
 import 'xhamster_service.dart';
 import '../models/xhamster_model.dart';
 import 'framextv_stream_extractor.dart';
@@ -838,6 +840,60 @@ class UrlExtractorService {
         }
       } catch (e) {
         debugPrint("Local Desi49 extraction note: $e");
+      }
+    }
+
+    // 1d-3. Mydesi Dedicated Fast-Path (Instant Client-side Extraction + Proxy Shield)
+    if (clean.contains('mydesi.net') || clean.contains('mydesi') || clean.contains('p4455.com')) {
+      // Direct stream link (0ms)
+      if (clean.toLowerCase().endsWith('.mp4') || clean.toLowerCase().contains('.mp4?')) {
+        final proxied = BackendExtractorService.getProxiedStreamUrl(clean, referer: 'https://p4455.com/');
+        return ExtractionResult(
+          success: true,
+          extractedMp4Url: proxied,
+          title: extractTitleFromUrl(clean).isNotEmpty ? extractTitleFromUrl(clean) : "Mydesi Video",
+          thumbnailUrl: "",
+          category: "18+ / Adult",
+          headers: const {
+            'Referer': 'https://p4455.com/',
+            'Origin': 'https://p4455.com',
+            'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          },
+          message: "Mydesi stream ready ⚡",
+        );
+      }
+
+      // Priority 1: High-Speed Client-side MydesiService extraction
+      try {
+        final dummy = MydesiVideoItem(
+          id: clean.hashCode.abs().toString(),
+          title: 'Mydesi Video',
+          url: clean,
+          posterUrl: '',
+        );
+        final streamCand = await MydesiService.instance.resolveStreamFast(dummy);
+        if (streamCand != null && streamCand.isNotEmpty) {
+          final proxied = streamCand.contains('/proxy?url=')
+              ? streamCand
+              : BackendExtractorService.getProxiedStreamUrl(streamCand, referer: 'https://p4455.com/');
+          return ExtractionResult(
+            success: true,
+            extractedMp4Url: proxied,
+            title: extractTitleFromUrl(clean).isNotEmpty ? extractTitleFromUrl(clean) : "Mydesi HD Video",
+            thumbnailUrl: "",
+            category: "18+ / Adult",
+            headers: const {
+              'Referer': 'https://p4455.com/',
+              'Origin': 'https://p4455.com',
+              'User-Agent':
+                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            },
+            message: "Extracted via Mydesi Engine ⚡",
+          );
+        }
+      } catch (e) {
+        debugPrint("Local Mydesi extraction note: $e");
       }
     }
 

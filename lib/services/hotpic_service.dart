@@ -806,18 +806,35 @@ class HotPicService {
       }
     }
 
-    // ── Primary Source B: HotPic hotplay / media tile containers ─────────────
-    final tileRegex = RegExp(
-      r"""<div[^>]*class=["'][^"']*hotplay[^"']*["'][^>]*>([\s\S]*?)<\/div>\s*(?=(?:<div[^>]*class=["'][^"']*hotplay|<div[^>]*class=["'][^"']*row\s+comments|<div[^>]*id=["']commentsSection|<footer|$))""",
-      caseSensitive: false,
-    );
-    final tileMatches = tileRegex.allMatches(html);
+    // ── Primary Source B: HotPic media tile containers ─────────────
+    final List<RegExpMatch> tileMatches = [];
+    if (html.contains('data-mod-img')) {
+      final modImgRegex = RegExp(
+        r"""<div[^>]*data-mod-img=["']([^"']+)["'][^>]*>([\s\S]*?)<\/div>\s*(?=(?:<div[^>]*data-mod-img|<\/div>\s*<\/div>|<div[^>]*class=["'][^"']*row\s+comments|<div[^>]*id=["']commentsSection|<footer|$))""",
+        caseSensitive: false,
+      );
+      tileMatches.addAll(modImgRegex.allMatches(html));
+    }
+    if (tileMatches.isEmpty) {
+      final tileRegex = RegExp(
+        r"""<div[^>]*class=["'][^"']*(?:col-[^"']*hotplay|hotplay[^"']*col-)[^"']*["'][^>]*>([\s\S]*?)<\/div>\s*(?=(?:<div[^>]*class=["'][^"']*(?:col-[^"']*hotplay|hotplay[^"']*col-)|<div[^>]*class=["'][^"']*row\s+comments|<div[^>]*id=["']commentsSection|<footer|$))""",
+        caseSensitive: false,
+      );
+      tileMatches.addAll(tileRegex.allMatches(html));
+    }
+    if (tileMatches.isEmpty) {
+      final tileRegex = RegExp(
+        r"""<div[^>]*class=["'][^"']*hotplay[^"']*["'][^>]*>([\s\S]*?)<\/div>\s*(?=(?:<div[^>]*class=["'][^"']*hotplay|<div[^>]*class=["'][^"']*row\s+comments|<div[^>]*id=["']commentsSection|<footer|$))""",
+        caseSensitive: false,
+      );
+      tileMatches.addAll(tileRegex.allMatches(html));
+    }
 
     if (tileMatches.isNotEmpty) {
       for (final match in tileMatches) {
         final chunk = match.group(0) ?? '';
         final modImgM = RegExp(r"""data-mod-img=["']([^"'\s]+)["']""", caseSensitive: false).firstMatch(chunk);
-        final modImg = modImgM?.group(1)?.trim() ?? '';
+        final modImg = modImgM?.group(1)?.trim() ?? (match.groupCount >= 1 ? match.group(1)?.trim() ?? '' : '');
 
         // Check if tile has video
         final vMatch = RegExp(r"""<video\b[^>]*>([\s\S]*?<\/video>)?|<video\b[^>]*\/>""", caseSensitive: false).firstMatch(chunk);
@@ -829,17 +846,29 @@ class HotPicService {
           final altM = RegExp(r"""alt=["']([^"']+)["']""", caseSensitive: false).firstMatch(vChunk);
 
           var streamSrc = _normalizeUrl(srcM?.group(1) ?? '');
-          if (streamSrc.isEmpty) {
+          if (streamSrc.isEmpty || streamSrc.contains('default.svg')) {
             final sourceM = RegExp(r"""<source\b[^>]*src=["']([^"'\s]+)["']""", caseSensitive: false).firstMatch(vChunk);
             streamSrc = _normalizeUrl(sourceM?.group(1) ?? '');
           }
 
-          if (streamSrc.isNotEmpty && !streamSrc.contains('default.svg')) {
-            String posterUrl = _normalizeUrl(posterM?.group(1) ?? '');
-            if (posterUrl.isEmpty || posterUrl.contains('default.svg')) {
-              posterUrl = DomainResolverService.buildHotPicThumbnailUrl(streamSrc);
-            }
+          String posterUrl = _normalizeUrl(posterM?.group(1) ?? '');
 
+          // If streamSrc was placeholder/empty, reconstruct from modImg if it ends with .mp4
+          if ((streamSrc.isEmpty || streamSrc.contains('default.svg')) && modImg.toLowerCase().endsWith('.mp4')) {
+            if (posterUrl.isNotEmpty) {
+              final lastSlash = posterUrl.lastIndexOf('/');
+              if (lastSlash != -1) {
+                final baseDir = posterUrl.substring(0, lastSlash).replaceAll('/thumb', '');
+                streamSrc = _normalizeUrl('$baseDir/$modImg');
+              }
+            }
+          }
+
+          if (posterUrl.isEmpty || posterUrl.contains('default.svg')) {
+            posterUrl = DomainResolverService.buildHotPicThumbnailUrl(streamSrc);
+          }
+
+          if (streamSrc.isNotEmpty && !streamSrc.contains('default.svg')) {
             String title = vtM?.group(1) ?? altM?.group(1) ?? '';
             if (title.isEmpty) {
               final aTitleM = RegExp(r"""title=["']([^"'\n]+)["']""").firstMatch(chunk);
@@ -1050,8 +1079,8 @@ class HotPicService {
 
                 if (contentUrl.isNotEmpty && !seenMediaUrls.contains(contentUrl)) {
                   seenMediaUrls.add(contentUrl);
-                  if (thumbUrl.isEmpty || thumbUrl.contains('hotpic2.cc')) {
-                    thumbUrl = contentUrl.replaceAll('/uploads/', '/uploads/thumb/').replaceAll('.mp4', '.webp');
+                  if (thumbUrl.isEmpty || thumbUrl.contains('hotpic2.cc') || RegExp(r'HPT\d+\.').hasMatch(thumbUrl)) {
+                    thumbUrl = DomainResolverService.buildHotPicThumbnailUrl(contentUrl);
                   }
                   items.add(HotPicMediaItem(
                     id: 'vid_${albumId}_${items.length}',
@@ -1081,8 +1110,8 @@ class HotPicService {
 
                 if (contentUrl.isNotEmpty && !seenMediaUrls.contains(contentUrl)) {
                   seenMediaUrls.add(contentUrl);
-                  if (thumbUrl.isEmpty || thumbUrl.contains('hotpic2.cc')) {
-                    thumbUrl = contentUrl.replaceAll('/uploads/', '/uploads/thumb/').replaceAll('.jpg', '.webp');
+                  if (thumbUrl.isEmpty || thumbUrl.contains('hotpic2.cc') || RegExp(r'HPT\d+\.').hasMatch(thumbUrl)) {
+                    thumbUrl = DomainResolverService.buildHotPicThumbnailUrl(contentUrl);
                   }
                   items.add(HotPicMediaItem(
                     id: 'img_${albumId}_${items.length}',
@@ -1189,9 +1218,20 @@ class HotPicService {
       uploader = 'HotPic Creator';
     }
 
-    String coverUrl = items.isNotEmpty ? items.first.thumbnailUrl : '';
-    if (coverUrl.isEmpty && items.isNotEmpty && !items.first.isVideo) {
-      coverUrl = items.first.contentUrl;
+    String coverUrl = '';
+    for (final it in items) {
+      if (it.thumbnailUrl.isNotEmpty && !it.thumbnailUrl.contains('default.svg')) {
+        coverUrl = it.thumbnailUrl;
+        break;
+      }
+    }
+    if (coverUrl.isEmpty) {
+      for (final it in items) {
+        if (!it.isVideo && it.contentUrl.isNotEmpty) {
+          coverUrl = it.contentUrl;
+          break;
+        }
+      }
     }
 
     String mainVideoUrl = '';
@@ -1378,7 +1418,7 @@ class HotPicService {
       final jid = fileName.replaceAll(RegExp(r'\.[a-zA-Z0-9]+$'), '');
       final thumb = uploader != 'HotPic' && jid.isNotEmpty
           ? 'https://videos.kiwi99.space/videos/$uploader/thumb/$jid.webp'
-          : streamUrl.replaceAll('.mp4', '.webp');
+          : DomainResolverService.buildHotPicThumbnailUrl(streamUrl);
 
       return ExtractionResult(
         success: true,

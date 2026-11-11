@@ -126,7 +126,8 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
   // ── Multi-Plugin Mixed Feed & Category Sub-Header State ─────────────
   String _selectedFeedFilter = 'all'; // 'all', 'public_posts', or plugin.id
   final Map<String, List<PluginMediaItem>> _pluginFeedItems = {};
-  bool _isLoadingPlugins = false;
+  bool _isLoadingPlugins = true;
+  bool _initialDataLoaded = false;
   final Set<String> _loadedPluginIds = {};
   final bool _feedShuffled = false;
   final int _shuffleSeed = 0;
@@ -152,6 +153,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
   int _cachePinnedVersion = 0;
   int _cacheHistoryVersion = 0;
   int _cacheSavedVersion = 0;
+  int _cacheLinksVersion = 0;
 
   void _bumpCacheVersion() {
     _cacheSearchVersion++;
@@ -160,6 +162,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
     _cachePinnedVersion++;
     _cacheHistoryVersion++;
     _cacheSavedVersion++;
+    _cacheLinksVersion++;
     _cachedFeedEntries = null;
   }
 
@@ -294,7 +297,12 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
         .toList();
 
     if (pluginsToFetch.isEmpty) {
-      if (mounted) setState(() {});
+      if (mounted) {
+        setState(() {
+          _isLoadingPlugins = false;
+          _initialDataLoaded = true;
+        });
+      }
       return;
     }
 
@@ -317,7 +325,10 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
     );
 
     if (mounted) {
-      setState(() => _isLoadingPlugins = false);
+      setState(() {
+        _isLoadingPlugins = false;
+        _initialDataLoaded = true;
+      });
       _bumpCacheVersion();
     }
   }
@@ -414,6 +425,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
     final currentPinnedVersion = _pinnedFeedIds.hashCode;
     final currentHistoryVersion = _localHistory.length;
     final currentSavedVersion = linkProvider.savedLinksVersion ^ linkProvider.savedLinks.length;
+    final currentLinksVersion = sortedLinks.length ^ (sortedLinks.isNotEmpty ? sortedLinks.first.id.hashCode : 0);
 
     final needsRebuild = _cachedFeedEntries == null ||
         _cacheSearchVersion != currentSearchVersion ||
@@ -421,7 +433,8 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
         _cacheFilterVersion != currentFilterVersion ||
         _cachePinnedVersion != currentPinnedVersion ||
         _cacheHistoryVersion != currentHistoryVersion ||
-        _cacheSavedVersion != currentSavedVersion;
+        _cacheSavedVersion != currentSavedVersion ||
+        _cacheLinksVersion != currentLinksVersion;
 
     if (!needsRebuild && _cachedFeedEntries != null) {
       return _cachedFeedEntries!;
@@ -433,6 +446,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
     _cachePinnedVersion = currentPinnedVersion;
     _cacheHistoryVersion = currentHistoryVersion;
     _cacheSavedVersion = currentSavedVersion;
+    _cacheLinksVersion = currentLinksVersion;
 
     final feedEntries = <_FeedEntry>[];
 
@@ -664,6 +678,11 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
             child: const Text("Delete", style: TextStyle(color: Colors.white)),
             onPressed: () {
               Navigator.pop(ctx);
+              if (mounted) {
+                setState(() {
+                  _bumpCacheVersion();
+                });
+              }
               context.read<LinkProvider>().deleteLink(item.id);
               context.read<AlbumProvider>().removeCachedLinkFromAlbums(item.id);
               InAppNotification.show(
@@ -1095,13 +1114,14 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                   }
                   return false;
                 },
-                child: CustomScrollView(
-                  physics: const BouncingScrollPhysics(
-                    parent: AlwaysScrollableScrollPhysics(),
-                  ),
-                  scrollCacheExtent: const ScrollCacheExtent.pixels(1000.0),
-                  controller: _scrollController,
-                slivers: [
+                child: ShimmerScope(
+                  child: CustomScrollView(
+                    physics: const BouncingScrollPhysics(
+                      parent: AlwaysScrollableScrollPhysics(),
+                    ),
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(1000.0),
+                    controller: _scrollController,
+                    slivers: [
                   // Spacer for normal top header on mobile, or compact top spacing on desktop
                   SliverToBoxAdapter(
                     child: SizedBox(
@@ -1432,7 +1452,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                   ),
 
                   // ── Public Feed List (Video Links + Public Albums + Plugins Interspersed) ──
-                  if ((linkProvider.isLoading || _isLoadingPlugins) &&
+                  if ((linkProvider.isLoading || _isLoadingPlugins || !_initialDataLoaded) &&
                       feedEntries.isEmpty) ...[
                     SliverPadding(
                       padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -1441,6 +1461,8 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                           SkeletonLinkCard(),
                           SkeletonAlbumCard(),
                           SkeletonLinkCard(),
+                          SkeletonLinkCard(),
+                          SkeletonAlbumCard(),
                           SkeletonLinkCard(),
                         ]),
                       ),
@@ -1701,8 +1723,15 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
                       isAdmin: isAdmin,
                     ),
 
-                    // ── Infinite Scroll Loading Spinner ──
-                    if (!isSearchActive && _displayedCount < feedEntries.length)
+                    // ── Infinite Scroll Loading Skeleton / Indicator ──
+                    if (!isSearchActive && _isLoadingMore) ...[
+                      const SliverPadding(
+                        padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        sliver: SliverToBoxAdapter(
+                          child: SkeletonLinkCard(),
+                        ),
+                      ),
+                    ] else if (!isSearchActive && _displayedCount < feedEntries.length)
                       SliverToBoxAdapter(
                         child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 22),
@@ -1771,6 +1800,7 @@ class HomeFeedScreenState extends State<HomeFeedScreen>
               ),
             ),
           ),
+        ),
 
             // ── Standard Full-Width Top Header (Mobile Only) ────────
             if (!isDesktop)
@@ -2526,6 +2556,12 @@ class _PublicFeedPluginsSubHeader extends StatelessWidget {
       icon = Icons.photo_library_rounded;
     } else if (plugin.isKamaBaba) {
       icon = Icons.play_circle_fill_rounded;
+    } else if (plugin.isMydesi) {
+      icon = Icons.local_fire_department_rounded;
+    } else if (plugin.isDesi49) {
+      icon = Icons.bolt_rounded;
+    } else if (plugin.isTikPorn) {
+      icon = Icons.video_collection_rounded;
     } else if (plugin.isPWStudy) {
       icon = Icons.school_rounded;
     }
@@ -3283,9 +3319,6 @@ class _CnevozTrendingNowSectionState extends State<_CnevozTrendingNowSection> {
       }
     }
 
-    final isLoading = (_isLoadingFrameX && _frameXItems.isEmpty) &&
-        (hdProv.isLoading && hdItems.isEmpty);
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -3400,54 +3433,18 @@ class _CnevozTrendingNowSectionState extends State<_CnevozTrendingNowSection> {
         const SizedBox(height: 12),
 
         // Trending Items or Loading Shimmer
-        if (isLoading && displayItems.isEmpty)
+        if (displayItems.isEmpty && _isLoadingFrameX)
           SizedBox(
             height: listHeight,
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: 5,
+              itemCount: 6,
               itemBuilder: (context, index) {
-                return Container(
-                  width: cardWidth,
-                  margin: const EdgeInsets.only(right: 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        height: posterHeight,
-                        width: cardWidth,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(14),
-                          color: theme.isLightTheme
-                              ? const Color(0xFFE5E7EB)
-                              : theme.cardBgColor,
-                        ),
-                      ),
-                      const SizedBox(height: 7),
-                      Container(
-                        height: 12,
-                        width: cardWidth * 0.75,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(4),
-                          color: theme.isLightTheme
-                              ? const Color(0xFFE5E7EB)
-                              : theme.cardBgColor,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Container(
-                        height: 10,
-                        width: cardWidth * 0.45,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(4),
-                          color: theme.isLightTheme
-                              ? const Color(0xFFF3F4F6)
-                              : theme.glassBorderColor,
-                        ),
-                      ),
-                    ],
-                  ),
+                return SkeletonTrendingCard(
+                  cardWidth: cardWidth,
+                  posterHeight: posterHeight,
                 );
               },
             ),
@@ -3457,6 +3454,7 @@ class _CnevozTrendingNowSectionState extends State<_CnevozTrendingNowSection> {
             height: listHeight,
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
               padding: const EdgeInsets.symmetric(horizontal: 16),
               itemCount: displayItems.length,
               itemBuilder: (context, index) {

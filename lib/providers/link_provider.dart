@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/link_model.dart';
 import '../services/cloudflare_db_service.dart';
 import '../services/url_extractor_service.dart';
@@ -47,8 +48,35 @@ class LinkProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String get currentUserId => _currentUserId;
 
+  static const String _deletedIdsKey = 'heyev_deleted_link_ids_v1';
+
   LinkProvider() {
     _loadInitialCache();
+    _loadDeletedIds();
+  }
+
+  Future<void> _loadDeletedIds() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList(_deletedIdsKey) ?? [];
+      if (list.isNotEmpty) {
+        _deletedLinkIds.addAll(list);
+        _publicLinks.removeWhere((l) => _deletedLinkIds.contains(l.id));
+        _uploadedLinks.removeWhere((l) => _deletedLinkIds.contains(l.id));
+        _savedLinks.removeWhere((l) => _deletedLinkIds.contains(l.id));
+        _watchHistoryLinks.removeWhere((l) => _deletedLinkIds.contains(l.id));
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistDeletedId(String linkId) async {
+    _deletedLinkIds.add(linkId);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final list = _deletedLinkIds.take(500).toList();
+      await prefs.setStringList(_deletedIdsKey, list);
+    } catch (_) {}
   }
 
   static bool _isTempLink(LinkModel link) => LinkModel.isTempId(link.id);
@@ -56,7 +84,7 @@ class LinkProvider extends ChangeNotifier {
   void _loadInitialCache() {
     final cached = _dbService.getMemoryLinks('public');
     if (cached != null && cached.isNotEmpty) {
-      _publicLinks = cached.where((l) => l.isPublic && !_isTempLink(l)).toList();
+      _publicLinks = cached.where((l) => l.isPublic && !_isTempLink(l) && !_deletedLinkIds.contains(l.id)).toList();
     }
     _loadInitialWatchHistory();
   }
@@ -105,7 +133,7 @@ class LinkProvider extends ChangeNotifier {
 
     _publicLinksSub = _dbService.getPublicLinksStream().listen((firestoreLinks) {
       final List<LinkModel> newList = firestoreLinks
-          .where((l) => l.isPublic && !_isTempLink(l))
+          .where((l) => l.isPublic && !_isTempLink(l) && !_deletedLinkIds.contains(l.id))
           .toList();
 
       // Deduplicate by normalized URL
@@ -156,7 +184,7 @@ class LinkProvider extends ChangeNotifier {
     _uploadedLinksSub = _dbService.getUserUploadedLinksStream(currentUserId).listen((docs) {
       final List<LinkModel> uniqueList = [];
       final Set<String> seenUrls = {};
-      for (final link in docs.where((l) => !_isTempLink(l))) {
+      for (final link in docs.where((l) => !_isTempLink(l) && !_deletedLinkIds.contains(l.id))) {
         final norm = _normalizeUrlForComparison(link.originalUrl);
         final key = norm.isNotEmpty ? norm : link.id;
         if (!seenUrls.contains(key)) {
@@ -173,7 +201,7 @@ class LinkProvider extends ChangeNotifier {
     _savedLinksSub = _dbService.getUserSavedLinksStream(currentUserId).listen((docs) {
       final List<LinkModel> uniqueList = [];
       final Set<String> seenUrls = {};
-      for (final link in docs.where((l) => l.isSavedBy(currentUserId) && !_isTempLink(l))) {
+      for (final link in docs.where((l) => l.isSavedBy(currentUserId) && !_isTempLink(l) && !_deletedLinkIds.contains(l.id))) {
         final norm = _normalizeUrlForComparison(link.originalUrl);
         final key = norm.isNotEmpty ? norm : link.id;
         if (!seenUrls.contains(key)) {
@@ -775,8 +803,10 @@ class LinkProvider extends ChangeNotifier {
     _savedLinks.removeWhere((item) => item.id == linkId);
     _publicLinks.removeWhere((item) => item.id == linkId);
     _watchHistoryLinks.removeWhere((item) => item.id == linkId);
+    _savedLinksVersion++;
     notifyListeners();
 
+    await _persistDeletedId(linkId);
     await WatchHistoryService.deleteEntry(linkId);
     await _dbService.deleteLink(linkId);
     if (_currentUserId.isNotEmpty) {

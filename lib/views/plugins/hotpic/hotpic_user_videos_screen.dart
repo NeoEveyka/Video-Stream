@@ -301,7 +301,7 @@ class _HotPicUserVideosScreenState extends State<HotPicUserVideosScreen> {
           onRefresh: () => _fetchUserVideos(refresh: true),
           child: CustomScrollView(
             controller: _scrollController,
-
+            cacheExtent: 1000.0,
             physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
             slivers: [
               // ── 1. Creator Hero Banner ──────────────────────────────────
@@ -630,6 +630,7 @@ class _HotPicUserVideosScreenState extends State<HotPicUserVideosScreen> {
             // Cover Image
             FastNetworkImage(
               imageUrl: video.coverUrl,
+              videoUrl: video.videoUrl.isNotEmpty ? video.videoUrl : null,
               fit: BoxFit.cover,
               memCacheWidth: 360,
             ),

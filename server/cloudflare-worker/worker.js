@@ -770,7 +770,7 @@ function renderConnectLandingHTML({ origin, code, userId, userName, userPhoto })
   const safeCode = escapeHtml(code || "");
   const safePhoto = escapeHtml(userPhoto || "");
   const canonicalUrl = `${origin}/connect?code=${encodeURIComponent(code || "")}&uid=${encodeURIComponent(userId || "")}&name=${encodeURIComponent(userName || "")}`;
-  const currentAppVersion = "1.5.3";
+  const currentAppVersion = "1.5.4";
   const apkDownloadUrl = `https://github.com/NeoEveyka/EV-Public/releases/download/v${currentAppVersion}/CNEVOZ-v${currentAppVersion}.apk`;
 
   const appScheme = `cnevoz://connect?code=${encodeURIComponent(code || "")}&uid=${encodeURIComponent(userId || "")}&name=${encodeURIComponent(userName || "")}&photo=${encodeURIComponent(userPhoto || "")}`;
@@ -913,7 +913,7 @@ function renderShareLandingHTML({ origin, shortId, title, url, thumb, category, 
   const isRoom = !!roomCode;
   const isAlbum = shareType === 'hotpic_album' || shareType === 'album' || (category || '').toLowerCase().includes('album') || (url || '').includes('/album/');
   const canonicalUrl = `${origin}/s/${encodeURIComponent(shortId || "stream")}`;
-  const currentAppVersion = "1.5.3";
+  const currentAppVersion = "1.5.4";
   const directApkUrl = `https://github.com/NeoEveyka/EV-Public/releases/download/v${currentAppVersion}/CNEVOZ-v${currentAppVersion}.apk`;
   const apkDownloadUrl = directApkUrl;
   const appScheme = isRoom 

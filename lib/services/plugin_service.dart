@@ -25,6 +25,7 @@ import 'pornhub_service.dart';
 import 'xhamster_service.dart';
 import 'pimpbunny_service.dart';
 import 'desi49_service.dart';
+import 'mydesi_service.dart';
 import '../models/framextv_model.dart';
 import 'wowmovie_service.dart';
 import '../models/wowmovie_model.dart';
@@ -580,6 +581,51 @@ class PluginService {
     },
   );
 
+  static const PluginModel mydesiOfficialPlugin = PluginModel(
+    id: 'com.community.mydesi',
+    name: 'Mydesi 18+ Indian Adult Streams',
+    version: '1.0.0',
+    description: 'Stream trending Desi MMS, Indian Adult Web Series, Bhabhi, Aunty and viral hot clips from Mydesi network in HD.',
+    author: 'Mydesi Community',
+    type: PluginType.websiteScraper,
+    iconUrl: 'https://p4455.com/wp-content/uploads/2026/01/mydesi-logo.png',
+    downloadUrl: '',
+    sourceUrl: 'https://p4455.com',
+    supportedDomains: [
+      'mydesi.net',
+      'www.mydesi.net',
+      'p4455.com',
+      'www.p4455.com',
+    ],
+    isEnabled: true,
+    isInstalled: false,
+    config: {
+      'baseUrl': 'https://p4455.com',
+      'category': '18+ Adult',
+      'is18Plus': true,
+      'isAdult': true,
+      'catalogEndpoint': 'https://p4455.com/page/{page}/',
+      'searchEndpoint': 'https://p4455.com/page/{page}/?s={query}',
+      'categories': [
+        'All',
+        'Latest Videos',
+        'Indian',
+        'Desi',
+        'Bhabhi',
+        'Aunty',
+        'MMS',
+        'Exclusive',
+        'Hardcore',
+        'Blowjob',
+        'Threesome',
+        'Celebrity',
+        'Public',
+        'Viral',
+        'Others',
+      ],
+    },
+  );
+
   static const PluginModel pornhubOfficialPlugin = PluginModel(
     id: 'com.community.pornhub',
     name: 'Pornhub HD Videos',
@@ -966,6 +1012,17 @@ class PluginService {
       final isInst = installedIndex != -1;
       final installed = isInst ? _installedPlugins[installedIndex] : null;
       map['com.community.desi49'] = desi49OfficialPlugin.copyWith(
+        isInstalled: isInst,
+        isEnabled: installed?.isEnabled ?? true,
+      );
+    }
+
+    // Ensure official Mydesi plugin is always present in catalog/store
+    if (!map.containsKey('com.community.mydesi')) {
+      final installedIndex = _installedPlugins.indexWhere((ip) => ip.id == 'com.community.mydesi' || ip.id.contains('mydesi'));
+      final isInst = installedIndex != -1;
+      final installed = isInst ? _installedPlugins[installedIndex] : null;
+      map['com.community.mydesi'] = mydesiOfficialPlugin.copyWith(
         isInstalled: isInst,
         isEnabled: installed?.isEnabled ?? true,
       );
@@ -1921,6 +1978,43 @@ class PluginService {
       return items;
     }
 
+    // 2d-5. Mydesi 18+ Indian Streams Scraper Engine
+    if (plugin.isMydesi || plugin.id == 'com.community.mydesi') {
+      try {
+        String? categorySlug;
+        String? tagSlug;
+        if (category.isNotEmpty && category.toLowerCase() != 'all') {
+          final matched = MydesiService.instance.getCategories()
+              .where((c) =>
+                  c.title.toLowerCase() == category.toLowerCase() ||
+                  c.slug.toLowerCase() == category.toLowerCase())
+              .firstOrNull;
+          categorySlug = matched?.slug ?? category.toLowerCase().replaceAll(' ', '-');
+        }
+        final videos = await MydesiService.instance.fetchVideos(
+          page: page,
+          categorySlug: categorySlug,
+          tagSlug: tagSlug,
+        );
+        for (final v in videos) {
+          items.add(PluginMediaItem(
+            id: 'mydesi_${v.id}',
+            pluginId: plugin.id,
+            title: v.title,
+            originalUrl: v.url,
+            streamUrl: v.directStreamUrl.isNotEmpty ? v.directStreamUrl : v.url,
+            thumbnailUrl: v.posterUrl,
+            description: "${v.duration} • ${v.views} views",
+            category: v.categories.isNotEmpty ? v.categories.first : 'Mydesi',
+            duration: v.duration,
+          ));
+        }
+      } catch (e) {
+        debugPrint("Mydesi plugin fetch error: $e");
+      }
+      return items;
+    }
+
     // 2d-5. TikPorn 18+ Reels Scraper Engine
     if (plugin.isTikPorn || plugin.id == 'com.community.tikporn') {
       try {
@@ -2302,6 +2396,29 @@ class PluginService {
         }
       } catch (e) {
         debugPrint("Desi49 plugin search error: $e");
+      }
+      return items;
+    }
+
+    // 2d-1b. Mydesi Search Engine
+    if (plugin.isMydesi || plugin.id == 'com.community.mydesi') {
+      try {
+        final videos = await MydesiService.instance.searchVideos(cleanQ, page: page);
+        for (final v in videos) {
+          items.add(PluginMediaItem(
+            id: 'mydesi_${v.id}',
+            pluginId: plugin.id,
+            title: v.title,
+            originalUrl: v.url,
+            streamUrl: v.directStreamUrl.isNotEmpty ? v.directStreamUrl : v.url,
+            thumbnailUrl: v.posterUrl,
+            description: "${v.duration} • ${v.views} views",
+            category: v.categories.isNotEmpty ? v.categories.first : 'Mydesi',
+            extra: {'mydesiItem': v.toJson()},
+          ));
+        }
+      } catch (e) {
+        debugPrint("Mydesi plugin search error: $e");
       }
       return items;
     }

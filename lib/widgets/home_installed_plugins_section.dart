@@ -17,6 +17,7 @@ import '../views/plugins/gaiaflix/gaiaflix_explorer_screen.dart';
 import '../views/plugins/hotpic/hotpic_explorer_screen.dart';
 import '../views/plugins/kamababa/kamababa_explorer_screen.dart';
 import '../views/plugins/desi49/desi49_explorer_screen.dart';
+import '../views/plugins/mydesi/mydesi_explorer_screen.dart';
 import '../views/plugins/pornhub/pornhub_explorer_screen.dart';
 import '../views/plugins/xhamster/xhamster_explorer_screen.dart';
 import '../views/plugins/pimpbunny/pimpbunny_explorer_screen.dart';
@@ -374,6 +375,8 @@ class HomeInstalledPluginsSection extends StatelessWidget {
       destination = const KamaBabaExplorerScreen();
     } else if (plugin.isDesi49) {
       destination = const Desi49ExplorerScreen();
+    } else if (plugin.isMydesi) {
+      destination = const MydesiExplorerScreen();
     } else if (plugin.isPornhub) {
       destination = const PornhubExplorerScreen();
     } else if (plugin.isXHamster) {
@@ -738,11 +741,57 @@ class _InstalledPluginCard extends StatelessWidget {
                           ],
                         ),
                         child: Center(
-                          child: Icon(
-                            info.iconData,
-                            color: Colors.white,
-                            size: 26,
-                          ),
+                          child: plugin.isMydesi
+                              ? Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    RichText(
+                                      text: const TextSpan(
+                                        children: [
+                                          TextSpan(
+                                            text: "My",
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.w900,
+                                              fontSize: 12.5,
+                                              letterSpacing: -0.5,
+                                            ),
+                                          ),
+                                          TextSpan(
+                                            text: "desi",
+                                            style: TextStyle(
+                                              color: Color(0xFFFFD54F),
+                                              fontWeight: FontWeight.w900,
+                                              fontSize: 12.5,
+                                              letterSpacing: -0.5,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
+                                      decoration: BoxDecoration(
+                                        color: Colors.black.withValues(alpha: 0.4),
+                                        borderRadius: BorderRadius.circular(3),
+                                      ),
+                                      child: const Text(
+                                        "18+ HD",
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 7.5,
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : Icon(
+                                  info.iconData,
+                                  color: Colors.white,
+                                  size: 26,
+                                ),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -1393,6 +1442,38 @@ _PluginStyleInfo _getPluginStyleInfo(PluginModel plugin) {
         ),
       ],
       watermarkIcon: Icons.bolt_rounded,
+    );
+  } else if (plugin.isMydesi) {
+    return _PluginStyleInfo(
+      title: "Mydesi",
+      category: "18+ Adult Streams",
+      subtitle: "HD MMS & Desi Clips",
+      accentColor: const Color(0xFFE11D48),
+      accentColorLight: const Color(0xFFFB7185),
+      darkBgStart: const Color(0xFF1E0A12),
+      darkBgEnd: const Color(0xFF2C0D1A),
+      iconData: Icons.local_fire_department_rounded,
+      isDefault: false,
+      badgeGradient: const [Color(0xFFE11D48), Color(0xFFBE123C)],
+      badgeLabel: "18+ DESI",
+      features: const [
+        _PluginFeature(
+          icon: Icons.bolt_rounded,
+          label: "Fast",
+          color: Color(0xFFE11D48),
+        ),
+        _PluginFeature(
+          icon: Icons.verified_user_rounded,
+          label: "Private",
+          color: Color(0xFF10B981),
+        ),
+        _PluginFeature(
+          icon: Icons.star_rounded,
+          label: "HD 1080p",
+          color: Color(0xFFE11D48),
+        ),
+      ],
+      watermarkIcon: Icons.local_fire_department_rounded,
     );
   } else if (plugin.isPornhub) {
     return _PluginStyleInfo(

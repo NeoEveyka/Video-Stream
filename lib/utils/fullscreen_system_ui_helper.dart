@@ -9,7 +9,6 @@ import '../services/app_media_kit_video_player.dart';
 /// Prevents multiple asynchronous platform channel calls from fighting each other
 /// during entering and exiting fullscreen, which is the primary cause of UI freezing/lag.
 class FullscreenSystemUiHelper {
-  static List<DeviceOrientation>? _lastOrientations;
   static SystemUiMode? _lastMode;
 
   /// High-accuracy, real-time portrait video detector that checks MPV engine dimensions,
@@ -79,21 +78,13 @@ class FullscreenSystemUiHelper {
     return false;
   }
 
-  /// Apply preferred orientations with deduplication.
-  /// If the requested orientations match what was already requested, skips IPC.
+  /// Apply preferred orientations.
   static Future<void> setPreferredOrientations(
     List<DeviceOrientation> orientations,
   ) async {
     if (kIsWeb) return;
     if (!Platform.isAndroid && !Platform.isIOS) return;
 
-    if (_lastOrientations != null &&
-        _lastOrientations!.length == orientations.length &&
-        _lastOrientations!.toSet().containsAll(orientations)) {
-      return; // Already active or pending
-    }
-
-    _lastOrientations = List.unmodifiable(orientations);
     try {
       await SystemChrome.setPreferredOrientations(orientations);
     } catch (_) {}
@@ -141,14 +132,12 @@ class FullscreenSystemUiHelper {
     await setPreferredOrientations(orientations);
   }
 
-  /// Smoothly restores normal screen portrait mode with edge-to-edge system UI.
+  /// Smoothly restores normal screen portrait mode with edge-to-edge system UI,
+  /// then re-enables sensor detection for seamless YouTube-like auto-rotation.
   static Future<void> exitFullscreen() async {
     await setSystemUiMode(SystemUiMode.edgeToEdge);
     await setPreferredOrientations(const [
       DeviceOrientation.portraitUp,
-      DeviceOrientation.portraitDown,
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
     ]);
     try {
       SystemChrome.setSystemUIOverlayStyle(
@@ -160,11 +149,18 @@ class FullscreenSystemUiHelper {
         ),
       );
     } catch (_) {}
+    // Once smoothly back in portrait, re-enable sensor rotation for auto-fullscreen
+    Future.delayed(const Duration(milliseconds: 600), () {
+      setPreferredOrientations(const [
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    });
   }
 
   /// Resets cached state.
   static void resetState() {
-    _lastOrientations = null;
     _lastMode = null;
   }
 }

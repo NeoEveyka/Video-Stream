@@ -626,6 +626,20 @@ class _AppLockLifecycleWrapperState extends State<AppLockLifecycleWrapper> with 
           miniPlayer.forcePauseIfInvisible();
         }
       } catch (_) {}
+
+      // 3. If there is an incoming call ringing while user leaves the app,
+      // present the system notification so they can answer from outside the app.
+      try {
+        final callProvider = context.read<DirectCallProvider>();
+        final incoming = callProvider.incomingCall;
+        if (incoming != null && !callProvider.isInCall) {
+          AppNotificationService.showIncomingCallNotification(
+            callId: incoming.callId,
+            callerName: incoming.callerName,
+            isVideo: incoming.callType == DirectCallType.video,
+          );
+        }
+      } catch (_) {}
     } else if (state == AppLifecycleState.resumed) {
       DirectChatService.instance.setAppInForeground(true);
       if (_isBackgrounded) {
@@ -636,6 +650,15 @@ class _AppLockLifecycleWrapperState extends State<AppLockLifecycleWrapper> with 
 
       // Check background elapsed time against configured lock delay
       lockProvider.onAppResumed();
+
+      // Dismiss system incoming call notification upon returning to foreground
+      // because the interactive in-app overlay takes over.
+      try {
+        final callProvider = context.read<DirectCallProvider>();
+        if (callProvider.incomingCall != null) {
+          AppNotificationService.dismissIncomingCallNotification();
+        }
+      } catch (_) {}
 
       // Live-sync user profile changes from other devices upon resuming app
       try {

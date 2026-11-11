@@ -20,6 +20,8 @@ import '../../models/kamababa_model.dart';
 import '../../services/kamababa_service.dart';
 import '../../models/desi49_model.dart';
 import '../../services/desi49_service.dart';
+import '../../models/mydesi_model.dart';
+import '../../services/mydesi_service.dart';
 import '../../models/pornhub_model.dart';
 import '../../services/pornhub_service.dart';
 import '../../models/xhamster_model.dart';
@@ -784,6 +786,20 @@ class _PluginCatalogScreenState extends State<PluginCatalogScreen> {
           Desi49Service.instance.playVideo(
             context,
             video: d49Video,
+          );
+
+        } else if (widget.plugin.isMydesi) {
+          final myVideo = MydesiVideoItem(
+            id: item.id.replaceFirst('mydesi_', ''),
+            title: item.title,
+            url: item.originalUrl,
+            posterUrl: item.thumbnailUrl,
+            directStreamUrl: (item.streamUrl != null && item.streamUrl!.isNotEmpty) ? item.streamUrl! : '',
+            categories: item.category.isNotEmpty ? [item.category] : const [],
+          );
+          MydesiService.instance.playVideo(
+            context,
+            video: myVideo,
           );
 
         } else if (widget.plugin.isPornhub) {

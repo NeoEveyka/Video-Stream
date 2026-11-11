@@ -16,6 +16,7 @@ import 'gaiaflix/gaiaflix_explorer_screen.dart';
 import 'framextv/framextv_explorer_screen.dart';
 import 'kamababa/kamababa_explorer_screen.dart';
 import 'desi49/desi49_explorer_screen.dart';
+import 'mydesi/mydesi_explorer_screen.dart';
 
 import 'pornhub/pornhub_explorer_screen.dart';
 import 'xhamster/xhamster_explorer_screen.dart';
@@ -2046,6 +2047,15 @@ class _PluginsScreenState extends State<PluginsScreen>
         Navigator.push(context, MaterialPageRoute(builder: (_) => const Desi49ExplorerScreen()));
       };
 
+    } else if (plugin.isMydesi) {
+      label = isEnabled ? "Explore Mydesi" : "Turn ON & Explore";
+      icon = Icons.bolt_rounded;
+      color = const Color(0xFFE91E63);
+      onTap = () {
+        if (!isEnabled) prov.togglePlugin(plugin.id, true);
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const MydesiExplorerScreen()));
+      };
+
     } else if (plugin.isPornhub) {
       label = isEnabled ? "Explore Pornhub" : "Turn ON & Explore";
       icon = Icons.play_circle_fill_rounded;
@@ -2917,6 +2927,66 @@ class _PluginsScreenState extends State<PluginsScreen>
   }
 
   Widget _buildPluginIcon(PluginModel plugin, {double size = 36}) {
+    if (plugin.isMydesi) {
+      return Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFFE11D48), Color(0xFFFB7185)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(8),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFFE11D48).withValues(alpha: 0.35),
+              blurRadius: 4,
+              offset: const Offset(0, 1.5),
+            ),
+          ],
+        ),
+        child: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              RichText(
+                text: const TextSpan(
+                  children: [
+                    TextSpan(
+                      text: "My",
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 9.5,
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                    TextSpan(
+                      text: "desi",
+                      style: TextStyle(
+                        color: Color(0xFFFFD54F),
+                        fontWeight: FontWeight.w900,
+                        fontSize: 9.5,
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Text(
+                "18+",
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: 6.5,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     if (plugin.iconUrl.isNotEmpty && !plugin.iconUrl.toLowerCase().endsWith('.svg')) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(8),

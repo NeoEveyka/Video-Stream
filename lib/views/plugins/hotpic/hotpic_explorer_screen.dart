@@ -1277,9 +1277,9 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
           onRefresh: () => _fetchAlbums(refresh: true),
           child: CustomScrollView(
             controller: _scrollController,
-
+            cacheExtent: 1000.0,
             physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-              slivers: [
+            slivers: [
                 // ── 1. Systematic Category Bar or Quick Suggestions Bar ──
                 if (_isSearching)
                   SliverToBoxAdapter(
@@ -1784,6 +1784,7 @@ class _HotPicExplorerScreenState extends State<HotPicExplorerScreen> {
             // Cover Image (memCacheWidth: 360 for light memory footprint & snappy scrolling)
             FastNetworkImage(
               imageUrl: album.coverUrl,
+              videoUrl: (album.hasVideo && album.videoUrl.isNotEmpty) ? album.videoUrl : null,
               fit: BoxFit.cover,
               memCacheWidth: 360,
             ),

@@ -5,6 +5,7 @@ import '../../../models/hotpic_model.dart';
 import '../../../models/link_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../services/hotpic_service.dart';
+import '../../../services/domain_resolver_service.dart';
 import '../../../utils/constants.dart';
 import '../../../utils/back_to_top_helper.dart';
 import '../../../services/deep_link_service.dart';
@@ -224,6 +225,7 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
         body: CustomScrollView(
           controller: _scrollController,
           physics: const BouncingScrollPhysics(),
+          cacheExtent: 1000.0,
           slivers: [
             // ── 1. Hero Header Banner ─────────────────────────────────────────
             SliverAppBar(
@@ -934,9 +936,10 @@ class _HotPicAlbumDetailScreenState extends State<HotPicAlbumDetailScreen> {
               imageUrl: item.thumbnailUrl.isNotEmpty
                   ? item.thumbnailUrl
                   : (item.isVideo ? '' : item.contentUrl),
-              fallbackUrl: item.thumbnailUrl.endsWith('.webp')
-                  ? item.thumbnailUrl.replaceAll('.webp', '.jpg')
-                  : (!item.isVideo ? item.contentUrl : null),
+              fallbackUrl: (!item.isVideo && item.contentUrl.isNotEmpty)
+                  ? item.contentUrl
+                  : (item.isVideo ? DomainResolverService.buildHotPicThumbnailUrl(item.contentUrl) : null),
+              videoUrl: item.isVideo ? item.contentUrl : null,
               fit: BoxFit.cover,
               memCacheWidth: 360,
             ),

@@ -81,7 +81,7 @@ class FastNetworkImage extends StatelessWidget {
 
     // Restrict decoded image size in memory while strictly preserving native aspect ratio.
     final int effectiveMemWidth = memCacheWidth > 0
-        ? memCacheWidth.clamp(60, 540)
+        ? (memCacheWidth > 540 ? memCacheWidth.clamp(60, 2560) : memCacheWidth.clamp(60, 540))
         : ((width != null && width! > 0 && width! < 1000)
             ? (width! * 2).toInt().clamp(80, 540)
             : 480);
@@ -197,8 +197,8 @@ class FastNetworkImage extends StatelessWidget {
       fit: fit,
       memCacheWidth: effectiveMemWidth,
       memCacheHeight: null,
-      maxWidthDiskCache: 1280,
-      maxHeightDiskCache: 1280,
+      maxWidthDiskCache: 2560,
+      maxHeightDiskCache: 2560,
       filterQuality: FilterQuality.low,
       fadeInDuration: const Duration(milliseconds: 60),
       fadeOutDuration: const Duration(milliseconds: 30),
@@ -247,21 +247,50 @@ class FastNetworkImage extends StatelessWidget {
         httpHeaders: resolvedHeaders,
         placeholder: (c, u) => customPlaceholder ?? _buildPlaceholder(),
         errorWidget: (c, u, e) {
-          if (videoUrl != null && videoUrl!.trim().isNotEmpty) {
-            return VideoThumbnailWidget(
-              videoUrl: videoUrl!.trim(),
-              fit: fit,
+          // If first fallback failed and it's HotPic, try Cloudflare Worker proxy as ultimate resilient fallback
+          final isHotPic = (DomainResolverService.isHotPicUrl(effectiveUrl) ||
+                  DomainResolverService.isHotPicUrl(effectiveFallback)) &&
+              !effectiveUrl.contains(AppConstants.cfWorkerHost) &&
+              !effectiveFallback.contains(AppConstants.cfWorkerHost);
+          if (isHotPic) {
+            final proxyUrl =
+                '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://hotpic2.cc/')}';
+            return CachedNetworkImage(
+              imageUrl: proxyUrl,
               width: width,
               height: height,
-              borderRadius: borderRadius,
-              placeholder: customPlaceholder ?? _buildPlaceholder(),
+              fit: fit,
+              memCacheWidth: effectiveMemWidth,
+              placeholder: (c2, u2) => customPlaceholder ?? _buildPlaceholder(),
+              errorWidget: (c2, u2, e2) => _buildVideoOrPlaceholder(),
             );
           }
-          return _buildPlaceholder();
+          return _buildVideoOrPlaceholder();
         },
       );
     }
 
+    // Direct proxy fallback for HotPic if no custom fallback was provided
+    final isHotPic = DomainResolverService.isHotPicUrl(effectiveUrl) &&
+        !effectiveUrl.contains(AppConstants.cfWorkerHost);
+    if (isHotPic) {
+      final proxyUrl =
+          '${AppConstants.cfWorkerProxyBase}${Uri.encodeComponent(effectiveUrl)}&referer=${Uri.encodeComponent('https://hotpic2.cc/')}';
+      return CachedNetworkImage(
+        imageUrl: proxyUrl,
+        width: width,
+        height: height,
+        fit: fit,
+        memCacheWidth: effectiveMemWidth,
+        placeholder: (c, u) => customPlaceholder ?? _buildPlaceholder(),
+        errorWidget: (c, u, e) => _buildVideoOrPlaceholder(),
+      );
+    }
+
+    return _buildVideoOrPlaceholder();
+  }
+
+  Widget _buildVideoOrPlaceholder() {
     if (videoUrl != null && videoUrl!.trim().isNotEmpty) {
       return VideoThumbnailWidget(
         videoUrl: videoUrl!.trim(),
@@ -272,7 +301,6 @@ class FastNetworkImage extends StatelessWidget {
         placeholder: customPlaceholder ?? _buildPlaceholder(),
       );
     }
-
     return _buildPlaceholder();
   }
 

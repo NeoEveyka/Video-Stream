@@ -377,9 +377,10 @@ class _LinkCardState extends State<LinkCard> {
     final isDemo = widget.isDemo;
 
     final theme = context.watch<ThemeProvider>();
-    final linkProv = context.watch<LinkProvider>();
-    final isBookmarked =
-        _optimisticBookmarked ?? linkProv.isLinkSaved(currentUserId, link);
+    final isSavedInProvider = context.select<LinkProvider, bool>(
+      (p) => p.isLinkSaved(currentUserId, link),
+    );
+    final isBookmarked = _optimisticBookmarked ?? isSavedInProvider;
     final bool is18Plus = ContentFilterUtil.is18PlusLink(link);
 
     final VoidCallback effectiveExtractTap =

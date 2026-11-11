@@ -160,11 +160,16 @@ class DirectCallProvider extends ChangeNotifier {
     _incomingCallSubscription = callService.streamIncomingCall(_currentUser!.uid).listen((call) {
       if (call != null && !_isInCall) {
         _incomingCall = call;
-        AppNotificationService.showIncomingCallNotification(
-          callId: call.callId,
-          callerName: call.callerName,
-          isVideo: call.callType == DirectCallType.video,
-        );
+        // Only show Android system heads-up notification when app is running in background.
+        // When app is in foreground, the in-app IncomingCallOverlayWidget provides the
+        // on-screen banner and AppSoundService plays the ringtone without double alerts/sounds.
+        if (!AppNotificationService.isAppActivelyInForeground) {
+          AppNotificationService.showIncomingCallNotification(
+            callId: call.callId,
+            callerName: call.callerName,
+            isVideo: call.callType == DirectCallType.video,
+          );
+        }
         _startIncomingVibration();
         notifyListeners();
         callService.acknowledgeRinging(call.callId, call.callerId);

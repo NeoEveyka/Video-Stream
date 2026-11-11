@@ -401,15 +401,26 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         looping: true,
         isLive: true,
         allowedScreenSleep: false,
+        deviceOrientationsOnEnterFullScreen: null,
+        deviceOrientationsAfterFullScreen: const [
+          DeviceOrientation.portraitUp,
+        ],
         routePageBuilder: (context, animation, secondaryAnimation, controllerProvider) {
           final double ratio = (controller.value.isInitialized && controller.value.aspectRatio > 0)
               ? controller.value.aspectRatio
               : 16 / 9;
           final isPortrait = ratio <= 1.01;
-          return FullScreenVideoPlayer(
-            controller: controller,
-            aspectRatio: ratio,
-            isPortrait: isPortrait,
+          return FadeTransition(
+            opacity: CurvedAnimation(
+              parent: animation,
+              curve: Curves.easeOutCubic,
+              reverseCurve: Curves.easeInCubic,
+            ),
+            child: FullScreenVideoPlayer(
+              controller: controller,
+              aspectRatio: ratio,
+              isPortrait: isPortrait,
+            ),
           );
         },
         bufferingBuilder: (context) => const Center(

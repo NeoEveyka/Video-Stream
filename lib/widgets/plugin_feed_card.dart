@@ -755,44 +755,50 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (context.watch<LinkProvider>().isLinkSaved(
-                      context.watch<AuthProvider>().userModel.uid,
-                      item.toLinkModel(context.watch<AuthProvider>().userModel.uid),
-                    )) ...[
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2.5),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFFFFB800), Color(0xFFFF8C00)],
-                      ),
-                      borderRadius: BorderRadius.circular(6),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Colors.black45,
-                          blurRadius: 3,
-                          offset: Offset(0, 1),
-                        ),
-                      ],
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.bookmark_rounded, color: Colors.black, size: 9),
-                        SizedBox(width: 2.5),
-                        Text(
-                          "SAVED",
-                          style: TextStyle(
-                            color: Colors.black,
-                            fontSize: 8.5,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.2,
+                Builder(
+                  builder: (ctx) {
+                    final uid = ctx.select<AuthProvider, String>((a) => a.userModel.uid);
+                    final isSaved = ctx.select<LinkProvider, bool>(
+                      (p) => p.isLinkSaved(uid, item.toLinkModel(uid)),
+                    );
+                    if (!isSaved) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2.5),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFFFFB800), Color(0xFFFF8C00)],
                           ),
+                          borderRadius: BorderRadius.circular(6),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Colors.black45,
+                              blurRadius: 3,
+                              offset: Offset(0, 1),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                ],
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.bookmark_rounded, color: Colors.black, size: 9),
+                            SizedBox(width: 2.5),
+                            Text(
+                              "SAVED",
+                              style: TextStyle(
+                                color: Colors.black,
+                                fontSize: 8.5,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
                 if (showPlugin)
                   Flexible(
                     child: Container(
@@ -1023,9 +1029,10 @@ class _PluginFeedCardState extends State<PluginFeedCard> {
     Color accent, {
     bool compact = false,
   }) {
-    final authUser = context.watch<AuthProvider>().userModel;
-    final linkProv = context.watch<LinkProvider>();
-    final isSaved = linkProv.isLinkSaved(authUser.uid, item.toLinkModel(authUser.uid));
+    final uid = context.select<AuthProvider, String>((a) => a.userModel.uid);
+    final isSaved = context.select<LinkProvider, bool>(
+      (p) => p.isLinkSaved(uid, item.toLinkModel(uid)),
+    );
 
     final double btnSize = compact ? 26.0 : 32.0;
     final double iconSize = compact ? 13.0 : 16.0;

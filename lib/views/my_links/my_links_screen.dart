@@ -8,6 +8,7 @@ import '../../utils/constants.dart';
 import '../../utils/responsive_util.dart';
 import '../../widgets/link_card.dart';
 import '../../widgets/album_card.dart';
+import '../../widgets/edit_link_dialog.dart';
 
 class MyLinksScreen extends StatefulWidget {
   final int initialTab;
@@ -50,6 +51,36 @@ class _MyLinksScreenState extends State<MyLinksScreen>
         ),
       );
     }
+  }
+
+  void _confirmDelete(BuildContext context, String id) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text("Delete Saved Link?"),
+        content: Text(
+          "Are you sure you want to remove this video link from your saved collection?",
+          style: TextStyle(color: AppColors.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            child: const Text("Cancel"),
+            onPressed: () => Navigator.pop(ctx),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.danger,
+            ),
+            child: const Text("Delete"),
+            onPressed: () {
+              context.read<LinkProvider>().deleteLink(id);
+              Navigator.pop(ctx);
+            },
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -226,8 +257,11 @@ class _MyLinksScreenState extends State<MyLinksScreen>
                           return LinkCard(
                             link: item,
                             inGrid: true,
-                            isOwner: item.userId == currentUserId,
+                            isOwner: true,
+                            showManagementOptions: true,
                             onExtractTap: () => _triggerExtract(context, item),
+                            onEditTap: () => showEditLinkDialog(context, item),
+                            onDeleteTap: () => _confirmDelete(context, item.id),
                           );
                         },
                       );
@@ -241,8 +275,11 @@ class _MyLinksScreenState extends State<MyLinksScreen>
                         final item = savedLinks[index];
                         return LinkCard(
                           link: item,
-                          isOwner: item.userId == currentUserId,
+                          isOwner: true,
+                          showManagementOptions: true,
                           onExtractTap: () => _triggerExtract(context, item),
+                          onEditTap: () => showEditLinkDialog(context, item),
+                          onDeleteTap: () => _confirmDelete(context, item.id),
                         );
                       },
                     );

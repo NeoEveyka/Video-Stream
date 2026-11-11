@@ -14,14 +14,6 @@ import '../../services/app_media_kit_video_player.dart';
 import '../../utils/string_utils.dart';
 import '../../utils/fullscreen_system_ui_helper.dart';
 
-enum FullScreenOrientationMode {
-  sensor,
-  landscape,
-  landscapeLeft,
-  landscapeRight,
-  portrait,
-}
-
 class FullScreenVideoPlayer extends StatefulWidget {
   final VideoPlayerController controller;
   final bool isPortrait;
@@ -228,7 +220,6 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
   late String _activeQuality;
   late String _activeSubtitle;
   late String _activeAudioTrack;
-  late FullScreenOrientationMode _orientationMode;
 
   void _safeSetState(VoidCallback fn) {
     if (!mounted) return;
@@ -238,44 +229,6 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
       });
     } else {
       setState(fn);
-    }
-  }
-
-  bool _userOverrodeOrientation = false;
-
-  void _applyOrientation(FullScreenOrientationMode mode) {
-    _orientationMode = mode;
-    if (_isDesktop) return; // Desktop window size is managed by OS windowing
-    switch (mode) {
-      case FullScreenOrientationMode.sensor:
-        FullscreenSystemUiHelper.setPreferredOrientations([
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-          DeviceOrientation.portraitUp,
-          DeviceOrientation.portraitDown,
-        ]);
-        break;
-      case FullScreenOrientationMode.landscape:
-        FullscreenSystemUiHelper.setPreferredOrientations([
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-        ]);
-        break;
-      case FullScreenOrientationMode.landscapeLeft:
-        FullscreenSystemUiHelper.setPreferredOrientations([
-          DeviceOrientation.landscapeLeft,
-        ]);
-        break;
-      case FullScreenOrientationMode.landscapeRight:
-        FullscreenSystemUiHelper.setPreferredOrientations([
-          DeviceOrientation.landscapeRight,
-        ]);
-        break;
-      case FullScreenOrientationMode.portrait:
-        FullscreenSystemUiHelper.setPreferredOrientations([
-          DeviceOrientation.portraitUp,
-        ]);
-        break;
     }
   }
 
@@ -497,7 +450,10 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
     _mouseHideTimer?.cancel();
     if (widget.controller.value.isPlaying && !_isLocked) {
       _mouseHideTimer = Timer(const Duration(milliseconds: 2800), () {
-        if (mounted && widget.controller.value.isPlaying && !_isLocked) {
+        if (mounted &&
+            widget.controller.value.isPlaying &&
+            !widget.controller.value.isBuffering &&
+            !_isLocked) {
           setState(() {
             _showControls = false;
             _isMouseCursorHidden = true;
@@ -624,9 +580,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
   }
 
   void _onVideoControllerOrientationCheck() {
-    if (_userOverrodeOrientation ||
-        _isDesktop ||
-        !widget.controller.value.isInitialized) {
+    if (_isDesktop || !widget.controller.value.isInitialized) {
       return;
     }
     final isPort = FullscreenSystemUiHelper.isPortraitVideo(
@@ -634,49 +588,13 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
       isPortraitHint: widget.isPortrait,
       title: widget.title,
     );
-    final desired = isPort
-        ? FullScreenOrientationMode.portrait
-        : FullScreenOrientationMode.landscape;
-    if (_orientationMode != desired &&
-        _orientationMode != FullScreenOrientationMode.sensor &&
-        _orientationMode != FullScreenOrientationMode.landscapeLeft &&
-        _orientationMode != FullScreenOrientationMode.landscapeRight) {
-      _applyOrientation(desired);
-      if (mounted) setState(() {});
-    }
-  }
-
-  void _cycleOrientationMode() {
-    if (_isLocked) return;
-    _userOverrodeOrientation = true;
-    HapticFeedback.selectionClick();
-    setState(() {
-      if (_orientationMode == FullScreenOrientationMode.landscape) {
-        _applyOrientation(FullScreenOrientationMode.portrait);
-        _showToast(
-          "Orientation: Portrait",
-          Icons.stay_current_portrait_rounded,
-        );
-      } else if (_orientationMode == FullScreenOrientationMode.portrait) {
-        _applyOrientation(FullScreenOrientationMode.sensor);
-        _showToast(
-          "Orientation: Auto-Rotate (Sensor)",
-          Icons.screen_rotation_rounded,
-        );
-      } else if (_orientationMode == FullScreenOrientationMode.sensor) {
-        _applyOrientation(FullScreenOrientationMode.landscapeLeft);
-        _showToast("Orientation: Landscape (Left)", Icons.rotate_left_rounded);
-      } else if (_orientationMode == FullScreenOrientationMode.landscapeLeft) {
-        _applyOrientation(FullScreenOrientationMode.landscapeRight);
-        _showToast(
-          "Orientation: Landscape (Right)",
-          Icons.rotate_right_rounded,
-        );
-      } else {
-        _applyOrientation(FullScreenOrientationMode.landscape);
-        _showToast("Orientation: Landscape (Auto)", Icons.landscape_rounded);
-      }
-    });
+    final orientations = isPort
+        ? const [DeviceOrientation.portraitUp]
+        : const [
+            DeviceOrientation.landscapeLeft,
+            DeviceOrientation.landscapeRight,
+          ];
+    FullscreenSystemUiHelper.setPreferredOrientations(orientations);
   }
 
   void _onDoubleTapDown(TapDownDetails details, double screenWidth) {
@@ -791,11 +709,6 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
         );
     if (!_isDesktop) {
       FullscreenSystemUiHelper.enterFullscreen(isPortrait: isPortrait);
-      _orientationMode = isPortrait
-          ? FullScreenOrientationMode.portrait
-          : FullScreenOrientationMode.landscape;
-    } else {
-      _orientationMode = FullScreenOrientationMode.landscape;
     }
 
     // Apply persisted preferred playback speed
@@ -1013,6 +926,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
             _showControls &&
             !_isLocked &&
             widget.controller.value.isPlaying &&
+            !widget.controller.value.isBuffering &&
             !_isScrubbing) {
           setState(() {
             _showControls = false;
@@ -2718,6 +2632,41 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                           ),
 
                         // â”€â”€ Full Player Controls Overlay (Active when NOT locked & controls visible)
+                        // Persistent Buffering Indicator (Always visible in center when buffering, even if controls hide or screen is locked)
+                        ValueListenableBuilder<VideoPlayerValue>(
+                          valueListenable: widget.controller,
+                          builder: (context, value, child) {
+                            final isBuffering =
+                                (value.isBuffering || !value.isInitialized) &&
+                                !_isScrubbing;
+                            if (!isBuffering || (_showControls && !_isLocked)) {
+                              return const SizedBox.shrink();
+                            }
+                            return Center(
+                              child: IgnorePointer(
+                                child: Container(
+                                  padding: const EdgeInsets.all(14),
+                                  decoration: const BoxDecoration(
+                                    color: Colors.black45,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const SizedBox(
+                                    width: 36,
+                                    height: 36,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 3.0,
+                                      valueColor:
+                                          AlwaysStoppedAnimation<Color>(
+                                        Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+
                         if (_showControls && !_isLocked) ...[
                           Positioned.fill(
                             child: GestureDetector(
@@ -3087,84 +3036,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                                         ),
                                         const SizedBox(width: 6),
 
-                                        // 5. Orientation Mode Switch Button (Auto Sensor / Landscape / Portrait)
-                                        GestureDetector(
-                                          onTap: _cycleOrientationMode,
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 10,
-                                              vertical: 5,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: Colors.white.withValues(
-                                                alpha: 0.18,
-                                              ),
-                                              borderRadius:
-                                                  BorderRadius.circular(16),
-                                              border: Border.all(
-                                                color: Colors.white24,
-                                              ),
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(
-                                                  _orientationMode ==
-                                                          FullScreenOrientationMode
-                                                              .sensor
-                                                      ? Icons
-                                                            .screen_rotation_rounded
-                                                      : (_orientationMode ==
-                                                                FullScreenOrientationMode
-                                                                    .portrait
-                                                            ? Icons
-                                                                  .stay_current_portrait_rounded
-                                                            : (_orientationMode ==
-                                                                      FullScreenOrientationMode
-                                                                          .landscapeLeft
-                                                                  ? Icons
-                                                                        .rotate_left_rounded
-                                                                  : (_orientationMode ==
-                                                                            FullScreenOrientationMode.landscapeRight
-                                                                        ? Icons
-                                                                              .rotate_right_rounded
-                                                                        : Icons
-                                                                              .landscape_rounded))),
-                                                  color: Colors.white,
-                                                  size: 14,
-                                                ),
-                                                const SizedBox(width: 5),
-                                                Text(
-                                                  _orientationMode ==
-                                                          FullScreenOrientationMode
-                                                              .sensor
-                                                      ? "AUTO ROTATE"
-                                                      : (_orientationMode ==
-                                                                FullScreenOrientationMode
-                                                                    .portrait
-                                                            ? "PORTRAIT"
-                                                            : (_orientationMode ==
-                                                                      FullScreenOrientationMode
-                                                                          .landscapeLeft
-                                                                  ? "ROTATE LEFT"
-                                                                  : (_orientationMode ==
-                                                                            FullScreenOrientationMode.landscapeRight
-                                                                        ? "ROTATE RIGHT"
-                                                                        : "LANDSCAPE"))),
-                                                  style: const TextStyle(
-                                                    color: Colors.white,
-                                                    fontSize: 11.5,
-                                                    fontWeight: FontWeight.bold,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-
-                                        const SizedBox(width: 6),
-
-                                        // 6. Interactive Zoom Controls (Pinch to Zoom & Clickable Levels)
+                                        // 5. Interactive Zoom Controls (Pinch to Zoom & Clickable Levels)
                                         GestureDetector(
                                           onTap: () {
                                             if (_zoomScale > 1.05) {

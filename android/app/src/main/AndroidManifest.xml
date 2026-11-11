@@ -35,6 +35,8 @@
         android:icon="@mipmap/launcher_icon"
         android:usesCleartextTraffic="true"
         android:requestLegacyExternalStorage="true"
+        android:largeHeap="true"
+        android:hardwareAccelerated="true"
         android:enableOnBackInvokedCallback="true">
         <activity
             android:name="video.play.in.MainActivity"

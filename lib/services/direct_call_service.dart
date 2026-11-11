@@ -155,8 +155,7 @@ class DirectCallService {
       }
 
       // 2. Optimize Video Bandwidth for 720p/1080p HD (3.5 Mbps)
-      // RFC 4566: within a media section, lines must be ordered: m=, i=, c=, b=, k=, a=.
-      // b= MUST follow c= line if c= is present in the media section.
+      // Standard RFC 4566: b=AS:<bandwidth-in-kbps>
       if (isVideo && modifiedSdp.contains('m=video') && !modifiedSdp.contains('b=AS:')) {
         final videoSectionMatch = RegExp(r'(m=video[\s\S]*?)(?=m=|\z)').firstMatch(modifiedSdp);
         if (videoSectionMatch != null) {
@@ -168,7 +167,7 @@ class DirectCallService {
             final ending = cLine.contains('\r\n') ? '\r\n' : '\n';
             updatedSection = originalSection.replaceFirst(
               cLine,
-              '$cLine' 'b=AS:3500${ending}b=TIAS:3500000$ending',
+              '$cLine' 'b=AS:3500$ending',
             );
           } else {
             final mLineMatch = RegExp(r'(m=video[^\r\n]*\r?\n)').firstMatch(originalSection);
@@ -177,7 +176,7 @@ class DirectCallService {
               final ending = mLine.contains('\r\n') ? '\r\n' : '\n';
               updatedSection = originalSection.replaceFirst(
                 mLine,
-                '$mLine' 'b=AS:3500${ending}b=TIAS:3500000$ending',
+                '$mLine' 'b=AS:3500$ending',
               );
             } else {
               updatedSection = originalSection;
@@ -536,30 +535,36 @@ class DirectCallService {
 
     if (isMobile) {
       try {
-        if (audio) await Permission.microphone.request();
-        if (video) await Permission.camera.request();
+        if (audio) {
+          final s = await Permission.microphone.request();
+          debugPrint("🎤 Mic permission status: $s");
+        }
+        if (video) {
+          final s = await Permission.camera.request();
+          debugPrint("📷 Camera permission status: $s");
+        }
       } catch (e) {
         debugPrint("DirectCallService permission request error: $e");
       }
     }
 
     try {
-      // 1. Hardware device discovery probe (crucial on Windows PC)
+      // 1. Hardware device discovery probe (Windows PC only)
+      // Mobile phones ALWAYS have camera and microphone hardware; never mark them false via enumerateDevices!
       bool hasCam = true;
       bool hasMic = true;
-      try {
-        final devices = await navigator.mediaDevices.enumerateDevices();
-        if (devices.isNotEmpty) {
-          final videoDevs = devices.where((d) => d.kind == 'videoinput').toList();
-          final audioDevs = devices.where((d) => d.kind == 'audioinput').toList();
-          // Only mark unavailable if devices were successfully enumerated with recognized kinds
-          if (devices.any((d) => d.kind != null && d.kind!.isNotEmpty)) {
+      if (!isMobile) {
+        try {
+          final devices = await navigator.mediaDevices.enumerateDevices();
+          if (devices.isNotEmpty && devices.any((d) => d.kind != null && d.kind!.isNotEmpty)) {
+            final videoDevs = devices.where((d) => d.kind == 'videoinput').toList();
+            final audioDevs = devices.where((d) => d.kind == 'audioinput').toList();
             hasCam = videoDevs.isNotEmpty;
             hasMic = audioDevs.isNotEmpty;
           }
+        } catch (devErr) {
+          debugPrint("enumerateDevices note: $devErr");
         }
-      } catch (devErr) {
-        debugPrint("enumerateDevices note: $devErr");
       }
 
       final wantVideo = video && hasCam;
@@ -572,18 +577,13 @@ class DirectCallService {
         return;
       }
 
-      // 2. High-Definition HD Constraints (720p / 1080p 30fps Video & 48kHz Studio Audio)
+      // 2. Clear, universally supported constraints for Android / iOS / Desktop
       final Map<String, dynamic> mediaConstraints = {
         'audio': wantAudio
             ? {
                 'echoCancellation': true,
                 'noiseSuppression': true,
                 'autoGainControl': true,
-                'highpassFilter': true,
-                'audioProcessing': true,
-                'sampleRate': 48000,
-                'sampleSize': 16,
-                'channelCount': 2,
               }
             : false,
         'video': wantVideo
@@ -617,19 +617,22 @@ class DirectCallService {
       try {
         _localStream = await navigator.mediaDevices.getUserMedia(mediaConstraints);
         if (_localStream != null && _localStream!.getAudioTracks().isNotEmpty) {
-          _localStream!.getAudioTracks()[0].enabled = !_isAudioMuted;
+          _localStream!.getAudioTracks()[0].enabled = true;
+          _isAudioMuted = false;
+        } else {
+          _isAudioMuted = !wantAudio;
         }
         final hasWorkingVideo = _localStream != null && _localStream!.getVideoTracks().isNotEmpty;
-        _isAudioMuted = !wantAudio;
         _isVideoOff = wantVideo ? !hasWorkingVideo : true;
         if (!_isVideoOff && _localStream != null) {
           _localRenderer.srcObject = _localStream;
         }
+        debugPrint("✅ DirectCallService HD getUserMedia success: video=$hasWorkingVideo, audio=${_localStream?.getAudioTracks().isNotEmpty}");
         return;
       } catch (primaryErr) {
-        debugPrint("DirectCallService primary HD getUserMedia failed: $primaryErr, attempting 480p fallback...");
+        debugPrint("DirectCallService primary HD getUserMedia failed: $primaryErr, attempting fallback...");
 
-        // 3. Fallback 1: Standard definition fallback with full audio processing
+        // 3. Fallback: Standard audio + video constraints
         if (wantVideo) {
           try {
             _localStream = await navigator.mediaDevices.getUserMedia({
@@ -638,7 +641,6 @@ class DirectCallService {
                       'echoCancellation': true,
                       'noiseSuppression': true,
                       'autoGainControl': true,
-                      'sampleRate': 48000,
                     }
                   : false,
               'video': isMobile
@@ -652,33 +654,39 @@ class DirectCallService {
             });
             if (_localStream != null) {
               if (_localStream!.getAudioTracks().isNotEmpty) {
-                _localStream!.getAudioTracks()[0].enabled = !_isAudioMuted;
+                _localStream!.getAudioTracks()[0].enabled = true;
+                _isAudioMuted = false;
+              } else {
+                _isAudioMuted = !wantAudio;
               }
               final hasWorkingVideo = _localStream!.getVideoTracks().isNotEmpty;
-              _isAudioMuted = !wantAudio;
               _isVideoOff = !hasWorkingVideo;
               if (!_isVideoOff) {
                 _localRenderer.srcObject = _localStream;
               }
+              debugPrint("✅ DirectCallService 480p fallback success: video=$hasWorkingVideo");
               return;
             }
           } catch (fbErr1) {
             debugPrint("Fallback 1 video failed: $fbErr1. Attempting unconstrained video grab...");
             try {
               _localStream = await navigator.mediaDevices.getUserMedia({
-                'audio': wantAudio ? {'echoCancellation': true, 'noiseSuppression': true} : false,
+                'audio': wantAudio,
                 'video': isMobile ? {'facingMode': _isFrontCamera ? 'user' : 'environment'} : true,
               });
               if (_localStream != null) {
                 if (_localStream!.getAudioTracks().isNotEmpty) {
-                  _localStream!.getAudioTracks()[0].enabled = !_isAudioMuted;
+                  _localStream!.getAudioTracks()[0].enabled = true;
+                  _isAudioMuted = false;
+                } else {
+                  _isAudioMuted = !wantAudio;
                 }
                 final hasWorkingVideo = _localStream!.getVideoTracks().isNotEmpty;
-                _isAudioMuted = !wantAudio;
                 _isVideoOff = !hasWorkingVideo;
                 if (!_isVideoOff) {
                   _localRenderer.srcObject = _localStream;
                 }
+                debugPrint("✅ DirectCallService unconstrained video success: video=$hasWorkingVideo");
                 return;
               }
             } catch (fbErrSimple) {
@@ -687,20 +695,15 @@ class DirectCallService {
           }
         }
 
-        // 4. Fallback 2: Audio Only (HD Voice)
+        // 4. Fallback 2: Audio Only
         if (wantAudio) {
           try {
             _localStream = await navigator.mediaDevices.getUserMedia({
-              'audio': {
-                'echoCancellation': true,
-                'noiseSuppression': true,
-                'autoGainControl': true,
-                'sampleRate': 48000,
-              },
+              'audio': true,
               'video': false,
             });
             if (_localStream != null && _localStream!.getAudioTracks().isNotEmpty) {
-              _localStream!.getAudioTracks()[0].enabled = !_isAudioMuted;
+              _localStream!.getAudioTracks()[0].enabled = true;
             }
             _isAudioMuted = false;
             _isVideoOff = true;
@@ -753,10 +756,13 @@ class DirectCallService {
     // 🛡️ Clean up any lingering prior session to ensure fresh WebRTC stack
     await cleanUp();
 
+    final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
     _callEndReason = null;
     _hasRemoteDescription = false;
     _queuedCandidates.clear();
     _currentRemoteUserId = targetUserId;
+    _isAudioMuted = false;
+    _isVideoOff = (callType == DirectCallType.audio);
     _isRemoteAudioMuted = false;
     _isRemoteVideoOff = (callType == DirectCallType.audio);
     _isFrontCamera = true;
@@ -788,12 +794,47 @@ class DirectCallService {
         _remoteStream ??= await createLocalMediaStream('remote_stream_${caller.uid}');
         _remoteStream!.addTrack(event.track);
       }
-      if (event.track.kind == 'video') {
+      if (event.track.kind == 'audio') {
+        _isRemoteAudioMuted = false;
+        try {
+          event.track.enabled = true;
+          if (isMobile) {
+            event.track.enableSpeakerphone(_isSpeakerOn);
+            Helper.setSpeakerphoneOn(_isSpeakerOn);
+          }
+        } catch (e) {
+          debugPrint("caller audio enable error: $e");
+        }
+      } else if (event.track.kind == 'video') {
         _isRemoteVideoOff = false;
-      }
-      if (remoteRenderer.srcObject != _remoteStream) {
+        try {
+          event.track.enabled = true;
+        } catch (_) {}
+        // Force rebind so native texture recognizes the newly arrived video track
+        remoteRenderer.srcObject = null;
+        remoteRenderer.srcObject = _remoteStream;
+      } else if (remoteRenderer.srcObject == null && _remoteStream != null) {
         remoteRenderer.srcObject = _remoteStream;
       }
+
+      _remoteStream?.onAddTrack = (track) {
+        if (track.kind == 'video') {
+          _isRemoteVideoOff = false;
+          remoteRenderer.srcObject = null;
+          remoteRenderer.srcObject = _remoteStream;
+          _callSessionController.add(_activeCall);
+          onConnectionChange?.call(true);
+        } else if (track.kind == 'audio') {
+          _isRemoteAudioMuted = false;
+          if (isMobile) {
+            try {
+              track.enableSpeakerphone(_isSpeakerOn);
+              Helper.setSpeakerphoneOn(_isSpeakerOn);
+            } catch (_) {}
+          }
+        }
+      };
+
       _isConnected = true;
       _startStatsMonitoring();
       _ringingTimeoutTimer?.cancel();
@@ -811,7 +852,19 @@ class DirectCallService {
       }
       if (remoteRenderer.srcObject != stream) {
         remoteRenderer.srcObject = stream;
+      } else {
+        remoteRenderer.srcObject = null;
+        remoteRenderer.srcObject = stream;
       }
+      stream.onAddTrack = (track) {
+        if (track.kind == 'video') {
+          _isRemoteVideoOff = false;
+          remoteRenderer.srcObject = null;
+          remoteRenderer.srcObject = stream;
+          _callSessionController.add(_activeCall);
+          onConnectionChange?.call(true);
+        }
+      };
       _isConnected = true;
       _startStatsMonitoring();
       _ringingTimeoutTimer?.cancel();
@@ -905,7 +958,6 @@ class DirectCallService {
     await _applySenderBitrate(_peerConnection);
 
     // Auto-enable speakerphone on mobile for video calls (loud & crisp)
-    final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
     if (isMobile && callType == DirectCallType.video) {
       _isSpeakerOn = true;
       try {
@@ -983,8 +1035,11 @@ class DirectCallService {
     String? callerId,
     Function(bool connected)? onConnectionChange,
   }) async {
+    final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
     _callEndReason = null;
     _hasRemoteDescription = false;
+    _isAudioMuted = false;
+    _isVideoOff = (callType == DirectCallType.audio);
     _isRemoteAudioMuted = false;
     _isRemoteVideoOff = (callType == DirectCallType.audio);
     _isFrontCamera = true;
@@ -1019,12 +1074,47 @@ class DirectCallService {
         _remoteStream ??= await createLocalMediaStream('remote_stream_${callerId ?? "caller"}');
         _remoteStream!.addTrack(event.track);
       }
-      if (event.track.kind == 'video') {
+      if (event.track.kind == 'audio') {
+        _isRemoteAudioMuted = false;
+        try {
+          event.track.enabled = true;
+          if (isMobile) {
+            event.track.enableSpeakerphone(_isSpeakerOn);
+            Helper.setSpeakerphoneOn(_isSpeakerOn);
+          }
+        } catch (e) {
+          debugPrint("callee audio enable error: $e");
+        }
+      } else if (event.track.kind == 'video') {
         _isRemoteVideoOff = false;
-      }
-      if (remoteRenderer.srcObject != _remoteStream) {
+        try {
+          event.track.enabled = true;
+        } catch (_) {}
+        // Force rebind so native texture recognizes the newly arrived video track
+        remoteRenderer.srcObject = null;
+        remoteRenderer.srcObject = _remoteStream;
+      } else if (remoteRenderer.srcObject == null && _remoteStream != null) {
         remoteRenderer.srcObject = _remoteStream;
       }
+
+      _remoteStream?.onAddTrack = (track) {
+        if (track.kind == 'video') {
+          _isRemoteVideoOff = false;
+          remoteRenderer.srcObject = null;
+          remoteRenderer.srcObject = _remoteStream;
+          _callSessionController.add(_activeCall);
+          onConnectionChange?.call(true);
+        } else if (track.kind == 'audio') {
+          _isRemoteAudioMuted = false;
+          if (isMobile) {
+            try {
+              track.enableSpeakerphone(_isSpeakerOn);
+              Helper.setSpeakerphoneOn(_isSpeakerOn);
+            } catch (_) {}
+          }
+        }
+      };
+
       _isConnected = true;
       _startStatsMonitoring();
       _activeCall = _activeCall?.copyWith(status: DirectCallStatus.connected);
@@ -1041,7 +1131,27 @@ class DirectCallService {
       }
       if (remoteRenderer.srcObject != stream) {
         remoteRenderer.srcObject = stream;
+      } else {
+        remoteRenderer.srcObject = null;
+        remoteRenderer.srcObject = stream;
       }
+      stream.onAddTrack = (track) {
+        if (track.kind == 'video') {
+          _isRemoteVideoOff = false;
+          remoteRenderer.srcObject = null;
+          remoteRenderer.srcObject = stream;
+          _callSessionController.add(_activeCall);
+          onConnectionChange?.call(true);
+        } else if (track.kind == 'audio') {
+          _isRemoteAudioMuted = false;
+          if (isMobile) {
+            try {
+              track.enableSpeakerphone(_isSpeakerOn);
+              Helper.setSpeakerphoneOn(_isSpeakerOn);
+            } catch (_) {}
+          }
+        }
+      };
       _isConnected = true;
       _startStatsMonitoring();
       _activeCall = _activeCall?.copyWith(status: DirectCallStatus.connected);
@@ -1072,7 +1182,7 @@ class DirectCallService {
       }
     };
 
-    // 1. Attach local tracks to peer connection FIRST so WebRTC can pair them with incoming m-lines
+    // 1. Attach local tracks to peer connection FIRST so that senders carry stream references (a=msid)
     if (_localStream != null) {
       for (final track in _localStream!.getTracks()) {
         try {
@@ -1083,7 +1193,7 @@ class DirectCallService {
       }
     }
 
-    // If offer SDP has not yet arrived over WebSocket (e.g. app launched from killed state via notification),
+    // 2. If offer SDP has not yet arrived over WebSocket (e.g. app launched from killed state via notification),
     // request the offer immediately from the caller and wait smoothly for up to 4 seconds.
     if (_pendingOfferSDP == null || _pendingOfferSDP!.isEmpty) {
       debugPrint("⏳ answerCall: waiting for offer SDP from caller ($callerId)...");
@@ -1098,7 +1208,7 @@ class DirectCallService {
       }
     }
 
-    // 2. Set remote description with the offer SDP
+    // 3. Set remote description with the offer SDP
     if (_pendingOfferSDP != null && _pendingOfferSDP!.isNotEmpty) {
       try {
         final offerDesc = RTCSessionDescription(_pendingOfferSDP!, 'offer');
@@ -1110,33 +1220,6 @@ class DirectCallService {
       }
     } else {
       debugPrint("⚠️ WARNING: answerCall has no pending offer SDP!");
-    }
-
-    // 3. Ensure all transceivers with local tracks are aligned to SendRecv
-    try {
-      final transceivers = await _peerConnection!.getTransceivers();
-      for (final transceiver in transceivers) {
-        final kind = transceiver.receiver.track?.kind ?? transceiver.sender.track?.kind;
-        if (kind == 'video') {
-          final localVideo = _localStream?.getVideoTracks().firstOrNull;
-          if (localVideo != null) {
-            await transceiver.setDirection(TransceiverDirection.SendRecv);
-            try {
-              await transceiver.sender.replaceTrack(localVideo);
-            } catch (_) {}
-          }
-        } else if (kind == 'audio') {
-          final localAudio = _localStream?.getAudioTracks().firstOrNull;
-          if (localAudio != null) {
-            await transceiver.setDirection(TransceiverDirection.SendRecv);
-            try {
-              await transceiver.sender.replaceTrack(localAudio);
-            } catch (_) {}
-          }
-        }
-      }
-    } catch (tErr) {
-      debugPrint("DirectCallService transceiver sync note: $tErr");
     }
 
     // 4. Create answer and optimize for HD video & studio Opus audio
@@ -1154,7 +1237,6 @@ class DirectCallService {
     await _applySenderBitrate(_peerConnection);
 
     // Auto-enable speakerphone on mobile for video calls (loud & crisp)
-    final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
     if (isMobile && callType == DirectCallType.video) {
       _isSpeakerOn = true;
       try {

@@ -342,11 +342,17 @@ class BackendExtractorService {
         lower.contains('lulustream') ||
         lower.contains('kiwi') ||
         lower.contains('hotpic') ||
+        lower.contains('myd-cdn') ||
+        lower.contains('filedownloadlink') ||
+        lower.contains('mydesi') ||
+        lower.contains('p4455') ||
                 lower.contains('hybrows.workers.dev')) {
       String defaultRef = referer ?? '';
       if (defaultRef.isEmpty) {
         if (lower.contains('phncdn.com') || lower.contains('pornhub.com')) {
           defaultRef = 'https://www.pornhub.com/';
+        } else if (lower.contains('myd-cdn') || lower.contains('filedownloadlink') || lower.contains('mydesi') || lower.contains('p4455')) {
+          defaultRef = 'https://p4455.com/';
         } else if (lower.contains('xhcdn') || lower.contains('xhpingcdn') || lower.contains('xhwide') || lower.contains('xhamster')) {
           defaultRef = 'https://xhwide.com/';
         } else if (lower.contains('pvtcdn') || lower.contains('desi49')) {

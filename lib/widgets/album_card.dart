@@ -952,7 +952,7 @@ class _AlbumCardState extends State<AlbumCard> {
   }
 
   Widget _priceBadge(BuildContext context, {bool compact = false}) {
-    final currentUserId = context.watch<AuthProvider>().userModel.uid;
+    final currentUserId = context.select<AuthProvider, String>((a) => a.userModel.uid);
     final isPurchased = widget.album.purchasedUserIds.contains(currentUserId);
     final isOwner = widget.album.userId == currentUserId;
 

@@ -81,6 +81,7 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     await Firebase.initializeApp();
   } catch (_) {}
   try {
+    AppNotificationService.isBackgroundIsolate = true;
     await AppNotificationService.init(isBackground: true);
   } catch (_) {}
   await AppNotificationService.handleRemoteMessage(message);
@@ -88,6 +89,22 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 
 /// Systematic Notification System with Android Inline Quick Reply & Cloud Messaging Framework (CMF/FCM)
 class AppNotificationService {
+  static bool _isBackgroundIsolate = false;
+  static set isBackgroundIsolate(bool val) => _isBackgroundIsolate = val;
+
+  /// Returns true ONLY if app is running in foreground UI with active user view
+  static bool get isAppActivelyInForeground {
+    if (_isBackgroundIsolate) return false;
+    try {
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (state == null || state != AppLifecycleState.resumed) {
+        return false;
+      }
+      return DirectChatService.instance.isAppInForeground;
+    } catch (_) {
+      return false;
+    }
+  }
   static final FlutterLocalNotificationsPlugin _notificationsPlugin =
       FlutterLocalNotificationsPlugin();
   static bool _isInitialized = false;
@@ -608,7 +625,10 @@ class AppNotificationService {
         final callerPhoto = data['callerPhoto']?.toString() ?? '';
         final isVideo = data['isVideo']?.toString().toLowerCase() == 'true';
 
-        if (callId.isNotEmpty) {
+        // 🛡️ When app is actively in foreground UI, the in-app IncomingCallOverlayWidget
+        // and in-app sound service are already handling it.
+        // But when app is killed or backgrounded, we MUST show system heads-up notification!
+        if (!isAppActivelyInForeground && callId.isNotEmpty) {
           await showIncomingCallNotification(
             callId: callId,
             callerId: callerId,
@@ -1245,6 +1265,9 @@ class AppNotificationService {
     }
   }
 
+  static String? _activeNotifiedCallId;
+  static int? _activeNotifiedCallTimeMs;
+
   /// Show Phone System Notification for Incoming Video / Voice Call with Action Buttons
   static Future<void> showIncomingCallNotification({
     required String callId,
@@ -1253,6 +1276,16 @@ class AppNotificationService {
     String? callerPhoto,
     required bool isVideo,
   }) async {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (_activeNotifiedCallId == callId &&
+        _activeNotifiedCallTimeMs != null &&
+        (nowMs - _activeNotifiedCallTimeMs! < 45000)) {
+      debugPrint("📞 [showIncomingCallNotification]: Suppressed duplicate notification for $callId");
+      return;
+    }
+    _activeNotifiedCallId = callId;
+    _activeNotifiedCallTimeMs = nowMs;
+
     if (!_isInitialized) {
       await init(isBackground: true);
     }
@@ -1286,6 +1319,9 @@ class AppNotificationService {
         autoCancel: false,
         playSound: true,
         enableVibration: true,
+        sound: const RawResourceAndroidNotificationSound('phone_ring'),
+        audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+        visibility: NotificationVisibility.public,
         styleInformation: bigTextStyleInfo,
         actions: <AndroidNotificationAction>[
           const AndroidNotificationAction(
@@ -1328,6 +1364,8 @@ class AppNotificationService {
 
   /// Dismiss Incoming Call Notification
   static Future<void> dismissIncomingCallNotification() async {
+    _activeNotifiedCallId = null;
+    _activeNotifiedCallTimeMs = null;
     try {
       await _notificationsPlugin.cancel(callNotificationId);
     } catch (_) {}

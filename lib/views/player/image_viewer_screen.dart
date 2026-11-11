@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../utils/constants.dart';
 import '../../services/domain_resolver_service.dart';
+import '../../widgets/fast_network_image.dart';
 
 /// Simple, clean, and interactive full-screen Image Viewer
 class ImageViewerScreen extends StatefulWidget {
@@ -30,31 +31,12 @@ class ImageViewerScreen extends StatefulWidget {
 class _ImageViewerScreenState extends State<ImageViewerScreen> {
   final TransformationController _transformationController = TransformationController();
   TapDownDetails? _doubleTapDetails;
-  String? _resolvedUrl;
-  bool _isResolvingMirror = false;
 
   String get _activeUrl {
-    final raw = _resolvedUrl ?? (widget.imageUrl.isNotEmpty ? widget.imageUrl : widget.originalUrl);
+    final raw = widget.imageUrl.isNotEmpty ? widget.imageUrl : widget.originalUrl;
     return DomainResolverService.isHotPicUrl(raw)
         ? DomainResolverService.buildHotPicFullUrl(raw)
         : raw;
-  }
-
-  void _tryResolveMirror() async {
-    if (_isResolvingMirror) return;
-    final initialUrl = widget.imageUrl.isNotEmpty ? widget.imageUrl : widget.originalUrl;
-    if (DomainResolverService.hasDomainFallbacks(initialUrl)) {
-      setState(() => _isResolvingMirror = true);
-      final working = await DomainResolverService.findWorkingMediaUrl(initialUrl);
-      if (mounted && working != null && working.isNotEmpty) {
-        setState(() {
-          _resolvedUrl = working;
-          _isResolvingMirror = false;
-        });
-      } else if (mounted) {
-        setState(() => _isResolvingMirror = false);
-      }
-    }
   }
 
   void _handleDoubleTap() {
@@ -128,7 +110,17 @@ class _ImageViewerScreenState extends State<ImageViewerScreen> {
         } catch (_) {}
 
         if (fileToShare == null) {
-          final resp = await http.get(Uri.parse(url), headers: AppConstants.imageHeaders)
+          final isHotPic = DomainResolverService.isHotPicUrl(url) ||
+              url.contains('kiwi') ||
+              url.contains('hotpic');
+          final fetchHeaders = isHotPic
+              ? const {
+                  'User-Agent':
+                      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+                  'Referer': 'https://hotpic2.cc/',
+                }
+              : AppConstants.imageHeaders;
+          final resp = await http.get(Uri.parse(url), headers: fetchHeaders)
               .timeout(const Duration(seconds: 25));
           if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
             final tempDir = await getTemporaryDirectory();
@@ -247,43 +239,15 @@ class _ImageViewerScreenState extends State<ImageViewerScreen> {
             minScale: 0.8,
             maxScale: 4.0,
             clipBehavior: Clip.none,
-            child: Image.network(
-              _activeUrl,
-              headers: AppConstants.imageHeaders,
+            child: FastNetworkImage(
+              imageUrl: _activeUrl,
               fit: BoxFit.contain,
-              loadingBuilder: (context, child, loadingProgress) {
-                if (loadingProgress == null) return child;
-                final progress = loadingProgress.expectedTotalBytes != null
-                    ? loadingProgress.cumulativeBytesLoaded /
-                        loadingProgress.expectedTotalBytes!
-                    : null;
-                return Center(
-                  child: CircularProgressIndicator(
-                    value: progress,
-                    color: AppColors.primary,
-                  ),
-                );
-              },
-              errorBuilder: (context, error, stackTrace) {
-                if (!_isResolvingMirror && _resolvedUrl == null) {
-                  WidgetsBinding.instance.addPostFrameCallback((_) => _tryResolveMirror());
-                }
-                return Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _isResolvingMirror
-                          ? CircularProgressIndicator(color: AppColors.primary)
-                          : const Icon(Icons.broken_image_rounded, color: Colors.white38, size: 64),
-                      const SizedBox(height: 12),
-                      Text(
-                        _isResolvingMirror ? 'Resolving active mirror domain...' : 'Failed to load image',
-                        style: const TextStyle(color: Colors.white54, fontSize: 14),
-                      ),
-                    ],
-                  ),
-                );
-              },
+              memCacheWidth: 2560,
+              customPlaceholder: Center(
+                child: CircularProgressIndicator(
+                  color: AppColors.primary,
+                ),
+              ),
             ),
           ),
         ),

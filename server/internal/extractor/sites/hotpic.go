@@ -93,7 +93,17 @@ func (e *HotPicExtractor) Extract(ctx context.Context, rawURL string) (*models.E
 				baseId := strings.TrimSuffix(path.Base(parsed.Path), path.Ext(parsed.Path))
 				thumb = fmt.Sprintf("https://videos.kiwi99.space/videos/%s/thumb/%s.webp", uploader, baseId)
 			} else if strings.Contains(cleanURL, "/uploads/") {
-				thumb = strings.Replace(cleanURL, ".mp4", ".webp", 1)
+				dir := path.Dir(parsed.Path)
+				base := strings.TrimSuffix(path.Base(parsed.Path), path.Ext(parsed.Path))
+				scheme := parsed.Scheme
+				if scheme == "" {
+					scheme = "https"
+				}
+				host := parsed.Host
+				if host == "" {
+					host = "cdn3.kiwi99.space"
+				}
+				thumb = fmt.Sprintf("%s://%s%s/thumb/%s.webp", scheme, host, dir, base)
 			}
 
 			return &models.ExtractResponse{
@@ -217,6 +227,12 @@ func (e *HotPicExtractor) Extract(ctx context.Context, rawURL string) (*models.E
 		}
 	} else if uploader != "" && jid != "" {
 		thumbURL = fmt.Sprintf("https://videos.kiwi99.space/videos/%s/thumb/%s.webp", uploader, jid)
+	} else if strings.Contains(streamURL, "/uploads/") {
+		if u, err := url.Parse(streamURL); err == nil {
+			dir := path.Dir(u.Path)
+			base := strings.TrimSuffix(path.Base(u.Path), path.Ext(u.Path))
+			thumbURL = fmt.Sprintf("https://cdn3.kiwi99.space%s/thumb/%s.webp", dir, base)
+		}
 	}
 
 	return &models.ExtractResponse{

@@ -296,6 +296,8 @@ class GoRelayService {
           case 'call_reject':
           case 'call_end':
           case 'call_busy':
+          case 'call_media_state':
+          case 'call_request_offer':
             _callSignalController.add(map);
             break;
 
@@ -314,6 +316,10 @@ class GoRelayService {
             break;
 
           default:
+            if (event.startsWith('call_')) {
+              _callSignalController.add(map);
+              break;
+            }
             debugPrint("Unhandled Go Realtime event: $event");
         }
       }

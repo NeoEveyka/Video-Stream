@@ -45,14 +45,14 @@ class SafeRTCVideoView extends StatelessWidget {
           );
 
           // If frame dimensions are not yet reported by the platform channel,
-          // keep the RTCVideoView mounted so the underlying native texture starts
-          // receiving frames, while overlaying fallback until the first frame renders.
+          // keep fallback underneath so the RTCVideoView renders on top immediately
+          // as soon as native frames are received, never masking the video feed!
           if (!hasDimensions && fallback != null) {
             return Stack(
               fit: StackFit.expand,
               children: [
-                videoView,
                 fallback!,
+                videoView,
               ],
             );
           }

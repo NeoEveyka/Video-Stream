@@ -157,9 +157,12 @@ class CloudflareDbService {
 
   Future<void> deleteLink(String linkId, {String? userId}) async {
     for (final key in _linksCache.keys) {
-      _linksCache[key]!.removeWhere((l) => l.id == linkId);
-      await _localCache.saveLinks(key, _linksCache[key]!);
+      _linksCache[key]?.removeWhere((l) => l.id == linkId);
+      if (_linksCache[key] != null) {
+        await _localCache.saveLinks(key, _linksCache[key]!);
+      }
     }
+    await _localCache.removeLinkFromAllCaches(linkId);
     final uri = Uri.parse("$_baseUrl/api/links?id=${Uri.encodeComponent(linkId)}");
     try {
       await http.delete(uri, headers: _headers).timeout(const Duration(seconds: 5));

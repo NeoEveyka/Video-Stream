@@ -1,7 +1,63 @@
 import 'package:flutter/material.dart';
 import '../utils/constants.dart';
 
-/// Lightweight Shimmer Box with animated sweeping gradient
+/// Ambient scope providing a single synchronized AnimationController for all
+/// nested [ShimmerBox] instances, eliminating per-box ticker overhead.
+class ShimmerScope extends StatefulWidget {
+  final Widget child;
+  const ShimmerScope({super.key, required this.child});
+
+  static Animation<double>? maybeOf(BuildContext context) {
+    return context
+        .dependOnInheritedWidgetOfExactType<_ShimmerInherited>()
+        ?.animation;
+  }
+
+  @override
+  State<ShimmerScope> createState() => _ShimmerScopeState();
+}
+
+class _ShimmerScopeState extends State<ShimmerScope>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+  late Animation<double> _animation;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..repeat();
+
+    _animation = Tween<double>(begin: -1.5, end: 2.5).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeInOutSine),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _ShimmerInherited(animation: _animation, child: widget.child);
+  }
+}
+
+class _ShimmerInherited extends InheritedWidget {
+  final Animation<double> animation;
+
+  const _ShimmerInherited({required this.animation, required super.child});
+
+  @override
+  bool updateShouldNotify(_ShimmerInherited oldWidget) =>
+      animation != oldWidget.animation;
+}
+
+/// Lightweight Shimmer Box with animated sweeping swimming gradient
 class ShimmerBox extends StatefulWidget {
   final double? width;
   final double height;
@@ -24,56 +80,61 @@ typedef Margin = EdgeInsetsGeometry;
 
 class _ShimmerBoxState extends State<ShimmerBox>
     with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _animation;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1300),
-    )..repeat();
-
-    _animation = Tween<double>(begin: -1.5, end: 2.5).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeInOutSine),
-    );
-  }
+  AnimationController? _localController;
+  Animation<double>? _localAnimation;
 
   @override
   void dispose() {
-    _controller.dispose();
+    _localController?.dispose();
     super.dispose();
+  }
+
+  Animation<double> _getOrCreateLocalAnimation() {
+    if (_localAnimation != null) return _localAnimation!;
+    _localController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..repeat();
+    _localAnimation = Tween<double>(begin: -1.5, end: 2.5).animate(
+      CurvedAnimation(parent: _localController!, curve: Curves.easeInOutSine),
+    );
+    return _localAnimation!;
   }
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _animation,
-      builder: (context, child) {
-        return Container(
-          width: widget.width,
-          height: widget.height,
-          margin: widget.margin,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(widget.borderRadius),
-            gradient: LinearGradient(
-              begin: Alignment(_animation.value - 1.2, 0.0),
-              end: Alignment(_animation.value, 0.0),
-              colors: [
-                AppColors.surfaceLight.withValues(alpha: 0.25),
-                AppColors.primaryLight.withValues(alpha: 0.35),
-                AppColors.surfaceLight.withValues(alpha: 0.25),
-              ],
-              stops: const [0.0, 0.5, 1.0],
+    final scopedAnimation = ShimmerScope.maybeOf(context);
+    final activeAnimation = scopedAnimation ?? _getOrCreateLocalAnimation();
+
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: activeAnimation,
+        builder: (context, child) {
+          final val = activeAnimation.value;
+          return Container(
+            width: widget.width,
+            height: widget.height,
+            margin: widget.margin,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(widget.borderRadius),
+              gradient: LinearGradient(
+                begin: Alignment(val - 1.3, -0.25),
+                end: Alignment(val, 0.25),
+                colors: [
+                  AppColors.surfaceLight.withValues(alpha: 0.22),
+                  AppColors.primaryLight.withValues(alpha: 0.38),
+                  AppColors.surfaceLight.withValues(alpha: 0.22),
+                ],
+                stops: const [0.0, 0.5, 1.0],
+              ),
+              border: Border.all(
+                color: AppColors.glassBorder.withValues(alpha: 0.4),
+                width: 0.8,
+              ),
             ),
-            border: Border.all(
-              color: AppColors.glassBorder.withValues(alpha: 0.5),
-              width: 0.8,
-            ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }
@@ -102,7 +163,7 @@ class SkeletonLinkCard extends StatelessWidget {
               aspectRatio: 16 / 9,
               child: ShimmerBox(height: double.infinity, borderRadius: 0),
             ),
-            
+
             // YouTube Metadata Footer Skeleton
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
@@ -115,7 +176,11 @@ class SkeletonLinkCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: const [
-                        ShimmerBox(width: double.infinity, height: 13, borderRadius: 4),
+                        ShimmerBox(
+                          width: double.infinity,
+                          height: 13,
+                          borderRadius: 4,
+                        ),
                         SizedBox(height: 6),
                         ShimmerBox(width: 140, height: 11, borderRadius: 4),
                         SizedBox(height: 4),
@@ -145,7 +210,9 @@ class SkeletonAlbumCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.cardBg,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.3)),
+        border: Border.all(
+          color: AppColors.primaryLight.withValues(alpha: 0.3),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -200,7 +267,11 @@ class SkeletonChannelCard extends StatelessWidget {
         children: [
           ClipRRect(
             borderRadius: BorderRadius.vertical(top: Radius.circular(15)),
-            child: ShimmerBox(width: double.infinity, height: 110, borderRadius: 0),
+            child: ShimmerBox(
+              width: double.infinity,
+              height: 110,
+              borderRadius: 0,
+            ),
           ),
           Padding(
             padding: EdgeInsets.fromLTRB(10, 8, 10, 8),
@@ -267,7 +338,11 @@ class SkeletonAlbumDetailView extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Backdrop Header Skeleton
-            const ShimmerBox(width: double.infinity, height: 260, borderRadius: 24),
+            const ShimmerBox(
+              width: double.infinity,
+              height: 260,
+              borderRadius: 24,
+            ),
             const SizedBox(height: 16),
             // Filter Pills Skeleton
             Row(
@@ -291,10 +366,41 @@ class SkeletonAlbumDetailView extends StatelessWidget {
                 childAspectRatio: 0.8,
               ),
               itemCount: 4,
-              itemBuilder: (context, index) => const ShimmerBox(height: 180, borderRadius: 16),
+              itemBuilder: (context, index) =>
+                  const ShimmerBox(height: 180, borderRadius: 16),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Skeleton Card matching Trending Now poster layout
+class SkeletonTrendingCard extends StatelessWidget {
+  final double cardWidth;
+  final double posterHeight;
+
+  const SkeletonTrendingCard({
+    super.key,
+    this.cardWidth = 126.0,
+    this.posterHeight = 178.0,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: cardWidth,
+      margin: const EdgeInsets.only(right: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ShimmerBox(width: cardWidth, height: posterHeight, borderRadius: 14),
+          const SizedBox(height: 7),
+          ShimmerBox(width: cardWidth * 0.75, height: 12, borderRadius: 4),
+          const SizedBox(height: 5),
+          ShimmerBox(width: cardWidth * 0.45, height: 10, borderRadius: 4),
+        ],
       ),
     );
   }
